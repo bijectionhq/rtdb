@@ -1,0 +1,86 @@
+{
+  "summary": "When an erase counts as asked about every file of its own database, which lets an older file leave for the cold archive and a cold manifest settle: a pass covered the database, its audit stands, and no root that owes the erase a job is left unjudged. A file that was only in the log when the erase was asked is named first by such a root. That the writer records the debt before it publishes the root, and that an audit reads each file of the roots that it opened, are premises.",
+  "caller_sources": [
+    "rust/crates/erasure/src/settlement.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::asked_step::asked_at": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
+    "proof::joins::all_judged": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "proof::laws::a_told_file_was_read": "verification/verus/cold_line/laws.rs",
+    "proof::laws::a_file_that_was_only_in_the_log_is_not_told": "verification/verus/cold_line/laws.rs",
+    "proof::laws::a_covered_database_without_a_debt_is_told": "verification/verus/cold_line/laws.rs"
+  },
+  "controls": {
+    "a_file_only_in_the_log_is_told_as_asked": {
+      "defect": "An audit of the root from before a logged file counts for that file.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
+          "find": "    if !all_judged(judged) { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
+          "function": "asked_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_audit_that_covered_another_database_counts": {
+      "defect": "The audit counts although no pass covered the database.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
+          "find": "if !covered || audit_owed { return None; }",
+          "replace": "if audit_owed { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
+          "function": "asked_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rewrite_without_an_audit_counts": {
+      "defect": "The audit counts although a pass wrote after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
+          "find": "if !covered || audit_owed { return None; }",
+          "replace": "if !covered { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
+          "function": "asked_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_is_ever_told": {
+      "defect": "A database without a debt waits for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
+          "find": "    passed\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
+          "function": "asked_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

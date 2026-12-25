@@ -14436,3 +14436,13 @@ verification/verus/fork_keeps/laws.rs	-	verus	keep	r-w1-core	FORK-KEEPS-1..3: a 
 verification/verus/fork_keeps/laws.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..3: a deletion takes nothing that a root of a living fork names	design	active
 verification/verus/fork_keeps/proof.rs	-	verus	keep	r-w1-core	FORK-KEEPS-1..3: a deletion takes nothing that a root of a living fork names	design	active
 verification/verus/fork_keeps/proof.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..3: a deletion takes nothing that a root of a living fork names	design	active
+rust/crates/erasure/src/passes/erasure/asked_step.rs	cold_line	verus	keep	r-w1-core	when an erase counts as asked about every file of its database	design	active
+rust/crates/erasure/src/passes/erasure/joins.rs	cold_line	verus	keep	r-w1-core	when an erase counts as asked about every file of its database	design	active
+rust/crates/erasure/src/settlement.rs	cold_line	verus	keep	r-w1-core	when an erase counts as asked about every file of its database	design	active
+rust/crates/value/src/algebra/members.rs	cold_line	verus	keep	r-w1-core	when an erase counts as asked about every file of its database	design	active
+verification/verus/cold_line/area.json	-	verus	keep	r-w1-core	when an erase counts as asked about every file of its database	design	active
+verification/verus/cold_line/area.json	cold_line	verus	keep	r-w1-core	when an erase counts as asked about every file of its database	design	active
+verification/verus/cold_line/laws.rs	-	verus	keep	r-w1-core	when an erase counts as asked about every file of its database	design	active
+verification/verus/cold_line/laws.rs	cold_line	verus	keep	r-w1-core	when an erase counts as asked about every file of its database	design	active
+verification/verus/cold_line/proof.rs	-	verus	keep	r-w1-core	when an erase counts as asked about every file of its database	design	active
+verification/verus/cold_line/proof.rs	cold_line	verus	keep	r-w1-core	when an erase counts as asked about every file of its database	design	active

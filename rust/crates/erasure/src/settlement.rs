@@ -646,14 +646,19 @@ impl MemberPurge {
 /// the erase's `Settled` progress, the keeper-witnessed upper bound read after an audit that walked every retained root
 /// of the subtree, cold archives included, through the issuer's successors, together with a `Covered` record for the
 /// settling database. An audit settled without a witness, one that never covered the database, or one that a later audit
-/// answered with a row still in reach leaves the line owed.
+/// answered with a row still in reach leaves the line owed. So does a root of the database that owes the erase a job and that
+/// no audit judged: it can name a file that was only in the log when the erase was asked.
 /// A ledger that lost an entry is refused, because the line of the lost erase could not be named.
 pub struct ProgressCoverage;
 
 /// When the erase that `evidence` records was proved to cover `database`. A later audit that found a row takes the proof
-/// back until another one answers it.
+/// back until another one answers it, and so does a root that owes the erase a job. `evidence` was read after the root whose
+/// files are asked about was published.
 fn coverage_proof(evidence: &EraseEvidence, database: Uuid) -> Option<Timestamp> {
-    evidence.audits.passed_at().filter(|_| evidence.covered.contains_key(&database)).map(Timestamp)
+    crate::passes::erasure::asked_step::asked_at(
+        evidence.audits.passed_at(), evidence.covered.contains_key(&database), evidence.audit_owed(),
+        &evidence.judged(database, &evidence.owed_of(database)),
+    ).map(Timestamp)
 }
 
 #[async_trait::async_trait]
@@ -732,6 +737,23 @@ mod tests {
         assert_eq!(coverage_proof(&progress, db), None);
         progress.audits.record_passed(None, None, &[[2; 16]]);
         assert_eq!(coverage_proof(&progress, db), Some(Timestamp(25)));
+    }
+
+    /// A merge logs a file, the erase commits, and its pass covers the root from before that file. The next root names the file
+    /// and owes the erase a job, so nothing leaves for the archive or settles there until an audit judged that root.
+    #[test]
+    fn a_file_that_was_only_in_the_log_when_the_erase_was_asked_is_not_told_as_asked() {
+        let (db, other) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let mut progress = EraseEvidence { audits: settled_at(25), ..EraseEvidence::default() };
+        progress.covered.insert(db, 9);
+        assert_eq!(coverage_proof(&progress, db), Some(Timestamp(25)), "every file is in the root that the pass covered");
+        progress.owed_roots.insert(db, [(14, [14; 32])].into());
+        assert_eq!(coverage_proof(&progress, db), None, "the root at 14 names a file that the pass never read");
+        progress.judged_roots.insert(other, [(14, [14; 32])].into());
+        assert_eq!(coverage_proof(&progress, db), None, "the audit of another database judged it");
+        progress.judged_roots.insert(db, [(14, [14; 32])].into());
+        progress.audits.record_passed(Some(40), None, &[]);
+        assert_eq!(coverage_proof(&progress, db), Some(Timestamp(40)));
     }
 
     /// P6-10-log-hold-reason: a log gives a reason exactly while it holds the Log line open.

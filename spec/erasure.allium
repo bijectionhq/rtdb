@@ -1338,6 +1338,9 @@ rule PurgeLeavesTombstones {
 -- The production producer is the maintenance job `ColdErasure`, planned with a table's sections for each lagging manifest.
 -- Its record is a record that waits for its evidence (Logkeeper.Settlement, `RTDB.Log.Settle.coldSpec`): one line per erase of the database's own ledger after the manifest's settlement through the table's latest erase, each naming the table, and that latest erase itself.
 -- A line is proved at the keeper-witnessed upper bound read after a pass whose audit passed (`EraseProgress::Settled`), and only once the pass recorded the settling database covered (`EraseProgress::Covered`); a settled line with no recorded time stays owed.
+-- The pass that runs right after an erase covers a root from before it, and a file that a merge had only logged by then is in no root yet.
+-- The first root that names such a file owes the erase a job (`EraseProgress::RootOwed`), recorded before the root is published, and the line stays owed until an audit judged that root.
+-- An offload of files from before the table's latest erase asks the same lines.
 -- An erase whose ledger entry retirement already collected owes no line: only a landed purge receipt retires an entry, and the receipt waits on the same audit.
 -- The record is written only once every line is proved and is dated by its latest line, never before one; while any line is owed, nothing is published and the manifest keeps refusing sections.
 -- One decision owns readiness and date (`rtdb_catalog::ColdEraseSettlement::settle`, over `logkeeper_law::record_at`); the builder writes through it and every wire decode checks through it.
@@ -1348,6 +1351,7 @@ rule PurgeLeavesTombstones {
 rule SettleColdErasure {
     -- A cold manifest's erase settlement advances only on proved evidence, through the table's latest erase, dated by its latest proof.
     -- An erase whose newest failed audit no later audit has answered proves no line, whatever an earlier audit settled.
+    -- Nor does one that a root of the settling database still owes a job that no audit judged.
     when: ColdErasureLinesProved(manifest, settlement)
     requires: manifest.erase_settled_through < manifest.table_last_erase
         and settlement.through == manifest.table_last_erase

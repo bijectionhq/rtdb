@@ -11,6 +11,7 @@
 //! stored, and every page no erase reached reads as stored for all of them.
 
 mod answers;
+pub(crate) mod asked_step;
 pub(crate) mod audit;
 mod content;
 mod deadline;

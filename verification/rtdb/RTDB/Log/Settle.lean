@@ -847,8 +847,9 @@ one decider, over `logkeeper_law::record_at`) and `judge_successor` (`fold-core/
 `rust/crates/maintenance/src/jobs/domain/cold_erasure.rs` `build_cold_erasure`. -/
 
 /-- What the erase job recorded for one erase a cold manifest's settlement waits on: the keeper-witnessed time a pass
-    whose audit passed settled it (`EraseEvidence::settled`), and whether a pass covered the settling database
-    (`EraseProgress::Covered`). -/
+    whose audit passed settled it (`EraseEvidence::settled`), and whether the erase was asked about every file of the
+    settling database: a pass covered it (`EraseProgress::Covered`), and no root of it that owes the erase a job is left
+    unjudged (`asked_step::asked_at`, Verus area `cold_line`). -/
 structure Coverage where
   settled : Option Nat
   covered : Bool

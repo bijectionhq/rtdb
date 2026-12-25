@@ -4098,7 +4098,14 @@ pub(super) mod publication_tests {
         assert!(offered(&writer).await.is_none(), "no audit of the erase passed yet");
 
         rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
-        let request = offered(&writer).await.expect("the erase was asked about the file");
+        assert!(offered(&writer).await.is_some(), "the erase was asked about the file");
+
+        // A root that names files from before the erase owes it a job, and until an audit judged that root the file stays.
+        let root = writer.flush_read().job_root().unwrap();
+        cell.passes.owe_root(DATABASE, DATABASE, (root.through, root.digest), None).await.unwrap();
+        assert!(offered(&writer).await.is_none(), "no audit judged the root that owes the job");
+        rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
+        let request = offered(&writer).await.expect("the audit judged the root");
         let reply = cell.jobs.build_reply(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap();
         let JobReply::ColdOffloaded(offload) = &reply else { panic!("an offload was asked for") };
         assert_eq!(offload.publication.cold_replacement().unwrap().asked_through(), Some(last));
