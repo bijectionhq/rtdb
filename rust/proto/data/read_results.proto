@@ -31,12 +31,12 @@ message RoutedFamilyMember {
 
 message FamilyMemberPosition {
   // The table and physical owner segment at the fixed member ceiling.
-  uint32 part = 1;
+  optional uint32 part = 1;
   // The exclusive ordered candidate, including candidates filtered out of the hit page.
   bytes suffix = 2;
   bytes place = 3;
   // Zero selects the bindings table and one selects the attachments table.
-  uint32 table = 4;
+  optional uint32 table = 4;
 }
 
 message FamilyMemberPageRequest {
@@ -53,7 +53,7 @@ message FamilyMemberPageRequest {
 }
 
 message FamilyMemberPageReply {
-  uint64 ceiling = 1;
+  optional uint64 ceiling = 1;
   reserved 2;
   reserved "units";
   reserved 3;
@@ -121,7 +121,7 @@ message DescendantBindingProbeReply {
 message BindingProbeResult {
   message Live {
     bytes unit = 1;
-    uint64 issued = 2;
+    optional uint64 issued = 2;
   }
   oneof state {
     Live live = 1;
@@ -132,7 +132,7 @@ message BindingProbeResult {
 
 message BindingProbeMark {
   bytes issuer = 1;
-  uint64 through = 2;
+  optional uint64 through = 2;
 }
 
 message Group {

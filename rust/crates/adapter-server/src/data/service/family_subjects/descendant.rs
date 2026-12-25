@@ -172,7 +172,7 @@ fn encode(results: Vec<DescendantBindingProbe>) -> Result<proto::DescendantBindi
             DescendantBindingProbe::Live { unit, issued, basis: observed } => {
                 if basis.as_ref().is_some_and(|basis| basis != &observed) { return Err(incomplete()); }
                 basis = Some(observed);
-                State::Live(Live { unit: unit.bytes().into(), issued: issued.0 })
+                State::Live(Live { unit: unit.bytes().into(), issued: Some(issued.0) })
             }
             DescendantBindingProbe::Freezing => State::Freezing(proto::Empty {}),
             DescendantBindingProbe::NotLive => State::NotLive(proto::Empty {}),
@@ -180,7 +180,7 @@ fn encode(results: Vec<DescendantBindingProbe>) -> Result<proto::DescendantBindi
         Ok(proto::BindingProbeResult { state: Some(state) })
     }).collect::<Result<_, _>>()?;
     let basis = basis.unwrap_or_default().into_iter().map(|(issuer, through)| proto::BindingProbeMark {
-        issuer: Bytes::copy_from_slice(&issuer.0), through: through.0,
+        issuer: Bytes::copy_from_slice(&issuer.0), through: Some(through.0),
     }).collect();
     Ok(proto::DescendantBindingProbeReply { bindings, basis })
 }
@@ -192,13 +192,13 @@ fn decode(
     let mut basis = BTreeMap::new();
     for mark in reply.basis {
         let issuer = DatabaseId::from_slice(&mark.issuer).ok_or_else(incomplete)?;
-        if basis.insert(issuer, Version(mark.through)).is_some() { return Err(incomplete()); }
+        if basis.insert(issuer, Version(mark.through.ok_or_else(incomplete)?)).is_some() { return Err(incomplete()); }
     }
     reply.bindings.into_iter().zip(bindings).map(|(result, binding)| {
         Ok(match result.state.ok_or_else(incomplete)? {
             State::Live(live) => {
                 let unit = BoundUnit::from_bytes(&live.unit).filter(|unit| *unit == binding.intent.unit()).ok_or_else(incomplete)?;
-                DescendantBindingProbe::Live { unit, issued: Version(live.issued), basis: basis.clone() }
+                DescendantBindingProbe::Live { unit, issued: Version(live.issued.ok_or_else(incomplete)?), basis: basis.clone() }
             }
             State::Freezing(_) => DescendantBindingProbe::Freezing,
             State::NotLive(_) => DescendantBindingProbe::NotLive,

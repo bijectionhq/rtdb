@@ -64,5 +64,5 @@ message ErasureProof {
   bytes proof = 2;
   // The legal deadline by which the installation's data is unreadable: the keepers' witnessed time the drop was admitted
   // plus the legal erasure bound of 30 days, as Dropped.unreadable_by_micros.
-  sint64 unreadable_by_micros = 3;
+  optional sint64 unreadable_by_micros = 3;
 }

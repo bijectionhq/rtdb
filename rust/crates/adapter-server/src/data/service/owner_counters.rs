@@ -1,6 +1,6 @@
 //! Bounded reads of the deciding owner's counter range.
 
-use rtdb_adapter_api::evidence::edep;
+use rtdb_adapter_api::{evidence::edep, status::field_refused, told::field::present};
 use rtdb_adapter_api::typed::owner_counter::{address_from_wire, address_to_wire};
 use rtdb_database::{delivery::cleared::{Cleared, NoErasable}, feeds::{ExpiredRestore, MissedRestores}};
 use rtdb_database::read_tokens::MAX_OWNER_COUNTER_CURSOR_BYTES;
@@ -28,6 +28,7 @@ impl DataService {
                 "Invalid owner counter sweep authority or continuation",
             ));
         }
+        let owner = present("owner_counter_page.owner", body.owner).map_err(field_refused)?;
         let _charged = charge(request.admitted.memory(), body.encoded_len(), 2)?;
         self.unary_writer_read(
             WriterRead::OwnerCounterPage, request, |body| (&body.database, Some(body.writer_epoch), &body.database_id), "Owner counter sweep refused",
@@ -84,7 +85,7 @@ impl DataService {
                 let last_restore = held.last_restore.map(ExpiredRestore::from);
                 let incarnation = held.incarnation.bytes();
                 let sweep = Sweep {
-                    writer_epoch: body.writer_epoch, owner: body.owner, owner_epoch: held.tenure.epoch, due_through: due_through.0,
+                    writer_epoch: body.writer_epoch, owner, owner_epoch: held.tenure.epoch, due_through: due_through.0,
                 };
                 if cursor.is_some_and(|cursor| !sweeps_on(cursor.incarnation.as_ref() == incarnation, Sweep {
                     writer_epoch: cursor.writer_epoch, owner: cursor.owner, owner_epoch: cursor.owner_epoch, due_through: cursor.due_through_micros,
@@ -102,7 +103,7 @@ impl DataService {
                             after: Some(address_to_wire(after)),
                             incarnation: incarnation.to_vec().into(),
                             writer_epoch: body.writer_epoch,
-                            owner: body.owner,
+                            owner,
                             owner_epoch: held.tenure.epoch,
                             due_through_micros: due_through.0,
                         };

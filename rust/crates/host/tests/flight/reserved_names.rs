@@ -38,7 +38,7 @@ fn write(n: i64) -> v1::TransactRequest {
         ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
             table: "public.docs".into(),
             rows: vec![v1::Row { cells: [("_id".into(), integer_cell(1)), ("n".into(), integer_cell(n))].into(), ..Default::default() }],
-            if_absent: false,
+            if_absent: Some(false),
         })) }],
         ..Default::default()
     }
@@ -49,7 +49,7 @@ fn operations(table: &str, id: &v1::Cell) -> Vec<v1::op::Op> {
     let declare = |change| v1::op::Op::Declare(v1::Declare { table: table.into(), change: Some(change) });
     vec![
         v1::op::Op::Put(v1::Put {
-            table: table.into(), rows: vec![v1::Row { cells: [("_id".into(), id.clone())].into(), ..Default::default() }], if_absent: false,
+            table: table.into(), rows: vec![v1::Row { cells: [("_id".into(), id.clone())].into(), ..Default::default() }], if_absent: Some(false),
         }),
         v1::op::Op::Delete(v1::Delete { table: table.into(), ids: vec![id.clone()], ends: Some(v1::delete::Ends::FromCommit(())) }),
         v1::op::Op::Erase(v1::Erase { table: table.into(), ids: vec![id.clone()] }),

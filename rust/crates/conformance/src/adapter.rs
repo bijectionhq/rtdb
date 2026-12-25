@@ -921,7 +921,7 @@ impl Adapter {
             database: self.target.name.clone(),
             database_id: Bytes::copy_from_slice(&self.target.id),
             writer_epoch: epoch,
-            owner: 0,
+            owner: Some(0),
             continuation: Bytes::new(),
             due_through_micros: Some(close),
         };
@@ -970,7 +970,7 @@ impl Adapter {
                         wire::OwnerCounterSettlement {
                             address: Some(address.clone()),
                             revision,
-                            serving_owner: 0,
+                            serving_owner: Some(0),
                             outcome: Some(wire::owner_counter_settlement::Outcome::Retire(
                                 wire::Empty {},
                             )),

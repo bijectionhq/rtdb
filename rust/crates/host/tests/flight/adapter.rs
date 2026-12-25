@@ -810,7 +810,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
             database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), after: opening.version,
             until: Some(proto::changes_open::Until::of(Some(ceiling.version))),
             owner_scope: Some(proto::OwnerScope {
-                table: Some(table.clone()), cells: Some(proto::CellWindow { start: window.start, end: window.end }),
+                table: Some(table.clone()), cells: Some(proto::CellWindow { start: Some(window.start), end: window.end }),
                 owner_hint: Some(rtdb_value::coord::HOME_OWNER),
             }), ..Default::default()
         }),
@@ -1664,7 +1664,7 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
         .await.unwrap().into_inner();
     assert_eq!(deleted.installation, "ledger");
     let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
-    assert_eq!(deleted.unreadable_by_micros, 1_000 + bound, "the erasure deadline is the fork-time floor plus the legal bound");
+    assert_eq!(deleted.unreadable_by_micros, Some(1_000 + bound), "the erasure deadline is the fork-time floor plus the legal bound");
     let proof = proto::Dropped::decode(deleted.proof.as_slice()).unwrap();
     assert_eq!((proof.database_id, proof.unreadable_by_micros), (Bytes::from_static(&TENANT.0), deleted.unreadable_by_micros));
     let acts = pool.acts.lock().unwrap().clone();
@@ -2071,7 +2071,7 @@ mod writer_scope {
             mutations: vec![proto::Mutation {
                 bound_debits: Vec::new(),
                 op: Some(proto::mutation::Op::Define(proto::TableDef {
-                    table: Some(table()), expires: Some(false),
+                    table: Some(table()), valid_mode: Some(proto::ValidMode::None as i32), expires: Some(false),
                     visible_by: Some(proto::table_def::VisibleBy::NoneNamed(proto::Empty {})),
                     placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
                 })),
@@ -2293,7 +2293,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
     fn puts(retry: u8, rows: &[Row]) -> proto::SubmitRequest {
         let mutations = (0..rows.len()).map(|row| proto::mutation::Op::Put(proto::Put {
-            table: Some(table()), row: u32::try_from(row).unwrap(), terms: vec![], generation_units: vec![],
+            table: Some(table()), row: Some(u32::try_from(row).unwrap()), terms: vec![], generation_units: vec![],
         })).collect();
         let arrow_ipc = typed_rows::encode(&definition(), rows, None).unwrap();
         submit(retry, mutations, vec![proto::TableRows { table: Some(table()), arrow_ipc }])
@@ -2304,7 +2304,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let definition = definition();
         let mut mutations = vec![proto::mutation::Op::Define(rtdb_adapter_api::typed::definition_to_wire(&definition, None))];
         mutations.extend((0..rows.len()).map(|index| proto::mutation::Op::Put(proto::Put {
-            table: Some(table()), row: u32::try_from(index).unwrap(), terms: vec![], generation_units: vec![],
+            table: Some(table()), row: Some(u32::try_from(index).unwrap()), terms: vec![], generation_units: vec![],
         })));
         let encoded = typed_rows::encode(&definition, rows, None).unwrap();
         submit(retry, mutations, vec![proto::TableRows { table: Some(table()), arrow_ipc: encoded }])
@@ -3064,7 +3064,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             lease_until_micros: Some(STAGED_UNTIL_MICROS),
             part: Some(proto::PublicationPart {
                 mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Put(proto::Put {
-                    table: Some(table()), row: 0, terms: vec![], generation_units: vec![],
+                    table: Some(table()), row: Some(0), terms: vec![], generation_units: vec![],
                 })) }],
                 rows: vec![proto::TableRows { table: Some(table()), arrow_ipc: typed_rows::encode(&definition(), &[row], None).unwrap() }],
                 ..Default::default()
@@ -3324,7 +3324,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
             part: Some(proto::PublicationPart {
                 mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Put(proto::Put {
-                    table: Some(table()), row: 0, terms: vec![], generation_units: vec![],
+                    table: Some(table()), row: Some(0), terms: vec![], generation_units: vec![],
                 })) }],
                 rows: vec![proto::TableRows { table: Some(table()), arrow_ipc: data }], ..Default::default()
             }),
@@ -3369,7 +3369,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
                 filter: Some(proto::Filter {
                     filter: Some(proto::filter::Filter::Compare(proto::filter::Compare {
                         column: Some(proto::Column { column: Some(proto::column::Column::Id(proto::Empty {})) }),
-                        op: proto::CompareOp::Eq.into(),
+                        op: Some(proto::CompareOp::Eq.into()),
                         value: Some(rtdb_adapter_api::typed::value_to_wire(&Value::Id(b"a".to_vec()))),
                     })),
                 }),

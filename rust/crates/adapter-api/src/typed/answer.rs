@@ -664,20 +664,23 @@ fn contributors_to_wire(page: &Page) -> Result<proto::CountContributorPage, Stat
 }
 
 fn contributors_from_wire(page: &proto::CountContributorPage) -> Result<Page, Status> {
-    count_contributors::open(&page.frames, page.next.as_ref().map(contributor_position_from_wire))
+    count_contributors::open(&page.frames, page.next.as_ref().map(contributor_position_from_wire).transpose()?)
         .map_err(|_| invalid("a count contributor page exceeds its bound or holds a malformed frame"))
 }
 
 pub(crate) fn contributor_position_to_wire(position: &count_contributors::Position) -> proto::query::ContributorPosition {
     proto::query::ContributorPosition {
         key: Bytes::copy_from_slice(&position.key),
-        valid_from_micros: position.valid_from,
-        delivered: position.delivered,
+        valid_from_micros: Some(position.valid_from),
+        delivered: Some(position.delivered),
     }
 }
 
-pub(crate) fn contributor_position_from_wire(position: &proto::query::ContributorPosition) -> count_contributors::Position {
-    count_contributors::Position { key: position.key.to_vec(), valid_from: position.valid_from_micros, delivered: position.delivered }
+pub(crate) fn contributor_position_from_wire(position: &proto::query::ContributorPosition) -> Result<count_contributors::Position, Status> {
+    let (Some(valid_from), Some(delivered)) = (position.valid_from_micros, position.delivered) else {
+        return Err(invalid("a contributor position must name each of its parts"));
+    };
+    Ok(count_contributors::Position { key: position.key.to_vec(), valid_from, delivered })
 }
 
 fn ordered_footprint(

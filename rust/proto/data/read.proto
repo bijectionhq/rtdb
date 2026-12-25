@@ -107,20 +107,20 @@ message Measure {
 message RankedCursor {
   Cut cut = 1;
   bytes generation = 2;
-  double score = 3;
+  optional double score = 3;
   bytes id = 4;
   bytes place = 5;
   reserved 6;
   reserved "system_from_micros";
-  uint64 ordinal = 7;
+  optional uint64 ordinal = 7;
   bytes ranking = 8;
-  sint64 valid_from_micros = 9;
+  optional sint64 valid_from_micros = 9;
   // Required presence. Zero identifies staged hits and logical replay positions.
   optional uint64 version = 10;
   // Present for a fused position.
   Table table = 11;
   // The WGS84 leaf cell of a Within or Intersects position. Zero otherwise.
-  uint64 cell = 12;
+  optional uint64 cell = 12;
 }
 
 // Continues a bounded section page at the same retained cut.
@@ -223,7 +223,7 @@ message Query {
   // index for rows in [lower, upper) during (after, answering cut].
   message EmptyRange {
     string index = 1;
-    uint64 after = 2;
+    optional uint64 after = 2;
     bytes lower = 3;
     bytes upper = 4;
   }
@@ -233,16 +233,16 @@ message Query {
   // and no moving present, whose valid-time edges are not expiries.
   // The answer covers time alone. A write, delete, erase or renewal after the cut is a commit after the cut.
   message FirstExpiry {
-    sint64 after_micros = 1;
+    optional sint64 after_micros = 1;
     optional sint64 through_micros = 2;
   }
   // Reads a single group from a total projection. The predicate selects
   // places and valid time.
   message Total {
     message Frame {
-      sint64 live_at_micros = 1;
+      optional sint64 live_at_micros = 1;
       // When true, the predicate's valid instant advances with frame time.
-      bool moving_valid_time = 2;
+      optional bool moving_valid_time = 2;
     }
     string index = 1;
     repeated TypedValue group = 2;
@@ -288,7 +288,7 @@ message Query {
         Vector vector = 4;
       }
       // Finite and nonnegative. At least one component has positive weight.
-      double weight = 5;
+      optional double weight = 5;
       Filter filter = 6;
       repeated bytes families = 7;
       ValidSelect valid = 8;
@@ -306,16 +306,16 @@ message Query {
   // A closed WGS84 box. It crosses the antimeridian when west exceeds east.
   // Longitudes 180 and -180 name one meridian, and a box that reaches a pole holds it.
   message Within {
-    double west = 1;
-    double south = 2;
-    double east = 3;
-    double north = 4;
+    optional double west = 1;
+    optional double south = 2;
+    optional double east = 3;
+    optional double north = 4;
   }
   // Hits rank by geodesic distance on the WGS84 ellipsoid, within radius_m metres.
   message Near {
-    double lon = 1;
-    double lat = 2;
-    double radius_m = 3;
+    optional double lon = 1;
+    optional double lat = 2;
+    optional double radius_m = 3;
   }
   message Intersects {
     // ISO XY WKB in WGS84 longitude and latitude. Edges are great elliptic arcs,
@@ -326,8 +326,8 @@ message Query {
   }
   // Every point, ranked by geodesic distance on the WGS84 ellipsoid.
   message Knn {
-    double lon = 1;
-    double lat = 2;
+    optional double lon = 1;
+    optional double lat = 2;
   }
   message Spatial {
     string index = 1;
@@ -395,7 +395,7 @@ message Query {
     }
     string origin = 4;
     SpatialJoin.Right right = 5;
-    double radius_m = 6;
+    optional double radius_m = 6;
     // 1 to 64 right facts per left fact.
     uint32 per = 7;
     // Echo Answer.Joined.resume unchanged, at the same cut. It never holds a
@@ -407,7 +407,7 @@ message Query {
     // The left page the join reads; absent for the first.
     RankedCursor left = 1;
     // The left facts of that page already complete.
-    uint32 skip = 2;
+    optional uint32 skip = 2;
     // The right read of the next left fact, when its matches continue.
     RankedCursor right = 3;
     // The join's cut and reader generation, which bind skip to one left page.
@@ -454,8 +454,8 @@ message Query {
   message ContributorPosition {
     // The contributor's storage key: its place's length, its place, then its id.
     bytes key = 1;
-    sint64 valid_from_micros = 2;
-    uint64 delivered = 3;
+    optional sint64 valid_from_micros = 2;
+    optional uint64 delivered = 3;
   }
   Predicate predicate = 1;
   oneof shape {
@@ -585,7 +585,11 @@ message ReadIndexRequest {
 }
 
 message ReadIndexReply {
-  Cut cut = 1;
+  reserved 1;
+  reserved "cut";
+  bytes database_id = 6;
+  // The certified head. Required, because zero is the head of a database without a commit.
+  optional uint64 position = 7;
   uint32 followers = 2;
   uint64 ticket = 3;
   reserved 4;
@@ -641,7 +645,7 @@ message PlaceReply {
 message SealedReadRequest {
   bytes database_id = 1;
   // The exact cut (pinned floor <= at <= terminal).
-  uint64 at = 2;
+  optional uint64 at = 2;
   // 1 to 64 queries, all answered at at, with a 4 MiB encoded request budget apart from section cursors.
   repeated Query queries = 3;
   reserved 4;
@@ -657,10 +661,11 @@ message SealedReadRequest {
 
 // Disclosure properties of one input relation to bounded multiway join-order planning.
 message JoinOrderDisclosure {
-  bool per_row_admitted = 1;
-  bool clear_fields_only = 2;
-  bool erasure_unit_sensitive = 3;
-  bool expiry_enforced = 4;
+  // Each is required.
+  optional bool per_row_admitted = 1;
+  optional bool clear_fields_only = 2;
+  optional bool erasure_unit_sensitive = 3;
+  optional bool expiry_enforced = 4;
 }
 
 enum JoinOrderValidTime {
@@ -750,7 +755,7 @@ message PlanJoinOrderRequest {
   JoinOrderDisclosure base_disclosure = 8;
   JoinOrderValidTime base_valid_time = 9;
   bool base_staged = 10;
-  bool protected_order_fixed = 11;
+  optional bool protected_order_fixed = 11;
   bool allow_cost_alternatives = 12;
   // 1..=7 steps in declared order.
   repeated JoinOrderStepSpec steps = 13;

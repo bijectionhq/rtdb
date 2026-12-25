@@ -122,6 +122,7 @@ impl LifecycleReads {
         self.require_reach(capability, actor, scope.database_id).await?;
         let fault = |error: Anomaly| refusal(&error);
         let mut page = proto::ForksPage::default();
+        let mut withheld = 0;
         // Those behind the last one named. The next page counts them, because its cursor is an id that the caller was told.
         let mut trailing = 0;
         loop {
@@ -139,15 +140,16 @@ impl LifecycleReads {
                     trailing += 1;
                     continue;
                 }
-                page.withheld += std::mem::take(&mut trailing);
+                withheld += std::mem::take(&mut trailing);
                 page.forks.push(render_fork(fork, binding.as_ref().is_some_and(attached)));
             }
             let Some(next) = view.next else {
-                page.withheld += trailing;
+                page.withheld = Some(withheld + trailing);
                 return Ok(page);
             };
             if let Some(last) = page.forks.last() {
                 page.next = last.database_id.clone();
+                page.withheld = Some(withheld);
                 return Ok(page);
             }
             after = Some(next);

@@ -113,7 +113,7 @@ pub fn seal(
                 .windows
                 .iter()
                 .map(|range| proto::CellWindow {
-                    start: range.start,
+                    start: Some(range.start),
                     end: range.end,
                 })
                 .collect(),
@@ -202,7 +202,7 @@ pub fn verify(
             let windows = binding
                 .windows
                 .iter()
-                .map(|range| CellRange::new(range.start, range.end))
+                .map(|range| CellRange::new(range.start.ok_or_else(invalid)?, range.end))
                 .collect::<Result<Vec<_>>>()?;
             if !tables.iter().map(|(name, _)| name).eq(expected.iter())
                 || !windows.is_sorted_by(|before, after| {

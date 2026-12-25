@@ -2351,7 +2351,7 @@ mod tests {
                 mutations: vec![proto::Mutation {
                     bound_debits: Vec::new(),
                     op: Some(proto::mutation::Op::Define(proto::TableDef {
-                        table: Some(table()), expires: Some(false),
+                        table: Some(table()), valid_mode: Some(proto::ValidMode::None as i32), expires: Some(false),
                         visible_by: Some(proto::table_def::VisibleBy::NoneNamed(proto::Empty {})),
                         placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
                     })),
@@ -2418,7 +2418,7 @@ mod tests {
             let component = |name: &str| Component {
                 table: Some(proto::Table { schema: "app".into(), name: name.into() }),
                 places: vec![bytes::Bytes::from_static(b"public")],
-                weight: 1.0,
+                weight: Some(1.0),
                 project: Some(proto::Projection {
                     projection: Some(proto::projection::Projection::All(proto::Empty {})),
                 }),
@@ -3453,6 +3453,7 @@ mod tests {
                     bound_debits: Vec::new(),
                     op: Some(proto::mutation::Op::Define(proto::TableDef {
                         table: Some(typed_wire::table_to_wire(&table)),
+                        valid_mode: Some(proto::ValidMode::None as i32),
                         expires: Some(false),
                         visible_by: Some(proto::table_def::VisibleBy::Visibility(proto::table_def::Visibility { column: "_place".into() })),
                         placement: Some(proto::table_def::Placement::Home(proto::Empty {})),

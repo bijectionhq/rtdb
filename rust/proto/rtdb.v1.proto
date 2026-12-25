@@ -321,7 +321,7 @@ message Row {
   // A Put or a Schema that names _units is refused: only a typed submission attaches erasure units.
   map<string, Cell> cells = 1;
 }
-message Put { reserved 1; reserved "branch"; string table = 2; repeated Row rows = 3; bool if_absent = 4; }
+message Put { reserved 1; reserved "branch"; string table = 2; repeated Row rows = 3; optional bool if_absent = 4; }
 message Delete {
   reserved 1;
   reserved "branch";
@@ -429,7 +429,7 @@ message Op {
   }
 }
 message Otherwise { repeated uint32 failed = 1; }
-message Erasure { sint64 unreadable_by_micros = 1; }
+message Erasure { optional sint64 unreadable_by_micros = 1; }
 message CancelledDeadline {
   string schema = 1;
   string table = 2;

@@ -336,7 +336,7 @@ async fn hidden_commit_does_not_change_observable_global_progress() {
         ops: vec![native::Op { op: Some(native::op::Op::Put(native::Put {
             table: format!("public.{GOVERNED}"),
             rows: vec![protected_row(19, b"private-b", "invisible", 0, None)],
-            ..Default::default()
+            if_absent: Some(false),
         })) }],
         ..Default::default()
     })).await.unwrap().into_inner();

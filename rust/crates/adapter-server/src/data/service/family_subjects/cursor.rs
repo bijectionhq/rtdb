@@ -124,7 +124,7 @@ mod tests {
         };
         cursor.advance(None);
         let after = proto::FamilyMemberPosition {
-            table: 1, part: 0, suffix: Bytes::from_static(&[1]), place: Bytes::from_static(b"place"),
+            table: Some(1), part: Some(0), suffix: Bytes::from_static(&[1]), place: Bytes::from_static(b"place"),
         };
         cursor.advance(Some(after.clone()));
         let sealed = Progress::Read(cursor).encode(&[3; 32]).unwrap();

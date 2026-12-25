@@ -561,7 +561,9 @@ fn lower_add(add: &proto::BoundedAdd) -> Result<tx::BoundedAdd, Status> {
     let carried::AddForm { delta, min, max } = carried::add(add);
     Ok(tx::BoundedAdd {
         bound_debits: lower_bound_debits(&add.bound_debits)?,
-        delta, min, max,
+        delta: present("add.delta", delta).map_err(field_refused)?,
+        min: present("add.min", min).map_err(field_refused)?,
+        max: present("add.max", max).map_err(field_refused)?,
         table: typed_wire::table(add.table.as_ref())?,
         place: add.place.to_vec(),
         id: add.id.to_vec(),
@@ -594,7 +596,8 @@ fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, SubmitBatch>) -> Resul
     let table = typed_wire::table(put.table.as_ref())?;
     let batch = rows.get(&table)
         .ok_or_else(|| invalid_request_status("a put names a missing typed row"))?;
-    let mut put_row = batch.put_row(put.row as usize).map_err(invalid_request_status)?;
+    let row = present("put.row", put.row).map_err(field_refused)?;
+    let mut put_row = batch.put_row(row as usize).map_err(invalid_request_status)?;
     if put.generation_units.len() > MAX_ROW_UNITS {
         return Err(invalid_request_status("a put exceeds its generation unit cap"));
     }
@@ -639,11 +642,16 @@ fn lower_row_deadline(edit: &proto::RowDeadlineEdit) -> Result<tx::RowDeadlineEd
         },
         edit: match edit.edit.as_ref().ok_or_else(invalid)? {
             Wire::SetAtMicros(at_micros) => Edit::Set { at_micros: *at_micros },
-            Wire::Move(value) => Edit::Move { event_id: event(&value.event_id)?, at_micros: value.at_micros },
+            Wire::Move(value) => Edit::Move {
+                event_id: event(&value.event_id)?,
+                at_micros: present("row_deadline.move.at_micros", value.at_micros).map_err(field_refused)?,
+            },
             Wire::Cancel(value) => Edit::Cancel { event_id: event(&value.event_id)? },
             Wire::SetAtCommitTimePlusMicros(plus_micros) => Edit::SetAtCommit { plus_micros: *plus_micros },
             Wire::MoveAtCommit(value) => Edit::MoveAtCommit {
-                event_id: event(&value.event_id)?, plus_micros: value.commit_time_plus_micros,
+                event_id: event(&value.event_id)?,
+                plus_micros: present("row_deadline.move_at_commit.commit_time_plus_micros", value.commit_time_plus_micros)
+                    .map_err(field_refused)?,
             },
             Wire::SetMinimum(value) => Edit::SetMinimum {
                 at_micros: value.at_micros.ok_or_else(invalid)?,
@@ -751,7 +759,7 @@ fn lower_mutations(
                 let carried::DeltaForm { delta, min_bound, max_bound } = carried::delta(d);
                 Ok(tx::Mutation::Delta(tx::FieldDelta {
                     table: typed_wire::table(d.table.as_ref())?, place: d.place.to_vec(), id: d.id.to_vec(),
-                    column: d.column.clone(), delta, min_bound, max_bound,
+                    column: d.column.clone(), delta: present("delta.delta", delta).map_err(field_refused)?, min_bound, max_bound,
                 }))
             }
             Some(Op::Add(add)) => Ok(tx::Mutation::Add(lower_add(add)?)),
@@ -790,14 +798,14 @@ mod tests {
         let wire = proto::OwnerCounterSettlement {
             address: Some(proto::OwnerCounterAddress {
                 database_id: Bytes::copy_from_slice(&[1; 16]),
-                owner: 0,
+                owner: Some(0),
                 epoch: 1,
                 window_end_micros: 10,
                 scope: Bytes::from_static(b"meter"),
                 actor: Bytes::copy_from_slice(&[5; 32]),
             }),
             revision: 1,
-            serving_owner: 0,
+            serving_owner: Some(0),
             outcome: Some(proto::owner_counter_settlement::Outcome::Retire(
                 proto::Empty {},
             )),

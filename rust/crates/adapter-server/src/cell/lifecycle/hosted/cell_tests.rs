@@ -315,7 +315,7 @@ async fn drop_reopens_the_original_plan_after_the_binding_is_gone() {
     assert_eq!(first, replayed);
     let Done::Dropped(dropped) = replayed else { panic!("expected Dropped"); };
     let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
-    assert_eq!(dropped.unreadable_by_micros, 1_000 + bound);
+    assert_eq!(dropped.unreadable_by_micros, Some(1_000 + bound));
     assert_eq!(dropped.caller_label, Some(Bytes::from_static(b"tenant-request")));
     assert_eq!(*dispatcher.reads.lock(), vec![LifecycleRead::fork_time()]);
     assert_eq!(dispatcher.acts.lock().len(), 1);
@@ -813,10 +813,10 @@ async fn a_fork_list_names_only_what_its_caller_reaches_and_counts_the_rest() {
     assert!(matches!(first.more, Some(More::Suspended(_))));
     assert_eq!(named(&first), [(super::wire(id(4)), State::Lost, true)]);
     assert_eq!(first.forks[0].successor, super::wire(id(9)));
-    assert_eq!((first.withheld, &first.next), (2, &super::wire(id(4))), "the withheld fork behind the cursor is not counted yet");
+    assert_eq!((first.withheld, &first.next), (Some(2), &super::wire(id(4))), "the withheld fork behind the cursor is not counted yet");
     let last = owner.reads().list_forks(list(Some(4))).await.unwrap();
     assert_eq!(named(&last), [(super::wire(id(6)), State::Living, false)]);
-    assert_eq!((last.withheld, last.next.is_empty()), (3, true), "one without a birth record is counted too");
+    assert_eq!((last.withheld, last.next.is_empty()), (Some(3), true), "one without a birth record is counted too");
 
     // Another suspension than the one asked for ends the paging.
     let later = DecodedListForks { scope: ScopeRef { database_id: id(1), writer_epoch: 3 }, ..list(Some(4)) };

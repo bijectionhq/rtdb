@@ -65,7 +65,7 @@ fn reaction_to_wire(edit: &ReactionMutation) -> Result<proto::ReactionEdit, Stat
                     }),
                     Reach::To(Selector::Family(family)) => Members::Family(Bytes::copy_from_slice(family)),
                 }),
-                range: interest.range.map(|range| KeyHashRange { start: range.start(), end: range.end() }),
+                range: interest.range.map(|range| KeyHashRange { start: Some(range.start()), end: range.end() }),
             };
             match interest.keyed() {
                 None => Edit::Enroll(enrollment),
@@ -115,8 +115,10 @@ fn ordinary_interest(enroll: &proto::reaction_edit::Enroll) -> Result<ReactionIn
         Some(Members::Family(family)) => Some(Selector::Family(family.to_vec())),
         Some(Members::EveryPlace(_)) | None => None,
     };
-    let range = enroll.range.as_ref().map(|range| KeyHashRange::new(range.start, range.end)
-        .ok_or_else(|| invalid("invalid reaction hash range"))).transpose()?;
+    let range = enroll.range.as_ref().map(|range| {
+        let start = present("enroll.range.start", range.start).map_err(field_refused)?;
+        KeyHashRange::new(start, range.end).ok_or_else(|| invalid("invalid reaction hash range"))
+    }).transpose()?;
     ReactionInterest::new(id, super::table(enroll.table.as_ref())?, members, range)
         .map_err(|_| invalid("invalid reaction enrollment"))
 }
@@ -363,7 +365,7 @@ fn mutations_to_wire<'a>(
                 }
                 let (row, terms) = put_image(row)?;
                 rows.push(row);
-                let put = proto::Put { table: Some(table_to_wire(table)), row: ordinal, terms, generation_units };
+                let put = proto::Put { table: Some(table_to_wire(table)), row: Some(ordinal), terms, generation_units };
                 match mutation {
                     Mutation::PutBound { bindings, .. } => Op::PutBound(proto::PutBound {
                         carrier: Some(put),
@@ -376,7 +378,7 @@ fn mutations_to_wire<'a>(
             Mutation::Delete { table, place, id, units } => Op::DeleteRow(proto::Delete { row: Some(row_id(table, place, id)), units: units_to_wire(units) }),
             Mutation::Delta(d) => Op::Delta(proto::FieldDelta {
                 table: Some(table_to_wire(&d.table)), place: Bytes::copy_from_slice(&d.place),
-                id: Bytes::copy_from_slice(&d.id), column: d.column.clone(), delta: d.delta,
+                id: Bytes::copy_from_slice(&d.id), column: d.column.clone(), delta: Some(d.delta),
                 min_bound: d.min_bound, max_bound: d.max_bound,
             }),
             Mutation::Add(add) => Op::Add(add_to_wire(add)),
@@ -454,9 +456,9 @@ fn add_to_wire(add: &BoundedAdd) -> proto::BoundedAdd {
         place: Bytes::copy_from_slice(&add.place),
         id: Bytes::copy_from_slice(&add.id),
         column: add.column.clone(),
-        delta: add.delta,
-        min: add.min,
-        max: add.max,
+        delta: Some(add.delta),
+        min: Some(add.min),
+        max: Some(add.max),
         overflow: match add.overflow {
             Overflow::Clamp => proto::Overflow::Clamp,
             Overflow::Refuse => proto::Overflow::Refuse,
@@ -474,11 +476,13 @@ fn deadline_to_wire(deadline: &RowDeadlineEdit) -> proto::RowDeadlineEdit {
     let key = &deadline.address.key;
     let edit = match deadline.edit {
         Edit::Set { at_micros } => Wire::SetAtMicros(at_micros),
-        Edit::Move { event_id, at_micros } => Wire::Move(Move { event_id: Bytes::copy_from_slice(event_id.as_bytes()), at_micros }),
+        Edit::Move { event_id, at_micros } => Wire::Move(Move {
+            event_id: Bytes::copy_from_slice(event_id.as_bytes()), at_micros: Some(at_micros),
+        }),
         Edit::Cancel { event_id } => Wire::Cancel(Cancel { event_id: Bytes::copy_from_slice(event_id.as_bytes()) }),
         Edit::SetAtCommit { plus_micros } => Wire::SetAtCommitTimePlusMicros(plus_micros),
         Edit::MoveAtCommit { event_id, plus_micros } => Wire::MoveAtCommit(MoveAtCommit {
-            event_id: Bytes::copy_from_slice(event_id.as_bytes()), commit_time_plus_micros: plus_micros,
+            event_id: Bytes::copy_from_slice(event_id.as_bytes()), commit_time_plus_micros: Some(plus_micros),
         }),
         Edit::SetMinimum { at_micros, plus_micros } => Wire::SetMinimum(SetMinimum {
             at_micros: Some(at_micros), commit_time_plus_micros: Some(plus_micros),

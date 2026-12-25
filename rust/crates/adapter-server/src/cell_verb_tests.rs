@@ -275,7 +275,7 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
     );
     let table = proto::Table { schema: "app".into(), name: "leases".into() };
     let armed = proto::ArmedDeadlinesRequest {
-        pool: "pool".into(), table: Some(table.clone()), through_micros: 2_000_000, limit: 1, ..Default::default()
+        pool: "pool".into(), table: Some(table.clone()), not_before_micros: Some(0), through_micros: Some(2_000_000), limit: 1, ..Default::default()
     };
     let unrestricted = issue(Coverage::Cell, RightSet::only(Right::Read).with(Right::ReadProtected));
     let opened = Arc::clone(&fixture.heads).bind(unrestricted, None);

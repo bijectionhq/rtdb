@@ -262,7 +262,7 @@ pub fn encode_fence(fence: &WriterFence) -> wire::RegionLossWriterFence {
 pub fn decode_grant(wire: &wire::RegionLossReaderGrant) -> Result<ReaderGrant> {
     Ok(ReaderGrant {
         fence: decode_fence(required(&wire.fence)?)?,
-        expires_at: Timestamp(wire.reader_expires_at_micros),
+        expires_at: moment(wire.reader_expires_at_micros)?,
     })
 }
 
@@ -433,7 +433,7 @@ pub fn decode_view(wire: &wire::CellRecoveryView) -> Result<CellRecoveryView> {
     Ok(CellRecoveryView {
         cell: wire.source_cell.clone(),
         head: mark(required(&wire.head)?)?,
-        now: Timestamp(wire.witnessed_now_micros),
+        now: moment(wire.witnessed_now_micros)?,
         latest: wire.latest_manifest_digest.as_ref().map(|value| digest(value)).transpose()?,
         live_buckets: wire
             .live_buckets
@@ -445,7 +445,7 @@ pub fn decode_view(wire: &wire::CellRecoveryView) -> Result<CellRecoveryView> {
                         width_micros: nonzero(live.width_micros)?,
                         window_micros: nonzero(live.window_micros)?,
                     },
-                    restorable_floor: rtdb_value::coord::Version(live.restorable_floor),
+                    restorable_floor: rtdb_value::coord::Version(live.restorable_floor.ok_or_else(invalid)?),
                 })
             })
             .collect::<Result<_>>()?,
@@ -466,7 +466,7 @@ pub fn encode_view(view: &CellRecoveryView) -> wire::CellRecoveryView {
                 bucket: Some(encode_bucket(&live.bucket)),
                 width_micros: live.window.width_micros.get(),
                 window_micros: live.window.window_micros.get(),
-                restorable_floor: live.restorable_floor.0,
+                restorable_floor: Some(live.restorable_floor.0),
             })
             .collect(),
         writer: Some(encode_writer(&view.writer)),
@@ -481,7 +481,7 @@ fn decode_writer(wire: &wire::cell_recovery_view::Writer) -> Result<WriterGenera
             generation: nonzero(serving.generation)?,
             admitted_loss: serving.admitted_loss.as_ref().map(|admitted| Ok::<_, Anomaly>(AdmittedLoss {
                 loss: decode_loss(required(&admitted.loss)?)?,
-                reader_expires_at: Timestamp(admitted.reader_expires_at_micros),
+                reader_expires_at: moment(admitted.reader_expires_at_micros)?,
             })).transpose()?,
         },
     })
@@ -518,6 +518,11 @@ fn required<T>(field: &Option<T>) -> Result<&T> {
 }
 fn digest(bytes: &[u8]) -> Result<[u8; 32]> {
     bytes.try_into().map_err(|_| invalid())
+}
+/// A witnessed time or an expiry, which lies after 1970. One that was left out would say that every reader is gone, or that no
+/// bucket has expired.
+fn moment(micros: i64) -> Result<Timestamp> {
+    if micros > 0 { Ok(Timestamp(micros)) } else { Err(invalid()) }
 }
 fn nonzero(number: u64) -> Result<NonZeroU64> {
     NonZeroU64::new(number).ok_or_else(invalid)
@@ -663,6 +668,14 @@ mod tests {
         let mut silent = encode_view(&view);
         silent.writer = None;
         assert!(decode_view(&silent).is_err(), "a view must name its writer generation");
+        let mut lost = encode_view(&view);
+        lost.live_buckets[0].restorable_floor = None;
+        assert!(decode_view(&lost).is_err(), "a bucket says from where it can be restored");
+        assert!(decode_view(&wire::CellRecoveryView { witnessed_now_micros: 0, ..encode_view(&view) }).is_err());
+        let mut lost = encode_view(&view);
+        let Some(wire::cell_recovery_view::Writer::ReaderGrant(grant)) = &mut lost.writer else { panic!("a retired writer") };
+        grant.reader_expires_at_micros = 0;
+        assert!(decode_view(&lost).is_err(), "a lost expiry never says that the readers are gone");
         let mut unborn = encode_view(&view);
         unborn.writer = Some(wire::cell_recovery_view::Writer::ServingWriter(wire::RecoveryServingWriter { generation: 0, admitted_loss: None }));
         assert!(decode_view(&unborn).is_err());

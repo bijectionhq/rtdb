@@ -157,7 +157,7 @@ impl ScanFixture {
         proto::Query {
             predicate: Some(proto::Predicate { table: Some(rtdb_adapter_api::typed::table_to_wire(&self.definition.table)), ..Default::default() }),
             shape: Some(proto::query::Shape::StrictScan(proto::query::StrictScan {
-                cells: Some(proto::CellWindow { start: 0, end: None }), project: None, limit,
+                cells: Some(proto::CellWindow { start: Some(0), end: None }), project: None, limit,
             })),
             ..Default::default()
         }

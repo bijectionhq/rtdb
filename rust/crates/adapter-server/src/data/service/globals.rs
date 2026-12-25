@@ -105,7 +105,7 @@ pub(crate) fn relayed_globals(
             let arrived = page.relay_witness.take();
             let sends = page_witness(true, arrived.is_some(), routed);
             let arrived = arrived.filter(|_| sends != PageWitness::Missing).ok_or_else(relay_read_deadline)?;
-            let witness = from_wire_witness(&arrived);
+            let witness = from_wire_witness(&arrived)?;
             let judged = held.map_or(witness, |held| held.meet(&witness));
             held = Some(judged);
             let release = AnswerRelease::relayed(session.answer(), &judged, &anchor, &monotonic).ok_or_else(relay_read_deadline)?;

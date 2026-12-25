@@ -95,8 +95,8 @@ message PoolHeadReplayPage {
 message ArmedDeadlinesRequest {
   string pool = 1;
   // Inclusive bounds on the due time, in Store microseconds.
-  sint64 not_before_micros = 2;
-  sint64 through_micros = 3;
+  optional sint64 not_before_micros = 2;
+  optional sint64 through_micros = 3;
   rtdb.data.v1.Table table = 4;
   // Selects the row keys that start with these bytes; empty selects every row
   // key of the table.
@@ -445,7 +445,7 @@ message PoolWatchEnded {
   bytes chain = 1;
   optional bytes root = 2;
   bytes basis = 3;
-  uint64 last_masking = 4;
+  optional uint64 last_masking = 4;
   oneof cause {
     Moved moved = 5;
     Loss lost = 6;

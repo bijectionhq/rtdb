@@ -35,10 +35,14 @@ fn row_deadline(edit: &proto::RowDeadlineEdit) -> Result<(), Status> {
     let event = |bytes: &[u8]| <[u8; 16]>::try_from(bytes).is_ok_and(|event| event != [0; 16]);
     let valid = match edit.edit.as_ref() {
         Some(Edit::SetAtMicros(at)) => valid_time(*at),
-        Some(Edit::Move(movement)) => valid_time(movement.at_micros) && event(&movement.event_id),
+        Some(Edit::Move(movement)) =>
+            valid_time(present("row_deadline.move.at_micros", movement.at_micros).map_err(field_refused)?) && event(&movement.event_id),
         Some(Edit::Cancel(cancel)) => event(&cancel.event_id),
         Some(Edit::SetAtCommitTimePlusMicros(_)) => true,
-        Some(Edit::MoveAtCommit(movement)) => event(&movement.event_id),
+        Some(Edit::MoveAtCommit(movement)) => {
+            present("row_deadline.move_at_commit.commit_time_plus_micros", movement.commit_time_plus_micros).map_err(field_refused)?;
+            event(&movement.event_id)
+        }
         Some(Edit::SetMinimum(terms)) => {
             terms.at_micros.is_some_and(valid_time) && terms.commit_time_plus_micros.is_some()
         }
@@ -149,7 +153,9 @@ fn ordered_bindings(bindings: &[proto::UnitBindingRef], mutation_index: u32) -> 
 fn bounded_add(add: &proto::BoundedAdd) -> Result<(), Status> {
     use rtdb_typed::model::{MAX_KEY_BYTES, MAX_ROW_UNITS};
     table(add.table.as_ref())?;
-    require(add.min <= add.max, "adapter counter bounds are reversed")?;
+    let min = present("add.min", add.min).map_err(field_refused)?;
+    let max = present("add.max", add.max).map_err(field_refused)?;
+    require(min <= max, "adapter counter bounds are reversed")?;
     require(
         add.units_on_create.len() <= MAX_ROW_UNITS
             && add
@@ -536,10 +542,11 @@ fn charge_named_rows_with(
             _ => None,
         };
         let Some(put) = put else { continue };
-        let Ok(table) = super::table(put.table.as_ref()) else {
+        // A put without its table or its row is refused where it is lowered.
+        let (Ok(table), Some(row)) = (super::table(put.table.as_ref()), put.row) else {
             continue;
         };
-        let Some(row_bytes) = row_bytes_for(&table, put.row as usize) else {
+        let Some(row_bytes) = row_bytes_for(&table, row as usize) else {
             continue;
         };
         if prost::Message::encoded_len(mutation).saturating_add(row_bytes)

@@ -816,7 +816,7 @@ pub(super) fn wire_head(
                 chain: Bytes::copy_from_slice(chain),
                 root: root.clone(),
                 basis: basis_bytes(basis),
-                last_masking: last_masking.0,
+                last_masking: Some(last_masking.0),
                 evidence,
             })
         }
@@ -853,7 +853,7 @@ pub(super) fn wire_head(
                 root: root.clone(),
                 chain: Bytes::copy_from_slice(chain),
                 basis: basis_bytes(basis),
-                last_masking: last_masking.0,
+                last_masking: Some(last_masking.0),
                 cause: Some(cause),
             })
         }
@@ -941,7 +941,7 @@ pub(super) fn cursor_head(
             cut: logkeeper_contract::Cut {
                 through: at,
                 chain: parked.chain.as_ref().try_into().map_err(|_| incomplete())?,
-                last_masking: Lsn(parked.last_masking),
+                last_masking: Lsn(parked.last_masking.ok_or_else(incomplete)?),
             },
             basis: RootBasis::decode(&parked.basis).ok_or_else(incomplete)?,
         }),
@@ -1004,7 +1004,7 @@ pub(super) fn cursor_head(
                 root: ended.root.clone(),
                 cause,
                 basis: RootBasis::decode(&ended.basis).ok_or_else(incomplete)?,
-                last_masking: Lsn(ended.last_masking),
+                last_masking: Lsn(ended.last_masking.ok_or_else(incomplete)?),
             }
         }
         _ => return Err(incomplete()),

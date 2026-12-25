@@ -87,7 +87,8 @@ def put_op(table, identity, value, *, payload=NO_PAYLOAD):
     # map<string, Cell> cells = 1: repeated entries {key = 1; value = 2}.
     row = b"".join(length_delimited(1, string(1, name) + length_delimited(2, cell))
                    for name, cell in cells.items())
-    put = string(1, BRANCH) + string(2, table) + length_delimited(3, row)
+    # The server refuses a put that does not say whether it may replace a row, so false is written too.
+    put = string(1, BRANCH) + string(2, table) + length_delimited(3, row) + tag(4, 0) + varint(0)
     return length_delimited(1, put)  # Op.put = 1
 
 

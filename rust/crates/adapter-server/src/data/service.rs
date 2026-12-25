@@ -496,7 +496,7 @@ pub(crate) fn relayed_feed(
         let mut held: Option<RelayWitness> = None;
         while let Some(reply) = replies.next().await {
             let reply = reply?;
-            let arrived = from_wire_witness(reply.relay_witness.as_ref().ok_or_else(relay_read_deadline)?);
+            let arrived = from_wire_witness(reply.relay_witness.as_ref().ok_or_else(relay_read_deadline)?)?;
             let judged = held.map_or(arrived, |held| held.meet(&arrived));
             held = Some(judged);
             let release = AnswerRelease::relayed(session.answer(), &judged, &anchor, &ticks)
@@ -650,11 +650,18 @@ pub(crate) fn set_relay_witness(metadata: &mut MetadataMap, witness: &RelayWitne
 }
 
 pub(crate) fn to_wire_witness(witness: &RelayWitness) -> proto::RelayWitness {
-    proto::RelayWitness { floor_us: witness.floor_us, ceiling_us: witness.ceiling_us, deadline_us: witness.deadline_us }
+    proto::RelayWitness {
+        floor_us: Some(witness.floor_us), ceiling_us: Some(witness.ceiling_us), deadline_us: Some(witness.deadline_us),
+    }
 }
 
-pub(crate) fn from_wire_witness(witness: &proto::RelayWitness) -> RelayWitness {
-    RelayWitness { floor_us: witness.floor_us, ceiling_us: witness.ceiling_us, deadline_us: witness.deadline_us }
+/// The witness that a peer sent. One that lacks a time is no witness: read as zero, a lost ceiling would let the answer out for
+/// the whole window.
+pub(crate) fn from_wire_witness(witness: &proto::RelayWitness) -> Result<RelayWitness, Status> {
+    let proto::RelayWitness { floor_us: Some(floor_us), ceiling_us: Some(ceiling_us), deadline_us: Some(deadline_us) } = *witness else {
+        return Err(relay_read_deadline());
+    };
+    Ok(RelayWitness { floor_us, ceiling_us, deadline_us })
 }
 
 /// The witness a routed answer served here carries: a fresh keeper round of `database`, joined after the request
@@ -893,7 +900,8 @@ impl DataService {
         self.check_read(admitted, reading.database())?;
         let fanout = routing.count_certified(database, self.0.monotonic.now());
         Ok(proto::ReadIndexReply {
-            cut: Some(proto::Cut { database_id: to_wire(database), position: index.position(), time_micros: None }),
+            database_id: to_wire(database),
+            position: Some(index.position()),
             followers: fanout.width.get(),
             ticket: fanout.ticket,
             signed_cut,
@@ -1023,9 +1031,9 @@ impl DataService {
                     .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?.into_inner()
             }
         };
-        let cut = certificate.cut.and_then(|cut| {
-            let database_id = cut.database_id.as_ref().try_into().ok()?;
-            Some(Cut::new(database_id, cut.position))
+        let cut = certificate.position.and_then(|position| {
+            let database_id = certificate.database_id.as_ref().try_into().ok()?;
+            Some(Cut::new(database_id, position))
         }).ok_or_else(|| internal_status("Missing or invalid read index cut", RefusalEffect::NotApplied))?;
         request.require_database(DatabaseId(cut.database_id())).map_err(read_index_refusal)?;
         let width = std::num::NonZeroU32::new(certificate.followers)

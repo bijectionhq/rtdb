@@ -2,6 +2,7 @@ use bytes::Bytes;
 use rtdb_typed::owner_counter::{Add, Key};
 use tonic::Status;
 
+use crate::{status::field_refused, told::field::present};
 use super::{invalid_request_status, proto};
 
 pub fn add_to_wire(add: &Add) -> proto::OwnerCounterAdd {
@@ -34,7 +35,7 @@ use rtdb_value::coord::{DatabaseId, Version};
 pub fn address_to_wire(address: &Address) -> proto::OwnerCounterAddress {
     proto::OwnerCounterAddress {
         database_id: Bytes::copy_from_slice(&address.tenure.database.0),
-        owner: address.tenure.owner,
+        owner: Some(address.tenure.owner),
         epoch: address.tenure.epoch,
         window_end_micros: address.key.window_end_micros,
         scope: Bytes::copy_from_slice(&address.key.scope),
@@ -65,7 +66,7 @@ pub fn address_from_wire(wire: &proto::OwnerCounterAddress) -> Result<Address, S
     Ok(Address {
         tenure: Tenure {
             database,
-            owner: wire.owner,
+            owner: present("owner_counter.owner", wire.owner).map_err(field_refused)?,
             epoch: wire.epoch,
         },
         actor,
@@ -89,7 +90,7 @@ pub fn settlement_to_wire(settlement: &Settlement) -> proto::OwnerCounterSettlem
     proto::OwnerCounterSettlement {
         address: Some(address_to_wire(&settlement.address)),
         revision: settlement.revision.0,
-        serving_owner: settlement.serving_owner,
+        serving_owner: Some(settlement.serving_owner),
         outcome: Some(outcome),
     }
 }
@@ -115,7 +116,7 @@ pub fn settlement_from_wire(wire: &proto::OwnerCounterSettlement) -> Result<Sett
     let settlement = Settlement {
         address,
         revision: Version(wire.revision),
-        serving_owner: wire.serving_owner,
+        serving_owner: present("owner_counter.serving_owner", wire.serving_owner).map_err(field_refused)?,
         outcome,
     };
     if !settlement.valid() {

@@ -137,7 +137,7 @@ impl Selection {
     ) -> Result<(), Status> {
         let judged = Reply {
             of_member: reply.member_database_id.as_ref() == member.0.as_slice(),
-            ceiling: reply.ceiling,
+            ceiling: reply.ceiling.ok_or_else(incomplete)?,
             rows: reply.rows_scanned,
             hits: reply.hits.len(),
             next: match &reply.next {
@@ -161,14 +161,15 @@ impl Selection {
 }
 
 fn member_position(position: proto::FamilyMemberPosition) -> Result<MemberSubjectPosition, Status> {
-    if !position_fits(position.table, position.suffix.len(), position.place.len(), MAX_KEY_BYTES) {
+    let (Some(table), Some(part)) = (position.table, position.part) else { return Err(invalid_cursor()) };
+    if !position_fits(table, position.suffix.len(), position.place.len(), MAX_KEY_BYTES) {
         return Err(invalid_cursor());
     }
     let after = (!position.place.is_empty()).then(|| SubjectCandidatePosition {
         suffix: position.suffix.to_vec(),
         place: position.place.to_vec(),
     });
-    Ok(MemberSubjectPosition { table: position.table, part: position.part, after })
+    Ok(MemberSubjectPosition { table, part, after })
 }
 
 fn seat(target: &FamilyMemberTarget) -> Seat {
@@ -181,7 +182,7 @@ fn seat(target: &FamilyMemberTarget) -> Seat {
 
 fn wire_position(position: MemberSubjectPosition) -> proto::FamilyMemberPosition {
     let (suffix, place) = position.after.map_or_else(Default::default, |after| (after.suffix.into(), after.place.into()));
-    proto::FamilyMemberPosition { table: position.table, part: position.part, suffix, place }
+    proto::FamilyMemberPosition { table: Some(position.table), part: Some(position.part), suffix, place }
 }
 
 enum MemberAuthority<'a> {
@@ -463,7 +464,7 @@ impl FamilySubjects {
                 let now = self.wall.now();
                 let release = capability.authorize_member_page(root.0, now)
                     .and_then(|permit| permit.into_answer_release(sampled, now)).map_err(member_error)?;
-                let witness = from_wire_witness(result.relay_witness.as_ref().ok_or_else(relay_read_deadline)?);
+                let witness = from_wire_witness(result.relay_witness.as_ref().ok_or_else(relay_read_deadline)?)?;
                 let cutoff = DeliveryCutoff::relayed(&witness, &anchor, Arc::clone(&self.monotonic))
                     .and_then(|cutoff| cutoff.bounded_by(&release)).ok_or_else(relay_read_deadline)?;
                 return Ok(MemberPage { reply, delivery: Delivery::Remote { cutoff, release, witness } });
@@ -516,7 +517,7 @@ impl FamilySubjects {
                 while visits > 0 && let Some((member, ceiling)) = cursor.members.get_mut(cursor.intaken) {
                     visits -= 1;
                     let page = run_member(*member, None, 0, None).await?;
-                    *ceiling = page.reply.ceiling;
+                    *ceiling = page.reply.ceiling.ok_or_else(incomplete)?;
                     observe_wire_edep(report, page.reply.admitted_edep())?;
                     cursor.intaken += 1;
                 }
@@ -831,7 +832,7 @@ impl FamilySubjects {
         let round = database.keeper_round().await.map_err(member_error)?;
         Ok(MemberPage {
             reply: proto::FamilyMemberPageReply {
-                ceiling: page.ceiling,
+                ceiling: Some(page.ceiling),
                 next: page.next.map(wire_position),
                 rows_scanned: page.rows_scanned,
                 edep_evidence: edep::encode(page.custody_edep, edep::Opening::SingleLog, page.ceiling)
@@ -899,7 +900,7 @@ mod tests {
             label: place,
         };
         let reply = proto::FamilyMemberPageReply {
-            ceiling: 9,
+            ceiling: Some(9),
             next: None,
             rows_scanned: 1,
             edep_evidence: None,
@@ -911,8 +912,11 @@ mod tests {
         };
         assert!(check(&reply).is_ok());
         assert!(check(&proto::FamilyMemberPageReply { hits: Vec::new(), ..reply.clone() }).is_ok());
-        assert!(check(&proto::FamilyMemberPageReply { ceiling: 9, ..Default::default() }).is_err());
-        assert!(check(&proto::FamilyMemberPageReply { ceiling: 10, ..reply.clone() }).is_err());
+        assert!(check(&proto::FamilyMemberPageReply { ceiling: Some(9), ..Default::default() }).is_err());
+        assert!(check(&proto::FamilyMemberPageReply { ceiling: Some(10), ..reply.clone() }).is_err());
+        assert!(check(&proto::FamilyMemberPageReply { ceiling: None, ..reply.clone() }).is_err());
+        assert!(selection.check_member_reply(&proto::FamilyMemberPageReply { ceiling: None, ..reply.clone() }, member, None, 1, None).is_err(),
+            "an intake never takes a lost ceiling for the birth of the member");
         assert!(check(&proto::FamilyMemberPageReply { rows_scanned: 2, ..reply.clone() }).is_err());
         let mut wrong_member = reply.clone();
         wrong_member.hits[0].member_database_id = to_wire(DatabaseId([8; 16]));

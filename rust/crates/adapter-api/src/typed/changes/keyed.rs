@@ -13,7 +13,7 @@ use tonic::Status;
 use uuid::Uuid;
 
 use super::proto;
-use crate::status::invalid_request_status as invalid;
+use crate::{status::{field_refused, invalid_request_status as invalid}, told::field::present};
 
 pub const FEATURE: &str = "typed.keyed-reactions";
 pub const FIXED_FANOUT_FEATURE: &str = "typed.keyed-reactions-fixed-fanout";
@@ -78,8 +78,10 @@ pub(crate) fn key_selector_to_wire(key: &KeySelector) -> proto::ChangeKeySelecto
 }
 
 pub fn hash_range(wire: Option<&proto::CoordinateRange>) -> Result<KeyHashRange, Status> {
-    wire.and_then(|range| KeyHashRange::new(range.start, range.end))
-        .ok_or_else(|| invalid("A reaction lane requires a nonempty hash range"))
+    let empty = || invalid("A reaction lane requires a nonempty hash range");
+    let range = wire.ok_or_else(empty)?;
+    let start = present("reaction_lane.range.start", range.start).map_err(field_refused)?;
+    KeyHashRange::new(start, range.end).ok_or_else(empty)
 }
 
 pub struct KeyedRows {
@@ -200,7 +202,7 @@ pub fn lane_edit_to_wire(edit: &ReactionLaneMutation) -> proto::ReactionLaneEdit
 }
 
 pub fn lane_cursor_to_wire(lane: &Lane<WriterChangeCursor>, interest: u64) -> proto::ReactionLaneCursor {
-    let range = |range: KeyHashRange| proto::CoordinateRange { start: range.start(), end: range.end() };
+    let range = |range: KeyHashRange| proto::CoordinateRange { start: Some(range.start()), end: range.end() };
     proto::ReactionLaneCursor {
         guard: Some(lane_guard_to_wire(lane.guard())),
         lane_range: Some(range(lane.range())),
@@ -283,16 +285,16 @@ mod tests {
         assert_eq!(reply.guard, Some(proto::ReactionLaneGuard {
             start: Some(0), layout_generation: Some(6), revised_at: Some(6),
         }));
-        assert_eq!(reply.lane_range, Some(proto::CoordinateRange { start: 0, end }));
+        assert_eq!(reply.lane_range, Some(proto::CoordinateRange { start: Some(0), end }));
         assert_eq!(reply.windows, [
             proto::reaction_lane_cursor::Window {
-                range: Some(proto::CoordinateRange { start: 0, end: u64::from(pivot) }),
+                range: Some(proto::CoordinateRange { start: Some(0), end: u64::from(pivot) }),
                 after: Some(proto::ChangeCursor {
                     position: 4, event: Some(proto::ChangeEventPosition { event_key: receipt.to_vec().into(), interest: 0 }),
                 }),
             },
             proto::reaction_lane_cursor::Window {
-                range: Some(proto::CoordinateRange { start: pivot, end }),
+                range: Some(proto::CoordinateRange { start: Some(pivot), end }),
                 after: Some(proto::ChangeCursor { position: 1, event: None }),
             },
         ]);
@@ -319,7 +321,7 @@ mod tests {
             table: Some(proto::Table { schema: "app".into(), name: "jobs".into() }),
             place: b"queue".to_vec().into(),
             key: Some(proto::ChangeKeySelector { by: Some(proto::change_key_selector::By::DeclaredColumn("tenant".into())) }),
-            lane_range: Some(proto::CoordinateRange { start: 5, end: 100 }),
+            lane_range: Some(proto::CoordinateRange { start: Some(5), end: 100 }),
             ids_only: true,
             reaction: id.as_bytes().to_vec().into(),
             lane: Some(proto::ReactionLaneGuard { start: Some(5), layout_generation: Some(7), revised_at: Some(9) }),

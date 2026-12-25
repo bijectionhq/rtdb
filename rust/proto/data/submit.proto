@@ -69,7 +69,7 @@ message CommitTerm {
 // Put the row at `row` of this table's TableRows, whole.
 message Put {
   Table table = 1;
-  uint32 row = 2;
+  optional uint32 row = 2;
   repeated CommitTerm terms = 3;
   reserved 4;
   reserved "generation_unit";
@@ -126,7 +126,7 @@ message FieldDelta {
   bytes place = 2;
   bytes id = 3;
   string column = 4;
-  sint64 delta = 5;
+  optional sint64 delta = 5;
   optional sint64 min_bound = 6;
   optional sint64 max_bound = 7;
 }
@@ -142,9 +142,9 @@ message BoundedAdd {
   bytes place = 2;
   bytes id = 3;
   string column = 4;
-  sint64 delta = 5;
-  sint64 min = 6;
-  sint64 max = 7;
+  optional sint64 delta = 5;
+  optional sint64 min = 6;
+  optional sint64 max = 7;
   Overflow overflow = 8;
   // The row's absolute _expires in UTC microseconds, admitted only in a table
   // with a lifetime (InvalidMutation otherwise). A row the add creates takes

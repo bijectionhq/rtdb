@@ -293,7 +293,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
                         ].into(),
                         ..Default::default()
                     }],
-                    if_absent: false,
+                    if_absent: Some(false),
                 })),
             }],
             ..Default::default()
@@ -369,7 +369,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
                     ("_valid_from".into(), integer_cell(0)),
                     ("label".into(), scalar_cell(Arc::new(arrow_array::BinaryArray::from_vec(vec![label])))),
                 ].into() }],
-                if_absent: false,
+                if_absent: Some(false),
             })) },
         ],
         ..Default::default()
@@ -723,7 +723,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
                         ].into(),
                         ..Default::default()
                     }],
-                    if_absent: false,
+                    if_absent: Some(false),
                 })),
             }],
             ..Default::default()
@@ -916,7 +916,7 @@ async fn an_account_that_its_provider_withdraws_ends_a_query_at_the_next_frame()
         let rows = [1, 2].map(|id| v1::Row {
             cells: [("_id".into(), integer_cell(id)), ("n".into(), integer_cell(id * 10))].into(), ..Default::default()
         });
-        let put = v1::op::Op::Put(v1::Put { table: "items".into(), rows: rows.into(), if_absent: false });
+        let put = v1::op::Op::Put(v1::Put { table: "items".into(), rows: rows.into(), if_absent: Some(false) });
         let written = writer.transact(v1::TransactRequest {
             window: support::any_time(),
             retry_key: v1_retry_key(1), ops: vec![v1::Op { op: Some(put) }], ..Default::default()
@@ -1832,7 +1832,7 @@ async fn rtdb_v1_changes_returns_singleton_images_and_progress_covers_the_same_g
                 cells: [("_id".into(), integer_cell(id))].into(),
                 ..Default::default()
             }).collect(),
-            if_absent: false,
+            if_absent: Some(false),
         })),
     };
     let request = |key, ops| v1::TransactRequest {
@@ -2025,7 +2025,7 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
         window: support::any_time(),
         retry_key: v1_retry_key(key),
         ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
-            table: "public.ranked_rows".into(), rows, if_absent: false,
+            table: "public.ranked_rows".into(), rows, if_absent: Some(false),
         })) }],
         ..Default::default()
     };
@@ -2267,7 +2267,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
                     ("sequence_no".into(), integer_cell(id))].into_iter().collect(),
                 ..Default::default()
             }).collect(),
-            if_absent: false,
+            if_absent: Some(false),
         })) }],
         ..Default::default()
     }).await.unwrap();
@@ -2298,7 +2298,7 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
 
     let put = |id, n| v1::Op { op: Some(v1::op::Op::Put(v1::Put {
-        table: "public.wire_owner".into(), if_absent: false,
+        table: "public.wire_owner".into(), if_absent: Some(false),
         rows: vec![v1::Row { cells: [("_id".into(), integer_cell(id)), ("n".into(), integer_cell(n))].into_iter().collect() }],
     })) };
     let version = |id, expect| v1::Guard { guard: Some(v1::guard::Guard::Version(v1::Version {
@@ -2390,7 +2390,7 @@ async fn all_label_native_receipts_are_private_to_the_authenticated_principal() 
         retry_key: v1_retry_key(key),
         ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
             table: "public.receipt_isolation".into(),
-            if_absent: false,
+            if_absent: Some(false),
             rows: vec![v1::Row { cells: [("_id".into(), integer_cell(i64::from(key))), ("n".into(), integer_cell(n))].into() }],
         })) }],
         ..Default::default()
@@ -2459,7 +2459,7 @@ async fn while_control_is_silent_a_native_request_gets_only_the_receipt_of_its_o
         window: support::any_time(),
         retry_key: v1_retry_key(key),
         ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
-            table: "public.silent_control".into(), if_absent: false,
+            table: "public.silent_control".into(), if_absent: Some(false),
             rows: vec![v1::Row { cells: [("_id".into(), integer_cell(i64::from(key))), ("n".into(), integer_cell(n))].into() }],
         })) }],
         ..Default::default()
@@ -2528,7 +2528,7 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
         window: support::any_time(),
         retry_key: wire_key.clone(),
         ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
-            table: table.into(), if_absent: false,
+            table: table.into(), if_absent: Some(false),
             rows: vec![v1::Row { cells: [
                 ("_id".into(), integer_cell(1)),
                 ("_valid_from".into(), integer_cell(0)),
@@ -2915,7 +2915,7 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
                     ("_valid_from".into(), integer_cell(0)),
                     ("label".into(), scalar_cell(Arc::new(arrow_array::BinaryArray::from_vec(vec![b"red".as_slice()])))),
                 ].into() }],
-                if_absent: false,
+                if_absent: Some(false),
             })) },
         ],
         ..Default::default()

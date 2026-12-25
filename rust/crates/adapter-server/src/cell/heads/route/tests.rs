@@ -1475,7 +1475,7 @@ async fn an_armed_deadline_page_says_nothing_of_the_database_of_another_tenant()
     for coverage in [Coverage::Cell, narrowed] {
         let page = Arc::clone(&fixture.heads).bind(issue(coverage, rights), None).armed_deadlines(proto::ArmedDeadlinesRequest {
             pool: "pool".into(), table: Some(proto::Table { schema: "app".into(), name: "leases".into() }),
-            through_micros: 2_000_000, limit: 1, ..Default::default()
+            not_before_micros: Some(0), through_micros: Some(2_000_000), limit: 1, ..Default::default()
         }.try_into().unwrap()).await.unwrap().0.split().0;
         assert_eq!(page, proto::ArmedDeadlinesPage {
             deadlines: Vec::new(), remainder: Some(proto::armed_deadlines_page::Remainder::Complete(Empty {})),
@@ -2860,7 +2860,7 @@ async fn sealed_fusion_requires_unrestricted_read_for_a_later_every_place_compon
     let component = |table: &str| Component {
         table: Some(proto::Table { schema: "app".into(), name: table.into() }),
         places: vec![Bytes::from_static(b"home")],
-        weight: 1.0,
+        weight: Some(1.0),
         project: Some(proto::Projection {
             projection: Some(proto::projection::Projection::All(proto::Empty {})),
         }),
@@ -2868,6 +2868,7 @@ async fn sealed_fusion_requires_unrestricted_read_for_a_later_every_place_compon
         ..Default::default()
     };
     let request = |components| proto::SealedReadRequest {
+        at: Some(0),
         database_id: Bytes::copy_from_slice(db.0.as_bytes()),
         queries: vec![proto::Query {
             shape: Some(Shape::Fuse(Fuse { components, limit: 1, ..Default::default() })),

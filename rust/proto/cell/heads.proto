@@ -324,7 +324,7 @@ message ParkedHead {
   // A checkpoint's Committed evidence is the writer's seal at through; its
   // Sealed evidence is the keepers' fence certificate of the parked segment.
   bytes basis = 4;
-  uint64 last_masking = 5;
+  optional uint64 last_masking = 5;
   oneof evidence {
     // The retained inline genesis and Exact batch seal at the checkpoint cut.
     rtdb.data.v1.SealEvidence exact = 6;

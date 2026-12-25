@@ -147,7 +147,7 @@ fn decode_op(op: proto::Op, branch: &mut Branch, memory: &Arc<MemoryBudget>, val
                 .into_iter()
                 .map(|row| decode_row(row, memory))
                 .collect::<Result<_, _>>()?,
-            if_absent: put.if_absent,
+            if_absent: present("put.if_absent", put.if_absent).map_err(lost)?,
         },
         WireOp::Delete(delete) => RowWrite::Delete {
             table: table(&delete.table)?,
@@ -455,7 +455,7 @@ pub fn receipt(issued: &ClientKey, receipt: NativeReceipt) -> Result<proto::Rece
             NativeOutcome::Refused(anomaly) => Outcome::Refused(rtdb_wire::grpc::detail(anomaly)),
         }),
         replayed: receipt.replayed,
-        erasure: receipt.unreadable_by.map(|time| proto::Erasure { unreadable_by_micros: time.0 }),
+        erasure: receipt.unreadable_by.map(|time| proto::Erasure { unreadable_by_micros: Some(time.0) }),
         cancelled_deadlines: receipt.cancelled_deadlines.into_iter().map(|deadline| proto::CancelledDeadline {
             schema: deadline.address.key.table.schema,
             table: deadline.address.key.table.table,

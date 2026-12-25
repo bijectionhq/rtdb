@@ -215,7 +215,7 @@ message RecoveryLiveBucket {
   RecoveryBucket bucket = 1;
   uint64 width_micros = 2;
   uint64 window_micros = 3;
-  uint64 restorable_floor = 4;
+  optional uint64 restorable_floor = 4;
 }
 
 // Accept this view only from the independently authenticated surviving operator connection.

@@ -465,7 +465,7 @@ mod tests {
         let table = proto::Table { schema: "app".into(), name: "orders".into() };
         let row = || proto::BoundedAdd {
             table: Some(table.clone()), place: Bytes::from_static(b"tenant"), id: Bytes::from_static(b"counter"),
-            column: "count".into(), delta: -1, min: 0, max: 10, overflow: proto::Overflow::Refuse as i32,
+            column: "count".into(), delta: Some(-1), min: Some(0), max: Some(10), overflow: proto::Overflow::Refuse as i32,
             ..Default::default()
         };
         let on_false = vec![proto::Mutation { op: Some(proto::mutation::Op::Add(row())), bound_debits: Vec::new() }];

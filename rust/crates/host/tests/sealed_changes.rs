@@ -333,7 +333,7 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     let mut request = sealed_request(db, after, Some(through), 10);
     request.owner_scope = Some(proto::OwnerScope {
         table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
-        cells: Some(proto::CellWindow { start: 0, end: None }),
+        cells: Some(proto::CellWindow { start: Some(0), end: None }),
         owner_hint: Some(0),
     });
     let page = sealed_changes(&authorized, request).await.unwrap();
@@ -436,7 +436,7 @@ impl ParkedOwner {
             target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(table.clone()), ..Default::default() })),
         }];
         request.owner_scope = Some(proto::OwnerScope {
-            table: Some(table), cells: Some(proto::CellWindow { start: 0, end: None }), owner_hint: Some(0),
+            table: Some(table), cells: Some(proto::CellWindow { start: Some(0), end: None }), owner_hint: Some(0),
         });
         sealed_changes(&self.heads, request).await
     }
@@ -1376,7 +1376,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
 fn count_at(db: Db, at: u64) -> proto::SealedReadRequest {
     proto::SealedReadRequest {
         database_id: Bytes::copy_from_slice(db.0.as_bytes()),
-        at,
+        at: Some(at),
         queries: vec![proto::Query {
             predicate: Some(proto::Predicate {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),

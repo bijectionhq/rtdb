@@ -182,8 +182,10 @@ fn stands_at_signed_time(header: &rtdb_history::frame_header::FrameHeader, cut: 
     Ok(())
 }
 
-fn page_window(wire: &proto::CutCertificate) -> Option<CellRange> {
-    wire.scan_window.as_ref().map(|window| CellRange { start: window.start, end: window.end })
+fn page_window(wire: &proto::CutCertificate) -> Result<Option<CellRange>> {
+    let Some(window) = &wire.scan_window else { return Ok(None) };
+    let start = window.start.ok_or_else(|| Invalid::ScanWindow.anomaly())?;
+    Ok(Some(CellRange { start, end: window.end }))
 }
 
 /// Checks the certificate from a wire reply against the requested cut and selection.
@@ -195,7 +197,7 @@ pub fn verify_wire(
 ) -> Result<Verified> {
     let opening = required(&wire.opening)?;
     let scanned;
-    let selection = match (kind, page_window(wire)) {
+    let selection = match (kind, page_window(wire)?) {
         (ReadKind::ScanPage { covered_from }, Some(window)) => {
             scanned = core::scan_page_selection(selection, window, *covered_from).map_err(Invalid::anomaly)?;
             &scanned
@@ -242,7 +244,7 @@ pub fn verify_read_page(
             if evidence.anchor.is_some() || evidence.frame.is_some() || evidence.sealed.is_some() {
                 return Err(invalid());
             }
-            let ends_at = page_window(wire).ok_or_else(|| Invalid::ScanWindow.anomaly())?.end;
+            let ends_at = page_window(wire)?.ok_or_else(|| Invalid::ScanWindow.anomaly())?.end;
             let [requested] = selection.windows.as_slice() else { return Err(Invalid::ScanWindow.anomaly()) };
             if page.complete != (ends_at == requested.end) {
                 return Err(Invalid::ScanWindow.anomaly());
@@ -575,7 +577,7 @@ pub fn encode_single_log(version: u64, frame: &SealedFrame) -> Result<proto::Cut
 pub fn reduce_scan(
     wire: &mut proto::CutCertificate, window: CellRange, _prior: Option<&ScanPredecessor>,
 ) -> Option<ScanCertificateOpening> {
-    wire.scan_window = Some(proto::CellWindow { start: window.start, end: window.end });
+    wire.scan_window = Some(proto::CellWindow { start: Some(window.start), end: window.end });
     None
 }
 
@@ -641,7 +643,7 @@ mod tests {
     fn exact_cut_certificate_keeps_its_ordinary_v1_bytes() {
         let exact = proto::CutCertificate {
             version: 7,
-            scan_window: Some(proto::CellWindow { start: 5, end: Some(9) }),
+            scan_window: Some(proto::CellWindow { start: Some(5), end: Some(9) }),
             read_selection: Some(proto::ReadSelectionBindings::default()),
             opening: Some(Opening::SingleLog(proto::owner_frame::Sealed::default())),
         };

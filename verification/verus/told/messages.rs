@@ -96,11 +96,11 @@ pub mod data {
             pub attach_only: Option<bool>,
         }
         pub struct BoundedAdd {
-            pub table: u8, pub place: u8, pub id: u8, pub column: u8, pub delta: i64, pub min: i64, pub max: i64,
-            pub overflow: u8, pub expires_at_micros: u8, pub units_on_create: u8, pub bound_debits: u8, pub bindings: u8,
+            pub table: u8, pub place: u8, pub id: u8, pub column: u8, pub delta: Option<i64>, pub min: Option<i64>,
+            pub max: Option<i64>, pub overflow: u8, pub expires_at_micros: u8, pub units_on_create: u8, pub bound_debits: u8, pub bindings: u8,
         }
         pub struct FieldDelta {
-            pub table: u8, pub place: u8, pub id: u8, pub column: u8, pub delta: i64, pub min_bound: Option<i64>,
+            pub table: u8, pub place: u8, pub id: u8, pub column: u8, pub delta: Option<i64>, pub min_bound: Option<i64>,
             pub max_bound: Option<i64>,
         }
         /// Carried whole.

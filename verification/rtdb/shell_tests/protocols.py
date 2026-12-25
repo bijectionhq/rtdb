@@ -64,7 +64,7 @@ class ProtocolsShellTests(ShellCase):
     def test_r105_strict_scan_producer_mutants(self):
         for law, original, mutant in (
             ('R105 every strict scan page carries the completed window',
-             'wire.scan_window = Some(proto::CellWindow { start: window.start, end: window.end });',
+             'wire.scan_window = Some(proto::CellWindow { start: Some(window.start), end: window.end });',
              'wire.scan_window = None;'),
             ('R105 a strict scan supports its sealed section cursor',
              'matches!(shape, Shape::Rows { .. } | Shape::StrictScan { .. } | Shape::Count',

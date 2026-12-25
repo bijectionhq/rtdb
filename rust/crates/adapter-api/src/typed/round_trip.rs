@@ -1144,11 +1144,11 @@ fn instant_valid_mode_round_trips_and_unknown_modes_refuse() {
     for mode in [ValidMode::None, ValidMode::Period, ValidMode::Instant] {
         def.valid_mode = mode;
         let wire = protobuf(definition_to_wire(&def, None));
-        assert_eq!(wire.valid_mode, mode as i32);
+        assert_eq!(wire.valid_mode, Some(mode as i32));
         assert_eq!(definition(&wire).unwrap().def, def);
     }
     let mut wire = definition_to_wire(&def, None);
-    wire.valid_mode = 3;
+    wire.valid_mode = Some(3);
     assert!(definition(&wire).is_err());
 }
 
@@ -1194,4 +1194,30 @@ fn a_null_of_every_type_is_encoded() {
             assert!(rows::encode_built(&batch).is_ok(), "{ty:?}");
         }
     }
+}
+
+#[test]
+fn a_lost_number_of_a_request_is_refused_and_never_read_as_zero() {
+    let kept = protobuf(ranked_cursor_to_wire(&ranked()));
+    assert_eq!(ranked_cursor(&kept).unwrap(), ranked());
+    for lost in [
+        proto::RankedCursor { score: None, ..kept.clone() },
+        proto::RankedCursor { cell: None, ..kept.clone() },
+        proto::RankedCursor { ordinal: None, ..kept.clone() },
+        proto::RankedCursor { valid_from_micros: None, ..kept },
+    ] {
+        assert!(ranked_cursor(&lost).is_err(), "{lost:?}");
+    }
+
+    let column = Some(proto::Column { column: Some(proto::column::Column::Id(proto::Empty {})) });
+    let refused = super::order(&[proto::OrderKey { column, descending: None }]).unwrap_err();
+    assert_eq!(refused.message(), "order.descending is missing");
+
+    let address = proto::OwnerCounterAddress {
+        database_id: Bytes::copy_from_slice(&[1; 16]), owner: Some(0), epoch: 1, window_end_micros: 10,
+        scope: Bytes::from_static(b"meter"), actor: Bytes::copy_from_slice(&[5; 32]),
+    };
+    assert_eq!(owner_counter::address_from_wire(&address).unwrap().tenure.owner, 0);
+    let lost = owner_counter::address_from_wire(&proto::OwnerCounterAddress { owner: None, ..address }).unwrap_err();
+    assert_eq!(lost.message(), "owner_counter.owner is missing");
 }

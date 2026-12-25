@@ -232,7 +232,7 @@ impl World {
                             op: Some(native::op::Op::Put(native::Put {
                                 table: format!("public.{GOVERNED}"),
                                 rows,
-                                ..Default::default()
+                                if_absent: Some(false),
                             })),
                         },
                     ],
@@ -280,7 +280,7 @@ impl World {
             .chain((0..rows.len()).map(|index| {
                 data::mutation::Op::Put(data::Put {
                     table: Some(table(name)),
-                    row: index.try_into().unwrap(),
+                    row: Some(index.try_into().unwrap()),
                     terms: vec![],
                     generation_units: vec![],
                 })
@@ -307,7 +307,7 @@ impl World {
             ops: vec![native::Op { op: Some(native::op::Op::Put(native::Put {
                 table: format!("public.{GOVERNED}"),
                 rows: vec![protected_row(i64::from(id), label, body, 1, None)],
-                ..Default::default()
+                if_absent: Some(false),
             })) }],
             ..Default::default()
         })).await.unwrap().into_inner();
@@ -319,7 +319,9 @@ impl World {
             database_id: database_id(MAIN).to_vec().into(),
             retry_identity: Some(data::RetryKey { kind: Some(data::retry_key::Kind::Perpetual(vec![id + 32; 16].into())) }),
             mutations: vec![data::Mutation {
-                op: Some(data::mutation::Op::Put(data::Put { table: Some(table(TYPED_GOVERNED)), ..Default::default() })),
+                op: Some(data::mutation::Op::Put(data::Put {
+                    table: Some(table(TYPED_GOVERNED)), row: Some(0), ..Default::default()
+                })),
                 bound_debits: Vec::new(),
             }],
             rows: vec![data::TableRows {
@@ -376,7 +378,7 @@ impl World {
         let bound = heads.bind(auth.verify_password(READER, PASSWORD).await.unwrap(), None);
         let reply = verbs::sealed_read(&bound, data::SealedReadRequest {
             database_id: bytes::Bytes::copy_from_slice(database.0.as_bytes()),
-            at,
+            at: Some(at),
             queries,
             ..Default::default()
         }, &Default::default()).await.unwrap();
@@ -855,7 +857,7 @@ async fn hidden_only_inserts_leave_scoped_ranked_score_bytes_identical() {
                     projection: Some(data::projection::Projection::All(data::Empty {})),
                 }),
                 rank: Some(data::query::fuse::component::Rank::Text(text(probe))),
-                weight: 1.0,
+                weight: Some(1.0),
                 ..Default::default()
             }).into(),
             limit: 16,

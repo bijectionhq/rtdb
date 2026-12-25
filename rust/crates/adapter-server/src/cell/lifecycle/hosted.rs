@@ -790,7 +790,7 @@ impl LifecycleApi {
             LifecycleOutcome::Dropped { database, record, .. } => {
                 Done::Dropped(proto::Dropped {
                     database_id: wire(*database),
-                    unreadable_by_micros: record.unreadable_by_micros,
+                    unreadable_by_micros: Some(record.unreadable_by_micros),
                     caller_label: Some(Bytes::copy_from_slice(&record.origin.caller_label)),
                     owner_counters_lost: record.counters.lost,
                 })
@@ -942,7 +942,7 @@ impl LifecycleApi {
                 Fence::Ended(proto::DiscardedForkHead {
                     head_version: *head_version,
                     position: *position,
-                    unreadable_by_micros: *unreadable_by_micros,
+                    unreadable_by_micros: Some(*unreadable_by_micros),
                     birth: Some(birth),
                 })
             }

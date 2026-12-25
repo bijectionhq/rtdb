@@ -189,14 +189,14 @@ pub struct BindingFlags {
 /// What an add moves and the bounds that it keeps to.
 #[derive(Clone, Copy)]
 pub struct AddForm {
-    pub delta: i64,
-    pub min: i64,
-    pub max: i64,
+    pub delta: Option<i64>,
+    pub min: Option<i64>,
+    pub max: Option<i64>,
 }
 
 #[derive(Clone, Copy)]
 pub struct DeltaForm {
-    pub delta: i64,
+    pub delta: Option<i64>,
     pub min_bound: Option<i64>,
     pub max_bound: Option<i64>,
 }

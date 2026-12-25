@@ -3092,7 +3092,7 @@ class ControlPlaneShellTests(ShellCase):
                     self.assertIn("forbidden node startup does not scan drop records to restore timers", failures[0])
 
     def test_drop_reply_cannot_recompute_its_deadline(self):
-        deadline = "unreadable_by_micros: record.unreadable_by_micros"
+        deadline = "unreadable_by_micros: Some(record.unreadable_by_micros)"
         self.check_rejected_replacements(
             "drop-deadline", "the drop reply returns the recorded deadline",
             deadline, (deadline.replace("record.unreadable_by_micros", "retry_deadline"),),

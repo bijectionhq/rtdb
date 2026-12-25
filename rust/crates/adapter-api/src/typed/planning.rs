@@ -96,20 +96,21 @@ fn check_table_bounds(wire: &proto::Table) -> Result<(), Status> {
 
 fn disclosure_to_wire(disclosure: Disclosure) -> proto::JoinOrderDisclosure {
     proto::JoinOrderDisclosure {
-        per_row_admitted: disclosure.per_row_admitted,
-        clear_fields_only: disclosure.clear_fields_only,
-        erasure_unit_sensitive: disclosure.erasure_unit_sensitive,
-        expiry_enforced: disclosure.expiry_enforced,
+        per_row_admitted: Some(disclosure.per_row_admitted),
+        clear_fields_only: Some(disclosure.clear_fields_only),
+        erasure_unit_sensitive: Some(disclosure.erasure_unit_sensitive),
+        expiry_enforced: Some(disclosure.expiry_enforced),
     }
 }
 
 fn disclosure_from_wire(wire: Option<&proto::JoinOrderDisclosure>) -> Result<Disclosure, Status> {
-    let wire = wire.ok_or_else(|| invalid("missing join order disclosure"))?;
+    let lost = || invalid("missing join order disclosure");
+    let wire = wire.ok_or_else(lost)?;
     Ok(Disclosure {
-        per_row_admitted: wire.per_row_admitted,
-        clear_fields_only: wire.clear_fields_only,
-        erasure_unit_sensitive: wire.erasure_unit_sensitive,
-        expiry_enforced: wire.expiry_enforced,
+        per_row_admitted: wire.per_row_admitted.ok_or_else(lost)?,
+        clear_fields_only: wire.clear_fields_only.ok_or_else(lost)?,
+        erasure_unit_sensitive: wire.erasure_unit_sensitive.ok_or_else(lost)?,
+        expiry_enforced: wire.expiry_enforced.ok_or_else(lost)?,
     })
 }
 
@@ -287,7 +288,7 @@ pub fn plan_join_order_request_to_wire(
         base_disclosure: Some(disclosure_to_wire(request.base_disclosure)),
         base_valid_time: valid_time_to_wire(request.base_valid_time) as i32,
         base_staged: request.base_staged,
-        protected_order_fixed: request.protected_order_fixed,
+        protected_order_fixed: Some(request.protected_order_fixed),
         allow_cost_alternatives: request.allow_cost_alternatives,
         steps,
     })
@@ -381,7 +382,7 @@ pub fn plan_join_order_request_from_wire(
         base_disclosure,
         base_valid_time,
         base_staged: wire.base_staged,
-        protected_order_fixed: wire.protected_order_fixed,
+        protected_order_fixed: wire.protected_order_fixed.ok_or_else(|| invalid("a join plan must say whether its protected order is fixed"))?,
         allow_cost_alternatives: wire.allow_cost_alternatives,
         steps,
     };

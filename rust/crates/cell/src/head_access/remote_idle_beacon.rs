@@ -86,10 +86,13 @@ async fn idle_owner_time(channel: Channel, through: Version) -> Result<Option<Id
     }
 }
 
-/// The mark that the peer tells of. A mark says its time.
+/// The mark that the peer tells of. A mark says its position and its time, and an answer with neither says that there is none.
 fn mark_of(reply: &MarkReply) -> Result<Option<IdleMark>> {
     if reply.w == 0 {
-        return Ok(None);
+        return match reply.time_micros {
+            None => Ok(None),
+            Some(_) => Err(Anomaly::from_code(UNKNOWN_CALL, "A shard peer told the time of a mark without its position")),
+        };
     }
     let time = present("mark.time_micros", reply.time_micros)
         .map_err(|refused| Anomaly::from_code(UNKNOWN_CALL, format!("A shard peer told no whole mark: {refused}")))?;
@@ -110,11 +113,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_mark_without_its_time_is_refused() {
+    fn a_mark_without_its_time_or_its_position_is_refused() {
         let reply = |w, time_micros| MarkReply { w, time_micros, error: None };
         assert!(mark_of(&reply(0, None)).unwrap().is_none());
         let mark = mark_of(&reply(7, Some(0))).unwrap().unwrap();
         assert_eq!((mark.at, mark.time), (Version(7), Timestamp(0)));
         assert_eq!(mark_of(&reply(7, None)).err().unwrap().code, UNKNOWN_CALL);
+        assert_eq!(mark_of(&reply(0, Some(3))).err().unwrap().code, UNKNOWN_CALL);
     }
 }

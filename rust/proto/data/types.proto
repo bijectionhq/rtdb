@@ -39,9 +39,10 @@ message Empty {}
 // floor, in microseconds since the Unix epoch. Each hop judges it carried forward by its own count since it sent the
 // request and forwards it unchanged.
 message RelayWitness {
-  sfixed64 floor_us = 1;
-  sfixed64 ceiling_us = 2;
-  sfixed64 deadline_us = 3;
+  // Each is required. A witness without one of them is refused, and never read as the start of 1970.
+  optional sfixed64 floor_us = 1;
+  optional sfixed64 ceiling_us = 2;
+  optional sfixed64 deadline_us = 3;
 }
 
 // A bounded retry identity whose receipt expires once keeper-witnessed time reaches horizon_micros.
@@ -130,7 +131,7 @@ message TypedValue {
     // Exactly 16 bytes, signed two's-complement, most significant byte first.
     bytes unscaled = 1;
     // Must match the declared column's scale when used as a column value.
-    uint32 scale = 2;
+    optional uint32 scale = 2;
   }
   oneof value {
     Empty null = 1;
@@ -158,7 +159,7 @@ message ColumnType {
     // From 1 to 38 digits inclusive.
     uint32 precision = 1;
     // From 0 to precision inclusive.
-    uint32 scale = 2;
+    optional uint32 scale = 2;
   }
   oneof type {
     Empty bool = 1;
@@ -287,7 +288,7 @@ message IndexDef {
 // IncompatibleDefinition; a drop and a define reinstall it empty.
 // A half-open window of placement coordinates. The exclusive end can be 2^32.
 message CoordinateRange {
-  uint32 start = 1;
+  optional uint32 start = 1;
   uint64 end = 2;
 }
 
@@ -315,7 +316,8 @@ message TableDef {
   Table table = 1;
   repeated ColumnDef columns = 2;
   repeated IndexDef indexes = 3;
-  ValidMode valid_mode = 4;
+  // Required: a table keeps the mode that it was defined with.
+  optional ValidMode valid_mode = 4;
   // The rows carry _expires. Expiry is not an erase: a row past its time is no
   // longer shown and is then deleted, but its versions and index entries stay
   // in the history until the history floor passes them, and there is no purge
@@ -352,7 +354,7 @@ message TableDef {
 // One ordered operation. A put replaces the point, even when the value is identical.
 message InstantSeriesEdit {
   message Sample {
-    sint64 at_micros = 1;
+    optional sint64 at_micros = 1;
     bytes value = 2;
     bytes label = 3;
     repeated bytes units = 4;
@@ -421,7 +423,8 @@ enum CompareOp {
 // _id ascending always follows the last key, so every order is total.
 message OrderKey {
   Column column = 1;
-  bool descending = 2;
+  // Required: one that was left out would turn the order around.
+  optional bool descending = 2;
 }
 
 enum KeysetSide {
@@ -437,7 +440,8 @@ message Keyset { repeated TypedValue values = 1; }
 message Filter {
   message Compare {
     Column column = 1;
-    CompareOp op = 2;
+    // Required: one that was left out would compare for equality.
+    optional CompareOp op = 2;
     TypedValue value = 3;
   }
   message In {
@@ -459,7 +463,8 @@ message Filter {
   message KeysetBound {
     repeated OrderKey order = 1;
     Keyset key = 2;
-    KeysetSide side = 3;
+    // Required.
+    optional KeysetSide side = 3;
   }
   message Filters { repeated Filter filters = 1; }
   // An outer read filter for one Predicate family.
@@ -521,7 +526,7 @@ message Filter {
 
 message ValidSelect {
   message Range {
-    sint64 from_micros = 1;
+    optional sint64 from_micros = 1;
     optional sint64 to_micros = 2;
   }
   oneof select {
@@ -644,7 +649,7 @@ message ChangeCursor {
 // disposed, and CutUnsealable above terminal.
 
 message CellWindow {
-  fixed64 start = 1;
+  optional fixed64 start = 1;
   // Exclusive end. Absence denotes the top of the 64-bit cell space.
   optional fixed64 end = 2;
 }

@@ -801,7 +801,7 @@ impl TryFrom<&proto::OwnerScope> for DecodedOwnerScope {
         let table = scope.table.as_ref().and_then(|table| rtdb_typed::model::TableName::new(&table.schema, &table.name))
             .ok_or_else(|| invalid_request_status("an owner scope names one typed table"))?;
         let cells = scope.cells.as_ref().ok_or_else(|| invalid_request_status("an owner scope names a cell window"))?;
-        let cells = rtdb_domain::cell::CellRange::new(cells.start, cells.end)
+        let cells = rtdb_domain::cell::CellRange::new(present("owner_scope.cells.start", cells.start).map_err(field_refused)?, cells.end)
             .map_err(|_| invalid_request_status("an owner scope names a nonempty cell window"))?;
         Ok(Self { table, cells, hint: scope.owner_hint })
     }
@@ -882,7 +882,7 @@ impl TryFrom<proto::SealedReadRequest> for DecodedSealedRead {
         let queries = typed_wire::queries(&request.queries).map_err(|status| InvalidPredicate(database, proto::refusal::InvalidPredicateDetail::from_status(status)))?;
         Ok(Self {
             database,
-            at: request.at,
+            at: present("sealed_read.at", request.at).map_err(field_refused).map_err(Malformed)?,
             queries,
             work: request.report_work.into(),
             max_page_bytes: request.max_page_bytes,
@@ -1046,10 +1046,11 @@ impl TryFrom<proto::PendingRowDuesRequest> for DecodedPendingRowDues {
         require_token(request.watermark.as_ref(), watermark_bytes, "invalid pending row due watermark")?;
         require_pair(request.continuation.is_some(), Bound::Excludes, request.watermark.is_some(),
             "a pending row due read resumes from a continuation or a watermark, not both")?;
-        let place_hash = request.place_hash
-            .map(|window| rtdb_domain::cell::KeyHashRange::new(window.start, window.end))
-            .map(|window| window.ok_or_else(|| invalid_request_status("pending row due place hash window must be increasing within the placement coordinate")))
-            .transpose()?;
+        let place_hash = request.place_hash.map(|window| {
+            let start = present("pending_row_dues.place_hash.start", window.start).map_err(field_refused)?;
+            rtdb_domain::cell::KeyHashRange::new(start, window.end).ok_or_else(|| invalid_request_status(
+                "pending row due place hash window must be increasing within the placement coordinate"))
+        }).transpose()?;
         let owner = request.owner;
         Ok(Self { database, range, continuation: request.continuation, place_hash, owner, watermark: request.watermark, limit })
     }
@@ -1388,7 +1389,7 @@ mod tests {
         let inside = proto::ChangeEventPosition { event_key: Bytes::from_static(&[8; 32]), interest: 9 };
         let scope = proto::OwnerScope {
             table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
-            cells: Some(proto::CellWindow { start: 5, end: Some(9) }), owner_hint: Some(2),
+            cells: Some(proto::CellWindow { start: Some(5), end: Some(9) }), owner_hint: Some(2),
         };
         for refused in [
             proto::ChangesOpen { event_pages: pages(Some(inside)), ..open.clone() },
@@ -1406,7 +1407,7 @@ mod tests {
             database: "orders".into(), database_id: Bytes::from_static(&[6; 16]), after: 12, pin_id: Some(27),
             owner_scope: Some(proto::OwnerScope {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
-                cells: Some(proto::CellWindow { start: 5, end: Some(9) }), owner_hint: Some(2),
+                cells: Some(proto::CellWindow { start: Some(5), end: Some(9) }), owner_hint: Some(2),
             }),
             until: Some(proto::changes_open::Until::Live(proto::Empty {})), ..Default::default()
         };
@@ -1550,7 +1551,7 @@ mod tests {
     fn pending_dues_decode_the_owner_the_coordinate_window_and_the_watermark() {
         let request = proto::PendingRowDuesRequest {
             database_id: Bytes::from_static(&[8; 16]),
-            place_hash: Some(proto::PlaceHashRange { start: 4, end: 1 << 32 }),
+            place_hash: Some(proto::PlaceHashRange { start: Some(4), end: 1 << 32 }),
             owner: Some(3),
             watermark: Some(Bytes::from_static(b"settled")),
             ..Default::default()
@@ -1561,8 +1562,8 @@ mod tests {
         assert_eq!(decoded.owner, Some(3));
         assert_eq!(decoded.watermark.as_deref(), Some(b"settled".as_slice()));
         for refused in [
-            proto::PendingRowDuesRequest { place_hash: Some(proto::PlaceHashRange { start: 4, end: 4 }), ..request.clone() },
-            proto::PendingRowDuesRequest { place_hash: Some(proto::PlaceHashRange { start: 0, end: (1 << 32) + 1 }), ..request.clone() },
+            proto::PendingRowDuesRequest { place_hash: Some(proto::PlaceHashRange { start: Some(4), end: 4 }), ..request.clone() },
+            proto::PendingRowDuesRequest { place_hash: Some(proto::PlaceHashRange { start: Some(0), end: (1 << 32) + 1 }), ..request.clone() },
             proto::PendingRowDuesRequest { watermark: Some(Bytes::new()), ..request.clone() },
             proto::PendingRowDuesRequest { watermark: Some(Bytes::from(vec![1; PENDING_DUE_RESUME_BYTES.1 + 1])), ..request.clone() },
             proto::PendingRowDuesRequest {
@@ -1588,7 +1589,7 @@ mod tests {
             ..Default::default()
         };
         let mut request = proto::SealedReadRequest {
-            database_id: Bytes::copy_from_slice(&database.0), at: 15, queries: vec![count], report_work: true, require_audit_proof: false, max_page_bytes: None,
+            database_id: Bytes::copy_from_slice(&database.0), at: Some(15), queries: vec![count], report_work: true, require_audit_proof: false, max_page_bytes: None,
         };
         let read = DecodedSealedRead::try_from(request.clone()).unwrap();
         assert_eq!(read.database, database);
@@ -1710,7 +1711,7 @@ mod tests {
         assert_eq!(SectionCursor::decode(&payload).unwrap(), position);
 
         let sealed = proto::SealedReadRequest {
-            database_id: Bytes::copy_from_slice(&database), at: 17, queries: vec![query], ..Default::default()
+            database_id: Bytes::copy_from_slice(&database), at: Some(17), queries: vec![query], ..Default::default()
         };
         let admitted = decode_read_frame::<proto::SealedReadRequest>(sealed.encode_to_vec().as_slice(), &DecodeMemory::alone()).unwrap();
         assert!(DecodedSealedRead::try_from(admitted).is_ok());
@@ -1790,9 +1791,12 @@ mod tests {
         let head = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), queries: vec![query.clone()], ..Default::default() };
         assert!(!DecodedRead::try_from(&head).unwrap().cut_evidence);
         let sealed = proto::SealedReadRequest {
-            database_id: Bytes::from_static(&[1; 16]), at: 1, queries: vec![query.clone()], ..Default::default()
+            database_id: Bytes::from_static(&[1; 16]), at: Some(1), queries: vec![query.clone()], ..Default::default()
         };
         assert!(DecodedSealedRead::try_from(sealed.clone()).is_ok());
+        let Err(SealedReadDecodeError::Malformed(lost)) = DecodedSealedRead::try_from(proto::SealedReadRequest { at: None, ..sealed.clone() })
+            else { panic!("a sealed read says its cut") };
+        assert_eq!(lost.message(), "sealed_read.at is missing");
 
         let mut refused = Vec::new();
         for read in [
@@ -1847,7 +1851,7 @@ mod tests {
 
         let zero_sealed = proto::SealedReadRequest {
             database_id: Bytes::from_static(&[1; 16]),
-            at: 1,
+            at: Some(1),
             queries: vec![base_query.clone()],
             report_work: false,
             require_audit_proof: false,
@@ -1860,7 +1864,7 @@ mod tests {
 
         let bounded_sealed = proto::SealedReadRequest {
             database_id: Bytes::from_static(&[1; 16]),
-            at: 1,
+            at: Some(1),
             queries: vec![base_query],
             report_work: false,
             require_audit_proof: false,

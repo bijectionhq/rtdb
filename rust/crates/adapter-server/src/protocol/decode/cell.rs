@@ -516,11 +516,15 @@ impl TryFrom<proto::ArmedDeadlinesRequest> for DecodedArmedDeadlines {
     fn try_from(request: proto::ArmedDeadlinesRequest) -> Result<Self, Status> {
         require(!request.pool.is_empty(), "an armed deadline page names its pool")?;
         let table = due_table(request.table)?;
+        let window = (
+            present("armed_deadlines.not_before_micros", request.not_before_micros).map_err(field_refused)?,
+            present("armed_deadlines.through_micros", request.through_micros).map_err(field_refused)?,
+        );
         let ask = ArmedAsk {
             purpose: (!request.purpose.is_empty()).then(|| rtdb_history::row_deadline::valid_role(&request.purpose)),
             prefix: request.row_key_prefix.len(),
-            from: request.not_before_micros,
-            through: request.through_micros,
+            from: window.0,
+            through: window.1,
         };
         if let Some(fault) = armed_fault(ask) {
             return Err(invalid_request_status(match fault {
@@ -536,7 +540,7 @@ impl TryFrom<proto::ArmedDeadlinesRequest> for DecodedArmedDeadlines {
             table,
             purpose: (!request.purpose.is_empty()).then_some(request.purpose),
             row_key_prefix: request.row_key_prefix,
-            window: (request.not_before_micros, request.through_micros),
+            window,
             limit,
             continuation: request.continuation,
         })

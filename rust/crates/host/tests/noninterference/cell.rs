@@ -204,7 +204,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
         retry_identity: Some(data::RetryKey { kind: Some(data::retry_key::Kind::Perpetual(vec![26; 16].into())) }),
         mutations: vec![data::Mutation {
             op: Some(data::mutation::Op::Put(data::Put {
-                table: Some(table(TYPED_PUBLIC)), row: 0, terms: vec![], generation_units: vec![],
+                table: Some(table(TYPED_PUBLIC)), row: Some(0), terms: vec![], generation_units: vec![],
             })),
             bound_debits: Vec::new(),
         }],

@@ -170,7 +170,8 @@ message OwnerCounterAdd {
 // another region, and that database may have delivered it before, also with a greater amount.
 message OwnerCounterAddress {
   bytes database_id = 1;
-  uint32 owner = 2;
+  // Required here and in each request, because zero is an owner.
+  optional uint32 owner = 2;
   uint64 epoch = 3;
   sint64 window_end_micros = 4;
   bytes scope = 5;
@@ -188,7 +189,7 @@ message OwnerCounterSettlement {
   }
   OwnerCounterAddress address = 1;
   uint64 revision = 2;
-  uint32 serving_owner = 6;
+  optional uint32 serving_owner = 6;
   oneof outcome {
     Empty retire = 3;
     Retry retry = 4;
@@ -209,7 +210,7 @@ message OwnerCounterPageRequest {
   string database = 1;
   bytes database_id = 2;
   uint64 writer_epoch = 3;
-  uint32 owner = 4;
+  optional uint32 owner = 4;
   bytes continuation = 5;
   // The due wake being swept. This is a selection bound, never a clock witness.
   optional int64 due_through_micros = 6;

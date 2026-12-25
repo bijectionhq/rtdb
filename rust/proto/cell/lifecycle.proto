@@ -268,7 +268,7 @@ message Dropped {
   // family was imported after a region loss, the lost Cell keeps its own
   // copies until an operator destroys them, and RTDB raises
   // rtdb_erasure_lost_region_held_total until that is recorded.
-  sint64 unreadable_by_micros = 2;
+  optional sint64 unreadable_by_micros = 2;
   // The label in the first Drop record, returned to the authenticated principal and retry key that admitted it.
   // Present even when empty.
   optional bytes caller_label = 3;
@@ -476,7 +476,7 @@ message ForkDiscarded {
 message DiscardedForkHead {
   uint64 head_version = 1;
   uint64 position = 2;
-  int64 unreadable_by_micros = 3;
+  optional int64 unreadable_by_micros = 3;
   oneof birth {
     ForkBirthEvidence sealed = 4;
     rtdb.data.v1.Empty ended_before_birth_seal = 5;
@@ -858,7 +858,7 @@ message ForksPage {
   }
   repeated ForkListing forks = 4;
   // The forks of this page that belong to another audience. They are counted and not named.
-  uint64 withheld = 5;
+  optional uint64 withheld = 5;
   // Asks for the next page. Empty on the last one.
   bytes next = 6;
   // The database that continues this one after a declared loss. It was born before the loss was recorded.

@@ -946,7 +946,7 @@ fn unchanged(place: &'static [u8], since: u64) -> proto::Guard {
 fn items_put(row: u32) -> proto::Mutation {
     proto::Mutation {
         bound_debits: Vec::new(),
-        op: Some(proto::mutation::Op::Put(proto::Put { table: Some(items()), row, terms: vec![], generation_units: vec![] })),
+        op: Some(proto::mutation::Op::Put(proto::Put { table: Some(items()), row: Some(row), terms: vec![], generation_units: vec![] })),
     }
 }
 
@@ -1745,7 +1745,7 @@ async fn a_keyed_wire_interest_never_admits_an_ordinary_selection() {
         table: at_home().table,
         place: Bytes::from_static(b"home"),
         key: Some(proto::ChangeKeySelector { by: Some(proto::change_key_selector::By::RowId(proto::Empty {})) }),
-        lane_range: Some(proto::CoordinateRange { start: 17, end: 100 }),
+        lane_range: Some(proto::CoordinateRange { start: Some(17), end: 100 }),
         ..Default::default()
     };
     commands.unbounded_send(Ok(proto::ChangesCommand { command: Some(Command::RegisterInterest(proto::RegisterInterest {
@@ -1797,7 +1797,7 @@ async fn a_bound_keyed_registration_returns_its_guard_and_complete_constituent_f
         table: at_home().table,
         place: Bytes::from_static(b"home"),
         key: Some(proto::ChangeKeySelector { by: Some(proto::change_key_selector::By::RowId(proto::Empty {})) }),
-        lane_range: Some(proto::CoordinateRange { start: 17, end: 100 }),
+        lane_range: Some(proto::CoordinateRange { start: Some(17), end: 100 }),
         reaction: uuid::Uuid::from_u128(1).as_bytes().to_vec().into(),
         lane: Some(proto::ReactionLaneGuard { start: Some(17), layout_generation: Some(3), revised_at: Some(3) }),
         ..Default::default()
@@ -2396,9 +2396,9 @@ fn adapter_grouped_fallback_rejects_empty_and_duplicate_counter_cells() {
         place: Bytes::from_static(b"public"),
         id: Bytes::from_static(id),
         column: "count".into(),
-        delta: 1,
-        min: 0,
-        max: 10,
+        delta: Some(1),
+        min: Some(0),
+        max: Some(10),
         overflow: proto::Overflow::Refuse.into(),
         expires_at_micros: None,
         units_on_create: Vec::new(),
@@ -2482,7 +2482,10 @@ fn append_envelope_counts_group_members_and_both_mutation_arms() {
     request.mutations.push(append_envelope_put());
     assert!(crate::protocol::submit(&request, 0).unwrap().append_bytes.is_none());
     request.mutations.pop();
-    let add = proto::BoundedAdd { table: Some(items()), overflow: proto::Overflow::Refuse.into(), ..Default::default() };
+    let add = proto::BoundedAdd {
+        table: Some(items()), delta: Some(0), min: Some(0), max: Some(0), overflow: proto::Overflow::Refuse.into(),
+        ..Default::default()
+    };
     request.alternative.as_mut().unwrap().condition =
         Some(Condition::Adds(proto::BoundedAddGroup { adds: vec![add] }));
     assert!(crate::protocol::submit(&request, 0).unwrap().append_bytes.is_none());
@@ -2591,7 +2594,7 @@ fn app_items_put(row: u32) -> proto::Mutation {
     proto::Mutation {
         bound_debits: Vec::new(),
         op: Some(proto::mutation::Op::Put(proto::Put {
-            table: Some(proto::Table { schema: "app".into(), name: "items".into() }), row, terms: vec![], generation_units: vec![],
+            table: Some(proto::Table { schema: "app".into(), name: "items".into() }), row: Some(row), terms: vec![], generation_units: vec![],
         })),
     }
 }
@@ -3093,6 +3096,7 @@ fn parked(byte: u8) -> proto::HeadEvidence {
         version: 1,
         head: Some(proto::head_evidence::Head::Parked(proto::ParkedHead {
             through: 0,
+            last_masking: Some(0),
             chain: Bytes::from_static(&[0; 32]),
             ..Default::default()
         })),
@@ -4041,7 +4045,7 @@ fn an_owner_archive_requires_epochless_scope_and_nested_certificate() {
         after: 2,
         until: Some(proto::sealed_changes_request::Until::of(Some(5))),
         owner_scope: Some(proto::OwnerScope {
-            table: Some(table.clone()), cells: Some(proto::CellWindow { start: 6, end: None }), owner_hint: Some(1),
+            table: Some(table.clone()), cells: Some(proto::CellWindow { start: Some(6), end: None }), owner_hint: Some(1),
         }),
         interests: vec![proto::Interest { id: 1, target: Some(proto::interest::Target::Selection(proto::Selection {
             table: Some(table), ..Default::default()
@@ -4274,7 +4278,7 @@ fn a_submit_erases_only_iff_its_lowered_branches_have_a_mutation_every_one_an_er
     let add = proto::BoundedAdd {
         bound_debits: Default::default(),
         table: Some(items()), place: Bytes::from_static(b"public"), id: Bytes::from_static(b"a"), column: "count".into(),
-        delta: 1, min: 0, max: 10, overflow: proto::Overflow::Refuse.into(), expires_at_micros: None,
+        delta: Some(1), min: Some(0), max: Some(10), overflow: proto::Overflow::Refuse.into(), expires_at_micros: None,
         units_on_create: Vec::new(),
         bindings: Vec::new(),
     };
@@ -4287,7 +4291,7 @@ fn a_submit_erases_only_iff_its_lowered_branches_have_a_mutation_every_one_an_er
 #[test]
 fn an_armed_deadline_page_names_its_pool_table_and_an_ordered_window_and_at_most_128_deadlines() {
     let request = proto::ArmedDeadlinesRequest {
-        pool: "pool".into(), not_before_micros: 0, through_micros: 1_000,
+        pool: "pool".into(), not_before_micros: Some(0), through_micros: Some(1_000),
         table: Some(proto::Table { schema: "app".into(), name: "ranges".into() }),
         row_key_prefix: Bytes::from_static(b"timer/"), purpose: "owner".into(), limit: 128,
         ..Default::default()
@@ -4298,7 +4302,9 @@ fn an_armed_deadline_page_names_its_pool_table_and_an_ordered_window_and_at_most
     for invalid in [
         proto::ArmedDeadlinesRequest { pool: String::new(), ..request.clone() },
         proto::ArmedDeadlinesRequest { table: None, ..request.clone() },
-        proto::ArmedDeadlinesRequest { not_before_micros: 2_000, ..request.clone() },
+        proto::ArmedDeadlinesRequest { not_before_micros: Some(2_000), ..request.clone() },
+        proto::ArmedDeadlinesRequest { not_before_micros: None, ..request.clone() },
+        proto::ArmedDeadlinesRequest { through_micros: None, ..request.clone() },
         proto::ArmedDeadlinesRequest { row_key_prefix: Bytes::from(vec![0; 4097]), ..request.clone() },
         proto::ArmedDeadlinesRequest { continuation: Some(Bytes::new()), ..request.clone() },
     ] {

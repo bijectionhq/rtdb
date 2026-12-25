@@ -119,7 +119,7 @@ impl RoutedIngress {
                             let mut response =
                                 Response::new(Box::pin(stream::iter([Ok(reply)])) as Replies);
                             if let Some(witness) = &finished.relay_witness {
-                                let witness = self.fence_family_answer(&channel.peer, &fence, from_wire_witness(witness), &anchor)?;
+                                let witness = self.fence_family_answer(&channel.peer, &fence, from_wire_witness(witness)?, &anchor)?;
                                 set_witness(response.metadata_mut(), &witness, report_deadline)?;
                             } else {
                                 return Err(unavailable());

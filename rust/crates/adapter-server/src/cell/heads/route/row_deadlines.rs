@@ -612,7 +612,7 @@ mod tests {
         let selection = |request| DecodedPendingRowDues::try_from(request).unwrap();
         let unscoped = selection_binding(&selection(request.clone()), "pool", "cell");
         let scoped = |owner, window: Option<(u32, u64)>| selection_binding(&selection(proto::PendingRowDuesRequest {
-            owner, place_hash: window.map(|(start, end)| proto::PlaceHashRange { start, end }), ..request.clone()
+            owner, place_hash: window.map(|(start, end)| proto::PlaceHashRange { start: Some(start), end }), ..request.clone()
         }), "pool", "cell");
         let range = scoped(Some(2), Some((0, 1 << 31)));
         let watermark = PendingWatermark { cut: 9, after: FiredKey::from_bytes(b"row-then-firing".to_vec()) };
@@ -675,7 +675,7 @@ mod tests {
     #[test]
     fn armed_deadline_continuations_bind_the_cell_pool_window_and_selection() {
         let request = proto::ArmedDeadlinesRequest {
-            pool: "pool".into(), not_before_micros: 0, through_micros: 10_000_000,
+            pool: "pool".into(), not_before_micros: Some(0), through_micros: Some(10_000_000),
             table: Some(proto::Table { schema: "app".into(), name: "ranges".into() }),
             row_key_prefix: Bytes::from_static(b"timer/"), purpose: "owner".into(),
             ..Default::default()
@@ -688,7 +688,7 @@ mod tests {
         let opaque = encode_armed_cursor(&position, binding.clone(), &pool);
         assert_eq!(decode_armed_cursor(&opaque, &binding, &pool), Ok(position));
         for other in [
-            proto::ArmedDeadlinesRequest { through_micros: 20_000_000, ..request.clone() },
+            proto::ArmedDeadlinesRequest { through_micros: Some(20_000_000), ..request.clone() },
             proto::ArmedDeadlinesRequest { row_key_prefix: Bytes::from_static(b"timer/x"), ..request.clone() },
             proto::ArmedDeadlinesRequest { purpose: "lease".into(), ..request.clone() },
             proto::ArmedDeadlinesRequest { pool: "other".into(), ..request.clone() },

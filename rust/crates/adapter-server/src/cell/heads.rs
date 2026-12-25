@@ -21,7 +21,7 @@ pub fn confirmed(
         ConfirmedKind::Parked { through, chain, root, basis, last_masking, evidence, restorable_floor } => {
             use proto::parked_head::Evidence;
             (Kind::Parked(proto::ParkedHead {
-                through, chain: Bytes::copy_from_slice(&chain), root, basis: basis_bytes(&basis), last_masking,
+                through, chain: Bytes::copy_from_slice(&chain), root, basis: basis_bytes(&basis), last_masking: Some(last_masking),
                 evidence: evidence.map(|evidence| match evidence {
                     ParkedEvidence::Exact(kept) => exact_evidence(&kept).map(Evidence::Exact),
                     ParkedEvidence::FenceBacked(fenced) => Ok(Evidence::FenceBacked(fence_backed(fenced))),

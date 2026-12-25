@@ -5,7 +5,7 @@
         "rust/crates/adapter-api/src/evidence/certificate.rs"
       ],
       "require": {
-        "R105 every strict scan page carries the completed window": "wire\\.scan_window = Some\\(proto::CellWindow \\{ start: window\\.start, end: window\\.end \\}\\);"
+        "R105 every strict scan page carries the completed window": "wire\\.scan_window = Some\\(proto::CellWindow \\{ start: Some\\(window\\.start\\), end: window\\.end \\}\\);"
       }
     },
     {
