@@ -22,6 +22,12 @@ pub mod id { pub use crate::table::TableRef; }
 pub mod unit_digest;
 #[path = "../../../rust/crates/value/src/lawful_keys.rs"]
 pub mod lawful_keys;
+#[path = "../../../rust/crates/value/src/timestamp_order.rs"]
+pub mod timestamp_order;
+#[path = "../../../rust/crates/value/src/tighter_limit.rs"]
+pub mod tighter_limit;
+#[path = "../../../rust/crates/cell-membership/src/membership/snapshot_step.rs"]
+pub mod snapshot_step;
 #[path = "../../../rust/crates/value/src/comparison.rs"]
 pub mod comparison;
 #[path = "../../../rust/crates/value/src/lookup.rs"]

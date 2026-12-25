@@ -3922,7 +3922,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a node lookup is unknown without a fresh snapshot and live only for an unexpired match",
              "member.node == *node && member.expires_at_millis > now_millis", "member.node == *node"),
             ("pool lookups delegate writer-key and node queries to snapshot_step",
-             "match lookup_by_node(Some(view), &node, now_millis)",
+             "match lookup_by_node(Some(view), &node.as_str(), now_millis)",
              "match LookupStatus::<&MemberRecord>::Absent"),
             ("pool lookups delegate writer-key and node queries to snapshot_step",
              "match lookup_by_writer_key(Some(view), writer_key, now_millis)",

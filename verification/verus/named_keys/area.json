@@ -1,8 +1,10 @@
 {
-  "summary": "The orders of the keys by which the commit judge asks: a table by its schema and then its name, a bound by its table, its index and its scope, and an instant of a timeline by its number. Each comparison is the shipped one and its order is proved lawful, so the contracts of told, seen, sweep_page, charges, rows, shifts and fit::index, which ask for a lawful order, hold for the keys that the judge gives them.",
+  "summary": "The orders of the keys by which the commit judge asks: a table by its schema and then its name, a bound by its table, its index and its scope, and an instant of a timeline by its number. Each comparison is the shipped one and its order is proved lawful, so the contracts of told, seen, sweep_page, charges, rows, shifts and fit::index, which ask for a lawful order, hold for the keys that the judge gives them. The same for a time stamp, so `tighter_limit` speaks of the caps of a read, and for the id of a node, which a pool's view compares as text (`lookup_by_node`).",
   "caller_sources": [
     "rust/crates/typed/src/judge.rs",
-    "rust/crates/typed/src/judge/bounds.rs"
+    "rust/crates/typed/src/judge/bounds.rs",
+    "rust/crates/cell-membership/src/membership.rs",
+    "rust/crates/fold-persisted/src/read/capture.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -25,7 +27,14 @@
     "proof::at_order::At::eq": "rust/crates/typed/src/bound/timeline/at_order.rs",
     "proof::at_order::At::partial_cmp": "rust/crates/typed/src/bound/timeline/at_order.rs",
     "proof::at_order::At::cmp": "rust/crates/typed/src/bound/timeline/at_order.rs",
-    "proof::laws::one_instant_is_found_and_no_other": "verification/verus/named_keys/laws.rs"
+    "proof::laws::one_instant_is_found_and_no_other": "verification/verus/named_keys/laws.rs",
+    "proof::timestamp_order::times_are_ordered": "rust/crates/value/src/timestamp_order.rs",
+    "proof::timestamp_order::Timestamp::eq": "rust/crates/value/src/timestamp_order.rs",
+    "proof::timestamp_order::Timestamp::partial_cmp": "rust/crates/value/src/timestamp_order.rs",
+    "proof::timestamp_order::Timestamp::cmp": "rust/crates/value/src/timestamp_order.rs",
+    "proof::laws::one_time_is_found_and_no_other": "verification/verus/named_keys/laws.rs",
+    "proof::laws::the_earlier_of_two_caps_holds": "verification/verus/named_keys/laws.rs",
+    "proof::laws::a_member_is_found_by_its_node": "verification/verus/named_keys/laws.rs"
   },
   "controls": {
     "tables_of_one_schema_are_one": {
@@ -263,6 +272,108 @@
           "file": "verification/verus/named_keys/laws.rs",
           "function": "one_instant_is_found_and_no_other",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "times_sort_backwards": {
+      "defect": "The later of two caps wins.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/timestamp_order.rs",
+          "find": "{ Ordering::Less } else if other.0 < self.0 { Ordering::Greater }",
+          "replace": "{ Ordering::Greater } else if other.0 < self.0 { Ordering::Less }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/timestamp_order.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_time_is_one": {
+      "defect": "Two times are equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/timestamp_order.rs",
+          "find": "{ self.0 == other.0 }\n}\n\nimpl Eq",
+          "replace": "{ true }\n}\n\nimpl Eq"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/timestamp_order.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "times_have_no_partial_order": {
+      "defect": "Two times answer that they have no order.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/timestamp_order.rs",
+          "find": "Some(self.cmp(other))",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/timestamp_order.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_of_times_forgets_that_a_tie_is_one": {
+      "defect": "The rule does not say that times that compare equal are one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/timestamp_order.rs",
+          "find": "    ensures obeys_cmp::<Timestamp>(), obeys_cmp_concrete_eq::<Timestamp>(),",
+          "replace": "    ensures obeys_cmp::<Timestamp>(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_keys/laws.rs",
+          "function": "one_time_is_found_and_no_other",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_present_cap_is_lost": {
+      "defect": "Of two caps the later one stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/tighter_limit.rs",
+          "find": "Ordering::Greater => Some(b),",
+          "replace": "Ordering::Greater => Some(a),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/tighter_limit.rs",
+          "function": "tighter_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_member_is_found_under_any_node": {
+      "defect": "A lookup by node takes the first live member.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/snapshot_step.rs",
+          "find": "if member.node == *node && member.expires_at_millis > now_millis",
+          "replace": "if member.expires_at_millis > now_millis"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/snapshot_step.rs",
+          "function": "lookup_by_node",
+          "category": "postcondition not satisfied"
         }
       ]
     }

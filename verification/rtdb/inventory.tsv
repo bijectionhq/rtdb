@@ -13246,6 +13246,14 @@ verification/verus/box_sides/laws.rs	-	verus	keep	r-w4-query	An edge on a side o
 verification/verus/box_sides/laws.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
 verification/verus/box_sides/proof.rs	-	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
 verification/verus/box_sides/proof.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
+rust/crates/value/src/algebra/heap.rs	first_rows	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
+rust/crates/typed/src/read.rs	first_rows	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
+verification/verus/first_rows/area.json	-	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
+verification/verus/first_rows/area.json	first_rows	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
+verification/verus/first_rows/proof.rs	-	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
+verification/verus/first_rows/proof.rs	first_rows	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
+verification/verus/first_rows/laws.rs	-	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
+verification/verus/first_rows/laws.rs	first_rows	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
 rust/crates/erase-ledger/src/retirement/head_step.rs	erase_relatives	verus	keep	r-w1-core	A retired erase stays retired, and no relative joins once none is left (erase_relatives)	design	active
 rust/crates/lineage/src/lineage/beside_loss.rs	erase_relatives	verus	keep	r-w1-core	A retired erase stays retired, and no relative joins once none is left (erase_relatives)	design	active
 verification/verus/erase_relatives/area.json	-	verus	keep	r-w1-core	A retired erase stays retired, and no relative joins once none is left (erase_relatives)	design	active
@@ -13468,3 +13476,8 @@ rust/crates/reclaim/src/readings.rs	outside_readers	verus	keep	r-w1-core	A pass 
 rust/crates/erasure/src/passes/reach.rs	outside_readers	verus	keep	r-w1-core	A pass of an erase takes nothing that a database outside reads, and settles only if no database inside is left out (outside_readers)	inferred	active
 rust/crates/erasure/src/passes/erasure.rs	outside_readers	verus	keep	r-w1-core	A pass of an erase takes nothing that a database outside reads, and settles only if no database inside is left out (outside_readers)	inferred	active
 rust/crates/erasure/src/passes/erasure/swap.rs	outside_readers	verus	keep	r-w1-core	A pass of an erase takes nothing that a database outside reads, and settles only if no database inside is left out (outside_readers)	inferred	active
+rust/crates/value/src/timestamp_order.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/value/src/tighter_limit.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/cell-membership/src/membership/snapshot_step.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/cell-membership/src/membership.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	inferred	active
+rust/crates/fold-persisted/src/read/capture.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	inferred	active

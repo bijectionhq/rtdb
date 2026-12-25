@@ -3422,7 +3422,7 @@ mod tests {
             // A fork and an import record no position floor of their own.
             let window = change_window(&head, &storage, PageStart { after: 0, inside: false }, None, 0, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap();
             match expired {
-                None => assert!(matches!(window, ChangeWindow::Open { after_time: Timestamp::MIN, through: 4, .. }), "{floor_time}"),
+                None => assert!(matches!(window, ChangeWindow::Open { after_time: Timestamp(i64::MIN), through: 4, .. }), "{floor_time}"),
                 Some(first) => assert!(matches!(window,
                     ChangeWindow::Stopped(AdapterChanges::Expired { end: FeedEnd::Retired { floor }, .. }) if floor == first), "{floor_time}"),
             }

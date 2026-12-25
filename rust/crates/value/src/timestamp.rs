@@ -3,9 +3,10 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Signed microseconds since the Unix epoch, with the extrema reserved as unbounded endpoints.
+/// Signed microseconds since the Unix epoch, with the extrema reserved as unbounded endpoints. `timestamp_order.rs` orders them.
+#[allow(clippy::derived_hash_with_manual_eq, reason = "Equality and the hash both read the number alone.")]
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, Hash, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 // lean-link: witnessed_floor
 // lean-link: window_opening

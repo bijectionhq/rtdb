@@ -571,10 +571,10 @@ impl PoolView {
             .collect()
     }
 
-    fn lookup_members(&self) -> Vec<SnapshotMember<&NodeId, &MemberRecord>> {
+    fn lookup_members(&self) -> Vec<SnapshotMember<&str, &MemberRecord>> {
         self.records.iter()
             .map(|record| SnapshotMember {
-                node: &record.node, writer_key: record.writer_key(), expires_at_millis: record.expires_at_millis, record,
+                node: record.node.as_str(), writer_key: record.writer_key(), expires_at_millis: record.expires_at_millis, record,
             })
             .collect()
     }
@@ -594,7 +594,7 @@ impl PoolView {
     pub fn by_node(&self, node: &NodeId, now_millis: i64) -> MemberStatus {
         let members = self.lookup_members();
         let view = SnapshotView { refresh_by_millis: self.refresh_by(), members: &members };
-        match lookup_by_node(Some(view), &node, now_millis) {
+        match lookup_by_node(Some(view), &node.as_str(), now_millis) {
             LookupStatus::Live(record) => MemberStatus::Live(record.clone()),
             LookupStatus::Absent if self.coverage().is_complete() => MemberStatus::Absent,
             LookupStatus::Absent | LookupStatus::Unknown => MemberStatus::Unknown,
