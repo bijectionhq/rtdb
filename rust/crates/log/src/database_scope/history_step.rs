@@ -116,3 +116,41 @@ pub(super) fn beyond(at: u64, commit: Option<u64>) -> bool {
         None => false,
     }
 }
+
+/// What the keepers' refusal to give a whole segment says of `at`. The segment is the next one down the chain.
+pub(super) enum Below {
+    /// The trim says it alone.
+    Trim,
+    /// The checkpoint of the segment above covers `at` through this position. It says nothing of any key.
+    Covered(u64),
+    Extent(Extent),
+    /// A quorum doesn't have the segment: lost from `at` through this position.
+    Missing(u64),
+    /// The segment is of another database, and its end says nothing here.
+    Foreign,
+}
+
+/// `covered` is where the checkpoint that the segment above carries ends, if it covers `at`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Trim <==> gone is Trimmed,
+        out is Foreign <==> (gone is Dropped || gone is Lapsed) && !same_database,
+        out matches Below::Covered(through) ==> same_database && covered == Some(through),
+        out matches Below::Extent(extent) ==> same_database && covered is None
+            && (extent matches Extent::Released(through) ==> gone is Dropped && through == end)
+            && (extent matches Extent::Lost(to) ==> gone is Lapsed && to == later(at, end)),
+        out matches Below::Missing(to) ==> gone is Missing && to == later(at, end),
+))]
+pub(super) fn below(gone: Gone, same_database: bool, covered: Option<u64>, base: u64, end: u64, at: u64) -> Below {
+    let dropped = match gone {
+        Gone::Trimmed(_) => return Below::Trim,
+        Gone::Missing => return Below::Missing(lost_through(at, end)),
+        Gone::Dropped => true,
+        Gone::Lapsed => false,
+    };
+    if !same_database { return Below::Foreign; }
+    match covered {
+        Some(through) => Below::Covered(through),
+        None => Below::Extent(extent(dropped, base, end, at)),
+    }
+}

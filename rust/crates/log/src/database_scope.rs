@@ -208,6 +208,7 @@ impl HistoryLoss {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HistoryRelease {
     /// The position lies at or below a verified root or checkpoint boundary named by the head or genesis predecessor.
+    /// It says nothing of a key: an empty segment under such a boundary can still have a live one.
     BeforeChain { through: Lsn },
     /// Keepers reported a valid minimum `Trimmed { base }` (`base > at`), admitted only under a verified checkpoint
     /// covering `base - 1`.
@@ -2743,17 +2744,8 @@ impl DatabaseLog {
         }
         match self.segments.genesis(&header.db, header.id(), &header.members).await {
             Ok(segment) => Ok(HistoryRead::Held(segment)),
-            Err(Refusal::Trimmed { base }) => trimmed_release(at, base).map(HistoryRead::Released),
-            Err(refusal @ (Refusal::Punctured | Refusal::Lapsed)) => {
-                tombstoned_extent(&refusal, header.id(), header.base, checkpoint.through, at)
-                    .map(TombstonedExtent::into_history_read)
-            }
-            Err(Refusal::NotFound) => Ok(HistoryRead::Lost(HistoryLoss {
-                from: at,
-                to: lost_through(at, checkpoint.through),
-                evidence: HistoryLossEvidence::QuorumMissing { segment: header.id() },
-            })),
-            Err(refusal) => Err(refusal),
+            Err(refusal) => gone_segment(refusal, (header.id(), header.base, checkpoint.through), at, true, || Ok(None))
+                .map(TombstonedExtent::into_history_read),
         }
     }
 
@@ -2772,22 +2764,12 @@ impl DatabaseLog {
         match self.segments.predecessor(current).await {
             Ok(Some(older)) => Ok(HistoryHolding::Segment { segment: older, end: Some(*end) }),
             Ok(None) => Err(Refusal::Unreachable),
-            Err(Refusal::Trimmed { base: trim_base }) => trimmed_release(*base, trim_base).map(HistoryHolding::Released),
-            Err(refusal @ (Refusal::Punctured | Refusal::Lapsed)) => {
-                if !current.db().same_database(&self.db) {
-                    return Err(Refusal::InvalidBasis);
-                }
-                if let Some(through) = logkeeper_contract::puncture_coverage(current, *end)? {
-                    return Ok(HistoryHolding::Released(HistoryRelease::BeforeChain { through }));
-                }
-                tombstoned_extent(&refusal, *id, *base, *end, (*base).min(*end)).map(TombstonedExtent::into_history_holding)
+            Err(refusal) => {
+                // An empty segment ends before its base. The loss of a lapsed one then names its end.
+                let at = if matches!(refusal, Refusal::Lapsed) { (*base).min(*end) } else { *base };
+                gone_segment(refusal, (*id, *base, *end), at, current.db().same_database(&self.db),
+                    || logkeeper_contract::puncture_coverage(current, *end)).map(TombstonedExtent::into_history_holding)
             }
-            Err(Refusal::NotFound) => Ok(HistoryHolding::Lost(HistoryLoss {
-                from: *base,
-                to: lost_through(*base, *end),
-                evidence: HistoryLossEvidence::QuorumMissing { segment: *id },
-            })),
-            Err(refusal) => Err(refusal),
         }
     }
 
@@ -2952,22 +2934,9 @@ pub(crate) async fn resolve_history_holding(
             let header = checkpoint.genesis();
             match segments.genesis(&header.db, header.id(), &header.members).await {
                 Ok(segment) => (segment, Some(checkpoint.through)),
-                Err(Refusal::Trimmed { base }) => return trimmed_release(at, base).map(HistoryHolding::Released),
-                Err(refusal @ (Refusal::Punctured | Refusal::Lapsed)) => {
-                    if !header.db.same_database(db) {
-                        return Err(Refusal::InvalidBasis);
-                    }
-                    return tombstoned_extent(&refusal, header.id(), header.base, checkpoint.through, at)
-                        .map(TombstonedExtent::into_history_holding);
-                }
-                Err(Refusal::NotFound) => {
-                    return Ok(HistoryHolding::Lost(HistoryLoss {
-                        from: at,
-                        to: lost_through(at, checkpoint.through),
-                        evidence: HistoryLossEvidence::QuorumMissing { segment: header.id() },
-                    }));
-                }
-                Err(refusal) => return Err(refusal),
+                Err(refusal) => return gone_segment(
+                    refusal, (header.id(), header.base, checkpoint.through), at, header.db.same_database(db), || Ok(None),
+                ).map(TombstonedExtent::into_history_holding),
             }
         }
     };
@@ -2976,7 +2945,7 @@ pub(crate) async fn resolve_history_holding(
             logkeeper_contract::Predecessor::Segment { id, base, end, .. } => Some((*id, *base, *end)),
             _ => None,
         };
-        let (pred_id, pred_base, pred_end) = match (walk_step::turn(at.0, segment.genesis.base.0, named.is_some()), named) {
+        let below = match (walk_step::turn(at.0, segment.genesis.base.0, named.is_some()), named) {
             (walk_step::Turn::Here, _) => return Ok(HistoryHolding::Segment { segment, end: segment_end }),
             (walk_step::Turn::Below, Some(named)) => named,
             (walk_step::Turn::Below, None) | (walk_step::Turn::BeforeChain, _) => {
@@ -2988,28 +2957,11 @@ pub(crate) async fn resolve_history_holding(
         match segments.predecessor(&segment).await {
             Ok(Some(older)) => {
                 segment = older;
-                segment_end = Some(pred_end);
+                segment_end = Some(below.2);
             }
             Ok(None) => return Err(Refusal::Unreachable),
-            Err(Refusal::Trimmed { base }) => return trimmed_release(at, base).map(HistoryHolding::Released),
-            Err(refusal @ (Refusal::Punctured | Refusal::Lapsed)) => {
-                if !segment.db().same_database(db) {
-                    return Err(Refusal::InvalidBasis);
-                }
-                if let Some(through) = logkeeper_contract::puncture_coverage(&segment, at)? {
-                    return Ok(HistoryHolding::Released(HistoryRelease::BeforeChain { through }));
-                }
-                return tombstoned_extent(&refusal, pred_id, pred_base, pred_end, at)
-                    .map(TombstonedExtent::into_history_holding);
-            }
-            Err(Refusal::NotFound) => {
-                return Ok(HistoryHolding::Lost(HistoryLoss {
-                    from: at,
-                    to: lost_through(at, pred_end),
-                    evidence: HistoryLossEvidence::QuorumMissing { segment: pred_id },
-                }));
-            }
-            Err(refusal) => return Err(refusal),
+            Err(refusal) => return gone_segment(refusal, below, at, segment.db().same_database(db),
+                || logkeeper_contract::puncture_coverage(&segment, at)).map(TombstonedExtent::into_history_holding),
         }
     }
 }
@@ -3052,31 +3004,36 @@ fn trimmed_release(at: Lsn, base: Lsn) -> ReadResult<HistoryRelease> {
     }
 }
 
-/// What a decided tombstone refusal of the fenced extent `[base..=end]` of `segment` establishes for `at`. Logkeeper's
-/// reader decided it once, by the key home's verdict (`logkeeper_law::tombstone_cause`): `Punctured` is a drop that
-/// `admit_drop` covered through `end`; `Lapsed` is a keepers' lease that ended under an unretired key, which nothing
-/// covers. A pending retirement never reaches here: the reader answers it `Unreachable`.
-fn tombstoned_extent(
-    refusal: &Refusal, segment: SegmentId, base: Lsn, end: Lsn, at: Lsn,
+/// What the refusal of a segment's keepers says of `at`. The segment `id` ends at `end`.
+/// `covered` asks the segment above it for a checkpoint that covers the position.
+fn gone_segment(
+    refusal: Refusal, (id, base, end): (SegmentId, Lsn, Lsn), at: Lsn, same_database: bool,
+    covered: impl FnOnce() -> ReadResult<Option<Lsn>>,
 ) -> ReadResult<TombstonedExtent> {
-    let dropped = match refusal {
-        Refusal::Punctured => true,
-        Refusal::Lapsed => false,
-        other => return Err(other.clone()),
+    use history_step::{Below, Extent, Gone};
+    let gone = match refusal {
+        Refusal::Trimmed { base } => Gone::Trimmed(base.0),
+        Refusal::Punctured => Gone::Dropped,
+        Refusal::Lapsed => Gone::Lapsed,
+        Refusal::NotFound => Gone::Missing,
+        other => return Err(other),
     };
-    match history_step::extent(dropped, base.0, end.0, at.0) {
-        history_step::Extent::Released(through) =>
-            Ok(TombstonedExtent::Released(HistoryRelease::Dropped { segment, through: Lsn(through) })),
-        history_step::Extent::Lost(to) => Ok(TombstonedExtent::Lost(HistoryLoss {
-            from: at,
-            to: Lsn(to),
-            evidence: HistoryLossEvidence::Lapsed { segment },
-        })),
-        history_step::Extent::Unsound => Err(Refusal::Corrupted),
+    let covered = match gone {
+        Gone::Dropped | Gone::Lapsed if same_database => covered()?.map(|through| through.0),
+        _ => None,
+    };
+    let lost = |to, evidence| TombstonedExtent::Lost(HistoryLoss { from: at, to: Lsn(to), evidence });
+    match (history_step::below(gone, same_database, covered, base.0, end.0, at.0), gone) {
+        (Below::Trim, Gone::Trimmed(base)) => trimmed_release(at, Lsn(base)).map(TombstonedExtent::Released),
+        (Below::Covered(through), _) => Ok(TombstonedExtent::Released(HistoryRelease::BeforeChain { through: Lsn(through) })),
+        (Below::Extent(Extent::Released(through)), _) =>
+            Ok(TombstonedExtent::Released(HistoryRelease::Dropped { segment: id, through: Lsn(through) })),
+        (Below::Extent(Extent::Lost(to)), _) => Ok(lost(to, HistoryLossEvidence::Lapsed { segment: id })),
+        (Below::Missing(to), _) => Ok(lost(to, HistoryLossEvidence::QuorumMissing { segment: id })),
+        (Below::Foreign, _) => Err(Refusal::InvalidBasis),
+        (Below::Trim | Below::Extent(Extent::Unsound), _) => Err(Refusal::Corrupted),
     }
 }
-
-fn lost_through(at: Lsn, end: Lsn) -> Lsn { Lsn(history_step::lost_through(at.0, end.0)) }
 
 pub(crate) async fn classify_read_refusal<T>(
     segments: &dyn SegmentReads,
@@ -3099,7 +3056,8 @@ pub(crate) async fn classify_read_refusal<T>(
         (history_step::Read::Uncommitted, _) => Ok(HistoryRead::Uncommitted),
         (history_step::Read::Trim, Some(base)) => trimmed_release(at, base).map(HistoryRead::Released),
         (history_step::Read::Extent(end), _) =>
-            tombstoned_extent(&refusal, segment.id, segment.genesis.base, Lsn(end), at).map(TombstonedExtent::into_history_read),
+            gone_segment(refusal, (segment.id, segment.genesis.base, Lsn(end)), at, true, || Ok(None))
+                .map(TombstonedExtent::into_history_read),
         (history_step::Read::Lost(to), _) => Ok(missing(Lsn(to))),
         (history_step::Read::AskEnd, _) => {
             let commit = match segments.query(segment).await {

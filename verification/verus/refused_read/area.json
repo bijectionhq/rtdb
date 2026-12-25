@@ -15,7 +15,8 @@
     "proof::history_step::lost_through": "rust/crates/log/src/database_scope/history_step.rs",
     "proof::history_step::read_refused": "rust/crates/log/src/database_scope/history_step.rs",
     "proof::history_step::beyond": "rust/crates/log/src/database_scope/history_step.rs",
-    "proof::laws::a_committed_record_is_never_told_as_absent": "verification/verus/refused_read/laws.rs"
+    "proof::laws::a_committed_record_is_never_told_as_absent": "verification/verus/refused_read/laws.rs",
+    "proof::history_step::below": "rust/crates/log/src/database_scope/history_step.rs"
   },
   "controls": {
     "a_lapsed_segment_is_told_as_released": {
@@ -150,6 +151,57 @@
         {
           "file": "verification/verus/refused_read/laws.rs",
           "function": "a_committed_record_is_never_told_as_absent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_database_answers_for_the_chain": {
+      "defect": "A dropped segment of another database tells how far this history is released.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/history_step.rs",
+          "find": "    if !same_database { return Below::Foreign; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/history_step.rs",
+          "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_checkpoint_covers_what_it_does_not_name": {
+      "defect": "A segment that no checkpoint covers is told as covered.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/history_step.rs",
+          "find": "        None => Below::Extent(extent(dropped, base, end, at)),",
+          "replace": "        None => Below::Covered(end),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/history_step.rs",
+          "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_that_nobody_has_is_released": {
+      "defect": "A segment that a quorum does not have is told as dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/history_step.rs",
+          "find": "        Gone::Missing => return Below::Missing(lost_through(at, end)),",
+          "replace": "        Gone::Missing => return Below::Extent(Extent::Released(end)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/history_step.rs",
+          "function": "below",
           "category": "postcondition not satisfied"
         }
       ]
