@@ -1,0 +1,130 @@
+//! Pure validation and classification steps for collection ledger keys, formats, claims, and roots.
+//!
+//! Verus area `collection_steps`.
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// The outcome of sending a scheduled root-register CAS write.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum RootSendReply {
+    Applied,
+    Refused,
+    Unknown,
+    Fatal,
+}
+
+/// Whether an observed wire format byte matches the expected collection format version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (found == expected),
+))]
+pub(crate) fn format_matches(found: u8, expected: u8) -> bool {
+    found == expected
+}
+
+/// Whether a retirement record carries neither retired nor added objects.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (retired_empty && added_empty),
+))]
+pub(crate) fn is_record_empty(retired_empty: bool, added_empty: bool) -> bool {
+    retired_empty && added_empty
+}
+
+/// Whether a `(key, seal)` pair belongs in a retirement record's recorded seals: the key must be retired by the record
+/// and belong to a sealed unit family.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (in_retired && is_unit),
+))]
+pub(crate) fn keep_recorded_seal(in_retired: bool, is_unit: bool) -> bool {
+    in_retired && is_unit
+}
+
+/// Whether a decoded `LeaseRow::Open` pending-segment list respects both the page bound and uniqueness.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (len <= max_page && unique_len == len),
+))]
+pub(crate) fn lease_pending_well_formed(len: usize, unique_len: usize, max_page: usize) -> bool {
+    len <= max_page && unique_len == len
+}
+
+/// Whether a committed log-tail projection version replaces the version-0 provisional claim.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (projected != 0u64),
+))]
+pub(crate) fn should_commit_log_tail(projected: u64) -> bool {
+    projected != 0
+}
+
+/// Whether deleting a database's root register must also retire its staged payloads immediately.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (is_disposed && !loss_kept),
+))]
+pub(crate) fn should_retire_disposed_payloads(is_disposed: bool, loss_kept: bool) -> bool {
+    is_disposed && !loss_kept
+}
+
+/// Whether an already-present `LogKeysRetired` record agrees with the end position being recorded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (held_end == Some(record_end)),
+))]
+pub(crate) fn log_keys_conflict_ok(held_end: Option<u64>, record_end: u64) -> bool {
+    match held_end {
+        Some(end) => end == record_end,
+        None => false,
+    }
+}
+
+/// Whether installing a test root register must first remove an existing register whose newest cut is higher.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (permits_epoch && !keeps_newest),
+))]
+pub(crate) fn should_delete_before_install(permits_epoch: bool, keeps_newest: bool) -> bool {
+    permits_epoch && !keeps_newest
+}
+
+/// Whether a writer-epoch claim predates `epoch`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (claimed_epoch < epoch),
+))]
+pub(crate) fn writer_claim_older(claimed_epoch: u64, epoch: u64) -> bool {
+    claimed_epoch < epoch
+}
+
+/// Whether a batch of retired key leases requires a CAS update to the lease row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !leases_empty,
+))]
+pub(crate) fn has_retired_leases_to_write(leases_empty: bool) -> bool {
+    !leases_empty
+}
+
+/// Whether a freshly drawn write identity collides with the currently observed root write identity.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> same_as_observed,
+))]
+pub(crate) fn write_id_collides(same_as_observed: bool) -> bool {
+    same_as_observed
+}
+
+/// Classifies the provider reply to a single scheduled root-register create or replace.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+    RootSendReply::Applied => ok_applied == Some(true),
+    RootSendReply::Refused => ok_applied == Some(false),
+    RootSendReply::Unknown => ok_applied is None && is_unknown_write,
+    RootSendReply::Fatal => ok_applied is None && !is_unknown_write,
+}))]
+pub(crate) fn classify_root_send(ok_applied: Option<bool>, is_unknown_write: bool) -> RootSendReply {
+    match ok_applied {
+        Some(true) => RootSendReply::Applied,
+        Some(false) => RootSendReply::Refused,
+        None => {
+            if is_unknown_write {
+                RootSendReply::Unknown
+            } else {
+                RootSendReply::Fatal
+            }
+        }
+    }
+}

@@ -113,16 +113,45 @@ pub open spec fn crosses_plainly<P, S: Names<P>>(a: int, b: int, c: int, d: int)
     &&& S::flat(a, b, d) == -left && S::flat(c, d, a) == -left && S::flat(c, d, b) == left
 }
 
+/// A point where two arcs `a`-`b` and `c`-`d` meet: one of their four vertices, or an interior crossing.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum MeetPoint<P> {
+    A,
+    B,
+    C,
+    D,
+    Crossing(P),
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(crate) open spec fn meet_place<P, S: Names<P>>(m: MeetPoint<P>, a: int, b: int, c: int, d: int) -> int {
+    match m {
+        MeetPoint::A => a,
+        MeetPoint::B => b,
+        MeetPoint::C => c,
+        MeetPoint::D => d,
+        MeetPoint::Crossing(p) => S::place(p),
+    }
+}
+
 /// Some point of the list names the direction of z.
-pub open spec fn named<P, S: Names<P>>(found: Seq<P>, z: int) -> bool {
-    exists|i: int| 0 <= i < found.len() && S::ray(S::place(#[trigger] found[i])) == S::ray(z)
+pub(crate) open spec fn named<P, S: Names<P>>(found: Seq<MeetPoint<P>>, a: int, b: int, c: int, d: int, z: int) -> bool {
+    exists|i: int| 0 <= i < found.len() && S::ray(meet_place::<P, S>(#[trigger] found[i], a, b, c, d)) == S::ray(z)
 }
 
 /// Each point of the list is on both arcs.
-pub open spec fn all_on<P, S: Names<P>>(found: Seq<P>, a: int, b: int, c: int, d: int) -> bool {
+pub(crate) open spec fn all_on<P, S: Names<P>>(found: Seq<MeetPoint<P>>, a: int, b: int, c: int, d: int) -> bool {
     forall|i: int| 0 <= i < found.len() ==>
-        on::<P, S>(S::place(#[trigger] found[i]), a, b) && on::<P, S>(S::place(found[i]), c, d)
+        on::<P, S>(meet_place::<P, S>(#[trigger] found[i], a, b, c, d), a, b)
+            && on::<P, S>(meet_place::<P, S>(found[i], a, b, c, d), c, d)
 }
+
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
 
 pub open spec fn after(i: int, count: int) -> int { if i + 1 == count { 0 } else { i + 1 } }
 
@@ -209,9 +238,6 @@ pub(crate) trait Orients<P, E>: Names<P> + Sized {
         ensures Self::place(out) == Self::fixed(Self::place(*p)),
     ))]
     fn fixed_direction(&self, p: &P) -> P;
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures Self::place(out) == Self::place(*p)))]
-    fn copied(&self, p: &P) -> P;
 
     /// The point inside both arcs where they cross.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -353,35 +379,58 @@ pub(crate) fn edge_or_vertex_crossing<P, E, S: Orients<P, E>>(a: &P, b: &P, c: &
     vertex_crossing(a, b, c, d, by)
 }
 
+/// The point named by a meeting entry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures S::place(*out) == meet_place::<P, S>(*m, S::place(*a), S::place(*b), S::place(*c), S::place(*d)),
+))]
+fn point_of<'a, P, S: Names<P>>(m: &'a MeetPoint<P>, a: &'a P, b: &'a P, c: &'a P, d: &'a P) -> &'a P {
+    match m {
+        MeetPoint::A => a,
+        MeetPoint::B => b,
+        MeetPoint::C => c,
+        MeetPoint::D => d,
+        MeetPoint::Crossing(p) => p,
+    }
+}
+
 /// Adds a point, unless one of its direction is there.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires S::place(*p) == meet_place::<P, S>(tag, S::place(*a), S::place(*b), S::place(*c), S::place(*d)),
     ensures
-        out is Ok ==> named::<P, S>(final(found)@, S::place(*p)),
-        out is Ok ==> forall|z: int| #[trigger] named::<P, S>(old(found)@, z) ==> named::<P, S>(final(found)@, z),
-        out is Ok ==> forall|i: int| 0 <= i < final(found)@.len() ==> S::place(#[trigger] final(found)@[i]) == S::place(*p)
-            || (i < old(found)@.len() && final(found)@[i] == old(found)@[i]),
+        out is Ok ==> named::<P, S>(final(found)@, S::place(*a), S::place(*b), S::place(*c), S::place(*d), S::place(*p)),
+        out is Ok ==> forall|z: int| #[trigger] named::<P, S>(old(found)@, S::place(*a), S::place(*b), S::place(*c), S::place(*d), z)
+            ==> named::<P, S>(final(found)@, S::place(*a), S::place(*b), S::place(*c), S::place(*d), z),
+        out is Ok ==> forall|i: int| 0 <= i < final(found)@.len()
+            ==> meet_place::<P, S>(#[trigger] final(found)@[i], S::place(*a), S::place(*b), S::place(*c), S::place(*d)) == S::place(*p)
+                || (i < old(found)@.len() && final(found)@[i] == old(found)@[i]),
 ))]
-fn add<P, E, S: Orients<P, E>>(p: &P, found: &mut Vec<P>, by: &mut S) -> Result<(), E> {
+fn add<P, E, S: Orients<P, E>>(
+    tag: MeetPoint<P>, p: &P, a: &P, b: &P, c: &P, d: &P, found: &mut Vec<MeetPoint<P>>, by: &mut S,
+) -> Result<(), E> {
     let mut i: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant i <= found@.len(), found@ == old(found)@,
         decreases found@.len() - i,
     ))]
     while i < found.len() {
-        if by.coincide(p, &found[i])? {
+        let existing = point_of::<P, S>(&found[i], a, b, c, d);
+        if by.coincide(p, existing)? {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(S::ray(S::place(found@[i as int])) == S::ray(S::place(*p))); }
+            proof! {
+                assert(S::ray(meet_place::<P, S>(found@[i as int], S::place(*a), S::place(*b), S::place(*c), S::place(*d))) == S::ray(S::place(*p)));
+            }
             return Ok(());
         }
         i += 1;
     }
-    let copy = by.copied(p);
-    found.push(copy);
+    found.push(tag);
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(found@[found@.len() - 1] == copy);
-        assert forall|z: int| #[trigger] named::<P, S>(old(found)@, z) implies named::<P, S>(found@, z) by {
-            let k = choose|k: int| 0 <= k < old(found)@.len() && S::ray(S::place(#[trigger] old(found)@[k])) == S::ray(z);
+        assert(meet_place::<P, S>(found@[found@.len() - 1], S::place(*a), S::place(*b), S::place(*c), S::place(*d)) == S::place(*p));
+        assert forall|z: int| #[trigger] named::<P, S>(old(found)@, S::place(*a), S::place(*b), S::place(*c), S::place(*d), z)
+            implies named::<P, S>(found@, S::place(*a), S::place(*b), S::place(*c), S::place(*d), z) by {
+            let k = choose|k: int| 0 <= k < old(found)@.len()
+                && S::ray(meet_place::<P, S>(#[trigger] old(found)@[k], S::place(*a), S::place(*b), S::place(*c), S::place(*d))) == S::ray(z);
             assert(found@[k] == old(found)@[k]);
         }
     }
@@ -397,11 +446,11 @@ fn add<P, E, S: Orients<P, E>>(p: &P, found: &mut Vec<P>, by: &mut S) -> Result<
         out matches Ok(found) ==> all_on::<P, S>(found@, S::place(*a), S::place(*b), S::place(*c), S::place(*d)),
         out matches Ok(found) ==> forall|z: int| (z == S::place(*a) || z == S::place(*b) || z == S::place(*c) || z == S::place(*d))
             && on::<P, S>(z, S::place(*a), S::place(*b)) && on::<P, S>(z, S::place(*c), S::place(*d))
-            ==> #[trigger] named::<P, S>(found@, z),
+            ==> #[trigger] named::<P, S>(found@, S::place(*a), S::place(*b), S::place(*c), S::place(*d), z),
         out matches Ok(found) ==> (crosses_plainly::<P, S>(S::place(*a), S::place(*b), S::place(*c), S::place(*d))
             ==> found@.len() > 0),
 ))]
-pub(crate) fn meet<P, E, S: Orients<P, E>>(a: &P, b: &P, c: &P, d: &P, by: &mut S) -> Result<Vec<P>, E> {
+pub(crate) fn meet<P, E, S: Orients<P, E>>(a: &P, b: &P, c: &P, d: &P, by: &mut S) -> Result<Vec<MeetPoint<P>>, E> {
     #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost pa = S::place(*a); let ghost pb = S::place(*b);
@@ -412,10 +461,10 @@ pub(crate) fn meet<P, E, S: Orients<P, E>>(a: &P, b: &P, c: &P, d: &P, by: &mut 
         S::arcs(pa, pc, pd); S::arcs(pb, pc, pd); S::arcs(pc, pa, pb); S::arcs(pd, pa, pb);
         S::arcs(pa, pa, pb); S::arcs(pb, pa, pb); S::arcs(pc, pc, pd); S::arcs(pd, pc, pd);
     }
-    let mut found: Vec<P> = Vec::new();
+    let mut found: Vec<MeetPoint<P>> = Vec::new();
     if by.coincide(a, b)? || by.coincide(c, d)? {
         let first_is_a_point = by.coincide(a, b)?;
-        let (p, e, f) = if first_is_a_point { (a, c, d) } else { (c, a, b) };
+        let (tag, p, e, f) = if first_is_a_point { (MeetPoint::A, a, c, d) } else { (MeetPoint::C, c, a, b) };
         let point = by.coincide(e, f)?;
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -433,12 +482,12 @@ pub(crate) fn meet<P, E, S: Orients<P, E>>(a: &P, b: &P, c: &P, d: &P, by: &mut 
         }
         let meets = if point { by.coincide(p, e)? } else { by.contains(p, e, f)? };
         if meets {
-            add(p, &mut found, by)?;
+            add(tag, p, a, b, c, d, &mut found, by)?;
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert(S::ray(S::place(found@[0])) == S::ray(S::place(*p)));
-                assert forall|z: int| S::ray(z) == S::ray(S::place(*p)) implies #[trigger] named::<P, S>(found@, z) by {
-                    assert(S::ray(S::place(found@[0])) == S::ray(z));
+                assert(S::ray(meet_place::<P, S>(found@[0], pa, pb, pc, pd)) == S::ray(S::place(*p)));
+                assert forall|z: int| S::ray(z) == S::ray(S::place(*p)) implies #[trigger] named::<P, S>(found@, pa, pb, pc, pd, z) by {
+                    assert(S::ray(meet_place::<P, S>(found@[0], pa, pb, pc, pd)) == S::ray(z));
                 }
             }
         }
@@ -453,39 +502,39 @@ pub(crate) fn meet<P, E, S: Orients<P, E>>(a: &P, b: &P, c: &P, d: &P, by: &mut 
     if sc == 0 && sd == 0 {
         // One great circle: the common stretch ends at vertices.
         if by.contains(a, a, b)? && by.contains(a, c, d)? {
-            add(a, &mut found, by)?;
+            add(MeetPoint::A, a, a, b, c, d, &mut found, by)?;
         }
         if by.contains(b, a, b)? && by.contains(b, c, d)? {
-            add(b, &mut found, by)?;
+            add(MeetPoint::B, b, a, b, c, d, &mut found, by)?;
         }
         if by.contains(c, a, b)? && by.contains(c, c, d)? {
-            add(c, &mut found, by)?;
+            add(MeetPoint::C, c, a, b, c, d, &mut found, by)?;
         }
         if by.contains(d, a, b)? && by.contains(d, c, d)? {
-            add(d, &mut found, by)?;
+            add(MeetPoint::D, d, a, b, c, d, &mut found, by)?;
         }
         return Ok(found);
     }
     if sc == 0 || sd == 0 || sa == 0 || sb == 0 {
         // A vertex on the great circle of the other arc: the only place where they can meet.
         if sc == 0 && by.contains(c, a, b)? {
-            add(c, &mut found, by)?;
+            add(MeetPoint::C, c, a, b, c, d, &mut found, by)?;
         }
         if sd == 0 && by.contains(d, a, b)? {
-            add(d, &mut found, by)?;
+            add(MeetPoint::D, d, a, b, c, d, &mut found, by)?;
         }
         if sa == 0 && by.contains(a, c, d)? {
-            add(a, &mut found, by)?;
+            add(MeetPoint::A, a, a, b, c, d, &mut found, by)?;
         }
         if sb == 0 && by.contains(b, c, d)? {
-            add(b, &mut found, by)?;
+            add(MeetPoint::B, b, a, b, c, d, &mut found, by)?;
         }
         return Ok(found);
     }
     // ACB, CBD, BDA and DAC are -sc, -sb, sd and sa.
     if sa == sd && sb == sc && sa != sb {
         let p = by.crossing_point(a, b, c, d)?;
-        found.push(p);
+        found.push(MeetPoint::Crossing(p));
     }
     Ok(found)
 }

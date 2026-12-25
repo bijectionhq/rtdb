@@ -6,7 +6,7 @@ use num_traits::{
 };
 
 pub use super::matrix::Predicate;
-use super::{matrix::{apart_cells, beside_points, boundary_of, evaluate_matrix, note, note_outside, place, point_cells, symbol, turned_matrix, way, Walk, Way}, regions::{merged, rising}, sectors::{Basis, Flat, Keeps, compared, headings}, *};
+use super::{matrix::{apart_cells, beside_points, boundary_of, evaluate_matrix, note, note_outside, place, point_cells, symbol, turned_matrix, way, Walk, Way}, regions::{merged, rising}, sectors::{Basis, Flat, Keeps, headings}, *};
 use crate::{
     arcs::Exact,
     boxes::{joined, meet_round, up_to_the_pole},
@@ -118,27 +118,7 @@ impl super::sectors::Exact<Rational> for Numbers {
     fn sign(&self, a: &Rational) -> i8 { i8::from(a.is_positive()) - i8::from(a.is_negative()) }
 }
 
-impl Keeps<Rational, GeometryRefusal, Numbers> for GeometryWork {
-    fn arrange(&mut self, rays: &mut Vec<Flat<Rational>>, by: &Numbers) -> Result<(), GeometryRefusal> {
-        let words = rays
-            .iter()
-            .flat_map(|ray| [&ray.x, &ray.y])
-            .map(|value| value.numer().bits().max(value.denom().bits()) as usize)
-            .max()
-            .unwrap_or(1)
-            .max(1)
-            .div_ceil(64);
-        self.charge(
-            rays.len()
-                .saturating_mul(rays.len())
-                .saturating_mul(words)
-                .saturating_mul(words)
-                .saturating_mul(32),
-        )?;
-        rays.sort_by(|a, b| compared(a, b, by));
-        Ok(())
-    }
-
+impl Keeps<Rational, GeometryRefusal> for GeometryWork {
     fn account(&mut self, a: &Flat<Rational>, b: &Flat<Rational>) -> Result<(), GeometryRefusal> {
         crate::exact::arithmetic(self, &[&a.x, &a.y, &b.x, &b.y], || ())
     }
@@ -404,6 +384,21 @@ impl PreparedTopology {
             work.allocate(crate::exact::bytes(&parts.x) + crate::exact::bytes(&parts.y))?;
             flat.push(parts);
         }
+        let words = flat
+            .iter()
+            .flat_map(|ray| [&ray.x, &ray.y])
+            .map(|value| value.numer().bits().max(value.denom().bits()) as usize)
+            .max()
+            .unwrap_or(1)
+            .max(1)
+            .div_ceil(64);
+        work.charge(
+            flat.len()
+                .saturating_mul(flat.len())
+                .saturating_mul(words)
+                .saturating_mul(words)
+                .saturating_mul(32),
+        )?;
         let inside = headings(flat, &Numbers, work)?;
         let mut result = Vec::with_capacity(inside.len());
         for parts in &inside {

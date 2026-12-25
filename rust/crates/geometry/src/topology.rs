@@ -15,15 +15,15 @@ pub(crate) mod relation;
 pub(crate) mod sectors;
 
 use regions::{
-    defect,
     inside_other,
     lying,
     polygon_relation,
     region_relation,
     union_relation,
-    ComparesRings,
     Defect,
     Lie,
+    PolygonCheck,
+    RingCheck,
     RingInfo,
 };
 
@@ -567,31 +567,6 @@ impl Lying<'_> {
     }
 }
 
-/// Verus does not read this type. So this stands for how the rings lie, and no proof opens it.
-#[cfg(verus_keep_ghost)]
-impl regions::Rings for Lying<'_> {
-    fn touch(&self, _: int, _: int) -> bool { unimplemented!() }
-    fn starts_in(&self, _: int, _: int) -> bool { unimplemented!() }
-    fn starts_out(&self, _: int, _: int) -> bool { unimplemented!() }
-}
-
-impl ComparesRings<GeometryRefusal> for Lying<'_> {
-    fn lies_in_the_shell(&mut self, hole: usize) -> Result<bool, GeometryRefusal> {
-        self.work.charge(self.rings[0].vertices().len())?;
-        self.lie(hole, 0, true)
-    }
-
-    fn near(&mut self, i: usize, j: usize) -> Result<bool, GeometryRefusal> {
-        self.work.charge(1)?;
-        Ok(crate::boxes::some_boxes_meet(&self.boxes[i], &self.boxes[j]))
-    }
-
-    fn are_apart(&mut self, i: usize, j: usize) -> Result<bool, GeometryRefusal> {
-        self.work.charge(self.rings[i].vertices().len() + self.rings[j].vertices().len())?;
-        self.lie(i, j, false)
-    }
-}
-
 /// Why a polygon's admitted rings do not form a polygon: a hole must lie
 /// inside its shell, and holes apart, none touching another ring.
 pub(crate) fn polygon_defect(
@@ -615,10 +590,30 @@ pub(crate) fn polygon_defect(
         .map(|(ring, left)| arcs::turns(geographic, ring.bounds(*left)))
         .collect();
     let mut lying = Lying { rings, sides, boxes, meeting, work };
-    Ok(defect::<GeometryRefusal, _>(rings.len(), &mut lying)?.map(|defect| match defect {
-        Defect::Shell => "hole outside or touching shell",
-        Defect::Holes => "overlapping holes",
-    }))
+    let mut check = PolygonCheck::new(rings.len());
+    loop {
+        let answer = match check.next() {
+            RingCheck::InShell(hole) => {
+                lying.work.charge(lying.rings[0].vertices().len())?;
+                lying.lie(hole, 0, true)?
+            }
+            RingCheck::Near(i, j) => {
+                lying.work.charge(1)?;
+                crate::boxes::some_boxes_meet(&lying.boxes[i], &lying.boxes[j])
+            }
+            RingCheck::Apart(i, j) => {
+                lying.work.charge(lying.rings[i].vertices().len() + lying.rings[j].vertices().len())?;
+                lying.lie(i, j, false)?
+            }
+            RingCheck::Done(found) => {
+                return Ok(found.map(|defect| match defect {
+                    Defect::Shell => "hole outside or touching shell",
+                    Defect::Holes => "overlapping holes",
+                }));
+            }
+        };
+        check.advance(answer);
+    }
 }
 
 /// Whether any two of a multipart value's admitted polygons share an edge

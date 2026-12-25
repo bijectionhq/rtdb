@@ -1,0 +1,990 @@
+{
+  "summary": "Pure decision steps for reclaim-ledger and erasure collection passes: wire format and lease-row guards, segment-drop retry window and CAS steps, keyring seal matching and overflow-safe entry/byte budgets, and disposal progress, error routing, condemned-deadline, and stray-audit steps.",
+  "caller_sources": [
+    "rust/crates/reclaim-ledger/src/collection.rs",
+    "rust/crates/erasure/src/passes/collection.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::key_step::format_matches": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+    "proof::key_step::is_record_empty": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+    "proof::key_step::keep_recorded_seal": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+    "proof::key_step::lease_pending_well_formed": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+    "proof::key_step::should_commit_log_tail": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+    "proof::key_step::should_retire_disposed_payloads": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+    "proof::key_step::log_keys_conflict_ok": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+    "proof::key_step::should_delete_before_install": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+    "proof::key_step::writer_claim_older": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+    "proof::key_step::has_retired_leases_to_write": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+    "proof::key_step::write_id_collides": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+    "proof::key_step::classify_root_send": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+    "proof::drop_step::window_overflow": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+    "proof::drop_step::should_advance_drop_cursor": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+    "proof::drop_step::admit_predecessor_extent": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+    "proof::drop_step::retirement_cas_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+    "proof::drop_step::ready_write_action": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+    "proof::drop_step::sweep_error_cursor": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+    "proof::drop_step::judge_lost_settlement": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+    "proof::drop_step::below_lost_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+    "proof::drop_step::should_remember_settled_row": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+    "proof::drop_step::needs_tombstone_acknowledgement": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+    "proof::drop_step::seals_require_replace": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+    "proof::drop_step::may_settle_from_journal": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+    "proof::ring_step::saturating_micros": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+    "proof::ring_step::admit_entry_budget": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+    "proof::ring_step::claim_matches_seal": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+    "proof::ring_step::add_collected_counts": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+    "proof::ring_step::judge_swap_exclusive": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+    "proof::ring_step::is_leased_swap_expiry": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+    "proof::ring_step::swap_claim_matches_owned": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+    "proof::ring_step::missing_rooted_seal": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+    "proof::ring_step::include_sealed_root": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+    "proof::ring_step::lost_since_requires_probe": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+    "proof::ring_step::probe_bytes_within_limit": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+    "proof::ring_step::accumulate_candidate_bytes": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+    "proof::ring_step::needs_lease_write": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+    "proof::ring_step::catalog_name_budget_exceeded": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+    "proof::disposal_plan::judge_disposed_progress": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+    "proof::disposal_plan::judge_disposed_error": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+    "proof::disposal_plan::judge_damage_incident": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+    "proof::disposal_plan::register_matches_cut": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+    "proof::disposal_plan::judge_birth_reference": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+    "proof::disposal_plan::judge_condemned_deadline": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+    "proof::disposal_plan::earliest_timestamp": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+    "proof::disposal_plan::later_timestamp": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+    "proof::disposal_plan::judge_stray_head": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+    "proof::disposal_plan::stray_candidate_kept": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+    "proof::disposal_plan::member_missing_birth_record": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+    "proof::disposal_plan::should_stream_reach": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+    "proof::disposal_plan::final_retirement_pending": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+    "proof::disposal_plan::lineage_holds_present": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+    "proof::disposal_plan::next_disposal_micros": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+    "proof::disposal_plan::graph_member_entries": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+    "proof::laws::ledger_key_and_format_guards": "verification/verus/collection_steps/laws.rs",
+    "proof::laws::drop_window_and_settlement_laws": "verification/verus/collection_steps/laws.rs",
+    "proof::laws::ring_budget_and_seal_laws": "verification/verus/collection_steps/laws.rs",
+    "proof::laws::disposal_and_audit_laws": "verification/verus/collection_steps/laws.rs"
+  },
+  "controls": {
+    "key_format_accepts_mismatch": {
+      "defect": "A record with an unknown wire format version is accepted instead of refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "pub(crate) fn format_matches(found: u8, expected: u8) -> bool {\n    found == expected\n}",
+          "replace": "pub(crate) fn format_matches(found: u8, expected: u8) -> bool {\n    found != expected\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "function": "format_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_empty_ignores_added": {
+      "defect": "A retirement record with added objects is treated as empty and skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "pub(crate) fn is_record_empty(retired_empty: bool, added_empty: bool) -> bool {\n    retired_empty && added_empty\n}",
+          "replace": "pub(crate) fn is_record_empty(retired_empty: bool, added_empty: bool) -> bool {\n    retired_empty || added_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "function": "is_record_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recorded_seal_admits_non_unit": {
+      "defect": "A non-unit key is kept in recorded retirement seals.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "pub(crate) fn keep_recorded_seal(in_retired: bool, is_unit: bool) -> bool {\n    in_retired && is_unit\n}",
+          "replace": "pub(crate) fn keep_recorded_seal(in_retired: bool, is_unit: bool) -> bool {\n    in_retired || is_unit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "function": "keep_recorded_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lease_pending_allows_duplicates": {
+      "defect": "A lease row with duplicate pending segments passes validation.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "pub(crate) fn lease_pending_well_formed(len: usize, unique_len: usize, max_page: usize) -> bool {\n    len <= max_page && unique_len == len\n}",
+          "replace": "pub(crate) fn lease_pending_well_formed(len: usize, unique_len: usize, max_page: usize) -> bool {\n    len <= max_page\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "function": "lease_pending_well_formed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "commit_log_tail_accepts_zero": {
+      "defect": "Version 0 replaces itself instead of remaining a no-op.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "pub(crate) fn should_commit_log_tail(projected: u64) -> bool {\n    projected != 0\n}",
+          "replace": "pub(crate) fn should_commit_log_tail(projected: u64) -> bool {\n    projected == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "function": "should_commit_log_tail",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retire_disposed_payloads_ignores_loss_hold": {
+      "defect": "Staged payloads of a declared loss are retired while legal holds still keep them.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "pub(crate) fn should_retire_disposed_payloads(is_disposed: bool, loss_kept: bool) -> bool {\n    is_disposed && !loss_kept\n}",
+          "replace": "pub(crate) fn should_retire_disposed_payloads(is_disposed: bool, loss_kept: bool) -> bool {\n    is_disposed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "function": "should_retire_disposed_payloads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_keys_conflict_accepts_absent": {
+      "defect": "An occupied LogKeysRetired whose reread returned None is accepted as matching.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "        Some(end) => end == record_end,\n        None => false,",
+          "replace": "        Some(end) => end == record_end,\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "function": "log_keys_conflict_ok",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "delete_before_install_ignores_epoch": {
+      "defect": "An unfenced epoch deletes an existing register before installation.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "pub(crate) fn should_delete_before_install(permits_epoch: bool, keeps_newest: bool) -> bool {\n    permits_epoch && !keeps_newest\n}",
+          "replace": "pub(crate) fn should_delete_before_install(permits_epoch: bool, keeps_newest: bool) -> bool {\n    !keeps_newest\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "function": "should_delete_before_install",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_claim_older_includes_equal": {
+      "defect": "A claim from the current writer epoch is treated as strictly older.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "pub(crate) fn writer_claim_older(claimed_epoch: u64, epoch: u64) -> bool {\n    claimed_epoch < epoch\n}",
+          "replace": "pub(crate) fn writer_claim_older(claimed_epoch: u64, epoch: u64) -> bool {\n    claimed_epoch <= epoch\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "function": "writer_claim_older",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retired_leases_writes_empty_batch": {
+      "defect": "An empty lease batch triggers a write while non-empty batches are skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "pub(crate) fn has_retired_leases_to_write(leases_empty: bool) -> bool {\n    !leases_empty\n}",
+          "replace": "pub(crate) fn has_retired_leases_to_write(leases_empty: bool) -> bool {\n    leases_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "function": "has_retired_leases_to_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "write_id_collides_inverted": {
+      "defect": "A colliding write identity is accepted without redrawing.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "pub(crate) fn write_id_collides(same_as_observed: bool) -> bool {\n    same_as_observed\n}",
+          "replace": "pub(crate) fn write_id_collides(same_as_observed: bool) -> bool {\n    !same_as_observed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "function": "write_id_collides",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "classify_root_send_drops_unknown": {
+      "defect": "An unknown-write provider error is misclassified as a definite fatal error.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "            if is_unknown_write {\n                RootSendReply::Unknown\n            } else {\n                RootSendReply::Fatal\n            }",
+          "replace": "            if is_unknown_write {\n                RootSendReply::Fatal\n            } else {\n                RootSendReply::Fatal\n            }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "function": "classify_root_send",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_overflow_evicts_at_cap": {
+      "defect": "The retry window evicts an entry when exactly at capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "    if window_len > cap {\n        WindowDecision::PopOverflow\n    } else {\n        WindowDecision::Keep\n    }",
+          "replace": "    if window_len >= cap {\n        WindowDecision::PopOverflow\n    } else {\n        WindowDecision::Keep\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "function": "window_overflow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "advance_drop_cursor_without_overflow": {
+      "defect": "The segment-drop cursor advances even when no overflow occurred.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "pub(crate) fn should_advance_drop_cursor(overflow_pending: usize, has_last: bool) -> bool {\n    overflow_pending != 0 && has_last\n}",
+          "replace": "pub(crate) fn should_advance_drop_cursor(overflow_pending: usize, has_last: bool) -> bool {\n    has_last\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "function": "should_advance_drop_cursor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "predecessor_admit_skips_consistency": {
+      "defect": "An inconsistent segment extent is admitted without checking the journal.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "    if !consistent || !same_db || !extent_matches_fenced {\n        PredecessorAdmit::Invalid\n    }",
+          "replace": "    if !same_db || !extent_matches_fenced {\n        PredecessorAdmit::Invalid\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "function": "admit_predecessor_extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retirement_cas_hides_conflict": {
+      "defect": "A conflicting retirement record retries forever instead of returning Conflict.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "    } else if !merged_present {\n        RecordCasOutcome::Conflict\n    }",
+          "replace": "    } else if !merged_present {\n        RecordCasOutcome::Retry\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "function": "retirement_cas_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ready_write_treats_conflict_as_stands": {
+      "defect": "A conflicting DisposalReady receipt is silently accepted as standing.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "    } else {\n        ReadyWriteAction::Conflict\n    }",
+          "replace": "    } else {\n        ReadyWriteAction::Stands\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "function": "ready_write_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sweep_error_drops_cursor_progress": {
+      "defect": "An error after advancing the sweep cursor discards the cursor position.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "    if attempted_moved {\n        SweepErrorAction::SaveCursor\n    } else {\n        SweepErrorAction::KeepCursor\n    }",
+          "replace": "    if attempted_moved {\n        SweepErrorAction::KeepCursor\n    } else {\n        SweepErrorAction::KeepCursor\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "function": "sweep_error_cursor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_settlement_ignores_journal_settled": {
+      "defect": "A declared-loss log reports Settled even when the journal has not settled it.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "    if has_deadline && journal_settled {\n        LostSettlement::Settled\n    } else {\n        LostSettlement::Held\n    }",
+          "replace": "    if has_deadline {\n        LostSettlement::Settled\n    } else {\n        LostSettlement::Held\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "function": "judge_lost_settlement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "below_lost_drops_already_settled": {
+      "defect": "A segment already carrying a settlement deadline is dropped again.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "    if in_settled_set || row_has_deadline {\n        BelowLostStep::Skip\n    } else {\n        BelowLostStep::Drop\n    }",
+          "replace": "    if in_settled_set {\n        BelowLostStep::Skip\n    } else {\n        BelowLostStep::Drop\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "function": "below_lost_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "remember_settled_row_inverted": {
+      "defect": "Unsettled segment rows are cached as immutable settled rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "pub(crate) fn should_remember_settled_row(has_deadline: bool) -> bool {\n    has_deadline\n}",
+          "replace": "pub(crate) fn should_remember_settled_row(has_deadline: bool) -> bool {\n    !has_deadline\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "function": "should_remember_settled_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tombstone_ack_skips_unsettled": {
+      "defect": "An unsettled tombstone row skips acknowledgement.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "pub(crate) fn needs_tombstone_acknowledgement(row_has_deadline: bool) -> bool {\n    !row_has_deadline\n}",
+          "replace": "pub(crate) fn needs_tombstone_acknowledgement(row_has_deadline: bool) -> bool {\n    row_has_deadline\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "function": "needs_tombstone_acknowledgement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seals_require_replace_inverted": {
+      "defect": "Changed retirement seals skip their durable replace.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "pub(crate) fn seals_require_replace(same_as_observed: bool) -> bool {\n    !same_as_observed\n}",
+          "replace": "pub(crate) fn seals_require_replace(same_as_observed: bool) -> bool {\n    same_as_observed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "function": "seals_require_replace",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "may_settle_from_journal_ignores_pending": {
+      "defect": "Journal settlement runs while pending residual segments remain.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "pub(crate) fn may_settle_from_journal(whole_absent: bool, pending_empty: bool) -> bool {\n    whole_absent && pending_empty\n}",
+          "replace": "pub(crate) fn may_settle_from_journal(whole_absent: bool, pending_empty: bool) -> bool {\n    whole_absent\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "function": "may_settle_from_journal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "saturating_micros_truncates_instead_of_clamping": {
+      "defect": "Microsecond durations above i64::MAX clamp to zero instead of i64::MAX.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "find": "    if raw <= i64::MAX as u128 {\n        raw as i64\n    } else {\n        i64::MAX\n    }",
+          "replace": "    if raw <= i64::MAX as u128 {\n        raw as i64\n    } else {\n        0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "function": "saturating_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admit_entry_budget_off_by_one": {
+      "defect": "An entry budget at exact limit is rejected.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "find": "    if held <= limit && additional <= limit - held {\n        Some(held + additional)\n    }",
+          "replace": "    if held < limit && additional <= limit - held {\n        Some(held + additional)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "function": "admit_entry_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "claim_matches_seal_accepts_mismatched_ring": {
+      "defect": "A claim under another keyring is treated as answered by the stored seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "find": "pub(crate) fn claim_matches_seal(has_ring: bool, seal_matches_ring: bool) -> bool {\n    !has_ring || seal_matches_ring\n}",
+          "replace": "pub(crate) fn claim_matches_seal(has_ring: bool, seal_matches_ring: bool) -> bool {\n    has_ring || seal_matches_ring\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "function": "claim_matches_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "add_collected_counts_drops_pending": {
+      "defect": "Adding pass counts drops the pending increment.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "find": "    let next_pending = if add_pending <= usize::MAX - pending {\n        pending + add_pending\n    } else {\n        usize::MAX\n    };",
+          "replace": "    let next_pending = pending;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "function": "add_collected_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "swap_exclusive_ignores_seal_conflict": {
+      "defect": "A swap upload whose stored seal belongs to another keyring is treated as exclusive.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "find": "    if has_owners && all_owned && !seal_conflicts {\n        SwapDiscardCheck::Exclusive\n    }",
+          "replace": "    if has_owners && all_owned {\n        SwapDiscardCheck::Exclusive\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "function": "judge_swap_exclusive",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "leased_swap_expiry_inverted": {
+      "defect": "Zero expiry is treated as a leased swap claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "find": "pub(crate) fn is_leased_swap_expiry(expires: u64) -> bool {\n    expires != 0\n}",
+          "replace": "pub(crate) fn is_leased_swap_expiry(expires: u64) -> bool {\n    expires == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "function": "is_leased_swap_expiry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "swap_claim_ignores_ring_field": {
+      "defect": "A claim under a different keyring matches an owned swap claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "find": "    same_db && same_claimant && same_ring && same_object",
+          "replace": "    same_db && same_claimant && same_object"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "function": "swap_claim_matches_owned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_rooted_seal_ignores_unit_flag": {
+      "defect": "A non-unit rooted object is refused for having no seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "find": "pub(crate) fn missing_rooted_seal(seal_absent: bool, is_unit: bool, has_ring_claim: bool) -> bool {\n    seal_absent && is_unit && has_ring_claim\n}",
+          "replace": "pub(crate) fn missing_rooted_seal(seal_absent: bool, is_unit: bool, has_ring_claim: bool) -> bool {\n    seal_absent && has_ring_claim\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "function": "missing_rooted_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "include_sealed_root_ignores_claims": {
+      "defect": "Rooted objects without claims are included in keyring cover.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "find": "pub(crate) fn include_sealed_root(has_claims: bool, has_seal: bool) -> bool {\n    has_claims && has_seal\n}",
+          "replace": "pub(crate) fn include_sealed_root(has_claims: bool, has_seal: bool) -> bool {\n    has_seal\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "function": "include_sealed_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_since_probes_unfollowed": {
+      "defect": "Unfollowed objects are probed as missing since the walk.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "find": "    is_unit && !in_seals && !in_claims && !unfollowed",
+          "replace": "    is_unit && !in_seals && !in_claims"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "function": "lost_since_requires_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "probe_bytes_limit_strict": {
+      "defect": "Probing the exact cap of candidate objects aborts the byte count.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "find": "pub(crate) fn probe_bytes_within_limit(seen_len: usize, max_probes: usize) -> bool {\n    seen_len <= max_probes\n}",
+          "replace": "pub(crate) fn probe_bytes_within_limit(seen_len: usize, max_probes: usize) -> bool {\n    seen_len < max_probes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "function": "probe_bytes_within_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accumulate_candidate_bytes_drops_increment": {
+      "defect": "Accumulating physical candidate bytes ignores the new object size.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "find": "    if bytes <= u64::MAX - total {\n        Some(total + bytes)\n    }",
+          "replace": "    if bytes <= u64::MAX - total {\n        Some(total)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "function": "accumulate_candidate_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "needs_lease_write_inverted": {
+      "defect": "Non-empty retirement lease scopes skip writing witnessed leases.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "find": "pub(crate) fn needs_lease_write(scopes_empty: bool) -> bool {\n    !scopes_empty\n}",
+          "replace": "pub(crate) fn needs_lease_write(scopes_empty: bool) -> bool {\n    scopes_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "function": "needs_lease_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "catalog_name_budget_at_exact_max": {
+      "defect": "A root with exactly MAX_NAMES_OF_ROOT names is evicted as too large.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "find": "pub(crate) fn catalog_name_budget_exceeded(len: usize, max_names: usize) -> bool {\n    len > max_names\n}",
+          "replace": "pub(crate) fn catalog_name_budget_exceeded(len: usize, max_names: usize) -> bool {\n    len >= max_names\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "function": "catalog_name_budget_exceeded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "disposed_progress_reports_gone_with_children": {
+      "defect": "A disposed database reports Gone while disposing children remain.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "find": "    } else if has_disposing_children {\n        DisposedOutcome::RemainingChildren\n    }",
+          "replace": "    } else if has_disposing_children {\n        DisposedOutcome::Gone\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "function": "judge_disposed_progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "disposed_error_propagates_await": {
+      "defect": "DISPOSAL_AWAIT is propagated as a hard failure instead of deferred.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "find": "    if uncertified || disposal_await || not_disposed || mark_lost {\n        DisposedErrorKind::Defer\n    }",
+          "replace": "    if uncertified || not_disposed || mark_lost {\n        DisposedErrorKind::Defer\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "function": "judge_disposed_error",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "damage_incident_ignores_malformed": {
+      "defect": "A malformed unit error produces no operator incident.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "find": "    if !is_damaged && !is_malformed {\n        DamageAction::Ignore\n    }",
+          "replace": "    if !is_damaged {\n        DamageAction::Ignore\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "function": "judge_damage_incident",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "register_matches_cut_ignores_epoch": {
+      "defect": "A root register from another writer epoch is accepted for the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "find": "pub(crate) fn register_matches_cut(reg_epoch: u64, cut_epoch: u64, max_eq_target: bool) -> bool {\n    reg_epoch == cut_epoch && max_eq_target\n}",
+          "replace": "pub(crate) fn register_matches_cut(reg_epoch: u64, cut_epoch: u64, max_eq_target: bool) -> bool {\n    max_eq_target\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "function": "register_matches_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_reference_queues_refused": {
+      "defect": "A birth already marked refused is queued instead of refused directly.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "find": "    if birth_refused {\n        BirthRefAction::RefuseDirectly\n    }",
+          "replace": "    if birth_refused {\n        BirthRefAction::QueueUnadmitted\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "function": "judge_birth_reference",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "condemned_deadline_skips_overdue_incident": {
+      "defect": "A condemned file reached by a live database past erase_by raises no incident.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "find": "    } else if past_deadline && has_live_reader {\n        CondemnedVerdict::IncidentAndRecord\n    }",
+          "replace": "    } else if past_deadline && has_live_reader {\n        CondemnedVerdict::RecordOnly\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "function": "judge_condemned_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "earliest_timestamp_picks_later": {
+      "defect": "Tracking the earliest deadline picks the later timestamp instead of the earlier one.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "find": "            if prev < candidate {\n                prev\n            } else {\n                candidate\n            }",
+          "replace": "            if prev > candidate {\n                prev\n            } else {\n                candidate\n            }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "function": "earliest_timestamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "later_timestamp_picks_earlier": {
+      "defect": "Disposal remaining-until picks the earlier timestamp instead of the later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "find": "    if lease_micros >= next_pass_micros {\n        lease_micros\n    } else {\n        next_pass_micros\n    }",
+          "replace": "    if lease_micros < next_pass_micros {\n        lease_micros\n    } else {\n        next_pass_micros\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "function": "later_timestamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stray_head_ignores_present": {
+      "defect": "A present or corrupt stray object is ignored as missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "find": "    if is_present_or_corrupt {\n        StrayHeadVerdict::Present\n    }",
+          "replace": "    if is_present_or_corrupt {\n        StrayHeadVerdict::Missing\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "function": "judge_stray_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stray_candidate_keeps_reachable": {
+      "defect": "Reachable objects remain in the stray candidate set.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "find": "pub(crate) fn stray_candidate_kept(in_accounted: bool, in_reach: bool) -> bool {\n    !in_accounted && !in_reach\n}",
+          "replace": "pub(crate) fn stray_candidate_kept(in_accounted: bool, in_reach: bool) -> bool {\n    !in_accounted\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "function": "stray_candidate_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "member_missing_birth_flags_spent": {
+      "defect": "A spent family member raises a spurious BirthRecordLost incident.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "find": "pub(crate) fn member_missing_birth_record(spent: bool, recorded: bool, rooted: bool, begun: bool) -> bool {\n    !spent && !recorded && (rooted || begun)\n}",
+          "replace": "pub(crate) fn member_missing_birth_record(spent: bool, recorded: bool, rooted: bool, begun: bool) -> bool {\n    !recorded && (rooted || begun)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "function": "member_missing_birth_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stream_reach_walks_when_unsettled": {
+      "defect": "Streaming reachability runs even when the retirement is unsettled.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "find": "pub(crate) fn should_stream_reach(coverage_known: bool, unsettled: bool) -> bool {\n    coverage_known && !unsettled\n}",
+          "replace": "pub(crate) fn should_stream_reach(coverage_known: bool, unsettled: bool) -> bool {\n    coverage_known\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "function": "should_stream_reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "final_retirement_drops_held_flag": {
+      "defect": "A final retirement that kept loss-held objects reports zero pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "find": "pub(crate) fn final_retirement_pending(held: bool, settled_pending: usize) -> bool {\n    held || settled_pending > 0\n}",
+          "replace": "pub(crate) fn final_retirement_pending(held: bool, settled_pending: usize) -> bool {\n    settled_pending > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "function": "final_retirement_pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lineage_holds_ignores_owes_loss": {
+      "defect": "A successor owing erases beside a declared loss reports no lineage holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "find": "    live_children || pending_edit || has_edges || owes_loss",
+          "replace": "    live_children || pending_edit || has_edges"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "function": "lineage_holds_present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "next_disposal_micros_drops_pace": {
+      "defect": "Next disposal pass timestamp ignores the positive pace increment.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "find": "        if now_micros <= i64::MAX - pace_micros {\n            now_micros + pace_micros\n        }",
+          "replace": "        if now_micros <= i64::MAX - pace_micros {\n            now_micros\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "function": "next_disposal_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "graph_member_entries_undercounts": {
+      "defect": "Member graph entry cost omits the base entry for the member itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "find": "    Some(1 + 3 * sum)",
+          "replace": "    Some(3 * sum)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "function": "graph_member_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

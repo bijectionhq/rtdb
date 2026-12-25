@@ -65,6 +65,7 @@ mod drain_run;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod drop_scope;
 mod idle_root;
+mod plan_step;
 pub(super) mod root_basis;
 mod root_place;
 mod root_run;
@@ -183,15 +184,18 @@ impl FlushCut {
 
     pub(crate) fn due(&self, head: &HeadState, now: Timestamp, trigger: Trigger) -> bool {
         let live = head.live();
-        if live.last_writes().is_empty() && live.batch_times().is_empty() {
+        if !plan_step::has_live_work(live.last_writes().is_empty(), live.batch_times().is_empty()) {
             return false;
         }
         let oldest = live.batch_times().values().next()
             .map(|oldest| Duration::from_micros(u64::try_from(now.0.saturating_sub(oldest.0)).unwrap_or(0)));
-        trigger == Trigger::Park
-            || self.policy.due(live.live_batch_bytes(), oldest)
-            || self.bytes_due(head)
-            || rtdb_effects::buggify!("writer.flush.force_due_on_policy", 60_000)
+        plan_step::flush_due_now(
+            true,
+            trigger == Trigger::Park,
+            self.policy.due(live.live_batch_bytes(), oldest),
+            self.bytes_due(head),
+            rtdb_effects::buggify!("writer.flush.force_due_on_policy", 60_000),
+        )
     }
 
     pub(super) fn bytes_due(&self, head: &HeadState) -> bool {
@@ -325,7 +329,7 @@ impl RootBasis {
 
     fn pending_tip(&self, state: &Committed) -> Option<CutTip> {
         state.cut.as_ref()
-            .filter(|cut| cut.through() == self.frontier().0 && Arc::ptr_eq(&cut.meta, &self.meta))
+            .filter(|cut| plan_step::pending_tip_matches(cut.through(), self.frontier().0, Arc::ptr_eq(&cut.meta, &self.meta)))
             .map(|cut| cut.tip)
     }
 
@@ -505,17 +509,18 @@ impl ResidualSweep {
         let log = &seat.log;
         let db = log.database();
         let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-        if seat.epoch != self.epoch || seat.segment().id != self.auth.head_segment()
-            || !seat.matches_observed(&observed)
+        if !plan_step::sweep_seat_valid(seat.epoch == self.epoch, seat.segment().id == self.auth.head_segment(), seat.matches_observed(&observed))
         {
             seat.stand().mark_fenced();
             return Err(no_writer());
         }
         let drop_limit = self.basis.limit(database.drop_limit()?);
-        if observed.head.version != self.auth.head_version()
-            || self.auth.drop_limit() != drop_limit || records.read_root_register(db).await? != self.register
-            || self.basis.checkpoint().verify(log.verifier.as_ref(), database.options.parent_roots.as_ref()).await.is_err()
-        {
+        let same_head_version = observed.head.version == self.auth.head_version();
+        let same_drop_limit = self.auth.drop_limit() == drop_limit;
+        let same_register = same_head_version && same_drop_limit && records.read_root_register(db).await? == self.register;
+        let checkpoint_verified = same_register
+            && self.basis.checkpoint().verify(log.verifier.as_ref(), database.options.parent_roots.as_ref()).await.is_ok();
+        if !plan_step::sweep_scope_valid(same_head_version, same_drop_limit, same_register, checkpoint_verified) {
             return Ok(false);
         }
         let barrier = self.auth.barrier();
@@ -676,9 +681,9 @@ impl RetentionPlan {
 
         let retained = Version(floor.position.max(in_force.position)).min(self.loss_start.unwrap_or(Version(0)));
         let mut trim = None;
-        if let Some(index) = index && retained != Version(0) {
+        if let Some(index) = index && plan_step::needs_deadline_trim(true, retained.0, false) {
             let annex = log.read_annex(&self.observed).await.map_err(rtdb_log::log_error)?;
-            if !annex.has_pending_row_deadline_append() {
+            if plan_step::needs_deadline_trim(true, retained.0, annex.has_pending_row_deadline_append()) {
                 let from = annex.row_deadlines;
                 let to = index.trim_reaction_cuts_below(from, retained).await?;
                 if from != to { trim = Some(DeadlineTrim { over: self.observed.version, to: to.slots }); }
@@ -1119,10 +1124,11 @@ impl PublicationBasis {
         let event = CatalogEvent::Publish(record.clone());
         let resident = self.head.make_event_resident(&event).await?;
         rtdb_tx::typed::derive::TypedProjections.check_section_publication(&resident, buffers, &record).await?;
-        let dependency = if record.index_backfill().is_some()
-            || record.retirements().iter().any(|retired| matches!(retired, rtdb_catalog::Retirement::File(_)))
-            || record.wire().outputs.iter().any(|file| file.index_objects().next().is_some())
-        {
+        let dependency = if plan_step::needs_ordered_sections(
+            record.index_backfill().is_some(),
+            record.retirements().iter().any(|retired| matches!(retired, rtdb_catalog::Retirement::File(_))),
+            record.wire().outputs.iter().any(|file| file.index_objects().next().is_some()),
+        ) {
             PublicationDependency::OrderedSections
         } else {
             PublicationDependency::Catalog
@@ -1766,7 +1772,9 @@ impl FlushWriter<'_> {
         let basis = &prepared.pages.basis;
         let retry = RootCut::Flush { through: basis.frontier(), meta: Arc::clone(&basis.meta) };
         let stands = basis.pending_tip(state) == Some(prepared.tip);
-        let unmoved = stands && basis.matches(state)? && self.root_erasure_current(Some(&basis.erase)).await?;
+        let basis_matches = if stands { basis.matches(state)? } else { false };
+        let erasure_current = if stands && basis_matches { self.root_erasure_current(Some(&basis.erase)).await? } else { false };
+        let unmoved = plan_step::commit_cut_unmoved(stands, basis_matches, erasure_current);
         match standing(stands, unmoved) {
             Standing::Stale => return Ok(None),
             Standing::Overtaken => return Ok(Some(CutWork::Image(retry))),
@@ -1814,8 +1822,9 @@ impl FlushWriter<'_> {
 
     async fn root_erasure_current(&mut self, planned: Option<&rtdb_fold_core::erasure::LedgerMark>) -> Result<bool> {
         self.database.erasure_work().refresh_ledgers_now().await?;
-        Ok(planned.is_none_or(|mark| self.database.erasure_reader.reading().is_some_and(|read| read.mark() == mark))
-            && self.sketch_drops()?.is_empty())
+        let mark_matches = planned.is_none_or(|mark| self.database.erasure_reader.reading().is_some_and(|read| read.mark() == mark));
+        let sketch_drops_empty = if mark_matches { self.sketch_drops()?.is_empty() } else { false };
+        Ok(plan_step::root_erasure_is_current(mark_matches, sketch_drops_empty))
     }
 
     /// `stored` is the root's object, put under a claim. The append asks the claim last, and `None` says that it could end
@@ -1966,8 +1975,9 @@ impl FlushWriter<'_> {
         let writer_epoch = port.epoch.ok_or_else(misplaced_derived_step)?;
         drop(port);
         if decision != Decision::Applied { return Ok(decision); }
-        if matches!(checkpoint, CheckpointOwner::Writer)
-            && !rtdb_effects::buggify!("writer.flush.skip_eager_catalog_publish", 100_000)
+        let writer_owned = matches!(checkpoint, CheckpointOwner::Writer);
+        let skip_buggify = writer_owned && rtdb_effects::buggify!("writer.flush.skip_eager_catalog_publish", 100_000);
+        if plan_step::should_eager_catalog_publish(true, writer_owned, skip_buggify)
             && let Err(error) = self.publish_catalog(writer_epoch).await
         {
             tracing::warn!(code = %error.code.name, "The catalog-only publish after a publication did not finish; key reclamation retries it");
@@ -2283,7 +2293,7 @@ impl FlushWriter<'_> {
                     &retirements, uuid::Uuid::from_u128(pred_id.0), pred_base, pred_end,
                 )
         });
-        if through.is_none() && !has_extra_outstanding && !check_purged_barrier {
+        if !plan_step::drop_pass_needed(through.is_some(), has_extra_outstanding, check_purged_barrier) {
             return resumed;
         }
         if seat.log.scoped_heads.is_some() {
@@ -2503,8 +2513,10 @@ impl DerivedPort<'_, '_> {
         let PreparedPublication { request, keys, files, planned, horizon, decision, upload_expires, .. } = prepared;
         let cold = request.record().cold_replacement().cloned();
         let sectioned = request.record().cold_successor().cloned();
-        let lacks_sketches = request.record().absorbs_erase_rewrite()
-            && resident.catalog().absorbed_sketches(request.record()).is_none();
+        let lacks_sketches = plan_step::lacks_absorbed_sketches(
+            request.record().absorbs_erase_rewrite(),
+            resident.catalog().absorbed_sketches(request.record()).is_some(),
+        );
         let decision = if keeps_judgement(exact, horizon.0, compaction_horizon.0)
             && !rtdb_effects::buggify!("writer.flush.force_redecide_publication", 150_000)
         {
@@ -3122,10 +3134,11 @@ impl FlushRead<'_> {
             return Err(no_writer());
         }
         let (position, set) = self.database.erasure().due_report(true, Disposition::Serving).await?;
-        if self.database.authority()?.epoch != authority.epoch
-            || position.head_version != authority.epoch.0
-            || self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen())
-        {
+        if !plan_step::collection_report_still_current(
+            self.database.authority()?.epoch == authority.epoch,
+            position.head_version == authority.epoch.0,
+            self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen()),
+        ) {
             return Err(no_writer());
         }
         reporter.report(self.database.options.database, position, &set).await
@@ -3219,7 +3232,7 @@ impl FlushRead<'_> {
         let state = self.database.require_prefix()?;
         let settled = self.database.seat.phase.writer().is_none_or(|writer|
             crate::acknowledged::settled(state.head, writer.acknowledged, writer.next, writer.pipeline.in_flight()));
-        let projected = if settled { state.transactions.head().cut().basis.version() } else { Version(0) };
+        let projected = Version(plan_step::projected_head_version(settled, state.transactions.head().cut().basis.version().0));
         Ok(self.publications_projected(writer_epoch, upload_expires, projected))
     }
 
@@ -3330,7 +3343,7 @@ impl FlushRead<'_> {
     fn chain_scan(&self, through: Version) -> Result<ChainScan> {
         let state = self.database.require_prefix()?;
         let target = state.stream.own_lsn(through)?;
-        if target > state.head {
+        if !plan_step::chain_target_within_head(target.0, state.head.0) {
             return Err(Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The root covers a position above the applied head"));
         }
         let newest = state.root_publishes.as_ref().map(|(_, newest)| &newest.root_publish);

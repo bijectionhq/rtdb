@@ -1,7 +1,7 @@
 //! Which keys a query seeks, so that no row that its exact test accepts is left out.
 //!
 //! A position is keyed under the class of its accuracy, and a query seeks each class as far as the least accurate position in
-//! it can lie. What a cover holds is the promise of the port [`Covers`]. `verification/verus/spatial_candidates` mounts this
+//! it can lie, from the cover of the query grown by that class's reach. `verification/verus/spatial_candidates` mounts this
 //! file.
 
 #![allow(unexpected_cfgs)]
@@ -13,55 +13,35 @@ use crate::{float::ieee, cells::{all_cells, cell, covered, is_leaf, over}, spati
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(not(verus_keep_ghost))]
-pub trait Reaching {}
-#[cfg(not(verus_keep_ghost))]
-impl<T> Reaching for T {}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// The leaves that have a place within a reach of the query's region.
-pub trait Reaching {
-    spec fn near(&self, reach: f64, leaf: u64) -> bool;
+/// The cover used for a class: `exact` when its reach does not exceed `exact_reach`, and its own wider cover otherwise.
+pub open spec fn cover_for(exact: Seq<CellId>, reach: f64, exact_reach: f64, wider: Option<Vec<CellId>>) -> Seq<CellId> {
+    if reach.ieee_le(exact_reach) {
+        exact
+    } else {
+        match wider {
+            Some(cover) => cover@,
+            None => Seq::empty(),
+        }
+    }
 }
 
-/// A longer reach takes in what a shorter one does.
-pub open spec fn grows<C: Reaching>(covers: C) -> bool {
-    forall|short: f64, long: f64, leaf: u64| #![trigger covers.near(short, leaf), covers.near(long, leaf)]
-        short.ieee_le(long) && covers.near(short, leaf) ==> covers.near(long, leaf)
+/// Every leaf under `cover` is sought in `class`.
+pub open spec fn class_sought(ranges: Seq<KeyRange>, class: u8, cover: Seq<CellId>) -> bool {
+    forall|leaf: u64| is_leaf(leaf) && #[trigger] covered(cover, leaf) ==> sought(ranges, place(class, leaf))
 }
 
-/// Every position of the class that has a place near is sought.
-pub open spec fn class_sought<C: Reaching>(covers: C, ranges: Seq<KeyRange>, class: u8, reach: f64) -> bool {
-    forall|leaf: u64| is_leaf(leaf) && #[trigger] covers.near(reach, leaf) ==> sought(ranges, place(class, leaf))
-}
-
-proof fn class_stays_sought<C: Reaching>(covers: C, before: Seq<KeyRange>, after: Seq<KeyRange>, class: u8, reach: f64)
-    requires extends(before, after), class_sought(covers, before, class, reach),
-    ensures class_sought(covers, after, class, reach),
+proof fn class_stays_sought(before: Seq<KeyRange>, after: Seq<KeyRange>, class: u8, cover: Seq<CellId>)
+    requires extends(before, after), class_sought(before, class, cover),
+    ensures class_sought(after, class, cover),
 {
-    assert forall|leaf: u64| is_leaf(leaf) && #[trigger] covers.near(reach, leaf) implies sought(after, place(class, leaf)) by {
+    assert forall|leaf: u64| is_leaf(leaf) && #[trigger] covered(cover, leaf) implies sought(after, place(class, leaf)) by {
         still_sought(before, after, place(class, leaf));
     }
 }
 
-}
-
-/// Covers a query's region, grown by a reach. The first failure ends the search.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub trait Covers<E>: Reaching {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures
-            forall|r: f64, leaf: u64| #[trigger] final(self).near(r, leaf) == old(self).near(r, leaf),
-            out matches Ok(cover) ==> all_cells(cover@)
-                && forall|leaf: u64| is_leaf(leaf) && #[trigger] old(self).near(reach, leaf) ==> covered(cover@, leaf),
-    ))]
-    fn cover(&mut self, reach: f64) -> Result<Vec<CellId>, E>;
-
-    /// Accounts for the cells above a cover, which are sought one by one.
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures forall|r: f64, leaf: u64| #[trigger] final(self).near(r, leaf) == old(self).near(r, leaf)))]
-    fn climb(&mut self, cover: &[CellId]) -> Result<(), E>;
 }
 
 /// The class of a known accuracy: the first one whose bound it doesn't exceed, and the last one past every bound.
@@ -121,31 +101,38 @@ fn append_below(ranges: &mut Vec<KeyRange>, class: u8, cover: &[CellId]) {
 }
 
 /// The ranges that a query seeks, in no order. `reaches` has one reach for each class of a known accuracy, for the least
-/// accurate position in it. The next class holds the positions without an accuracy, which are sought where `unknown` says
-/// so, as far as an exact one. `shapes` is the class of the shapes.
+/// accurate position in it; `wider` holds each class's cover whenever its reach exceeds `exact_reach`, and `exact` holds
+/// the cover for `exact_reach`. The next class holds the positions without an accuracy, which are sought where `unknown`
+/// says so, as far as an exact one. `shapes` is the class of the shapes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires ieee(), grows(*old(covers)), reaches@.len() < shapes, shapes < 16,
-    ensures
-        out matches Ok(ranges) ==> {
-            &&& forall|class: int| 0 <= class < reaches@.len() ==> #[trigger] class_sought(*old(covers), ranges@, class as u8, reaches@[class])
-            &&& unknown ==> class_sought(*old(covers), ranges@, reaches@.len() as u8, exact_reach)
-            &&& forall|leaf: u64, shape: u64| is_leaf(leaf) && cell(shape) && #[trigger] over(shape, leaf)
-                && #[trigger] old(covers).near(exact_reach, leaf) ==> sought(ranges@, place(shapes, shape))
+    requires
+        ieee(), all_cells(exact@), reaches@.len() == wider@.len(), reaches@.len() < shapes, shapes < 16,
+        forall|c: int| 0 <= c < reaches@.len() ==> match #[trigger] wider@[c] {
+            Some(cover) => all_cells(cover@),
+            None => reaches@[c].ieee_le(exact_reach),
         },
+    ensures
+        forall|class: int| 0 <= class < reaches@.len() ==>
+            #[trigger] class_sought(out@, class as u8, cover_for(exact@, reaches@[class], exact_reach, wider@[class])),
+        unknown ==> class_sought(out@, reaches@.len() as u8, exact@),
+        forall|leaf: u64, shape: u64| is_leaf(leaf) && cell(shape) && #[trigger] over(shape, leaf)
+            && #[trigger] covered(exact@, leaf) ==> sought(out@, place(shapes, shape)),
 ))]
-pub(crate) fn sought_ranges<E, C: Covers<E>>(
-    covers: &mut C, reaches: &[f64], exact_reach: f64, unknown: bool, shapes: u8, room: usize,
-) -> Result<Vec<KeyRange>, E> {
-    let exact = match covers.cover(exact_reach) { Ok(cover) => cover, Err(error) => return Err(error) };
+pub(crate) fn sought_ranges(
+    exact: &[CellId], reaches: &[f64], exact_reach: f64, wider: &[Option<Vec<CellId>>], unknown: bool, shapes: u8, room: usize,
+) -> Vec<KeyRange> {
     let mut ranges: Vec<KeyRange> = Vec::with_capacity(room);
     let mut class: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             ieee(),
-            class <= reaches@.len(), reaches@.len() < shapes, shapes < 16, grows(*old(covers)), all_cells(exact@),
-            forall|r: f64, leaf: u64| #[trigger] covers.near(r, leaf) == old(covers).near(r, leaf),
-            forall|leaf: u64| is_leaf(leaf) && #[trigger] old(covers).near(exact_reach, leaf) ==> covered(exact@, leaf),
-            forall|c: int| 0 <= c < class ==> #[trigger] class_sought(*old(covers), ranges@, c as u8, reaches@[c]),
+            class <= reaches@.len(), reaches@.len() == wider@.len(), reaches@.len() < shapes, shapes < 16, all_cells(exact@),
+            forall|c: int| 0 <= c < reaches@.len() ==> match #[trigger] wider@[c] {
+                Some(cover) => all_cells(cover@),
+                None => reaches@[c].ieee_le(exact_reach),
+            },
+            forall|c: int| 0 <= c < class ==>
+                #[trigger] class_sought(ranges@, c as u8, cover_for(exact@, reaches@[c], exact_reach, wider@[c])),
         decreases reaches@.len() - class,
     ))]
     while class < reaches.len() {
@@ -153,28 +140,35 @@ pub(crate) fn sought_ranges<E, C: Covers<E>>(
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = ranges@; }
         if at_most(reach, exact_reach) {
-            append_below(&mut ranges, class as u8, exact.as_slice());
+            append_below(&mut ranges, class as u8, exact);
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert forall|leaf: u64| is_leaf(leaf) && #[trigger] old(covers).near(reach, leaf) implies sought(ranges@, place(class as u8, leaf)) by {
-                    assert(old(covers).near(exact_reach, leaf));
-                    assert(covered(exact@, leaf));
-                }
+                assert(cover_for(exact@, reach, exact_reach, wider@[class as int]) =~= exact@);
+                assert(class_sought(ranges@, class as u8, cover_for(exact@, reaches@[class as int], exact_reach, wider@[class as int])));
             }
         } else {
-            let wider = match covers.cover(reach) { Ok(cover) => cover, Err(error) => return Err(error) };
-            append_below(&mut ranges, class as u8, wider.as_slice());
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert forall|leaf: u64| is_leaf(leaf) && #[trigger] old(covers).near(reach, leaf) implies sought(ranges@, place(class as u8, leaf)) by {
-                    assert(covered(wider@, leaf));
+            match &wider[class] {
+                Some(cover) => {
+                    append_below(&mut ranges, class as u8, cover.as_slice());
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        assert(cover_for(exact@, reach, exact_reach, wider@[class as int]) =~= cover@);
+                        assert(class_sought(ranges@, class as u8, cover_for(exact@, reaches@[class as int], exact_reach, wider@[class as int])));
+                    }
+                }
+                None => {
+                    #[cfg(verus_keep_ghost)]
+                    proof! { assert(false); }
                 }
             }
         }
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert forall|c: int| 0 <= c < class + 1 implies #[trigger] class_sought(*old(covers), ranges@, c as u8, reaches@[c]) by {
-                if c < class { class_stays_sought(*old(covers), before, ranges@, c as u8, reaches@[c]); }
+            assert forall|c: int| 0 <= c < class + 1 implies
+                #[trigger] class_sought(ranges@, c as u8, cover_for(exact@, reaches@[c], exact_reach, wider@[c])) by {
+                if c < class {
+                    class_stays_sought(before, ranges@, c as u8, cover_for(exact@, reaches@[c], exact_reach, wider@[c]));
+                }
             }
         }
         class += 1;
@@ -182,31 +176,29 @@ pub(crate) fn sought_ranges<E, C: Covers<E>>(
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost known = ranges@; }
     if unknown {
-        append_below(&mut ranges, class as u8, exact.as_slice());
+        append_below(&mut ranges, class as u8, exact);
     }
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost points = ranges@; }
-    match covers.climb(exact.as_slice()) { Ok(()) => {}, Err(error) => return Err(error) }
-    append_cover_ranges(&mut ranges, shapes, exact.as_slice());
+    append_cover_ranges(&mut ranges, shapes, exact);
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert forall|c: int| 0 <= c < reaches@.len() implies #[trigger] class_sought(*old(covers), ranges@, c as u8, reaches@[c]) by {
-            class_stays_sought(*old(covers), known, points, c as u8, reaches@[c]);
-            class_stays_sought(*old(covers), points, ranges@, c as u8, reaches@[c]);
+        assert forall|c: int| 0 <= c < reaches@.len() implies
+            #[trigger] class_sought(ranges@, c as u8, cover_for(exact@, reaches@[c], exact_reach, wider@[c])) by {
+            let cov = cover_for(exact@, reaches@[c], exact_reach, wider@[c]);
+            class_stays_sought(known, points, c as u8, cov);
+            class_stays_sought(points, ranges@, c as u8, cov);
         }
         if unknown {
-            assert forall|leaf: u64| is_leaf(leaf) && #[trigger] old(covers).near(exact_reach, leaf) implies sought(points, place(class as u8, leaf)) by {
-                assert(covered(exact@, leaf));
-            }
-            class_stays_sought(*old(covers), points, ranges@, class as u8, exact_reach);
+            assert forall|leaf: u64| is_leaf(leaf) && #[trigger] covered(exact@, leaf) implies sought(points, place(class as u8, leaf)) by {}
+            class_stays_sought(points, ranges@, class as u8, exact@);
         }
         assert forall|leaf: u64, shape: u64| is_leaf(leaf) && cell(shape) && #[trigger] over(shape, leaf)
-            && #[trigger] old(covers).near(exact_reach, leaf) implies sought(ranges@, place(shapes, shape)) by {
-            assert(covered(exact@, leaf));
+            && #[trigger] covered(exact@, leaf) implies sought(ranges@, place(shapes, shape)) by {
             let q = choose|q: int| 0 <= q < exact@.len() && over((#[trigger] exact@[q]).id(), leaf);
             common_cells_meet(exact@[q].id(), shape, leaf);
             assert(meets(exact@[q].id(), shape));
         }
     }
-    Ok(ranges)
+    ranges
 }

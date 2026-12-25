@@ -527,8 +527,6 @@ impl signs::Orients<Point, GeometryRefusal> for GeometryWork {
 
     fn fixed_direction(&self, p: &Point) -> Point { ortho(p) }
 
-    fn copied(&self, p: &Point) -> Point { p.clone() }
-
     fn crossing_point(&mut self, a: &Point, b: &Point, c: &Point, d: &Point) -> Result<Point, GeometryRefusal> {
         crossing_point(a, b, c, d, self)
     }
@@ -658,7 +656,16 @@ pub(crate) fn meet(
     work: &mut GeometryWork,
 ) -> Result<Vec<Point>, GeometryRefusal> {
     work.charge(4)?;
-    signs::meet(a, b, c, d, work)
+    Ok(signs::meet(a, b, c, d, work)?
+        .into_iter()
+        .map(|entry| match entry {
+            signs::MeetPoint::A => a.clone(),
+            signs::MeetPoint::B => b.clone(),
+            signs::MeetPoint::C => c.clone(),
+            signs::MeetPoint::D => d.clone(),
+            signs::MeetPoint::Crossing(p) => p,
+        })
+        .collect())
 }
 
 /// Points on arc ab, each with a payload, ordered from a by a key that

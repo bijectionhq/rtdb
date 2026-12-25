@@ -1,5 +1,5 @@
 {
-  "summary": "Around a point of an arrangement, every way that leaves it is along a ray, or one of the headings that are looked at is in its sector, and no heading is along a ray. A ray is written by its parts in a basis of the tangent plane, and the parts name the ray itself whatever the lengths of the two vectors are. That the arithmetic is exact (`Exact`) and that the sort follows the order that it is given (`Keeps`) are premises, and so is that the rays are different tangents at the point.",
+  "summary": "Around a point of an arrangement, every way that leaves it is along a ray, or one of the headings that are looked at is in its sector, and no heading is along a ray. A ray is written by its parts in a basis of the tangent plane, and the parts name the ray itself whatever the lengths of the two vectors are. That the arithmetic is exact (`Exact`) is a premise, and so is that the rays are different tangents at the point.",
   "caller_sources": [
     "rust/crates/geometry/src/topology/relation.rs"
   ],
@@ -30,6 +30,7 @@
     "proof::sectors::is_lower": "rust/crates/geometry/src/topology/sectors.rs",
     "proof::sectors::turned": "rust/crates/geometry/src/topology/sectors.rs",
     "proof::sectors::compared": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::arrange": "rust/crates/geometry/src/topology/sectors.rs",
     "proof::sectors::heading": "rust/crates/geometry/src/topology/sectors.rs",
     "proof::sectors::headings": "rust/crates/geometry/src/topology/sectors.rs",
     "proof::sectors::dot": "rust/crates/geometry/src/topology/sectors.rs",
@@ -229,13 +230,30 @@
         }
       ]
     },
+    "rays_are_never_sorted": {
+      "defect": "The rays stay out of angular order.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "            rays.swap(j - 1, j);",
+          "replace": "            rays.swap(j, j);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "function": "arrange",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "no_ray_has_a_sector": {
       "defect": "No heading is told for any ray.",
       "mutate": [
         {
           "file": "rust/crates/geometry/src/topology/sectors.rs",
-          "find": "fn headings<N, E, B: Exact<N>, K: Keeps<N, E, B>>(rays: Vec<Flat<N>>, by: &B, keeper: &mut K) -> Result<Vec<Flat<N>>, E> {\n",
-          "replace": "fn headings<N, E, B: Exact<N>, K: Keeps<N, E, B>>(rays: Vec<Flat<N>>, by: &B, keeper: &mut K) -> Result<Vec<Flat<N>>, E> {\n    return Ok(Vec::new());\n"
+          "find": "fn headings<N, E, B: Exact<N>, K: Keeps<N, E>>(rays: Vec<Flat<N>>, by: &B, keeper: &mut K) -> Result<Vec<Flat<N>>, E> {\n",
+          "replace": "fn headings<N, E, B: Exact<N>, K: Keeps<N, E>>(rays: Vec<Flat<N>>, by: &B, keeper: &mut K) -> Result<Vec<Flat<N>>, E> {\n    return Ok(Vec::new());\n"
         }
       ],
       "expect": [

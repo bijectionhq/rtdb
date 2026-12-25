@@ -27,9 +27,10 @@ use crate::spatial_key::{
     CELL_LEVELS,
 };
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sought;
-use sought::{class_of, sought_ranges, Covers};
+use sought::{class_of, sought_ranges};
 
 pub const ENCODING: &str = "wgs84-aux-cube27-hilbert-v4";
 pub const MAX_SHAPE_CELLS: usize = 32;
@@ -107,27 +108,13 @@ pub fn empty_key() -> i64 {
     (u64::from(EMPTY_CLASS) << cells::ID_BITS) as i64
 }
 
-/// A region's covers and the work that they are charged to.
-struct Grown<'a> {
-    region: &'a PreparedGeometry,
-    work: &'a mut GeometryWork,
-}
-
-/// Verus does not read this type. So this stands for the leaves near the region, and no proof opens it.
-#[cfg(verus_keep_ghost)]
-impl sought::Reaching for Grown<'_> {
-    fn near(&self, _: f64, _: u64) -> bool { unimplemented!() }
-}
-
-impl Covers<GeometryRefusal> for Grown<'_> {
-    fn cover(&mut self, reach: f64) -> Result<Vec<cells::CellId>, GeometryRefusal> {
-        let reach_m = crate::float::least(reach, MAX_POINT_DISTANCE_METRES);
-        cells::cover(&Near { geometry: self.region, reach_m }, MAX_QUERY_CELLS, self.work)
-    }
-
-    fn climb(&mut self, cover: &[cells::CellId]) -> Result<(), GeometryRefusal> {
-        self.work.charge(cover.iter().map(|cell| cell.level() as usize).sum())
-    }
+fn cover_for_reach(
+    region: &PreparedGeometry,
+    reach: f64,
+    work: &mut GeometryWork,
+) -> Result<Vec<cells::CellId>, GeometryRefusal> {
+    let reach_m = crate::float::least(reach, MAX_POINT_DISTANCE_METRES);
+    cells::cover(&Near { geometry: region, reach_m }, MAX_QUERY_CELLS, work)
 }
 
 /// The key ranges a region's candidate rows lie in: for each accuracy class,
@@ -149,19 +136,31 @@ pub fn candidate_ranges(
             2 * MAX_QUERY_CELLS * (ACCURACY_BOUNDS.len() + 1 + CELL_LEVELS as usize + 1);
         work.allocate(2 * max_ranges * std::mem::size_of::<KeyRange>())?;
         let reaches = ACCURACY_BOUNDS.map(|accuracy| predicate.reach(accuracy));
+        let exact_reach = predicate.reach(0.0);
         // Unknown accuracy never satisfies a positive classification.
         let unknown = matches!(
             predicate,
             CoverPredicate::Touches | CoverPredicate::Within { .. }
         );
+        let exact = cover_for_reach(region, exact_reach, work)?;
+        let mut wider = Vec::with_capacity(reaches.len());
+        for &reach in &reaches {
+            if crate::float::at_most(reach, exact_reach) {
+                wider.push(None);
+            } else {
+                wider.push(Some(cover_for_reach(region, reach, work)?));
+            }
+        }
+        work.charge(exact.iter().map(|cell| cell.level() as usize).sum())?;
         let ranges = sought_ranges(
-            &mut Grown { region, work },
+            &exact,
             &reaches,
-            predicate.reach(0.0),
+            exact_reach,
+            &wider,
             unknown,
             SHAPE_CLASS,
             max_ranges,
-        )?;
+        );
         Ok(merge(ranges))
     })
 }

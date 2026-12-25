@@ -15,9 +15,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::{apply_push::ApplyKind, join_push::{self, JoinKind}, plan_shape::{Parts, Plans}, test_stages::Written};
-#[cfg(verus_keep_ghost)]
-use crate::{plan_shape::{Shape, Shaped}, test_stages::Conditions};
+use crate::{apply_push::ApplyKind, join_push::{self, JoinKind}};
 
 /// A way in which a rule makes a join of an apply.
 #[derive(Clone, Copy)]
@@ -51,9 +49,53 @@ pub enum Operator {
     Group,
 }
 
-/// A plan whose marks have a column.
-pub trait Columned: Parts {
-    type Column;
+/// The join that an apply becomes.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct JoinPlan<P, T> {
+    pub kind: JoinKind,
+    pub on: Option<T>,
+    pub left: P,
+    pub right: P,
+}
+
+/// The condition of a join for a selection on a mark or its negation.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum MarkCondition<T> {
+    /// The condition of the mark alone, when every candidate compares true.
+    On(T),
+    /// The comparison alone, when the mark has no condition.
+    Comparison(T),
+    /// The comparison negated with `unlessFalse` (`NOT (c IS FALSE)`), when the mark has no condition.
+    NotFalse(T),
+    /// The comparison behind the mark's condition (`on` then `comparison`).
+    BehindComparison(T, T),
+    /// `unlessFalse(comparison)` behind the mark's condition (`on` then `NOT (comparison IS FALSE)`).
+    BehindNotFalse(T, T),
+}
+
+/// What a mark compares for each candidate.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum MarkComparison<T> {
+    Given(T),
+    /// True for every candidate.
+    Always,
+}
+
+/// The mark that an `EXISTS` or `IN` apply becomes.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct MarkPlan<P, T, C> {
+    pub input: P,
+    pub dependent: P,
+    pub on: Option<T>,
+    pub comparison: MarkComparison<T>,
+    pub column: C,
+}
+
+/// The filter over the join rows that an aggregate counts.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum CountFilter<T> {
+    Matched(T),
+    Both(T, T),
 }
 
 #[cfg(verus_keep_ghost)]
@@ -85,16 +127,6 @@ pub open spec fn commutes(over: Operator) -> bool {
     }
 }
 
-pub trait Marked: Shaped + Columned {
-    /// What a mark compares for each candidate.
-    spec fn comparison(&self) -> Self::Test;
-
-    spec fn column(&self) -> Self::Column;
-
-    /// The comparison that is true for every candidate.
-    spec fn yes() -> Self::Test;
-}
-
 /// The kind of the join that an apply becomes, with a condition or without one. An apply that emits a truth, or that pulls
 /// its rows into one value, is none.
 pub open spec fn join_of(kind: ApplyKind, conditional: bool) -> Option<JoinKind> {
@@ -112,112 +144,79 @@ pub open spec fn join_of(kind: ApplyKind, conditional: bool) -> Option<JoinKind>
 
 /// The condition of the join for a selection on a mark: a candidate counts for the mark where its comparison is true, and
 /// against the negation where it is not false. `None` is a comparison that is true for every candidate.
-pub open spec fn mark_condition<T: Candidates>(negated: bool, on: Option<T>, comparison: Option<T>) -> Option<T> {
-    match comparison {
-        None => on,
-        Some(comparison) => {
-            let test = if negated { T::not_false(comparison) } else { comparison };
-            Some(match on { Some(on) => T::then(on, test), None => test })
-        },
+pub open spec fn mark_condition<T>(negated: bool, on: Option<T>, comparison: Option<T>) -> Option<MarkCondition<T>> {
+    match (on, comparison) {
+        (None, None) => None,
+        (Some(on), None) => Some(MarkCondition::On(on)),
+        (None, Some(comparison)) => Some(if negated { MarkCondition::NotFalse(comparison) } else { MarkCondition::Comparison(comparison) }),
+        (Some(on), Some(comparison)) => Some(if negated { MarkCondition::BehindNotFalse(on, comparison) } else { MarkCondition::BehindComparison(on, comparison) }),
     }
-}
-
-pub trait Candidates: Conditions {
-    /// Whether the comparison is not false (Lean `unlessFalse`).
-    spec fn not_false(comparison: Self) -> Self;
 }
 
 } // verus!
 
-#[cfg(not(verus_keep_ghost))]
-pub trait Marked: Columned {}
-#[cfg(not(verus_keep_ghost))]
-impl<P: Columned> Marked for P {}
-
-pub trait Marks: Plans + Marked {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Self::yes()))]
-    fn always() -> Self::Test;
-
-    /// The mark of `comparison` among the rows of `dependent` that `on` accepts. No parameter of `dependent` is bound.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures
-            out matches Ok(plan) ==> plan.shape() == (Shape::Mark { input, dependent, on })
-                && plan.comparison() == comparison && plan.column() == *column,
-    ))]
-    fn mark(input: Self, dependent: Self, on: Option<Self::Test>, comparison: Self::Test, column: &Self::Column) -> Result<Self, Self::Failure>;
-}
-
-#[cfg(not(verus_keep_ghost))]
-pub trait Candidates {}
-#[cfg(not(verus_keep_ghost))]
-impl<T> Candidates for T {}
-
-pub trait Compares: Written + Candidates {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Self::not_false(self)))]
-    fn unless_false(self) -> Self;
-}
-
 /// The apply of `kind` over `dependent` behind `on` as a join, or none for a kind that is no join.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out matches Ok(None) ==> join_of(kind, on is Some) is None,
-        out matches Ok(Some(plan)) ==> join_of(kind, on is Some) is Some
-            && plan.shape() == (Shape::Join { kind: join_of(kind, on is Some)->0, on, left: input, right: dependent }),
+        out is None ==> join_of(kind, on is Some) is None,
+        out matches Some(plan) ==> join_of(kind, on is Some) is Some
+            && plan == (JoinPlan { kind: join_of(kind, on is Some)->0, on, left: input, right: dependent }),
 ))]
-pub fn joined<P: Plans>(kind: ApplyKind, input: P, dependent: P, on: Option<P::Test>) -> Result<Option<P>, P::Failure> {
+pub fn joined<P, T>(kind: ApplyKind, input: P, dependent: P, on: Option<T>) -> Option<JoinPlan<P, T>> {
     let kind = match kind {
         ApplyKind::Inner => if on.is_some() { JoinKind::Inner } else { JoinKind::Cross },
         ApplyKind::Left => JoinKind::Left,
         ApplyKind::Single | ApplyKind::Scalar => JoinKind::Single,
         ApplyKind::Semi => JoinKind::Semi,
         ApplyKind::Anti => JoinKind::Anti,
-        _ => return Ok(None),
+        _ => return None,
     };
-    Ok(Some(P::join(kind, on, input, dependent)?))
+    Some(JoinPlan { kind, on, left: input, right: dependent })
 }
 
 /// A selection on the mark of `comparison` among the rows of `dependent` that `on` accepts, or with `negated` on its
 /// negation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out matches Ok(plan) ==> plan.shape() == (Shape::Join {
+        out == (JoinPlan {
             kind: if negated { JoinKind::Anti } else { JoinKind::Semi },
             on: mark_condition(negated, on, comparison),
             left: input,
             right: dependent,
         }),
 ))]
-pub fn mark_joined<P: Plans>(
-    negated: bool, input: P, dependent: P, on: Option<P::Test>, comparison: Option<P::Test>,
-) -> Result<P, P::Failure> where P::Test: Compares {
-    let condition = match comparison {
-        None => on,
-        Some(comparison) => {
-            let test = if negated { comparison.unless_false() } else { comparison };
-            Some(match on {
-                Some(on) => on.behind(test),
-                None => test,
-            })
-        }
+pub fn mark_joined<P, T>(
+    negated: bool, input: P, dependent: P, on: Option<T>, comparison: Option<T>,
+) -> JoinPlan<P, MarkCondition<T>> {
+    let condition = match (on, comparison) {
+        (None, None) => None,
+        (Some(on), None) => Some(MarkCondition::On(on)),
+        (None, Some(comparison)) => Some(if negated { MarkCondition::NotFalse(comparison) } else { MarkCondition::Comparison(comparison) }),
+        (Some(on), Some(comparison)) => Some(if negated { MarkCondition::BehindNotFalse(on, comparison) } else { MarkCondition::BehindComparison(on, comparison) }),
     };
-    P::join(join_push::of_mark(negated), condition, input, dependent)
+    JoinPlan { kind: join_push::of_mark(negated), on: condition, left: input, right: dependent }
 }
 
 /// The mark of each input row, among the rows of `dependent` that `on` accepts. Without a comparison it says whether there is
 /// one. The condition is not part of the comparison: a candidate that it leaves unknown is none, and makes no mark unknown.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out matches Ok(plan) ==> plan.shape() == (Shape::Mark { input, dependent, on }) && plan.column() == *column
-            && plan.comparison() == match comparison { Some(comparison) => comparison, None => P::yes() },
+        out == (MarkPlan {
+            input,
+            dependent,
+            on,
+            comparison: match comparison { Some(comparison) => MarkComparison::Given(comparison), None => MarkComparison::Always },
+            column,
+        }),
 ))]
-pub fn marked<P: Marks>(
-    input: P, dependent: P, on: Option<P::Test>, comparison: Option<P::Test>, column: &P::Column,
-) -> Result<P, P::Failure> {
+pub fn marked<P, T, C>(
+    input: P, dependent: P, on: Option<T>, comparison: Option<T>, column: C,
+) -> MarkPlan<P, T, C> {
     let comparison = match comparison {
-        Some(comparison) => comparison,
-        None => P::always(),
+        Some(comparison) => MarkComparison::Given(comparison),
+        None => MarkComparison::Always,
     };
-    P::mark(input, dependent, on, comparison, column)
+    MarkPlan { input, dependent, on, comparison, column }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fitting(way, kind)))]
@@ -268,11 +267,11 @@ pub fn is_guarded(keeps_input: bool, copies_dependent: bool) -> bool { keeps_inp
 /// `COUNT(*)` counts an input row that has none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == match filter { Some(filter) => T::both(matched, filter), None => matched },
+        out == match filter { Some(filter) => CountFilter::Both(matched, filter), None => CountFilter::Matched(matched) },
 ))]
-pub fn counted<T: Written>(matched: T, filter: Option<T>) -> T {
+pub fn counted<T>(matched: T, filter: Option<T>) -> CountFilter<T> {
     match filter {
-        Some(filter) => matched.beside(filter),
-        None => matched,
+        Some(filter) => CountFilter::Both(matched, filter),
+        None => CountFilter::Matched(matched),
     }
 }

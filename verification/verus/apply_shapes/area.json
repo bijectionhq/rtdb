@@ -56,8 +56,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/apply_shapes.rs",
-          "find": "Ok(Some(P::join(kind, on, input, dependent)?))",
-          "replace": "Ok(Some(P::join(kind, None, input, dependent)?))"
+          "find": "    Some(JoinPlan { kind, on, left: input, right: dependent })",
+          "replace": "    Some(JoinPlan { kind, on: None, left: input, right: dependent })"
         }
       ],
       "expect": [
@@ -73,8 +73,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/apply_shapes.rs",
-          "find": "let test = if negated { comparison.unless_false() } else { comparison };",
-          "replace": "let test = comparison;"
+          "find": "    let condition = match (on, comparison) {\n        (None, None) => None,\n        (Some(on), None) => Some(MarkCondition::On(on)),\n        (None, Some(comparison)) => Some(if negated { MarkCondition::NotFalse(comparison) } else { MarkCondition::Comparison(comparison) }),",
+          "replace": "    let condition = match (on, comparison) {\n        (None, None) => None,\n        (Some(on), None) => Some(MarkCondition::On(on)),\n        (None, Some(comparison)) => Some(MarkCondition::Comparison(comparison)),"
         }
       ],
       "expect": [
@@ -90,8 +90,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/apply_shapes.rs",
-          "find": "Some(on) => on.behind(test),",
-          "replace": "Some(on) => test.behind(on),"
+          "find": "        (Some(on), Some(comparison)) => Some(if negated { MarkCondition::BehindNotFalse(on, comparison) } else { MarkCondition::BehindComparison(on, comparison) }),\n    };\n    JoinPlan",
+          "replace": "        (Some(on), Some(comparison)) => Some(if negated { MarkCondition::BehindNotFalse(comparison, on) } else { MarkCondition::BehindComparison(comparison, on) }),\n    };\n    JoinPlan"
         }
       ],
       "expect": [
@@ -124,8 +124,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/apply_shapes.rs",
-          "find": "        Some(filter) => matched.beside(filter),\n",
-          "replace": "        Some(filter) => filter,\n"
+          "find": "        Some(filter) => CountFilter::Both(matched, filter),\n",
+          "replace": "        Some(filter) => CountFilter::Matched(filter),\n"
         }
       ],
       "expect": [
@@ -141,8 +141,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/apply_shapes.rs",
-          "find": "P::mark(input, dependent, on, comparison, column)",
-          "replace": "P::mark(input, dependent, None, comparison, column)"
+          "find": "    MarkPlan { input, dependent, on, comparison, column }",
+          "replace": "    MarkPlan { input, dependent, on: None, comparison, column }"
         }
       ],
       "expect": [

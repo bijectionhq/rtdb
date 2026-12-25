@@ -7,40 +7,44 @@
 use std::{collections::BTreeSet, sync::Arc};
 use crate::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastTarget, ColumnId, Expr, Field, Ids, JoinKind, NamedExpr, OrdinalityScope, PercentileFraction, Relation, RelationNode, Schema, SortExpr, UnaryOp};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
-use crate::{apply_shapes::{self, Columned, Compares, Marks, Operator, Way}, can_fail::{Tests, aggregates_infallibly, decides, infallible, tested_in_order}, group_filter::{Kinds, Reading, answers_alike}, join_push, row_need::{self, Needed},
+use crate::{apply_shapes::{self, CountFilter, JoinPlan, MarkComparison, MarkCondition, MarkPlan, Operator, Way}, can_fail::{Tests, aggregates_infallibly, decides, infallible, tested_in_order, then}, group_filter::{Kinds, Reading, answers_alike}, join_push, row_need::{self, Needed},
     rule_shapes};
 use super::{Rewrite, all_of, conjuncts, selection};
 
-/// Verus does not read an expression. So this stands for the negation that a mark asks, and no proof opens it.
-#[cfg(verus_keep_ghost)]
-impl apply_shapes::Candidates for Expr {
-    fn not_false(_: Self) -> Self { unimplemented!() }
+fn unless_false(expr: Expr) -> Expr {
+    Expr::unary(UnaryOp::Not, Expr::unary(UnaryOp::IsFalse, expr))
 }
 
-impl Compares for Expr {
-    fn unless_false(self) -> Self { Self::unary(UnaryOp::Not, Self::unary(UnaryOp::IsFalse, self)) }
+fn build_join(plan: JoinPlan<Arc<Relation>, Expr>) -> Result<Arc<Relation>> {
+    Ok(Arc::new(Relation::join(plan.left, plan.right, plan.kind, plan.on)?))
 }
 
-impl Columned for Arc<Relation> {
-    type Column = Field;
+fn build_mark_join(plan: JoinPlan<Arc<Relation>, MarkCondition<Expr>>) -> Result<Arc<Relation>> {
+    let on = plan.on.map(|cond| match cond {
+        MarkCondition::On(on) => on,
+        MarkCondition::Comparison(c) => c,
+        MarkCondition::NotFalse(c) => unless_false(c),
+        MarkCondition::BehindComparison(on, c) => then(on, c),
+        MarkCondition::BehindNotFalse(on, c) => then(on, unless_false(c)),
+    });
+    Ok(Arc::new(Relation::join(plan.left, plan.right, plan.kind, on)?))
 }
 
-/// Verus does not read a relation. So this stands for the mark that it is, and no proof opens it.
-#[cfg(verus_keep_ghost)]
-impl apply_shapes::Marked for Arc<Relation> {
-    fn comparison(&self) -> Expr { unimplemented!() }
-    fn column(&self) -> Field { unimplemented!() }
-    fn yes() -> Expr { unimplemented!() }
+fn build_mark(plan: MarkPlan<Arc<Relation>, Expr, Field>) -> Result<Arc<Relation>> {
+    let comparison = match plan.comparison {
+        MarkComparison::Given(c) => c,
+        MarkComparison::Always => Expr::Literal(Value::Bool(true)),
+    };
+    let schema = plan.input.schema().concat(&Schema::new(vec![plan.column.clone()])?)?;
+    Ok(Arc::new(Relation::new(schema, RelationNode::Mark {
+        input: plan.input, dependent: plan.dependent, arguments: Vec::new(), condition: plan.on, comparison, output: plan.column,
+    })?))
 }
 
-impl Marks for Arc<Relation> {
-    fn always() -> Expr { Expr::Literal(Value::Bool(true)) }
-
-    fn mark(input: Self, dependent: Self, on: Option<Expr>, comparison: Expr, column: &Field) -> Result<Self> {
-        let schema = input.schema().concat(&Schema::new(vec![column.clone()])?)?;
-        Ok(Arc::new(Relation::new(schema, RelationNode::Mark {
-            input, dependent, arguments: Vec::new(), condition: on, comparison, output: column.clone(),
-        })?))
+fn count_filter_expr(filter: CountFilter<Expr>) -> Expr {
+    match filter {
+        CountFilter::Matched(matched) => matched,
+        CountFilter::Both(matched, filter) => Expr::binary(BinaryOp::And, matched, filter),
     }
 }
 
@@ -81,7 +85,24 @@ impl<'a> Applied<'a> {
 /// only the input or only the dependent rows moves into them, as the reference's `push-selection-down-past-apply` does.
 /// A selection stays above an apply that checks its dependent's cardinality, whose error it must not suppress.
 pub(crate) fn select_beneath_apply(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
-    Ok(rule_shapes::select_beneath_apply(query)?.map(|plan| Rewrite::to(query, plan)))
+    let RelationNode::Filter { input: applied, predicate } = query.node() else { return Ok(None) };
+    let (target, input, dependent) = match applied.node() {
+        RelationNode::Apply { kind, input, dependent, .. } => (crate::plan_shape::ApplyTarget::Apply(*kind), input, dependent),
+        RelationNode::Mark { input, dependent, .. } => (crate::plan_shape::ApplyTarget::Mark, input, dependent),
+        _ => return Ok(None),
+    };
+    let atoms = conjuncts(predicate.clone())
+        .into_iter()
+        .map(|expr| super::test_info(expr, Some(input), Some(dependent), Some(applied)))
+        .collect();
+    let Some(built) = rule_shapes::select_beneath_apply(rule_shapes::SelectApply {
+        applied: Arc::clone(applied),
+        target,
+        input: Arc::clone(input),
+        dependent: Arc::clone(dependent),
+        atoms,
+    }) else { return Ok(None) };
+    Ok(Some(Rewrite::to(query, super::materialize(built)?)))
 }
 
 /// Whether `query` selects on the mark of the apply `input`, which `select_applied_mark` then reads as it is written.
@@ -210,22 +231,22 @@ fn uncorrelated(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rewrite>> {
             let [source] = dependent.schema().fields() else { return Ok(None) };
             let field = Field { data_type: source.data_type.clone(), ..output.clone() };
             let right = Arc::new(Arc::clone(dependent).project(vec![NamedExpr { field, expr: source.expression() }])?);
-            match apply_shapes::joined(kind, Arc::clone(input), right, None)? { Some(joined) => joined, None => return Ok(None) }
+            match apply_shapes::joined(kind, Arc::clone(input), right, None) { Some(plan) => build_join(plan)?, None => return Ok(None) }
         }
         (ApplyKind::Mark, Some(output)) => {
             let [source] = dependent.schema().fields() else { return Ok(None) };
             let comparison = source.expression();
             if !is_boolean_or_null(&comparison.data_type()) { return Ok(None); }
-            apply_shapes::marked(Arc::clone(input), Arc::clone(dependent), None, Some(comparison), output)?
+            build_mark(apply_shapes::marked(Arc::clone(input), Arc::clone(dependent), None, Some(comparison), output.clone()))?
         }
         (ApplyKind::Exists, Some(output)) => {
             let mark = hidden(ids.next()?, "_mark", LogicalType::Scalar(ScalarType::Bool).maybe());
-            let marked = apply_shapes::marked(Arc::clone(input), Arc::clone(dependent), None, None, &mark)?;
+            let marked = build_mark(apply_shapes::marked(Arc::clone(input), Arc::clone(dependent), None, None, mark.clone()))?;
             let expressions = input.schema().fields().iter().map(|field| NamedExpr { field: field.clone(), expr: field.expression() })
                 .chain([NamedExpr { field: output.clone(), expr: Expr::unary(UnaryOp::IsTrue, mark.expression()) }]).collect();
             Arc::new(marked.project(expressions)?)
         }
-        _ => match apply_shapes::joined(kind, Arc::clone(input), Arc::clone(dependent), None)? { Some(joined) => joined, None => return Ok(None) },
+        _ => match apply_shapes::joined(kind, Arc::clone(input), Arc::clone(dependent), None) { Some(plan) => build_join(plan)?, None => return Ok(None) },
     };
     apply.answered_by(joined)
 }
@@ -253,7 +274,8 @@ fn lateral(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rewrite>> {
         let matched = hidden(ids.next()?, "_dep_countable", LogicalType::Scalar(ScalarType::Bool));
         (Arc::new(base.extend(vec![NamedExpr { field: matched.clone(), expr: Expr::Literal(Value::Bool(true)) }])?), Some(matched))
     } else { (base, None) };
-    let Some(joined) = apply_shapes::joined(kind, Arc::clone(input), right, conditions.condition())? else { return Ok(None) };
+    let Some(plan) = apply_shapes::joined(kind, Arc::clone(input), right, conditions.condition()) else { return Ok(None) };
+    let joined = build_join(plan)?;
     let rows = if matches!(kind, ApplyKind::Inner | ApplyKind::Left | ApplyKind::Single) && !substituted.is_empty() {
         let matched_expr = matched.as_ref().and_then(|field| joined.schema().get(field.id)).map(Field::expression);
         let extended = substituted.into_iter().map(|(field, expr)| {
@@ -408,7 +430,8 @@ fn singleton_outer_join(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rew
     let outer = hidden(ids.next()?, "_outer_order", LogicalType::Scalar(ScalarType::I64));
     let inner = hidden(ids.next()?, "_inner_order", LogicalType::Scalar(ScalarType::I64));
     let numbered = Arc::new(Arc::clone(input).with_ordinality(outer.clone(), OrdinalityScope::Relation)?);
-    let Some(probe) = apply_shapes::joined(ApplyKind::Inner, numbered, Arc::clone(preserved), None)? else { return Ok(None) };
+    let Some(probe_plan) = apply_shapes::joined(ApplyKind::Inner, numbered, Arc::clone(preserved), None) else { return Ok(None) };
+    let probe = build_join(probe_plan)?;
     let base = Arc::new(base.with_ordinality(inner.clone(), OrdinalityScope::Relation)?);
     let matching = Expr::binary(BinaryOp::Eq, capture, key.expression());
     let condition = match condition {
@@ -416,7 +439,8 @@ fn singleton_outer_join(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rew
             Expr::binary(BinaryOp::And, condition.clone(), matching),
         _ => matching,
     };
-    let Some(joined) = apply_shapes::joined(ApplyKind::Left, probe, base, Some(condition))? else { return Ok(None) };
+    let Some(joined_plan) = apply_shapes::joined(ApplyKind::Left, probe, base, Some(condition)) else { return Ok(None) };
+    let joined = build_join(joined_plan)?;
     let inner = joined_field(&joined, inner.id)?;
     let order = vec![ascending(&outer), ascending(inner)];
     apply.answered_by(Arc::new(joined.sort(order)?))
@@ -456,7 +480,8 @@ fn keyed_collection(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rewrite
     let grouped = Arc::new(Relation::new(grouped_schema, RelationNode::Aggregate { input: base, groups, aggregates: vec![aggregate.clone()] })?);
     let numbered = Arc::new(Arc::clone(input).with_ordinality(outer.clone(), OrdinalityScope::Relation)?);
     let matching = Expr::binary(BinaryOp::Eq, capture, group.expression());
-    let Some(joined) = apply_shapes::joined(ApplyKind::Left, numbered, grouped, Some(matching))? else { return Ok(None) };
+    let Some(joined_plan) = apply_shapes::joined(ApplyKind::Left, numbered, grouped, Some(matching)) else { return Ok(None) };
+    let joined = build_join(joined_plan)?;
     let collected = joined_field(&joined, aggregate.field.id)?.expression();
     let collected = if vector {
         let empty = Expr::cast_target(Expr::List(Vec::new()), CastTarget::fixed(list_type));
@@ -482,7 +507,8 @@ fn ungrouped_aggregate(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rewr
     if !correlation.references(aggregate) {
         if !input.schema().ids().is_disjoint(&aggregate.schema().ids()) { return Ok(None); }
         let once = if kind == ApplyKind::Inner { kind } else { ApplyKind::Single };
-        let Some(joined) = apply_shapes::joined(once, Arc::clone(input), Arc::clone(aggregate), None)? else { return Ok(None) };
+        let Some(joined_plan) = apply_shapes::joined(once, Arc::clone(input), Arc::clone(aggregate), None) else { return Ok(None) };
+        let joined = build_join(joined_plan)?;
         let carried = input.schema().fields().iter().map(|field| NamedExpr { field: field.clone(), expr: field.expression() });
         let widen = |expr: Expr, target: &LogicalType| -> Option<Expr> {
             if expr.data_type() == *target { Some(expr) }
@@ -527,7 +553,8 @@ fn ungrouped_aggregate(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rewr
         let matched = hidden(ids.next()?, "_dep_countable", LogicalType::Scalar(ScalarType::Bool));
         let marked = Arc::new(base.extend(vec![NamedExpr { field: matched.clone(), expr: Expr::Literal(Value::Bool(true)) }])?);
         // Each input row stays, so that the aggregate over no row is there.
-        let Some(joined) = apply_shapes::joined(ApplyKind::Left, numbered, marked, conditions.condition())? else { return Ok(None) };
+        let Some(joined_plan) = apply_shapes::joined(ApplyKind::Left, numbered, marked, conditions.condition()) else { return Ok(None) };
+        let joined = build_join(joined_plan)?;
         let matched_expr = joined_field(&joined, matched.id)?.expression();
         let unmatched = Expr::unary(UnaryOp::IsNull, matched_expr.clone());
         let rows = if lifted.computed.is_empty() { joined } else {
@@ -548,8 +575,8 @@ fn ungrouped_aggregate(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rewr
     };
     let aggregates: Vec<AggregateExpr> = aggregates.iter().map(|aggregate| AggregateExpr {
         argument: aggregate.argument.clone().map(|argument| refresh_types(argument, rows.schema())),
-        filter: Some(apply_shapes::counted(present.clone(),
-            aggregate.filter.clone().map(|filter| refresh_types(correlation.substitute(filter), rows.schema())))),
+        filter: Some(count_filter_expr(apply_shapes::counted(present.clone(),
+            aggregate.filter.clone().map(|filter| refresh_types(correlation.substitute(filter), rows.schema()))))),
         ..aggregate.clone()
     }).collect();
     let carried = input.schema().fields().iter().map(|field| NamedExpr { field: field.clone(), expr: field.expression() }).collect();
@@ -687,7 +714,8 @@ fn scalar_single(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rewrite>> 
         }
         _ => (base, None),
     };
-    let Some(joined) = apply_shapes::joined(ApplyKind::Scalar, Arc::clone(input), right, conditions.condition())? else { return Ok(None) };
+    let Some(joined_plan) = apply_shapes::joined(ApplyKind::Scalar, Arc::clone(input), right, conditions.condition()) else { return Ok(None) };
+    let joined = build_join(joined_plan)?;
     let matched_expr = matched.as_ref().and_then(|field| joined.schema().get(field.id)).map(Field::expression);
     let value = match (computed, matched_expr) {
         (Some(value), Some(matched_expr)) => Expr::Case {
@@ -714,7 +742,7 @@ fn exists_mark(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rewrite>> {
     let condition = conditions.condition();
     if condition.as_ref().is_some_and(|predicate| !is_boolean_or_null(&predicate.data_type())) { return Ok(None); }
     let mark = hidden(ids.next()?, "_mark", LogicalType::Scalar(ScalarType::Bool).maybe());
-    let marked = apply_shapes::marked(Arc::clone(input), base, condition, None, &mark)?;
+    let marked = build_mark(apply_shapes::marked(Arc::clone(input), base, condition, None, mark.clone()))?;
     let expressions = input.schema().fields().iter().map(|field| NamedExpr { field: field.clone(), expr: field.expression() })
         .chain([NamedExpr { field: output.clone(), expr: Expr::unary(UnaryOp::IsTrue, mark.expression()) }]).collect();
     apply.answered_by(Arc::new(marked.project(expressions)?))
@@ -737,7 +765,7 @@ fn apply_mark(apply: &Applied<'_>, _: &mut Ids) -> Result<Option<Rewrite>> {
     if !is_boolean_or_null(&comparison.data_type()) || condition.as_ref().is_some_and(|predicate| !is_boolean_or_null(&predicate.data_type())) {
         return Ok(None);
     }
-    apply.answered_by(apply_shapes::marked(Arc::clone(input), base, condition, Some(comparison), output)?)
+    apply.answered_by(build_mark(apply_shapes::marked(Arc::clone(input), base, condition, Some(comparison), output.clone()))?)
 }
 
 /// Lifts bound parameters out of a correlated `Mark` relation so it runs as a shared mark join instead of per input row.
@@ -758,7 +786,7 @@ pub(crate) fn mark_as_join(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
     let base = push_right_filters(lifted.base, &mut conditions)?;
     let condition = conditions.condition();
     if !condition.iter().chain([&comparison]).all(|predicate| is_boolean_or_null(&predicate.data_type())) { return Ok(None); }
-    Ok(Some(Rewrite::to(query, apply_shapes::marked(Arc::clone(input), base, condition, Some(comparison), output)?)))
+    Ok(Some(Rewrite::to(query, build_mark(apply_shapes::marked(Arc::clone(input), base, condition, Some(comparison), output.clone()))?)))
 }
 
 /// Rules 3 and 4 for a cross apply: `R A× (σp E) = σp (R A× E)` and `R A× (πv E) = πv ∪ columns(R) (R A× E)`.
@@ -1183,8 +1211,8 @@ pub(crate) fn select_mark(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
     let Some((position, negated)) = mark_test(&kept, output.id) else { return Ok(None) };
     let is_true_literal = *comparison == Expr::Literal(Value::Bool(true));
     if !join_push::mark_joins(negated, is_true_literal || condition.is_some()) { return Ok(None); }
-    let joined = apply_shapes::mark_joined(negated, Arc::clone(outer), Arc::clone(dependent),
-        condition.clone(), (!is_true_literal).then(|| comparison.clone()))?;
+    let joined = build_mark_join(apply_shapes::mark_joined(negated, Arc::clone(outer), Arc::clone(dependent),
+        condition.clone(), (!is_true_literal).then(|| comparison.clone())))?;
     let mark = Expr::Coalesce(vec![Expr::Literal(Value::Bool(!negated)), Expr::Literal(Value::Null)]);
     kept.remove(position);
     let plan = finish(Arc::new(joined.extend(vec![NamedExpr { field: output.clone(), expr: mark }])?), kept)?;
@@ -1217,7 +1245,7 @@ fn exists_join(apply: &Applied<'_>, output: &Field, negated: bool) -> Result<Opt
     let Some(lifted) = lift(dependent, correlation, Needed::Existence)? else { return Ok(None) };
     if !outer.schema().ids().is_disjoint(&lifted.base.schema().ids()) { return Ok(None); }
     let conditions = lifted.filters.map(|filter| correlation.substitute(filter));
-    let joined = apply_shapes::mark_joined(negated, Arc::clone(outer), lifted.base, conditions.condition(), None)?;
+    let joined = build_mark_join(apply_shapes::mark_joined(negated, Arc::clone(outer), lifted.base, conditions.condition(), None))?;
     Ok(Some(Arc::new(joined.extend(vec![NamedExpr { field: output.clone(), expr: Expr::Literal(Value::Bool(!negated)) }])?)))
 }
 
@@ -1232,8 +1260,8 @@ fn mark_apply_join(apply: &Applied<'_>, output: &Field, negated: bool) -> Result
         None => match lifted.base.schema().get(source.id) { Some(field) => field.expression(), None => return Ok(None) },
     };
     let conditions = lifted.filters.map(|filter| correlation.substitute(filter));
-    let joined = apply_shapes::mark_joined(negated, Arc::clone(outer), lifted.base, conditions.condition(),
-        (comparison != Expr::Literal(Value::Bool(true))).then_some(comparison))?;
+    let joined = build_mark_join(apply_shapes::mark_joined(negated, Arc::clone(outer), lifted.base, conditions.condition(),
+        (comparison != Expr::Literal(Value::Bool(true))).then_some(comparison)))?;
     let mark = Expr::Coalesce(vec![Expr::Literal(Value::Bool(!negated)), Expr::Literal(Value::Null)]);
     Ok(Some(Arc::new(joined.extend(vec![NamedExpr { field: output.clone(), expr: mark }])?)))
 }

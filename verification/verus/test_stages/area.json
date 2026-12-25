@@ -88,8 +88,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/test_stages.rs",
-          "find": "                Some(before) => before.behind(stage),\n",
-          "replace": "                Some(before) => before.beside(stage),\n"
+          "find": "                Some(mut before) => {\n                    before.behind.push(stage);\n                    before\n                }\n",
+          "replace": "                Some(mut before) => {\n                    before.first.rest.push(stage.first);\n                    before\n                }\n"
         }
       ],
       "expect": [
@@ -105,8 +105,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/test_stages.rs",
-          "find": "            Some(before) => before.beside(test),\n",
-          "replace": "            Some(_) => test,\n"
+          "find": "            Some(mut before) => {\n                before.rest.push(test);\n                before\n            }\n",
+          "replace": "            Some(_) => Stage { first: test, rest: Vec::new() },\n"
         }
       ],
       "expect": [

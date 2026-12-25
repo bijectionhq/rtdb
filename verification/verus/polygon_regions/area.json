@@ -21,7 +21,9 @@
     "proof::regions::region_relation": "rust/crates/geometry/src/topology/regions.rs",
     "proof::regions::merged": "rust/crates/geometry/src/topology/regions.rs",
     "proof::regions::rising": "rust/crates/geometry/src/topology/regions.rs",
-    "proof::regions::defect": "rust/crates/geometry/src/topology/regions.rs",
+    "proof::regions::PolygonCheck::new": "rust/crates/geometry/src/topology/regions.rs",
+    "proof::regions::PolygonCheck::next": "rust/crates/geometry/src/topology/regions.rs",
+    "proof::regions::PolygonCheck::advance": "rust/crates/geometry/src/topology/regions.rs",
     "proof::regions::lying": "rust/crates/geometry/src/topology/regions.rs",
     "proof::laws::spans_that_rise_share_no_fraction": "verification/verus/polygon_regions/laws.rs",
     "proof::laws::a_union_has_no_order": "verification/verus/polygon_regions/laws.rs",
@@ -291,19 +293,53 @@
         }
       ]
     },
-    "a_hole_outside_the_shell": {
-      "defect": "A hole that doesn't lie in the shell is admitted.",
+    "a_check_starts_clean": {
+      "defect": "A polygon with holes starts already admitted.",
       "mutate": [
         {
           "file": "rust/crates/geometry/src/topology/regions.rs",
-          "find": "            return Ok(Some(Defect::Shell));",
-          "replace": "            return Ok(None);"
+          "find": "            Self { count, i: 1, j: 1, phase: CheckPhase::Shell }",
+          "replace": "            Self { count, i: 1, j: 1, phase: CheckPhase::Clean }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/geometry/src/topology/regions.rs",
-          "function": "defect",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hole_is_reported_as_done": {
+      "defect": "Checking a hole in the shell reports no defect without asking.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "    pub(crate) fn next(&self) -> RingCheck {\n        match self.phase {\n            CheckPhase::Shell => RingCheck::InShell(self.i),",
+          "replace": "    pub(crate) fn next(&self) -> RingCheck {\n        match self.phase {\n            CheckPhase::Shell => RingCheck::Done(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hole_outside_the_shell": {
+      "defect": "A hole that doesn't lie in the shell is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "                    self.phase = CheckPhase::Found(Defect::Shell);",
+          "replace": "                    self.phase = CheckPhase::Clean;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "function": "advance",
           "category": "postcondition not satisfied"
         }
       ]
@@ -313,14 +349,14 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/topology/regions.rs",
-          "find": "                    return Ok(Some(Defect::Holes));",
-          "replace": "                    return Ok(None);"
+          "find": "                    self.phase = CheckPhase::Found(Defect::Holes);",
+          "replace": "                    self.phase = CheckPhase::Clean;"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/geometry/src/topology/regions.rs",
-          "function": "defect",
+          "function": "advance",
           "category": "postcondition not satisfied"
         }
       ]
@@ -330,15 +366,15 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/topology/regions.rs",
-          "find": "        let mut j: usize = 1;",
-          "replace": "        let mut j: usize = if i > 1 { 2 } else { 1 };"
+          "find": "                } else if self.i > 1 {\n                    self.j = 1;",
+          "replace": "                } else if self.i > 1 {\n                    self.j = if self.i > 2 { 2 } else { 1 };"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/geometry/src/topology/regions.rs",
-          "function": "defect",
-          "category": "invariant not satisfied before loop"
+          "function": "advance",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -347,8 +383,8 @@
       "mutate": [
         {
           "file": "verification/verus/polygon_regions/laws.rs",
-          "find": "        Ok(Some(_)) => Ok(false),",
-          "replace": "        Ok(Some(_)) => Ok(true),"
+          "find": "            RingCheck::Done(Some(_)) => return Ok(false),",
+          "replace": "            RingCheck::Done(Some(_)) => return Ok(true),"
         }
       ],
       "expect": [

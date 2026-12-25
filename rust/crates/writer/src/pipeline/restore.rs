@@ -80,6 +80,7 @@ mod mark_run;
 mod order_step;
 mod parked_drop_run;
 mod path_step;
+mod plan_step;
 mod rewind_run;
 mod show_run;
 mod stamp_run;
@@ -204,7 +205,7 @@ mod attempt {
         log: &DatabaseLog, segment: &SegmentRef, at: Lsn,
     ) -> Result<logkeeper_contract::AcceptedPage> {
         let page = log.segments.read(segment, at, 1).await.map_err(log_anomaly)?;
-        if page.segment != segment.id || page.from != at || page.records.len() != 1 { return Err(invalid_restore()); }
+        if !plan_step::committed_page_valid(page.segment == segment.id, page.from == at, page.records.len()) { return Err(invalid_restore()); }
         Ok(page)
     }
 
@@ -213,8 +214,8 @@ mod attempt {
         pub(in crate::pipeline) fn new(
             log: &'a DatabaseLog, claim: Option<&'a RestoreClaim<'a>>, working: Versioned<Head>,
         ) -> Self {
-            let stage = match (claim, working.value.segment()) {
-                (Some(_), Some(segment)) => Stage::Resumed(segment),
+            let stage = match working.value.segment() {
+                Some(segment) if plan_step::starts_resumed(claim.is_some(), true) => Stage::Resumed(segment),
                 _ => Stage::Unstarted,
             };
             Self { log, claim, working, stage }
@@ -591,7 +592,7 @@ impl super::WriterCore {
             (Some(raised), Some(seat)) => raised.position.min(super::flush::history_floor_in_force(&seat.log).await?),
             _ => 0,
         };
-        let floor = restored.max(raised);
+        let floor = plan_step::unreadable_answer_floor(restored, raised);
         if floor == 0 { return Ok(()); }
         self.raise_answer_floor(floor).await
     }
@@ -605,7 +606,7 @@ impl super::WriterCore {
     pub(super) async fn end_passed_answers(&self, in_force: u64) -> Result<()> {
         let head = self.require_prefix()?.transactions.head().clone();
         let readable = head.catalog().fold().read_floor();
-        if in_force == 0 || readable == Timestamp::MIN { return Ok(()); }
+        if !plan_step::passed_answers_due(in_force, readable == Timestamp::MIN) { return Ok(()); }
         let first = first_surviving_version_at_or_after(&head, &self.buffers, readable).await?
             .unwrap_or(head.cut().basis.version());
         self.raise_answer_floor(in_force.min(first.0)).await
@@ -989,7 +990,11 @@ impl Forks<'_> {
         if self.database.seat.phase.writer().is_some() {
             return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE, "An awake writer restores with restore_to"));
         }
-        if scope.database != log.database().into_bytes() || scope.pool != log.db.pool.name.as_str() || scope.cell != log.db.cell.as_str() {
+        if !plan_step::private_scope_valid(
+            scope.database == log.database().into_bytes(),
+            scope.pool == log.db.pool.name.as_str(),
+            scope.cell == log.db.cell.as_str(),
+        ) {
             return Err(invalid_restore());
         }
         // The restored deadlines reach the pool and the head in one order only while the claim hides the head. A log
@@ -1369,8 +1374,12 @@ impl Forks<'_> {
         let rtdb_history::lineage::Restored { position, at: through, root, scope_change: Some(bound), kept: None, previous_marker, .. } = restored_section.decode()? else {
             return Err(invalid_restore());
         };
-        if !masking || through != parked.root_publish.through || root != parked.root_publish.root
-            || previous_marker != expected_previous || !matches_restore(scope, to, position.0, &bound)
+        if !plan_step::rewind_record_valid(
+            masking,
+            through == parked.root_publish.through,
+            root == parked.root_publish.root,
+            previous_marker == expected_previous,
+        ) || !matches_restore(scope, to, position.0, &bound)
         {
             return Err(invalid_restore());
         }
@@ -1426,7 +1435,7 @@ impl Forks<'_> {
     /// cancelled back to this head, so nothing named through its view may destroy a key. Every claim follows this step.
     /// A register that would refuse the restored root refuses here, with the parked head and its segment in place.
     async fn settle_restore_base(&mut self, log: &DatabaseLog, base: &Versioned<Head>) -> Result<()> {
-        if !matches!(base.value, Head::Cold(..)) || base.value.checkpoint().is_none() { return Ok(()); }
+        if !plan_step::base_needs_settle(matches!(base.value, Head::Cold(..)), base.value.checkpoint().is_some()) { return Ok(()); }
         let epoch = AppendAuthority::succeeding(base).ok_or_else(invalid_restore)?;
         self.admit_restored_head(log, epoch, next(base.value.recorded())?).await?;
         self.open_restore_base(log, base).await?;
@@ -1520,7 +1529,8 @@ impl Forks<'_> {
             (frame.record.masking, Some(frame.record), frame.accepted)
         };
         let DecodedEntry { entry, charge, digest, .. } = self.database.db_log.decode_charged(at, &accepted)?;
-        if masking || entry.record != Record::Beacon || EdepHeadRestore::read(&entry.sections)? != Some((marker, cover)) {
+        let marker_matches = !masking && entry.record == Record::Beacon && EdepHeadRestore::read(&entry.sections)? == Some((marker, cover));
+        if !plan_step::stamp_record_valid(masking, entry.record == Record::Beacon, marker_matches) {
             return Err(invalid_restore());
         }
         let stored = rtdb_fold_core::digest::stored_frame_digest(&accepted);
@@ -1597,7 +1607,7 @@ impl Forks<'_> {
         &self, log: &DatabaseLog, observed: &Versioned<Head>, cap: Version, floor: u64,
     ) -> Result<Option<Version>> {
         let after = self.database.reaction_history_at(log, observed, Some(cap)).await?;
-        if after.is_some_and(|after| after.0 < floor) {
+        if !plan_step::lane_history_kept(after.map(|after| after.0), floor) {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The restored lane's feed history lies below the keeper floor"));
         }
         Ok(after)
@@ -1624,7 +1634,11 @@ impl Forks<'_> {
         };
         let (head, restored_cut) = (self.database.require_prefix()?.transactions.head(), rewind.cut);
         let index = RowDeadlineIndex::new(objects, &self.database.options.memory, log.db.cell.as_str(), Db(log.database()));
-        if pre_roots == RowDeadlineRoots::default() && rewind.folded.rows.is_empty() && !super::expiry::has_expiry_indexes(head, restored_cut) {
+        if plan_step::restore_deadlines_empty(
+            pre_roots == RowDeadlineRoots::default(),
+            rewind.folded.rows.is_empty(),
+            super::expiry::has_expiry_indexes(head, restored_cut),
+        ) {
             return Ok(None);
         }
         let keys = head.snapshot().lineage_keys();
@@ -1769,7 +1783,7 @@ impl Forks<'_> {
         admission: ParkAdmission,
     ) -> Result<()> {
         let scope = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
-        if scope.successor_epoch != epoch.epoch.0 { return Err(invalid_restore()); }
+        if !plan_step::restore_epoch_matches(scope.successor_epoch, epoch.epoch.0) { return Err(invalid_restore()); }
         let last_restore = SealedRestore::decode_with_replication(&recorded.sealed_restore, log.facts(), log.verifier.now().replication()).map_err(restore_proof_error)?;
         let evidence = parked_restore_cut(head.value.recorded(), &last_restore.opening, recorded.marker.frame_digest)?;
         self.database.raise_answer_floor(recorded.restore.at).await?;
@@ -2058,7 +2072,7 @@ impl GivenUpRestore {
     fn names(bytes: &[u8], database: Uuid, retry: [u8; 32]) -> Result<bool> {
         let Some(input) = bytes.strip_prefix(GIVEN_UP_FORMAT) else { return Ok(false) };
         let word: Self = rtdb_value::cbor_record::decode(input).map_err(|_| invalid_restore())?;
-        if word.database != *database.as_bytes() || word.retry != retry { return Err(invalid_restore()); }
+        if !plan_step::receipt_identity_matches(word.database == *database.as_bytes(), word.retry == retry) { return Err(invalid_restore()); }
         Ok(true)
     }
 }
@@ -2211,7 +2225,7 @@ impl RecordedHeadRestore {
     fn decode(bytes: &[u8], database: Uuid, retry: [u8; 32]) -> Result<Option<Self>> {
         let Some(input) = bytes.strip_prefix(STAMPED_HEAD_FORMAT) else { return Ok(None) };
         let receipt: Self = rtdb_value::cbor_record::decode(input).map_err(|_| invalid_restore())?;
-        if receipt.database != *database.as_bytes() || receipt.retry != retry {
+        if !plan_step::receipt_identity_matches(receipt.database == *database.as_bytes(), receipt.retry == retry) {
             return Err(invalid_restore());
         }
         Ok(Some(receipt))
@@ -2223,7 +2237,9 @@ impl RecordedHeadRestore {
 
     /// A public head at or past the stamp holds it: a private one is read by nobody else, and a restore keeps the positions
     /// that it undoes.
-    fn shown_by(&self, observed: &HeadObservation) -> bool { observed.head.value.recorded().0 >= self.at }
+    fn shown_by(&self, observed: &HeadObservation) -> bool {
+        plan_step::head_shows_stamp(observed.head.value.recorded().0, self.at)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -2254,7 +2270,7 @@ impl RecordedRestore {
             .map_err(restore_proof_error)?;
         if log.scoped_heads.is_none() {
             // Nothing hides a head here, and a head that holds the marker's position holds the marker.
-            return Ok(observed.head.value.recorded() >= restore.marker_position());
+            return Ok(plan_step::unscoped_head_shows_restore(observed.head.value.recorded().0, restore.marker_position().0));
         }
         match observed.shows_restore(&log.db, &restore)? {
             RestoreShown::Listed | RestoreShown::Covered => Ok(true),
@@ -2416,7 +2432,7 @@ impl ForkHistory<'_> {
 
     fn unwoken_birth(&self, observed: &HeadObservation, root_lsn: Lsn) -> Result<bool> {
         let state = self.database.require_prefix()?;
-        Ok(matches!(
+        let is_cold_birth = matches!(
             observed.head.value,
             Head::Cold(logkeeper_contract::ColdImage {
                 basis: logkeeper_contract::RootBasis::Fork { .. }
@@ -2424,7 +2440,8 @@ impl ForkHistory<'_> {
                     | logkeeper_contract::RootBasis::Empty,
                 ..
             })
-        ) && observed.head.value.recorded() == root_lsn && state.head == root_lsn)
+        );
+        Ok(plan_step::unwoken_birth_matches(is_cold_birth, observed.head.value.recorded().0, state.head.0, root_lsn.0))
     }
 
     async fn unwoken_fork_floor(&self, observed: &HeadObservation, version: Version) -> Result<(RestorableFloor, Option<RestoreCutProof>)> {
@@ -2622,7 +2639,7 @@ impl ForkHistory<'_> {
         self.require_unretired_basis(position, floor.position).await?;
         let at_birth = self.birth_version().await?.is_some_and(|inherited| target <= inherited);
         let time = opened.recorded_time();
-        if to.time_micros.is_some_and(|asked| time != Some(Timestamp(asked))) {
+        if !plan_step::cut_time_agrees(to.time_micros, time.map(|time| time.0)) {
             return Err(Anomaly::from_code(crate::errors::RESTORE_CUT, "The restore cut's time disagrees with its recorded time"));
         }
         let facts = CutFacts {

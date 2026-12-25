@@ -329,44 +329,6 @@ pub(crate) fn merged(ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {
     out
 }
 
-#[cfg(not(verus_keep_ghost))]
-pub(crate) trait Rings {}
-#[cfg(not(verus_keep_ghost))]
-impl<T> Rings for T {}
-
-#[cfg(verus_keep_ghost)]
-verus! {
-
-/// What is true of the rings of one polygon. Ring 0 is the shell.
-pub(crate) trait Rings {
-    /// The boundaries of two rings have a common point.
-    spec fn touch(&self, i: int, j: int) -> bool;
-    /// Where ring i starts, the region of ring j is, off its boundary.
-    spec fn starts_in(&self, i: int, j: int) -> bool;
-    /// Where ring i starts, the region of ring j is not, nor its boundary.
-    spec fn starts_out(&self, i: int, j: int) -> bool;
-}
-
-/// The hole lies in the shell and doesn't touch it.
-pub open spec fn cuts_the_shell<R: Rings>(rings: R, hole: int) -> bool {
-    !rings.touch(0, hole) && rings.starts_in(hole, 0) && rings.starts_out(0, hole)
-}
-
-/// Two holes have no common point.
-pub open spec fn holes_apart<R: Rings>(rings: R, i: int, j: int) -> bool {
-    !rings.touch(j, i) && rings.starts_out(i, j) && rings.starts_out(j, i)
-}
-
-pub open spec fn same_rings<R: Rings>(a: R, b: R) -> bool {
-    forall|i: int, j: int| {
-        &&& #[trigger] a.touch(i, j) == b.touch(i, j)
-        &&& #[trigger] a.starts_in(i, j) == b.starts_in(i, j)
-        &&& #[trigger] a.starts_out(i, j) == b.starts_out(i, j)
-    }
-}
-
-}
-
 /// How two rings lie, or what has to be asked to know it.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Lie {
@@ -418,79 +380,208 @@ pub(crate) fn lying(touch: bool, first: Option<Rel>, other: Option<Rel>, inside:
     }
 }
 
-/// Tells how the rings of one polygon lie.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(crate) trait ComparesRings<E>: Rings {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures same_rings(*old(self), *final(self)), out matches Ok(sound) ==> sound == cuts_the_shell(*old(self), hole as int),
-    ))]
-    fn lies_in_the_shell(&mut self, hole: usize) -> Result<bool, E>;
-
-    /// Whether two holes can have a common point: the holes for which this says no have none.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures
-            same_rings(*old(self), *final(self)),
-            out matches Ok(near) ==> (!near ==> holes_apart(*old(self), i as int, j as int)),
-    ))]
-    fn near(&mut self, i: usize, j: usize) -> Result<bool, E>;
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures same_rings(*old(self), *final(self)), out matches Ok(apart) ==> apart == holes_apart(*old(self), i as int, j as int),
-    ))]
-    fn are_apart(&mut self, i: usize, j: usize) -> Result<bool, E>;
-}
-
 /// Why rings don't form a polygon.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Defect {
     Shell,
     Holes,
 }
 
-/// What keeps `count` rings, the shell first, from forming a polygon: each hole lies in the shell, and no two holes have a
-/// common point.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        same_rings(*old(rings), *final(rings)),
-        out matches Ok(None) ==> forall|i: int| 1 <= i < count ==> #[trigger] cuts_the_shell(*old(rings), i),
-        out matches Ok(None) ==> forall|i: int, j: int| 1 <= j < i < count ==> #[trigger] holes_apart(*old(rings), i, j),
-        out matches Ok(Some(Defect::Shell)) ==> exists|i: int| 1 <= i < count && !#[trigger] cuts_the_shell(*old(rings), i),
-        out matches Ok(Some(Defect::Holes)) ==> exists|i: int, j: int| 1 <= j < i < count && !#[trigger] holes_apart(*old(rings), i, j),
-))]
-pub(crate) fn defect<E, R: ComparesRings<E>>(count: usize, rings: &mut R) -> Result<Option<Defect>, E> {
-    let mut i: usize = 1;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            1 <= i, i <= count || i == 1, same_rings(*old(rings), *rings),
-            forall|h: int| 1 <= h < i ==> #[trigger] cuts_the_shell(*old(rings), h),
-            forall|h: int, g: int| 1 <= g < h < i ==> #[trigger] holes_apart(*old(rings), h, g),
-        decreases count - i,
-    ))]
-    while i < count {
-        #[cfg(verus_keep_ghost)]
-        proof! { assert(cuts_the_shell(*old(rings), i as int) == cuts_the_shell(*rings, i as int)); }
-        if !rings.lies_in_the_shell(i)? {
-            return Ok(Some(Defect::Shell));
+/// What a polygon defect check asks next, or the defect it has decided.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum RingCheck {
+    InShell(usize),
+    Near(usize, usize),
+    Apart(usize, usize),
+    Done(Option<Defect>),
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+enum CheckPhase {
+    Shell,
+    Near,
+    Apart,
+    Found(Defect),
+    Clean,
+}
+
+/// Steps through the holes of a polygon (ring 0 is the shell): each hole lies in the shell, and no two holes have a common point.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct PolygonCheck {
+    count: usize,
+    i: usize,
+    j: usize,
+    phase: CheckPhase,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl PolygonCheck {
+    pub closed spec fn count(self) -> int { self.count as int }
+
+    pub closed spec fn valid(self) -> bool {
+        match self.phase {
+            CheckPhase::Shell => 1 <= self.i < self.count && self.j == 1,
+            CheckPhase::Near | CheckPhase::Apart => 1 <= self.j < self.i < self.count,
+            CheckPhase::Found(Defect::Shell) => 1 <= self.i < self.count,
+            CheckPhase::Found(Defect::Holes) => 1 <= self.j < self.i < self.count,
+            CheckPhase::Clean => self.count <= 1 || self.i == self.count,
         }
-        let mut j: usize = 1;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant
-                1 <= j <= i, i < count, same_rings(*old(rings), *rings),
-                forall|g: int| 1 <= g < j ==> #[trigger] holes_apart(*old(rings), i as int, g),
-            decreases i - j,
-        ))]
-        while j < i {
-            #[cfg(verus_keep_ghost)]
-            proof! { assert(holes_apart(*old(rings), i as int, j as int) == holes_apart(*rings, i as int, j as int)); }
-            if rings.near(i, j)? {
-                #[cfg(verus_keep_ghost)]
-                proof! { assert(holes_apart(*old(rings), i as int, j as int) == holes_apart(*rings, i as int, j as int)); }
-                if !rings.are_apart(i, j)? {
-                    return Ok(Some(Defect::Holes));
+    }
+
+    pub closed spec fn ask(self) -> RingCheck {
+        match self.phase {
+            CheckPhase::Shell => RingCheck::InShell(self.i),
+            CheckPhase::Near => RingCheck::Near(self.i, self.j),
+            CheckPhase::Apart => RingCheck::Apart(self.i, self.j),
+            CheckPhase::Found(defect) => RingCheck::Done(Some(defect)),
+            CheckPhase::Clean => RingCheck::Done(None),
+        }
+    }
+
+    pub closed spec fn shell_checked(self, hole: int) -> bool {
+        1 <= hole && match self.phase {
+            CheckPhase::Shell | CheckPhase::Found(Defect::Shell) => hole < self.i,
+            CheckPhase::Near | CheckPhase::Apart | CheckPhase::Found(Defect::Holes) => hole <= self.i,
+            CheckPhase::Clean => hole < self.count,
+        }
+    }
+
+    pub closed spec fn pair_checked(self, h: int, g: int) -> bool {
+        1 <= g < h && match self.phase {
+            CheckPhase::Shell | CheckPhase::Found(Defect::Shell) => h < self.i,
+            CheckPhase::Near | CheckPhase::Apart | CheckPhase::Found(Defect::Holes) =>
+                h < self.i || (h == self.i && g < self.j),
+            CheckPhase::Clean => h < self.count,
+        }
+    }
+
+    pub closed spec fn remaining(self) -> nat {
+        match self.phase {
+            CheckPhase::Clean | CheckPhase::Found(_) => 0,
+            CheckPhase::Shell => if self.i < self.count {
+                ((self.count - 1 - self.i) * (2 * self.count + 1) + 2 * self.i) as nat
+            } else { 0 },
+            CheckPhase::Near => if self.j < self.i && self.i < self.count {
+                ((self.count - 1 - self.i) * (2 * self.count + 1) + 2 * (self.i - self.j) + 1) as nat
+            } else { 0 },
+            CheckPhase::Apart => if self.j < self.i && self.i < self.count {
+                ((self.count - 1 - self.i) * (2 * self.count + 1) + 2 * (self.i - self.j)) as nat
+            } else { 0 },
+        }
+    }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PolygonCheck {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.valid(),
+            out.count() == count,
+            forall|h: int| !#[trigger] out.shell_checked(h),
+            forall|h: int, g: int| !#[trigger] out.pair_checked(h, g),
+    ))]
+    pub(crate) fn new(count: usize) -> Self {
+        if count <= 1 {
+            Self { count, i: 1, j: 1, phase: CheckPhase::Clean }
+        } else {
+            Self { count, i: 1, j: 1, phase: CheckPhase::Shell }
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.valid(),
+        ensures
+            out == self.ask(),
+            out matches RingCheck::InShell(h) ==> 1 <= h < self.count(),
+            out matches RingCheck::Near(h, g) ==> 1 <= g < h < self.count(),
+            out matches RingCheck::Apart(h, g) ==> 1 <= g < h < self.count(),
+            out matches RingCheck::Done(None) ==> (forall|h: int| 1 <= h < self.count() ==> #[trigger] self.shell_checked(h)),
+            out matches RingCheck::Done(None) ==> (forall|h: int, g: int| 1 <= g < h < self.count() ==> #[trigger] self.pair_checked(h, g)),
+    ))]
+    pub(crate) fn next(&self) -> RingCheck {
+        match self.phase {
+            CheckPhase::Shell => RingCheck::InShell(self.i),
+            CheckPhase::Near => RingCheck::Near(self.i, self.j),
+            CheckPhase::Apart => RingCheck::Apart(self.i, self.j),
+            CheckPhase::Found(defect) => RingCheck::Done(Some(defect)),
+            CheckPhase::Clean => RingCheck::Done(None),
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires old(self).valid(),
+        ensures
+            self.valid(),
+            self.count() == old(self).count(),
+            !(old(self).ask() is Done) ==> self.remaining() < old(self).remaining(),
+            forall|h: int| #[trigger] old(self).shell_checked(h) ==> self.shell_checked(h),
+            forall|h: int, g: int| #[trigger] old(self).pair_checked(h, g) ==> self.pair_checked(h, g),
+            forall|k: int| #[trigger] self.shell_checked(k) ==> old(self).shell_checked(k)
+                || (answer && old(self).ask() matches RingCheck::InShell(h) && k == h as int),
+            forall|a: int, b: int| #[trigger] self.pair_checked(a, b) ==> old(self).pair_checked(a, b)
+                || (!answer && old(self).ask() matches RingCheck::Near(h, g) && a == h as int && b == g as int)
+                || (answer && old(self).ask() matches RingCheck::Apart(h, g) && a == h as int && b == g as int),
+            old(self).ask() matches RingCheck::InShell(_) && !answer ==> self.ask() == RingCheck::Done(Some(Defect::Shell)),
+            old(self).ask() matches RingCheck::Apart(_, _) && !answer ==> self.ask() == RingCheck::Done(Some(Defect::Holes)),
+            old(self).ask() matches RingCheck::Near(h, g) && answer ==> self.ask() == RingCheck::Apart(h, g),
+    ))]
+    pub(crate) fn advance(&mut self, answer: bool) {
+        match self.phase {
+            CheckPhase::Shell => {
+                if !answer {
+                    self.phase = CheckPhase::Found(Defect::Shell);
+                } else if self.i > 1 {
+                    self.j = 1;
+                    self.phase = CheckPhase::Near;
+                } else if self.i + 1 < self.count {
+                    self.i += 1;
+                    self.j = 1;
+                    self.phase = CheckPhase::Shell;
+                } else {
+                    self.i += 1;
+                    self.phase = CheckPhase::Clean;
                 }
             }
-            j += 1;
+            CheckPhase::Near => {
+                if answer {
+                    self.phase = CheckPhase::Apart;
+                } else if self.j + 1 < self.i {
+                    self.j += 1;
+                } else if self.i + 1 < self.count {
+                    self.i += 1;
+                    self.j = 1;
+                    self.phase = CheckPhase::Shell;
+                } else {
+                    self.i += 1;
+                    self.phase = CheckPhase::Clean;
+                }
+            }
+            CheckPhase::Apart => {
+                if !answer {
+                    self.phase = CheckPhase::Found(Defect::Holes);
+                } else if self.j + 1 < self.i {
+                    self.j += 1;
+                    self.phase = CheckPhase::Near;
+                } else if self.i + 1 < self.count {
+                    self.i += 1;
+                    self.j = 1;
+                    self.phase = CheckPhase::Shell;
+                } else {
+                    self.i += 1;
+                    self.phase = CheckPhase::Clean;
+                }
+            }
+            CheckPhase::Found(_) | CheckPhase::Clean => {}
         }
-        i += 1;
     }
-    Ok(None)
 }

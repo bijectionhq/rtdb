@@ -70,7 +70,7 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/test_places.rs",
-          "find": "        plan = plan.select(test)?;\n",
+          "find": "        out.push(test.expr);\n",
           "replace": ""
         }
       ],
@@ -87,8 +87,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/test_places.rs",
-          "find": "    let left = stacked(left, tests.left)?;\n    let right = stacked(right, tests.right)?;\n",
-          "replace": "    let left = stacked(left, tests.right)?;\n    let right = stacked(right, tests.left)?;\n"
+          "find": "    let left = stacked(left, tests.left, Side::Left);\n    let right = stacked(right, tests.right, Side::Right);\n",
+          "replace": "    let left = stacked(left, tests.right, Side::Left);\n    let right = stacked(right, tests.left, Side::Right);\n"
         }
       ],
       "expect": [
@@ -104,8 +104,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/test_places.rs",
-          "find": "Ok(Placed { left, right, above: tests.above })",
-          "replace": "Ok(Placed { left, right, above: Vec::new() })"
+          "find": "    Placed { left, right, above }",
+          "replace": "    Placed { left, right, above: Vec::new() }"
         }
       ],
       "expect": [

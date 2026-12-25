@@ -1127,6 +1127,169 @@ rust/crates/erasure/src/passes/collection.rs	root_registered	shell	passes the ca
 rust/crates/erasure/src/passes/collection.rs	run_erasures	shell	passes the issuer to the collector; open callees: run_erasures (erasure/src/passes/erasure.rs)
 rust/crates/erasure/src/passes/collection.rs	seals_of	shell	reads the seals and drops the rest of the answer; open callees: read_seals (this file)
 rust/crates/erasure/src/passes/collection.rs	visit_catalog_objects	shell	passes a new names cache to visit_catalog_objects_with_names; open callees: visit_catalog_objects_with_names (this file)
+rust/crates/erasure/src/passes/collection.rs	account_root_pages	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	accounted	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	accounted_birth_pages	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	accounted_for_member	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	add	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	admit_entries	shell	thin collection shell; ring_step::admit_entry_budget decides
+rust/crates/erasure/src/passes/collection.rs	admit_pending	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	allocation_prefix	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	answered_by_owner	shell	thin collection shell; rtdb_reclaim::kept_answered_by_owner decides
+rust/crates/erasure/src/passes/collection.rs	archive_floor_bound	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	at	shell	thin collection shell; durable_roots::roots_prefix_key decides
+rust/crates/erasure/src/passes/collection.rs	audit	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	audit_for_test	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	beaten	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	birth_names	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	birth_opens	shell	thin collection shell; durable_roots::open_birth decides
+rust/crates/erasure/src/passes/collection.rs	by_seal	shell	thin collection shell; ring_step::claim_matches_seal decides
+rust/crates/erasure/src/passes/collection.rs	catalog_contains	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	catalog_matches	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	catalog_names	shell	thin collection shell; ring_step::catalog_name_budget_exceeded decides
+rust/crates/erasure/src/passes/collection.rs	check_condemned_key	shell	thin collection shell; disposal_plan::judge_condemned_deadline decides
+rust/crates/erasure/src/passes/collection.rs	claim_lease_scopes	shell	thin collection shell; upload_claim::taken_from decides
+rust/crates/erasure/src/passes/collection.rs	claims	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	claims_on	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	clear_memberships	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	close_fork_edge	shell	thin collection shell; lineage::close_edge decides
+rust/crates/erasure/src/passes/collection.rs	close_fork_edge_attempt	shell	thin collection shell; lineage::close_birth_edge decides
+rust/crates/erasure/src/passes/collection.rs	collect_active_erases	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	collect_after_head	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	collect_disposed	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	collect_erase_jobs	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	collect_lost_payloads	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	collect_parked	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	collect_retired	shell	thin collection shell; root_objects::retire_root_objects decides
+rust/crates/erasure/src/passes/collection.rs	collect_unrooted_tail	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	condemn_family	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	condemned_kept	shell	thin collection shell; disposal_plan::earliest_timestamp decides
+rust/crates/erasure/src/passes/collection.rs	covered_image	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	covered_root	shell	thin collection shell; disposal_plan::register_matches_cut decides
+rust/crates/erasure/src/passes/collection.rs	current_roots	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	current_roots_unbounded	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	current_roots_with_limit	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	damage_told	shell	thin collection shell; disposal_plan::judge_damage_incident decides
+rust/crates/erasure/src/passes/collection.rs	db_root	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	decide	shell	thin collection shell; rtdb_reclaim::decide_object_removal decides
+rust/crates/erasure/src/passes/collection.rs	decide_streaming	shell	thin collection shell; disposal_plan::should_stream_reach decides
+rust/crates/erasure/src/passes/collection.rs	decides_over	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	delete_late_roots	shell	thin collection shell; durable_roots::root_keys decides
+rust/crates/erasure/src/passes/collection.rs	delete_root_register_with_leases	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	discarded_rings_after	shell	thin collection shell; ring_step::swap_claim_matches_owned decides
+rust/crates/erasure/src/passes/collection.rs	disposal	shell	thin collection shell; lineage::has_root decides
+rust/crates/erasure/src/passes/collection.rs	disposal_pending	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	disposal_progress	shell	thin collection shell; disposal_plan::later_timestamp decides
+rust/crates/erasure/src/passes/collection.rs	dispose	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	dispose_ordered	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	ended_reach	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	erase_reader	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	family	shell	thin collection shell; coverage::disposing decides
+rust/crates/erasure/src/passes/collection.rs	filter_unwalked_strays	shell	thin collection shell; disposal_plan::stray_candidate_kept decides
+rust/crates/erasure/src/passes/collection.rs	find_reader	shell	thin collection shell; rtdb_reclaim::reach decides
+rust/crates/erasure/src/passes/collection.rs	finish	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	finish_dispose_ordered	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	finish_disposed_err	shell	thin collection shell; disposal_plan::judge_disposed_error decides
+rust/crates/erasure/src/passes/collection.rs	finish_disposed_ok	shell	thin collection shell; disposal_plan::judge_disposed_progress decides
+rust/crates/erasure/src/passes/collection.rs	follow_past_gap	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	has_lineage_holds	shell	thin collection shell; disposal_plan::lineage_holds_present decides
+rust/crates/erasure/src/passes/collection.rs	held_by_last_point	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	hold	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	holds_leftover_root	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	is_damaged	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	keeps_loss	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	last_root	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	leased_swap_claim	shell	thin collection shell; ring_step::is_leased_swap_expiry decides
+rust/crates/erasure/src/passes/collection.rs	leaves_lost_remains	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	leaves_root_past	shell	thin collection shell; coverage::leaves_past decides
+rust/crates/erasure/src/passes/collection.rs	list_audit_candidates	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	loss_remains	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	lost_log_is_settled	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	lost_predecessor	shell	thin collection shell; lineage::lineage decides
+rust/crates/erasure/src/passes/collection.rs	lost_since	shell	thin collection shell; ring_step::lost_since_requires_probe decides
+rust/crates/erasure/src/passes/collection.rs	micros	shell	thin collection shell; ring_step::saturating_micros decides
+rust/crates/erasure/src/passes/collection.rs	missing_birth_object_released	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	named_by	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	names_all	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	needs_lost	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	new	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	next_disposal_pass	shell	thin collection shell; disposal_plan::next_disposal_micros decides
+rust/crates/erasure/src/passes/collection.rs	none	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	of	shell	thin collection shell; retirement_seals::settlement_order decides
+rust/crates/erasure/src/passes/collection.rs	orphan	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	other_members	shell	thin collection shell; disposal_plan::member_missing_birth_record decides
+rust/crates/erasure/src/passes/collection.rs	owes_beside_loss	shell	thin collection shell; lineage::read_beside_loss decides
+rust/crates/erasure/src/passes/collection.rs	page_kept_suspension	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	pages	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	passes	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	pending_roots	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	prepare	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	present_strays	shell	thin collection shell; disposal_plan::judge_stray_head decides
+rust/crates/erasure/src/passes/collection.rs	project	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	project_claims	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	project_member	shell	thin collection shell; disposal_plan::graph_member_entries decides
+rust/crates/erasure/src/passes/collection.rs	prune_settled_disposing_children	shell	thin collection shell; lineage::disposing_children decides
+rust/crates/erasure/src/passes/collection.rs	puncture_then_delete	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	reach_catalogs_with_cache	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	read	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	read_loss	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	read_seals	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	reader	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	record_disposal	shell	thin collection shell; durable_roots::root_keys decides
+rust/crates/erasure/src/passes/collection.rs	refresh	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	refuse_owner_references	shell	thin collection shell; lineage::has_owner_references decides
+rust/crates/erasure/src/passes/collection.rs	registered_image	shell	thin collection shell; history_floor::root_identity decides
+rust/crates/erasure/src/passes/collection.rs	release_lost	shell	thin collection shell; lineage::exists decides
+rust/crates/erasure/src/passes/collection.rs	release_lost_to_dropped	shell	thin collection shell; lineage::exists decides
+rust/crates/erasure/src/passes/collection.rs	release_rooted	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	report	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	report_unsettled	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	require_claims_of	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	require_regional_collection	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	reserve_one_swap_claim	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	reserve_swap_discard	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	reset_graph	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	retained_candidate_bytes	shell	thin collection shell; ring_step::probe_bytes_within_limit decides
+rust/crates/erasure/src/passes/collection.rs	retained_cut	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	retire_lost_log	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	retire_one_lost_payload	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	retire_unheld_lost_payloads	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	review_owed_pack	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	ring	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	roots	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	roots_first	shell	thin collection shell; durable_roots::root_key_position decides
+rust/crates/erasure/src/passes/collection.rs	seal_of	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	sealed_condemned_keys	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	sealed_rooted_objects	shell	thin collection shell; ring_step::missing_rooted_seal decides
+rust/crates/erasure/src/passes/collection.rs	series_retirement	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	settle_birth_attempts	shell	thin collection shell; lineage::settle_child_edit decides
+rust/crates/erasure/src/passes/collection.rs	settle_final_retirement	shell	thin collection shell; disposal_plan::final_retirement_pending decides
+rust/crates/erasure/src/passes/collection.rs	settle_interrupted_births	shell	thin collection shell; lineage::birth_root_references decides
+rust/crates/erasure/src/passes/collection.rs	settle_lost_issuer	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	settle_one_birth_reference	shell	thin collection shell; disposal_plan::judge_birth_reference decides
+rust/crates/erasure/src/passes/collection.rs	shares	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	strays	shell	thin collection shell; disposal_plan::stray_candidate_kept decides
+rust/crates/erasure/src/passes/collection.rs	stream_reach	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	streamed	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	successors_through	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	supply	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	swap_claim_closed	shell	thin collection shell; upload_claim::swaps_closed decides
+rust/crates/erasure/src/passes/collection.rs	tell_late_remains	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	tell_lost	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	tell_lost_record	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	tell_overdue_loss	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	tend_ledger	shell	thin collection shell; disposal_plan::earliest_timestamp decides
+rust/crates/erasure/src/passes/collection.rs	unopened	shell	thin collection shell; durable_roots::root_key_identity decides
+rust/crates/erasure/src/passes/collection.rs	unread_patches	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	unshared	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	verify_swap_claim_exclusive	shell	thin collection shell; ring_step::swap_claim_matches_owned decides
+rust/crates/erasure/src/passes/collection.rs	waits_for_uploads	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	walk	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	walk_audit_roots	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	without_retirement	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	witnessed_lower	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	word	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	write	shell	thin collection shell; ring_step::needs_lease_write decides
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	verdict	shell	disposal_verdict decides over the evidence that is read; open callees: disposal_verdict (reclaim/src/disposal.rs)
 rust/crates/erasure/src/passes/collection/disposed_log.rs	retire	shell	settles the drops, the terminal segments and the releases, in that order; open callees: retire_terminal_segments (reclaim-ledger/src/collection.rs), settle_database_releases (reclaim-ledger/src/collection/keeper_release.rs)
 rust/crates/erasure/src/passes/collection/history_floor.rs	collection_catalog	shell	installs the catalog of the published root; open callees: page_cache (erasure/src/storage.rs)
@@ -2588,6 +2751,148 @@ rust/crates/reclaim-ledger/src/collection.rs	withdraw_root_register	shell	one de
 rust/crates/reclaim-ledger/src/collection.rs	write_disposal_settled	shell	one write of the completion; open callees: write_disposal_completion (this file), database (this file)
 rust/crates/reclaim-ledger/src/collection.rs	write_final_retirement	shell	one put of the record
 rust/crates/reclaim-ledger/src/collection.rs	write_retirement	shell	prepare decides whether there is a record; it is written once; open callees: prepare (this file), record (this file)
+rust/crates/reclaim-ledger/src/collection.rs	acknowledge_segment_drop	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	added_keys	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	adds_nothing_reserved	shell	thin collection shell; object_names::none_reserved decides
+rust/crates/reclaim-ledger/src/collection.rs	admit_park	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	advertise_segment_demand	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	any_writer_claim_before	shell	thin collection shell; key_step::writer_claim_older decides
+rust/crates/reclaim-ledger/src/collection.rs	assumed	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	bad_key	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	claim	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	claim_log_tail_with_ring	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	claim_projected_log_tail	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	claims_listing	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	clear_key_sweep_cursor	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	commit_log_tail	shell	thin collection shell; key_step::should_commit_log_tail decides
+rust/crates/reclaim-ledger/src/collection.rs	cover_boundary	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	database	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	decode	shell	thin collection shell; key_step::format_matches decides
+rust/crates/reclaim-ledger/src/collection.rs	delete_root_register	shell	thin collection shell; key_step::should_retire_disposed_payloads decides
+rust/crates/reclaim-ledger/src/collection.rs	disposal_admitted	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	disposal_completed	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	disposal_kind	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	drop_below_lost_candidate	shell	thin collection shell; drop_step::below_lost_step decides
+rust/crates/reclaim-ledger/src/collection.rs	encode	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	ended_log_deadline	shell	thin collection shell; frontier::terminal decides
+rust/crates/reclaim-ledger/src/collection.rs	fenced	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	final_retirement	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	finish	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	finish_segment_drops	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	forget_left_child	shell	thin collection shell; lineage::has_child decides
+rust/crates/reclaim-ledger/src/collection.rs	forget_tombstones	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	fork_staging_closed	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	from_key	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	from_keys	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	has_final_retirement	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	has_published_root	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	has_registered_root	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	hex	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	holds_erase	shell	thin collection shell; key_leases::erase_waits decides
+rust/crates/reclaim-ledger/src/collection.rs	holds_unbounded	shell	thin collection shell; key_leases::every_erase_waits decides
+rust/crates/reclaim-ledger/src/collection.rs	immediate_local_predecessor	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	into_key	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	is_disposed	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	is_past	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	join	shell	thin collection shell; object_names::join decides
+rust/crates/reclaim-ledger/src/collection.rs	journal_tiles_predecessor_prefix	shell	thin collection shell; frontier::predecessor decides
+rust/crates/reclaim-ledger/src/collection.rs	key	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	key_sweep_cursor	shell	thin collection shell; key_step::format_matches decides
+rust/crates/reclaim-ledger/src/collection.rs	kind	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	lease_edit_act	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	lease_edit_error	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	living_descendants	shell	thin collection shell; lineage::descendants decides
+rust/crates/reclaim-ledger/src/collection.rs	log_keys_retired	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	log_tail_claims	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	lost_log	shell	thin collection shell; drop_step::judge_lost_settlement decides
+rust/crates/reclaim-ledger/src/collection.rs	malformed_disposal	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	malformed_retirement	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	merge	shell	thin collection shell; key_leases::merged decides
+rust/crates/reclaim-ledger/src/collection.rs	merge_existing_retirement	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	named_kind	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	outstanding_segment_drops	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	owed_a_drop	shell	thin collection shell; drop_gate::owed decides
+rust/crates/reclaim-ledger/src/collection.rs	park_checkpoint	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	parse	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	parse_disposal_unit_key	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	parse_named_key	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	parse_register_unit_key	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	parse_unit_key	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	predecessor_drop_admitted	shell	thin collection shell; drop_step::admit_predecessor_extent decides
+rust/crates/reclaim-ledger/src/collection.rs	prepare	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	prepare_declared_loss_completion	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	prepare_disposal_completion	shell	thin collection shell; disposal_step::completion decides
+rust/crates/reclaim-ledger/src/collection.rs	prepare_settlement	shell	thin collection shell; drop_step::seals_require_replace decides
+rust/crates/reclaim-ledger/src/collection.rs	protected	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	publish_lease_row	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	read_disposal_completion	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	reconcile_segment_drop	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	record	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	record_drop_window_row	shell	thin collection shell; drop_step::window_overflow decides
+rust/crates/reclaim-ledger/src/collection.rs	record_for_publication	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	record_log_keys_retired	shell	thin collection shell; key_step::log_keys_conflict_ok decides
+rust/crates/reclaim-ledger/src/collection.rs	record_once	shell	thin collection shell; drop_step::retirement_cas_step decides
+rust/crates/reclaim-ledger/src/collection.rs	record_outstanding_segment_drop	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	record_retired_key_leases	shell	thin collection shell; key_step::has_retired_leases_to_write decides
+rust/crates/reclaim-ledger/src/collection.rs	recorded_seals	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	refused_edit	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	register_kind	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	register_segment_lease	shell	thin collection shell; key_sweep::below decides
+rust/crates/reclaim-ledger/src/collection.rs	registered_epoch	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	registered_root	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	release_claims	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	release_disposed_child	shell	thin collection shell; lineage::release_disposing_child decides
+rust/crates/reclaim-ledger/src/collection.rs	require_unit_objects	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	reserve_objects	shell	thin collection shell; object_names::reserve decides
+rust/crates/reclaim-ledger/src/collection.rs	retire_below_lost	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	retire_disposed_payloads	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	retire_terminal_segments	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	retired_key_leases	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	retired_keys	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	retirement_records	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	rotate_served_prefix	shell	thin collection shell; key_sweep::rotated decides
+rust/crates/reclaim-ledger/src/collection.rs	run_lease_edit_once	shell	thin collection shell; lease_edit_run::begin decides
+rust/crates/reclaim-ledger/src/collection.rs	save_key_sweep_cursor	shell	thin collection shell; key_step::format_matches decides
+rust/crates/reclaim-ledger/src/collection.rs	save_segment_drop_cursor	shell	thin collection shell; drop_step::should_advance_drop_cursor decides
+rust/crates/reclaim-ledger/src/collection.rs	scan_segment_drops	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	schedule	shell	thin collection shell; key_step::write_id_collides decides
+rust/crates/reclaim-ledger/src/collection.rs	seal_disposal_leases	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	sealed_by	shell	thin collection shell; key_step::keep_recorded_seal decides
+rust/crates/reclaim-ledger/src/collection.rs	sealed_root	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	segment_collection_due	shell	thin collection shell; demand_run::begin decides
+rust/crates/reclaim-ledger/src/collection.rs	segment_collection_frontier	shell	thin collection shell; frontier::collection decides
+rust/crates/reclaim-ledger/src/collection.rs	segment_drop	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	segment_lease_page	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	segment_retirements	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	segment_row	shell	thin collection shell; drop_step::should_remember_settled_row decides
+rust/crates/reclaim-ledger/src/collection.rs	segment_rows	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	segment_sends_open	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	segments_owed_a_drop	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	send	shell	thin collection shell; key_step::classify_root_send decides
+rust/crates/reclaim-ledger/src/collection.rs	send_raw	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	send_segment_drop	shell	thin collection shell; send_drop_run::begin decides
+rust/crates/reclaim-ledger/src/collection.rs	settle_observed_tombstone	shell	thin collection shell; drop_step::needs_tombstone_acknowledgement decides
+rust/crates/reclaim-ledger/src/collection.rs	settle_segment_drop	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	stage_boundary	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	sweep_segment_journals	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	tagged_lease_row	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	terminal_extent	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	tombstones	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	unread	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	unread_loss	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	update_key_leases	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	validate	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	wake_checkpoint	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	withdraw_late_birth	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	withdraw_late_birth_record	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	withdraw_log_tail	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	witness_retirement	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	write_disposal_completion	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	write_disposal_ready	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	write_disposal_ready_once	shell	thin collection shell; drop_step::ready_write_action decides
+rust/crates/reclaim-ledger/src/collection.rs	write_root_register	shell	thin collection shell; key_step::should_delete_before_install decides
+rust/crates/reclaim-ledger/src/collection.rs	write_tagged_bytes	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	write_tombstone	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	drops_completed	shell	drops_complete decides; open callees: owes_keeper_releases (this file)
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	take_over_installed	shell	hands every installed segment over; each release is owed first; open callees: owe_keeper_release (this file)
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	take_over_listed	shell	hands the listed segment over; its release is owed first; open callees: owe_keeper_release (this file)
@@ -4012,6 +4317,150 @@ rust/crates/writer/src/pipeline/flush.rs	chain_at	shell	passes the call on with 
 rust/crates/writer/src/pipeline/flush.rs	has_upload_lease_margin	shell	claim_outlasts decides; open callees: commit_margin (this file)
 rust/crates/writer/src/pipeline/flush.rs	root_checkpoint	shell	passes the call on with its own arguments; open callees: opened_roots (this file), checkpoint (this file)
 rust/crates/writer/src/pipeline/flush.rs	settled_for_flush	shell	passes the two epochs to the verified may_cut; open callees: settled_authority (this file)
+rust/crates/writer/src/pipeline/flush.rs	accept_job	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	advance_history_floor	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	advance_restorable_floor	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	append	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	append_root	shell	thin shell; delegates decision to verified root_run
+rust/crates/writer/src/pipeline/flush.rs	append_tables	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	arm_collect	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	begin_cut	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	below	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	bind_job	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	boundary_checkpoint	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/flush.rs	boundary_end	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/flush.rs	boundary_root_pending	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	bytes_due	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	certified_root	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	certify_root	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	changed_cut	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/flush.rs	checkpoint	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	claim	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	collect	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	collect_or_warn	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	commit_margin	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	commit_retention	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	compaction_horizon	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	complete_boundary	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	complete_empty_boundary	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	confirm_root	shell	thin shell; delegates decision to verified drain_run
+rust/crates/writer/src/pipeline/flush.rs	cover_before_park	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	cover_rolled	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	covering	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	cut_boundary	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	cut_in_progress	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/flush.rs	cut_owed_boundary	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	cut_upload	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	descend	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/flush.rs	drop_covered_segments	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	drop_inherited_sketches	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	drop_seated_segments	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	due	shell	thin shell; verified plan_step::flush_due_now, has_live_work decides
+rust/crates/writer/src/pipeline/flush.rs	epoch	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	finish_cut	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	finish_raised_floor	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	flush	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	flush_as	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	flush_chain_scan_error	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/flush.rs	flush_down	shell	thin shell; delegates decision to verified drain_run
+rust/crates/writer/src/pipeline/flush.rs	flush_start	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	follow_root	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	forget_taken_files	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	fork_scan	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	found	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	history_floor_in_force	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	hold_publication_page	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	idle_delay	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	immediate_covered_predecessor	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	install_job_root	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	job_checkpoint	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	job_root	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	job_root_leased	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	judged	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	key	shell	thin shell; delegates decision to verified segment_sweep
+rust/crates/writer/src/pipeline/flush.rs	last_masking	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	late_job	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/flush.rs	lease	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	log_punctures	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	look	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	matches	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	materialize_fork	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	misplaced_derived_step	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/flush.rs	misplaced_drain_step	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/flush.rs	misplaced_step	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/flush.rs	new	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	open_for_checkpoint	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	opened_roots	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	page_cache	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	park	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	park_as	shell	thin shell; delegates decision to verified drain_run
+rust/crates/writer/src/pipeline/flush.rs	parked_at	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	parked_head	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	pending_tip	shell	thin shell; verified plan_step::pending_tip_matches decides
+rust/crates/writer/src/pipeline/flush.rs	place	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	plan_tables	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	policy_head	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	prepare_cut	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	prepare_job	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/flush.rs	prepare_retention	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	prepare_root	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	prepared_publication	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/flush.rs	preview_tables	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	publication	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	publication_basis	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	publication_order	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/flush.rs	publications	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	publications_at_head	shell	thin shell; verified plan_step::projected_head_version decides
+rust/crates/writer/src/pipeline/flush.rs	publications_leased	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	publications_projected	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	publications_under	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	publications_under_leased	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	publish	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	publish_catalog	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	publish_current_root	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	publish_raised_floor	shell	thin shell; delegates decision to verified drain_run
+rust/crates/writer/src/pipeline/flush.rs	publish_root	shell	thin shell; delegates decision to verified root_run
+rust/crates/writer/src/pipeline/flush.rs	publishable	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	published_keys	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	put_floor	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	read	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	reader_lease_floor	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	record_covered	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	redecide_publication	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	register_parked_root	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	register_pending	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	register_roots	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	register_segment_for_collection	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	renew_job_uploads	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	report_collection	shell	thin shell; verified plan_step::collection_report_still_current decides
+rust/crates/writer/src/pipeline/flush.rs	require_covered_root	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	require_settled_root	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/flush.rs	require_told_root	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/flush.rs	resolve_flush_erasures	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	resolved_upload	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	retirement	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	retirement_owners	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	retirement_owners_leased	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	rewrite	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	root_chain	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/flush.rs	root_erasure_current	shell	thin shell; verified plan_step::root_erasure_is_current decides
+rust/crates/writer/src/pipeline/flush.rs	seal_tip	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	segment_scan	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	send	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	settled_authority	shell	thin shell; delegates decision to verified acknowledged
+rust/crates/writer/src/pipeline/flush.rs	sketch_drops	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	stage_prepared_root	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	stage_root	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	tell_time_ahead	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	tracked_tag	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	unflushed	shell	thin shell; delegates decision to verified drain_run
+rust/crates/writer/src/pipeline/flush.rs	upload	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	upload_lease	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/flush.rs	upload_lease_expires	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	upload_time	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	withheld_from_park	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/flush.rs	write	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	written	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/fork.rs	child_root	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/fork.rs	folded_birth_deadlines	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/fork.rs	folded_fork_birth	shell	passes the call on with its own arguments
@@ -4031,6 +4480,101 @@ rust/crates/writer/src/pipeline/restore.rs	admit_restored_head	shell	admit_park 
 rust/crates/writer/src/pipeline/restore.rs	recorded_restore	shell	passes the call on with its own arguments; open callees: saved_restore (this file)
 rust/crates/writer/src/pipeline/restore.rs	restore_cap_time	shell	passes the call on with its own arguments; open callees: surviving_data_time (fold-persisted/src/persisted/open_basis.rs), require_prefix (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/restore.rs	seal_restore_entry	shell	passes the call on with its own arguments; open callees: require_prefix (writer/src/pipeline.rs)
+rust/crates/writer/src/pipeline/restore.rs	arm_restored_index_stages	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	assign_restore_commit	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/restore.rs	at_restore_head	shell	thin shell; delegates decision to verified order_step
+rust/crates/writer/src/pipeline/restore.rs	begin_restore	shell	thin shell; delegates decision to verified mark_run
+rust/crates/writer/src/pipeline/restore.rs	birth_evidence_missing	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/restore.rs	birth_version	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	committed_order	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	committed_record	shell	thin shell; verified plan_step::committed_page_valid decides
+rust/crates/writer/src/pipeline/restore.rs	described	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/restore.rs	drop_row	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/restore.rs	encode	shell	thin CBOR codec wrapper
+rust/crates/writer/src/pipeline/restore.rs	end_lapsed_answers	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	end_passed_answers	shell	thin shell; verified plan_step::passed_answers_due decides
+rust/crates/writer/src/pipeline/restore.rs	end_unreadable_answers	shell	thin shell; verified plan_step::unreadable_answer_floor decides
+rust/crates/writer/src/pipeline/restore.rs	expose_decided_rewind	shell	thin shell; delegates decision to verified show_run
+rust/crates/writer/src/pipeline/restore.rs	expose_landed_restore	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	expose_parked_restore	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	expose_restore	shell	thin shell; verified plan_step::restore_epoch_matches decides
+rust/crates/writer/src/pipeline/restore.rs	expose_stamped_head	shell	thin shell; delegates decision to verified expose_run
+rust/crates/writer/src/pipeline/restore.rs	finish_restore	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	fold_restore_record	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	fork_birth_proof	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	found	shell	thin shell; delegates decision to verified parked_drop_run
+rust/crates/writer/src/pipeline/restore.rs	gated	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/restore.rs	give_up_lost_restore	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	give_up_refused_restore	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	given_up_restore	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/restore.rs	head_moved	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/restore.rs	install_cold	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	install_registered_root	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	into_rewind	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/restore.rs	invalid_restore	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/restore.rs	knows	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/restore.rs	land	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	last_restore_debt	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/restore.rs	last_restored	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/restore.rs	load_birth_root	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	load_newest_root	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	missing_restore_evidence	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/restore.rs	names	shell	thin shell; verified plan_step::receipt_identity_matches decides
+rust/crates/writer/src/pipeline/restore.rs	new	shell	thin shell; verified plan_step::starts_resumed decides
+rust/crates/writer/src/pipeline/restore.rs	no_rewind	shell	thin shell; delegates decision to verified rewind_run
+rust/crates/writer/src/pipeline/restore.rs	of	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/restore.rs	open_restore_base	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	open_restore_basis	shell	thin shell; delegates decision to verified floor_step
+rust/crates/writer/src/pipeline/restore.rs	ordered_restore	shell	thin shell; delegates decision to verified order_step
+rust/crates/writer/src/pipeline/restore.rs	over	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/restore.rs	parked_restore_cut	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/restore.rs	prepare_restore	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	publish_last_restore	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	publish_owed_restore	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	raise_answer_floor	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	recorded_stamped_head	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	recover	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	report_restored_deadlines	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	require_kept_basis	shell	thin shell; delegates decision to verified judge_step
+rust/crates/writer/src/pipeline/restore.rs	require_named_erases	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/restore.rs	require_restorable_lane_history	shell	thin shell; verified plan_step::lane_history_kept decides
+rust/crates/writer/src/pipeline/restore.rs	require_settled_restore	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/restore.rs	require_unretired_basis	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	reserve	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	resolve_restore_time	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	restore_cold	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	restore_cold_cut	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	restore_frame_log	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/restore.rs	restore_head	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/restore.rs	restore_proof_error	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/restore.rs	restore_seal	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/restore.rs	restore_sections	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	restore_to	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	restored_deadlines	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	restored_places	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	restored_standing	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	rewind_ticket	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	run	shell	thin shell; delegates decision to verified expose_run
+rust/crates/writer/src/pipeline/restore.rs	saved_restore	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	sealed_restore	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	settle_last_restore	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	settle_restore_base	shell	thin shell; verified plan_step::base_needs_settle decides
+rust/crates/writer/src/pipeline/restore.rs	settle_standing_restore	shell	thin shell; delegates decision to verified path_step
+rust/crates/writer/src/pipeline/restore.rs	shown_by	shell	thin shell; verified plan_step::head_shows_stamp, unscoped_head_shows_restore decides
+rust/crates/writer/src/pipeline/restore.rs	shown_restore	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	start_append	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	store_given_up	shell	thin shell; delegates decision to verified word_run
+rust/crates/writer/src/pipeline/restore.rs	stored_for_test	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/restore.rs	stored_receipt	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	successor_epoch	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/restore.rs	unrooted_restore	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/restore.rs	unsealable_restore_cut	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/restore.rs	unwoken_birth	shell	thin shell; verified plan_step::unwoken_birth_matches decides
+rust/crates/writer/src/pipeline/restore.rs	unwoken_fork_floor	shell	thin shell; delegates decision to verified floor_step
+rust/crates/writer/src/pipeline/restore.rs	unwoken_version	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/restore.rs	visible_restore	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	visible_stamped_head	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	word	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/seat.rs	fenced_claim	shell	puts one fixed error and its text together; its caller has already refused; open callees: segment_log_error (log/src/segment_log.rs)
 rust/crates/writer/src/pipeline/seat.rs	hand_off	shell	passes the call on with its own arguments; open callees: leave_seat (this file)
 rust/crates/writer/src/pipeline/seat.rs	roll_due	shell	gives back what it holds
@@ -4075,6 +4619,189 @@ rust/crates/writer/src/pipeline/writer.rs	transact_scoped	shell	passes the write
 rust/crates/writer/src/pipeline/writer.rs	tx_status_scoped	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/writer.rs	unflushed_bytes	shell	passes the call on with its own arguments; open callees: unpublished (writer/src/speculation.rs)
 rust/crates/writer/src/pipeline/writer.rs	withdraw_writer	shell	passes the call on with its own arguments; open callees: withdraw (this file)
+rust/crates/writer/src/pipeline/writer.rs	actor_gone	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	adapter_submit	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	adapter_submit_ordered	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	admit_revocation_schemas	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	admit_schemas	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	admits_masks	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	advance_idle_owner_time	shell	forwards one request or control to the writer actor
+rust/crates/writer/src/pipeline/writer.rs	allows_writes	shell	thin shell; delegates decision to verified publication_turn
+rust/crates/writer/src/pipeline/writer.rs	answered	shell	thin shell; delegates decision to verified asked
+rust/crates/writer/src/pipeline/writer.rs	append_authority	shell	thin shell; delegates decision to verified acknowledged
+rust/crates/writer/src/pipeline/writer.rs	append_can_witness	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	append_ceiling	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	append_control	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	append_entries	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	append_files	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/writer.rs	append_genesis	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	append_group	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	append_idle_beacon	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	append_root_record	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	append_sections_before	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	applied_fence_floors	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	apply	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/writer.rs	apply_router	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	authority	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/writer.rs	bar	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	base_anchored_receipt	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	batchable	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	begin_cut	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	bind_answer_holds	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	bind_submit_writer	shell	thin shell; delegates decision to verified asked
+rust/crates/writer/src/pipeline/writer.rs	binding_incomplete	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/writer.rs	binding_park_end	shell	thin shell; delegates decision to verified park_step
+rust/crates/writer/src/pipeline/writer.rs	burst_capacity	shell	thin shell; verified plan_step::adaptive_burst_capacity decides
+rust/crates/writer/src/pipeline/writer.rs	bytes_due	shell	thin shell; verified plan_step::settled_bytes_due decides
+rust/crates/writer/src/pipeline/writer.rs	can_prepare_time	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	can_use_append_witness	shell	thin shell; verified plan_step::allows_append_witness decides
+rust/crates/writer/src/pipeline/writer.rs	carry_out	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	certify_read_index	shell	forwards one request or control to the writer actor
+rust/crates/writer/src/pipeline/writer.rs	check_snapshot_scope	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	commit	shell	thin channel plumbing for actor request or reply
+rust/crates/writer/src/pipeline/writer.rs	commit_reserved	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	confirm_read	shell	forwards one request or control to the writer actor
+rust/crates/writer/src/pipeline/writer.rs	control	shell	thin shell; delegates decision to verified asked
+rust/crates/writer/src/pipeline/writer.rs	control_anchors	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/writer.rs	current_tx_status	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	deadline	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	default	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	drain	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	drain_cut	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	drop	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	drop_refused	shell	thin shell; verified plan_step::should_withdraw_on_drop_refusal decides
+rust/crates/writer/src/pipeline/writer.rs	durable_lookup	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	end_by_panic	shell	thin channel plumbing for actor request or reply
+rust/crates/writer/src/pipeline/writer.rs	end_idle_hold	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	ensure_horizon_published	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	exact_mirror	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	fail	shell	thin channel plumbing for actor request or reply
+rust/crates/writer/src/pipeline/writer.rs	finish_applied_erase	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	fixture	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	fleet_clock_bounds	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	flush_pressure	shell	thin shell; verified plan_step::flush_window_exhausted decides
+rust/crates/writer/src/pipeline/writer.rs	fresh_cut	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	fresh_planned_head	shell	forwards one request or control to the writer actor
+rust/crates/writer/src/pipeline/writer.rs	from	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/writer.rs	granted_kind	shell	thin shell; delegates decision to verified scope_step
+rust/crates/writer/src/pipeline/writer.rs	head_floor	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	hear	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	hold_publication_pages	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	holding	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/writer.rs	holds_head_lease	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	inherited_receipt	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	install_writer	shell	thin shell; delegates decision to verified acknowledged
+rust/crates/writer/src/pipeline/writer.rs	interrupted	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/writer.rs	into_anomaly	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/writer.rs	is_deciding	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	is_finished	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/writer.rs	key_in_doubt	shell	thin shell; verified plan_step::key_in_doubt decides
+rust/crates/writer/src/pipeline/writer.rs	keys_work	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	leased	shell	forwards one request or control to the writer actor
+rust/crates/writer/src/pipeline/writer.rs	live_snapshot	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	log_budget	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	looks_up	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	lost	shell	thin shell; delegates decision to verified asked
+rust/crates/writer/src/pipeline/writer.rs	maintain_routers	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	matches_observed_head	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	may_be_fenced	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	new	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	next_due_index	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/writer.rs	note_flush_pressure	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	notify_decided	shell	thin channel plumbing for actor request or reply
+rust/crates/writer/src/pipeline/writer.rs	observe_queue	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	offer	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	offer_publication	shell	forwards one request or control to the writer actor
+rust/crates/writer/src/pipeline/writer.rs	on_local_progress	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	order	shell	thin shell; delegates decision to verified asked
+rust/crates/writer/src/pipeline/writer.rs	order_error	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/writer.rs	order_router	shell	forwards one request or control to the writer actor
+rust/crates/writer/src/pipeline/writer.rs	original_receipt	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	outcome_unknown	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	owns_observed_head	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	phase	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/writer.rs	pipeline_closed	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/writer.rs	pipeline_from	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	places_version	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	plan_next	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	planned_head	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	prefetch_publication	shell	forwards one request or control to the writer actor
+rust/crates/writer/src/pipeline/writer.rs	premises	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/writer.rs	prepare_again	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/writer.rs	prepare_for	shell	thin channel plumbing for actor request or reply
+rust/crates/writer/src/pipeline/writer.rs	probe_round	shell	thin shell; delegates decision to verified park_step
+rust/crates/writer/src/pipeline/writer.rs	project_answer	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	project_with_labels	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	publish_cold_offload	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	publish_head	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	publish_job	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	publish_snapshot	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	published_witnessed_lo	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	purpose	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/writer.rs	ready	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/writer.rs	record_attempt	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	record_outcome	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	record_outcome_if_retained	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	recorded_original	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	recovery_refused	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	refused_with_reason	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	release	shell	thin shell; delegates decision to verified turns
+rust/crates/writer/src/pipeline/writer.rs	reload_writer_fold	shell	thin shell; verified plan_step::needs_writer_fold_reload decides
+rust/crates/writer/src/pipeline/writer.rs	renew_uploads	shell	forwards one request or control to the writer actor
+rust/crates/writer/src/pipeline/writer.rs	reply	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	reply_sync	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/writer.rs	request	shell	thin shell; delegates decision to verified asked
+rust/crates/writer/src/pipeline/writer.rs	require_router_purge	shell	thin shell; verified plan_step::router_purge_settled decides
+rust/crates/writer/src/pipeline/writer.rs	require_settled_epoch	shell	thin shell; verified plan_step::epoch_matches decides
+rust/crates/writer/src/pipeline/writer.rs	reserve_control	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	retry_conflict	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	run	shell	thin channel plumbing for actor request or reply
+rust/crates/writer/src/pipeline/writer.rs	scope	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/writer.rs	seed_bound	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	send_live	shell	thin channel plumbing for actor request or reply
+rust/crates/writer/src/pipeline/writer.rs	settle_on_exit	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	settled_prefix	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/writer.rs	ship	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	shipped	shell	thin shell; verified plan_step::reports_ship_stall decides
+rust/crates/writer/src/pipeline/writer.rs	shutdown_writer	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	space_refused	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	speculative_head	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	speculative_read_admission	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	stage_ordered	shell	thin shell; delegates decision to verified asked
+rust/crates/writer/src/pipeline/writer.rs	stalled	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	start_cut	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	status	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	submit	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	sync	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	sync_stand	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	sync_tail	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	take_decided	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/writer.rs	takes_group	shell	thin shell; delegates decision to verified acknowledged
+rust/crates/writer/src/pipeline/writer.rs	tell	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	tells_of_own_erase	shell	thin shell; verified plan_step::tells_own_erase decides
+rust/crates/writer/src/pipeline/writer.rs	transact	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	transact_admitted	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	transact_at_epoch	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	transact_kind	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	transaction	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/writer.rs	tx_status	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	tx_status_in	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	undecided	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	unless_erasing	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	unsent	shell	thin shell; delegates decision to verified asked
+rust/crates/writer/src/pipeline/writer.rs	upload_deadline	shell	forwards one request or control to the writer actor
+rust/crates/writer/src/pipeline/writer.rs	uploads_held	shell	forwards one request or control to the writer actor
+rust/crates/writer/src/pipeline/writer.rs	verify_claims	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	visibility	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/writer.rs	wait	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	watch_applied	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	watch_restorable_floor	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	with_ceiling	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	withdraw	shell	thin channel plumbing for actor request or reply
+rust/crates/writer/src/pipeline/writer.rs	without_actor	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	witness	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	write_features	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	write_witness	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer/append.rs	commit_group	shell	passes the call on with its own arguments; open callees: land (this file)
 rust/crates/writer/src/pipeline/writer/append.rs	poll	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/writer/append.rs	room	shell	waits for room in the log, unless the writer leaves; open callees: room (writer/src/pipeline/writer/leave.rs)

@@ -1,7 +1,7 @@
 //! The rays that leave a point, and one heading inside each sector that they cut around it.
 //!
 //! A ray is written in a basis of the tangent plane, by exact numbers. All that is decided here follows from the signs of
-//! those numbers. `Exact` tells what a number's operations give, and `Keeps` sorts and accounts.
+//! those numbers. `Exact` tells what a number's operations give, and `Keeps` accounts for the arithmetic.
 //! `verification/verus/angular_sectors` mounts this file.
 
 #![allow(unexpected_cfgs)]
@@ -396,21 +396,118 @@ pub(crate) trait Exact<N>: Values<N> {
     fn sign(&self, a: &N) -> i8;
 }
 
-/// Who sorts the rays and accounts for the arithmetic.
+/// Who accounts for the arithmetic.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(crate) trait Keeps<N, E, B: Exact<N>> {
-    /// Sorts by [`compared`].
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures
-            final(rays)@.len() == old(rays)@.len(),
-            forall|c: Flat<N>| #[trigger] final(rays)@.contains(c) == old(rays)@.contains(c),
-            different::<N, B>(old(rays)@) ==> different::<N, B>(final(rays)@),
-            out is Ok ==> forall|i: int, k: int| 0 <= i < k < final(rays)@.len()
-                ==> !earlier(way::<N, B>(#[trigger] final(rays)@[k]), way::<N, B>(#[trigger] final(rays)@[i])),
-    ))]
-    fn arrange(&mut self, rays: &mut Vec<Flat<N>>, by: &B) -> Result<(), E>;
-
+pub(crate) trait Keeps<N, E> {
     fn account(&mut self, a: &Flat<N>, b: &Flat<N>) -> Result<(), E>;
+}
+
+/// Sorts distinct rays in order of their angle from the first vector of the basis.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires different::<N, B>(old(rays)@),
+    ensures
+        final(rays)@.len() == old(rays)@.len(),
+        forall|c: Flat<N>| #[trigger] final(rays)@.contains(c) == old(rays)@.contains(c),
+        different::<N, B>(final(rays)@),
+        in_turn::<N, B>(final(rays)@),
+))]
+fn arrange<N, B: Exact<N>>(rays: &mut Vec<Flat<N>>, by: &B) {
+    let n = rays.len();
+    let mut i: usize = 1;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            1 <= i,
+            n == rays@.len(),
+            n == old(rays)@.len(),
+            i <= n || n == 0,
+            forall|c: Flat<N>| #[trigger] rays@.contains(c) == old(rays)@.contains(c),
+            different::<N, B>(rays@),
+            forall|a: int, b: int| 0 <= a < b < i && b < n
+                ==> earlier(way::<N, B>(#[trigger] rays@[a]), way::<N, B>(#[trigger] rays@[b])),
+        decreases if n >= i { n - i } else { 0 },
+    ))]
+    while i < n {
+        let mut j: usize = i;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                0 <= j <= i < n,
+                n == rays@.len(),
+                n == old(rays)@.len(),
+                forall|c: Flat<N>| #[trigger] rays@.contains(c) == old(rays)@.contains(c),
+                different::<N, B>(rays@),
+                forall|a: int, b: int| 0 <= a < b <= i && a != j && b != j
+                    ==> earlier(way::<N, B>(#[trigger] rays@[a]), way::<N, B>(#[trigger] rays@[b])),
+                forall|b: int| j < b <= i ==> earlier(way::<N, B>(rays@[j as int]), way::<N, B>(#[trigger] rays@[b])),
+            decreases j,
+        ))]
+        while j > 0 {
+            if !matches!(compared(&rays[j], &rays[j - 1], by), Ordering::Less) {
+                break;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof_decl! { let ghost before = rays@; }
+            rays.swap(j - 1, j);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(rays@.len() == before.len());
+                assert(rays@[j - 1] == before[j as int] && rays@[j as int] == before[j - 1]);
+                assert forall|m: int| 0 <= m < n && m != j - 1 && m != j implies #[trigger] rays@[m] == before[m] by {}
+                assert forall|c: Flat<N>| #[trigger] rays@.contains(c) == before.contains(c) by {
+                    if rays@.contains(c) {
+                        let m = choose|m: int| 0 <= m < n && rays@[m] == c;
+                        let p = if m == j - 1 { j as int } else if m == j { j - 1 } else { m };
+                        assert(before[p] == c);
+                    }
+                    if before.contains(c) {
+                        let p = choose|p: int| 0 <= p < n && before[p] == c;
+                        let m = if p == j - 1 { j as int } else if p == j { j - 1 } else { p };
+                        assert(rays@[m] == c);
+                    }
+                }
+                assert forall|m: int| 0 <= m < n implies some(way::<N, B>(#[trigger] rays@[m])) by {
+                    let p = if m == j - 1 { j as int } else if m == j { j - 1 } else { m };
+                    assert(rays@[m] == before[p]);
+                }
+                assert forall|a: int, b: int| 0 <= a < n && 0 <= b < n && a != b
+                    implies !same_way(way::<N, B>(#[trigger] rays@[a]), way::<N, B>(#[trigger] rays@[b])) by {
+                    let pa = if a == j - 1 { j as int } else if a == j { j - 1 } else { a };
+                    let pb = if b == j - 1 { j as int } else if b == j { j - 1 } else { b };
+                    assert(pa != pb && rays@[a] == before[pa] && rays@[b] == before[pb]);
+                }
+                assert forall|a: int, b: int| 0 <= a < b <= i && a != j - 1 && b != j - 1
+                    implies earlier(way::<N, B>(#[trigger] rays@[a]), way::<N, B>(#[trigger] rays@[b])) by {
+                    let pa = if a == j { j - 1 } else { a };
+                    let pb = if b == j { j - 1 } else { b };
+                    assert(0 <= pa < pb <= i && pa != j && pb != j && rays@[a] == before[pa] && rays@[b] == before[pb]);
+                }
+                assert forall|b: int| j - 1 < b <= i
+                    implies earlier(way::<N, B>(rays@[j - 1]), way::<N, B>(#[trigger] rays@[b])) by {
+                    if b == j {
+                        assert(rays@[j - 1] == before[j as int] && rays@[j as int] == before[j - 1]);
+                    } else {
+                        assert(rays@[j - 1] == before[j as int] && rays@[b] == before[b]);
+                    }
+                }
+            }
+            j -= 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if j > 0 {
+                assert(!same_way(way::<N, B>(rays@[j - 1]), way::<N, B>(rays@[j as int])));
+                one_is_earlier(way::<N, B>(rays@[j - 1]), way::<N, B>(rays@[j as int]));
+                assert(earlier(way::<N, B>(rays@[j - 1]), way::<N, B>(rays@[j as int])));
+            }
+            assert forall|a: int, b: int| 0 <= a < b <= i
+                implies earlier(way::<N, B>(#[trigger] rays@[a]), way::<N, B>(#[trigger] rays@[b])) by {
+                if b == j && a < j - 1 {
+                    assert(earlier(way::<N, B>(rays@[a]), way::<N, B>(rays@[j - 1])));
+                    earlier_through(way::<N, B>(rays@[a]), way::<N, B>(rays@[j - 1]), way::<N, B>(rays@[j as int]));
+                }
+            }
+        }
+        i += 1;
+    }
 }
 
 /// Whether the angle from the first vector of the basis is a half turn or more.
@@ -496,18 +593,11 @@ fn heading<N, B: Exact<N>>(a: &Flat<N>, b: &Flat<N>, by: &B) -> Flat<N> {
             && (rays@.len() > 0 ==> forall|d: (real, real)|
                 on_a_ray::<N, B>(rays@, d) || #[trigger] looked_at::<N, B>(rays@, found@, d)),
 ))]
-pub(crate) fn headings<N, E, B: Exact<N>, K: Keeps<N, E, B>>(rays: Vec<Flat<N>>, by: &B, keeper: &mut K) -> Result<Vec<Flat<N>>, E> {
+pub(crate) fn headings<N, E, B: Exact<N>, K: Keeps<N, E>>(rays: Vec<Flat<N>>, by: &B, keeper: &mut K) -> Result<Vec<Flat<N>>, E> {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost listed = rays@; }
     let mut rays = rays;
-    match keeper.arrange(&mut rays, by) { Ok(()) => {}, Err(error) => return Err(error) }
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert forall|i: int, k: int| 0 <= i < k < rays@.len()
-            implies earlier(way::<N, B>(#[trigger] rays@[i]), way::<N, B>(#[trigger] rays@[k])) by {
-            one_is_earlier(way::<N, B>(rays@[i]), way::<N, B>(rays@[k]));
-        }
-    }
+    arrange(&mut rays, by);
     let n = rays.len();
     let mut found: Vec<Flat<N>> = Vec::with_capacity(n);
     let mut i: usize = 0;

@@ -3680,9 +3680,7 @@
       "left_out": {
         "rust/crates/geometry/src/arcs/signs.rs": 4,
         "rust/crates/geometry/src/cells/cover.rs": 4,
-        "rust/crates/geometry/src/spatial_index/sought.rs": 2,
         "rust/crates/geometry/src/spatial_tree/nodes.rs": 2,
-        "rust/crates/geometry/src/topology/regions.rs": 2,
         "rust/crates/geometry/src/topology/sectors.rs": 2
       },
       "required": {
@@ -3710,6 +3708,7 @@
         "rtdb_geometry::arcs::signs::located": "rust/crates/geometry/src/arcs/signs.rs",
         "rtdb_geometry::arcs::signs::meet": "rust/crates/geometry/src/arcs/signs.rs",
         "rtdb_geometry::arcs::signs::ordered_ccw": "rust/crates/geometry/src/arcs/signs.rs",
+        "rtdb_geometry::arcs::signs::point_of": "rust/crates/geometry/src/arcs/signs.rs",
         "rtdb_geometry::arcs::signs::swapped": "rust/crates/geometry/src/arcs/signs.rs",
         "rtdb_geometry::arcs::signs::vertex_crossing": "rust/crates/geometry/src/arcs/signs.rs",
         "rtdb_geometry::boxes::around_sides": "rust/crates/geometry/src/boxes.rs",
@@ -3915,9 +3914,11 @@
         "rtdb_geometry::topology::poles::has_the_area_east": "rust/crates/geometry/src/topology/poles.rs",
         "rtdb_geometry::topology::poles::in_more": "rust/crates/geometry/src/topology/poles.rs",
         "rtdb_geometry::topology::poles::pole_of": "rust/crates/geometry/src/topology/poles.rs",
+        "rtdb_geometry::topology::regions::PolygonCheck::advance": "rust/crates/geometry/src/topology/regions.rs",
+        "rtdb_geometry::topology::regions::PolygonCheck::new": "rust/crates/geometry/src/topology/regions.rs",
+        "rtdb_geometry::topology::regions::PolygonCheck::next": "rust/crates/geometry/src/topology/regions.rs",
         "rtdb_geometry::topology::regions::RingInfo::interior_left": "rust/crates/geometry/src/topology/regions.rs",
         "rtdb_geometry::topology::regions::RingInfo::region": "rust/crates/geometry/src/topology/regions.rs",
-        "rtdb_geometry::topology::regions::defect": "rust/crates/geometry/src/topology/regions.rs",
         "rtdb_geometry::topology::regions::inside_other": "rust/crates/geometry/src/topology/regions.rs",
         "rtdb_geometry::topology::regions::lying": "rust/crates/geometry/src/topology/regions.rs",
         "rtdb_geometry::topology::regions::merged": "rust/crates/geometry/src/topology/regions.rs",
@@ -3933,6 +3934,7 @@
         "rtdb_geometry::topology::sectors::a_quarter_turn_is_between": "rust/crates/geometry/src/topology/sectors.rs",
         "rtdb_geometry::topology::sectors::a_square_is_above_zero": "rust/crates/geometry/src/topology/sectors.rs",
         "rtdb_geometry::topology::sectors::a_way_has_a_sector": "rust/crates/geometry/src/topology/sectors.rs",
+        "rtdb_geometry::topology::sectors::arrange": "rust/crates/geometry/src/topology/sectors.rs",
         "rtdb_geometry::topology::sectors::compared": "rust/crates/geometry/src/topology/sectors.rs",
         "rtdb_geometry::topology::sectors::dot": "rust/crates/geometry/src/topology/sectors.rs",
         "rtdb_geometry::topology::sectors::earlier_through": "rust/crates/geometry/src/topology/sectors.rs",
@@ -5288,11 +5290,7 @@
     },
     "rust/crates/plan": {
       "left_out": {
-        "rust/crates/plan/src/apply_shapes.rs": 4,
-        "rust/crates/plan/src/join_order.rs": 2,
-        "rust/crates/plan/src/node_walk.rs": 2,
-        "rust/crates/plan/src/plan_shape.rs": 2,
-        "rust/crates/plan/src/test_stages.rs": 2
+        "rust/crates/plan/src/node_walk.rs": 2
       },
       "required": {
         "rtdb_plan::apply_push::selection_moves": "rust/crates/plan/src/apply_push.rs",
@@ -5339,6 +5337,8 @@
         "rtdb_plan::key_sides::side_of": "rust/crates/plan/src/key_sides.rs",
         "rtdb_plan::key_sides::the_keys_are_the_equality": "rust/crates/plan/src/key_sides.rs",
         "rtdb_plan::lookup_replay::replays_every": "rust/crates/plan/src/lookup_replay.rs",
+        "rtdb_plan::names_once::reaches": "rust/crates/plan/src/names_once.rs",
+        "rtdb_plan::names_once::stays_missing": "rust/crates/plan/src/names_once.rs",
         "rtdb_plan::node_walk::nodes": "rust/crates/plan/src/node_walk.rs",
         "rtdb_plan::number_bound::first_rows": "rust/crates/plan/src/number_bound.rs",
         "rtdb_plan::one_page::one_page": "rust/crates/plan/src/one_page.rs",
@@ -5347,6 +5347,8 @@
         "rtdb_plan::output_sources::reads_each_draw": "rust/crates/plan/src/output_sources.rs",
         "rtdb_plan::output_sources::source_of": "rust/crates/plan/src/output_sources.rs",
         "rtdb_plan::output_sources::sources": "rust/crates/plan/src/output_sources.rs",
+        "rtdb_plan::plan_shape::by_column": "rust/crates/plan/src/plan_shape.rs",
+        "rtdb_plan::plan_shape::cheapest_first": "rust/crates/plan/src/plan_shape.rs",
         "rtdb_plan::row_estimate::joined_rows": "rust/crates/plan/src/row_estimate.rs",
         "rtdb_plan::row_estimate::share": "rust/crates/plan/src/row_estimate.rs",
         "rtdb_plan::row_estimate::smaller_estimate": "rust/crates/plan/src/row_estimate.rs",

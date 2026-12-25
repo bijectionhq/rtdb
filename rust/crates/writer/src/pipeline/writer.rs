@@ -2,6 +2,7 @@ mod asked;
 mod attempt_error;
 mod beacon_step;
 mod park_step;
+mod plan_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod publication_turn;
 mod confirmed;
@@ -427,10 +428,8 @@ impl Work {
     fn can_use_append_witness(
         &self, durable: &ReadSet, lower: Timestamp, ceiling: Timestamp, meta: &rtdb_fold_persisted::history::DbHead,
     ) -> bool {
-        if self.force_stamped || !self.batchable() || !self.can_prepare_open_time(durable) {
-            return false;
-        }
-        if self.request.adapter_submit().is_some_and(|(_, submit)| submit.all_ops().any(rtdb_typed::submit::Mutation::needs_round)) {
+        let needs_round = self.request.adapter_submit().is_some_and(|(_, submit)| submit.all_ops().any(rtdb_typed::submit::Mutation::needs_round));
+        if !plan_step::allows_append_witness(self.force_stamped, self.batchable(), self.can_prepare_open_time(durable), needs_round) {
             return false;
         }
         let before = rtdb_tx::time_window::TimeWindow::of(&self.request).before.map(|before| before.0);
@@ -774,7 +773,7 @@ impl WriterStatus {
     /// which creates a key.
     pub fn key_in_doubt(&self) -> Option<logkeeper_contract::SegmentId> {
         let stand = self.seat.as_ref()?.stand();
-        (self.needs_reseal || stand.key_refused()).then_some(stand.segment.id)
+        plan_step::key_in_doubt(self.needs_reseal, stand.key_refused()).then_some(stand.segment.id)
     }
 
     /// The node used its keys for `segment`: a refusal before that says nothing any more.
@@ -2035,7 +2034,7 @@ pub(super) struct SettledPrefix<'a> {
 
 impl SettledPrefix<'_> {
     fn bytes_due(&self) -> bool {
-        self.state.cut.is_none() && self.policy.bytes_due(self.state.transactions.head())
+        plan_step::settled_bytes_due(self.state.cut.is_none(), self.policy.bytes_due(self.state.transactions.head()))
     }
 
     fn idle_delay(&self, now: Timestamp) -> Option<std::time::Duration> {
@@ -2046,7 +2045,7 @@ impl SettledPrefix<'_> {
 impl WriterCore {
     fn flush_pressure(&self) -> bool {
         let budget = &self.write_state.unpublished;
-        self.flush_cut.flow.window(budget.limits().unpublished_bytes, budget.unpublished(), 1) == 0
+        plan_step::flush_window_exhausted(self.flush_cut.flow.window(budget.limits().unpublished_bytes, budget.unpublished(), 1))
     }
 
     pub(super) fn settled_prefix(&self) -> Result<SettledPrefix<'_>> {
@@ -2064,7 +2063,7 @@ impl WriterCore {
     }
 
     fn require_settled_epoch(&self, epoch: AppendAuthority) -> Result<()> {
-        if self.settled_prefix()?.authority.epoch != epoch.epoch { return Err(no_writer()); }
+        if !plan_step::epoch_matches(self.settled_prefix()?.authority.epoch.0, epoch.epoch.0) { return Err(no_writer()); }
         Ok(())
     }
 
@@ -2078,29 +2077,57 @@ impl Submission {
     /// Draining an earlier cut can lose the prefix. Withdrawal and recovery must still run.
     fn admit_maintenance(self, database: &WriterCore) -> Option<Self> {
         use ports::{AfterCutControl as After, WriterControl as Control};
-        if !matches!(self, Self::Flush(_) | Self::Park(_) | Self::Control(_) | Self::AfterCut(_)) {
-            return Some(self);
+        use plan_step::{MaintenanceClass, MaintenanceDecision};
+
+        let class = match &self {
+            Self::Flush(_) | Self::Park(_) => MaintenanceClass::SettledRequired,
+            Self::Control(control) => match control.as_ref() {
+                Control::JobRoot(_) => MaintenanceClass::JobRoot,
+                Control::PublicationBasis(_) => MaintenanceClass::SettledRequired,
+                _ => MaintenanceClass::Immediate,
+            },
+            Self::AfterCut(control) => match control.as_ref() {
+                After::ParkCold { .. } | After::ForkScan(_) | After::JobCheckpoint(_)
+                | After::InstallJobRoot(..) | After::MaterializeFork(..) | After::DropJobSegments(..) => MaintenanceClass::SettledRequired,
+                _ => MaintenanceClass::Immediate,
+            },
+            _ => MaintenanceClass::Immediate,
+        };
+        let settled = match class {
+            MaintenanceClass::Immediate => Ok(()),
+            _ => database.settled_prefix().map(|_| ()),
+        };
+        match plan_step::admit_maintenance_step(class, settled.is_ok()) {
+            MaintenanceDecision::Dispatch => Some(self),
+            MaintenanceDecision::ReplyNone => {
+                if let Self::Control(control) = self && let Control::JobRoot(reply) = *control {
+                    drop(reply.send(Ok(None)));
+                }
+                None
+            }
+            MaintenanceDecision::RefuseUnsettled => {
+                if let Err(error) = settled { self.refuse_unsettled(error); }
+                None
+            }
         }
-        let Err(error) = database.settled_prefix() else { return Some(self) };
+    }
+
+    fn refuse_unsettled(self, error: Anomaly) {
+        use ports::{AfterCutControl as After, WriterControl as Control};
         match self {
-            Self::Flush(reply) => { let _ = reply.send(Err(error)); }
-            Self::Park(reply) => { let _ = reply.send(Err(error)); }
-            Self::Control(control) => match *control {
-                Control::JobRoot(reply) => { let _ = reply.send(Ok(None)); }
-                Control::PublicationBasis(reply) => { let _ = reply.send(Err(error)); }
-                _ => return Some(Self::Control(control)),
-            },
+            Self::Flush(reply) => drop(reply.send(Err(error))),
+            Self::Park(reply) => drop(reply.send(Err(error))),
+            Self::Control(control) => if let Control::PublicationBasis(reply) = *control { drop(reply.send(Err(error))); },
             Self::AfterCut(control) => match *control {
-                After::ParkCold { reply, .. } => { let _ = reply.send(Err(error)); }
-                After::ForkScan(reply) => { let _ = reply.send(Err(error)); }
-                After::JobCheckpoint(reply) => { let _ = reply.send(Err(error)); }
-                After::InstallJobRoot(_, reply) => { let _ = reply.send(Err(error)); }
-                After::MaterializeFork(_, reply) | After::DropJobSegments(_, _, reply) => { let _ = reply.send(Err(error)); }
-                _ => return Some(Self::AfterCut(control)),
+                After::ParkCold { reply, .. } => drop(reply.send(Err(error))),
+                After::ForkScan(reply) => drop(reply.send(Err(error))),
+                After::JobCheckpoint(reply) => drop(reply.send(Err(error))),
+                After::InstallJobRoot(_, reply) => drop(reply.send(Err(error))),
+                After::MaterializeFork(_, reply) | After::DropJobSegments(_, _, reply) => drop(reply.send(Err(error))),
+                _ => {}
             },
-            other => return Some(other),
+            _ => {}
         }
-        None
     }
 }
 
@@ -2245,15 +2272,18 @@ impl WriterDesk {
         let recovery = writer_recovery_schedule.sync(database.seat.phase.recovering(), monotonic.now())
             .or_else(|| database.unfinished_erase_due(monotonic.now()));
         let ship = database.db_log.seat().and_then(|seat| recovery_schedule.plan_next(seat, monotonic.now()));
-        let idle_cut = if !cuts.is_active()
-            && database.options.flush_max_age != std::time::Duration::ZERO
-            && let Ok(prefix) = database.settled_prefix()
-        {
-            let now = monotonic.now();
-            prefix.idle_delay(Timestamp(database.options.wall.now().as_micros()))
-                .and_then(|delay| now.checked_add(delay))
-                .map(|deadline| retry_cut.map_or(deadline, |retry| deadline.max(retry)))
-        } else { None };
+        let idle_cut = {
+            let prefix = database.settled_prefix().ok();
+            if plan_step::allows_idle_cut(
+                cuts.is_active(), database.options.flush_max_age != std::time::Duration::ZERO, prefix.is_some(),
+            ) && let Some(prefix) = prefix
+            {
+                let now = monotonic.now();
+                prefix.idle_delay(Timestamp(database.options.wall.now().as_micros()))
+                    .and_then(|delay| now.checked_add(delay))
+                    .map(|deadline| retry_cut.map_or(deadline, |retry| deadline.max(retry)))
+            } else { None }
+        };
         // A cut in flight is itself a step. Its end comes back here.
         let relief = if cuts.is_active() { None } else { database.next_relief(relief_schedule, monotonic.now()) };
         let seeding = database.bound_seed_delay();
@@ -2305,7 +2335,7 @@ impl WriterDesk {
                 Box::pin(burst(database, status, input, barrier, controls, pending,
                     revocations, work, submission::Turn::Foreground(cuts.task()))).await;
                 let leaves = matches!(*pending, Some(Control::Shutdown(..) | Control::End(..) | Control::FenceForMove(..)));
-                if !leaves && cuts.admits_masks() && Box::pin(database.erasure_work().record_inherited_erases()).await {
+                if plan_step::post_burst_mask_allowed(leaves, cuts.admits_masks()) && Box::pin(database.erasure_work().record_inherited_erases()).await {
                     status.publish(database);
                 }
                 if let Some(slot) = cuts.idle() && !database.log_roll_next(relief_schedule, monotonic.now()) {
@@ -2523,7 +2553,10 @@ impl WriterDesk {
         let CutLifecycle { upload, waiting } = cuts;
         let monotonic = database.monotonic();
         // A successor cut would start before this one's drop and hold back a due roll without end.
-        let next = if database.log_roll_next(relief_schedule, monotonic.now()) { Continuation::Drain } else { Continuation::IfDue };
+        let next = match plan_step::next_cut_schedule(database.log_roll_next(relief_schedule, monotonic.now())) {
+            plan_step::CutSchedule::Drain => Continuation::Drain,
+            plan_step::CutSchedule::IfDue => Continuation::IfDue,
+        };
         *upload = Box::pin(finish_cut(database, status, uploaded, waiting, next)).await;
         if upload.is_none() {
             // A finite, frozen schedule: no later publication or policy cut can overtake these replies.
@@ -2586,7 +2619,9 @@ impl WriterDesk {
 
     fn shipped(&mut self, id: SegmentId, result: &Result<()>, now: Tick) {
         self.recovery_schedule.record_outcome(id, result, now);
-        if let Err(error) = result && self.recovery_schedule.stalled(id) {
+        if plan_step::reports_ship_stall(result.is_err(), self.recovery_schedule.stalled(id))
+            && let Err(error) = result
+        {
             let database = self.database.options.database.to_string();
             self.database.options.incidents.record(rtdb_observe::Incident::new(
                 crate::incidents::RECOVERY_SHIP_STALLED_TOTAL, crate::errors::RECOVERY_SHIP_STALLED.name,
@@ -2920,7 +2955,14 @@ async fn finish_cut(
         Ok((_, CutReady::Segments(..))) => "segments",
         Err(_) => "failed",
     };
-    let schedule = if waiting.line.entries.is_empty() { continuation } else { Continuation::Drain };
+    let requested = match continuation {
+        Continuation::Drain => plan_step::CutSchedule::Drain,
+        Continuation::IfDue => plan_step::CutSchedule::IfDue,
+    };
+    let schedule = match plan_step::step_cut_schedule(waiting.line.entries.is_empty(), requested) {
+        plan_step::CutSchedule::Drain => Continuation::Drain,
+        plan_step::CutSchedule::IfDue => Continuation::IfDue,
+    };
     let stepped = Box::pin(advance_cut(database, ready, schedule)).await;
     let used = database.write_state.unpublished.unpublished();
     let (finished, event) = match stepped {
@@ -2930,17 +2972,20 @@ async fn finish_cut(
         }
         Err(error) => (Err(error), CutEvent::Retire),
     };
-    let handoff = event == CutEvent::Handoff;
+    let effects = plan_step::cut_effects(
+        event == CutEvent::Handoff, event == CutEvent::Advance,
+        matches!(&finished, Ok(Some(_))), finished.is_ok(),
+    );
     let now = clock.now();
-    database.flush_cut.flow.advance(now, used, phase, event != CutEvent::Advance, finished.is_ok());
-    if handoff {
+    database.flush_cut.flow.advance(now, used, phase, effects.note_space, finished.is_ok());
+    if effects.record_overlap {
         database.flush_cut.flow.begin(now, used);
         tracing::debug!(target: "rtdb::writer::flow", overlapping_uploads = 1u64);
     }
     // A step before the last one says nothing yet: the next one can still be refused.
     if event != CutEvent::Advance { database.note_space(SpaceAct::Cut, finished.as_ref().err()); }
     if let Ok(Some(_)) = &finished { database.begin_space(SpaceAct::Cut); }
-    if let Ok(Some(task)) = finished {
+    if effects.keep_task && let Ok(Some(task)) = finished {
         status.publish(database);
         tracing::debug!(target: "rtdb::writer::commit",
             schedule_checkpoint_us = clock.now().saturating_duration_since(started).as_micros() as u64);
@@ -2950,7 +2995,9 @@ async fn finish_cut(
         tracing::warn!(code = %error.code.name, "A flush cut did not finish; the next group resumes it");
         database.boundary_root_pending(&error);
     }
-    Box::pin(database.writes().recover_after_failure()).await;
+    if effects.recover_after_failure {
+        Box::pin(database.writes().recover_after_failure()).await;
+    }
     status.publish(database);
     tracing::debug!(target: "rtdb::writer::commit",
         finish_cut_us = clock.now().saturating_duration_since(started).as_micros() as u64);
@@ -3193,13 +3240,7 @@ impl Planned {
         use rtdb_tx::transact::RowEffect;
         use rtdb_value::schema::Schema;
 
-        if let Self::Append(write) = &mut self
-            && write.automatic_expiries.is_empty()
-            && write.head_removals.is_empty()
-            && !write.reaction_edits
-            && write.sections().section(ReactionRetirements::NAME).is_none()
-            && write.decision.is_some()
-        {
+        if let Self::Append(write) = &mut self {
             let plain_sql = request.adapter.is_none()
                 && request.then.catalog.is_empty()
                 && request.otherwise.catalog.is_empty()
@@ -3214,7 +3255,16 @@ impl Planned {
                             if row_deadlines.is_empty() && cancelled.is_empty() && erasures.is_empty()
                     )
             });
-            if plain_sql || plain_adapter {
+            let facts = plan_step::PlainPutFacts {
+                no_expiries: write.automatic_expiries.is_empty(),
+                no_head_removals: write.head_removals.is_empty(),
+                no_reaction_edits: !write.reaction_edits,
+                no_retirement_section: write.sections().section(ReactionRetirements::NAME).is_none(),
+                has_decision: write.decision.is_some(),
+                plain_sql,
+                plain_adapter,
+            };
+            if plan_step::skips_deadline_decode(facts) {
                 write.skip_deadline_decode = true;
             }
         }
@@ -3453,9 +3503,8 @@ impl Writes<'_> {
         let store = self.database.store.as_ref();
         let (_, subjects) = erase_ledger::subjects(store, domain, database, erased_at.0).await?;
         let unlogged = erase_ledger::unlogged_punctures(store, domain, database, erase_ledger::LoggingDatabase(database)).await?;
-        if !subjects.versions_of(&router_models_table()).is_some_and(|models| models.contains_key(&model))
-            || unlogged.contains(erased_at.0)
-        {
+        let subject_present = subjects.versions_of(&router_models_table()).is_some_and(|models| models.contains_key(&model));
+        if !plan_step::router_purge_settled(subject_present, unlogged.contains(erased_at.0)) {
             return Err(Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED, "The erase has not settled the router's stored model"));
         }
         Ok(())
@@ -3508,7 +3557,8 @@ impl Writes<'_> {
         self.database.write_view().require_adapter_epoch(writer_epoch)?;
         let descent = self.database.require_prefix()?.transactions.head().meta.descent();
         // A later erase makes no model worth keeping.
-        if !erases && self.database.ledger_overtaken(descent, planned).await? {
+        let overtaken = if erases { false } else { self.database.ledger_overtaken(descent, planned).await? };
+        if plan_step::router_overtaken_refused(erases, overtaken) {
             return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
         }
         let receipts = self.commit_one(authority, write).await?;
@@ -3537,10 +3587,8 @@ impl WriteView<'_> {
         let default = rtdb_log::append_capacity::DEFAULT_BURST_CAPACITY.get();
         let configured = self.database.db_log.seat().and_then(|seat| seat.log.append_capacity())
             .map_or(default, |capacity| capacity.burst_capacity().get());
-        let adaptive = if configured == default { MAX_ADAPTIVE_GROUP_SIZE } else { configured };
-        adaptive
-            .min(logkeeper_contract::MAX_APPEND_RECORDS)
-            .min(rtdb_log::seal_pack::MAX_RECORDS as usize)
+        let cap = logkeeper_contract::MAX_APPEND_RECORDS.min(rtdb_log::seal_pack::MAX_RECORDS as usize);
+        plan_step::adaptive_burst_capacity(configured, default, MAX_ADAPTIVE_GROUP_SIZE, cap)
     }
 
     pub(super) fn new_pipeline(&self) -> Result<SpeculativeHead> {
@@ -3980,7 +4028,9 @@ impl Writes<'_> {
 
     /// A drop that the log refused. A head that moved under it withdraws the writer too.
     pub(super) fn drop_refused(&mut self, error: SegmentLogError) -> Anomaly {
-        if recovery::ends_writer(&error) || matches!(error, SegmentLogError::Conflict { .. }) { self.withdraw_writer(); }
+        if plan_step::should_withdraw_on_drop_refusal(recovery::ends_writer(&error), matches!(error, SegmentLogError::Conflict { .. })) {
+            self.withdraw_writer();
+        }
         super::segment_log_error(error)
     }
 
@@ -4110,7 +4160,7 @@ impl WriteView<'_> {
     /// Whether the receipt says that an erase of this database's own log committed. One of a history before it was
     /// inherited through a root.
     fn tells_of_own_erase(&self, receipt: &Receipt) -> bool {
-        receipt.erasure.is_some() && receipt.basis.database_id() == self.database.options.database.into_bytes()
+        plan_step::tells_own_erase(receipt.erasure.is_some(), receipt.basis.database_id() == self.database.options.database.into_bytes())
     }
 
     /// `TxStatus` from the durable summary under the principal's receipt namespace ([`inquiry::answer`]). A serving
@@ -4281,8 +4331,10 @@ fn places_version(stream: FrameCoordinates, write: &Append) -> bool {
 
 /// Whether applying `sections` needs the fold read again. An entry whose batch does not decode asks for it as well.
 fn reload_writer_fold(sections: &rtdb_history::Entry) -> bool {
-    sections.any_in(SectionFamily::rereads_fold)
-        || rtdb_tx::transact::is_trust_only_entry(sections).unwrap_or(true)
+    plan_step::needs_writer_fold_reload(
+        sections.any_in(SectionFamily::rereads_fold),
+        rtdb_tx::transact::is_trust_only_entry(sections).ok(),
+    )
 }
 
 /// A write whose append may or may not have landed: its refusal is kept as the diagnostic `cause`.

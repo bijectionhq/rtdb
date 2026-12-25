@@ -1,4 +1,4 @@
-use crate::regions::{ComparesRings, Lie, Rel, RingInfo, apart, bounds, defect, fills, holes_apart, lying, merged, polygon_relation, region_relation, rises, rising, some, spans_of, union_relation};
+use crate::regions::{Lie, PolygonCheck, Rel, RingCheck, RingInfo, apart, bounds, fills, lying, merged, polygon_relation, region_relation, rises, rising, some, spans_of, union_relation};
 use crate::float::{above, ieee, in_order, ordered_are_numbers};
 use vstd::prelude::*;
 
@@ -69,14 +69,55 @@ fn a_hole_takes_its_points_away(rings: &[RingInfo], flips: &[bool], k: usize, ho
 }
 
 /// The holes of a polygon that is admitted have no common point, whichever of them is named first.
-fn admitted_holes_are_apart<E, R: ComparesRings<E>>(count: usize, rings: &mut R, Ghost(i): Ghost<int>, Ghost(j): Ghost<int>) -> (out: Result<bool, E>)
-    requires 1 <= i < count, 1 <= j < count, i != j,
-    ensures out matches Ok(true) ==> holes_apart(*old(rings), i, j) || holes_apart(*old(rings), j, i),
+fn admitted_holes_are_apart<E>(
+    count: usize,
+    in_shell: impl Fn(usize) -> Result<bool, E>,
+    near: impl Fn(usize, usize) -> Result<bool, E>,
+    apart_check: impl Fn(usize, usize) -> Result<bool, E>,
+    cuts_shell: Ghost<spec_fn(int) -> bool>,
+    holes_apart: Ghost<spec_fn(int, int) -> bool>,
+    Ghost(i): Ghost<int>,
+    Ghost(j): Ghost<int>,
+) -> (out: Result<bool, E>)
+    requires
+        1 <= i < count, 1 <= j < count, i != j,
+        forall|h: usize| 1 <= h < count ==> #[trigger] call_requires(in_shell, (h,)),
+        forall|h: usize, r: Result<bool, E>| 1 <= h < count && #[trigger] call_ensures(in_shell, (h,), r)
+            ==> (r matches Ok(ok) ==> ok == cuts_shell@(h as int)),
+        forall|h: usize, g: usize| 1 <= g < h < count ==> #[trigger] call_requires(near, (h, g)),
+        forall|h: usize, g: usize, r: Result<bool, E>| 1 <= g < h < count && #[trigger] call_ensures(near, (h, g), r)
+            ==> (r matches Ok(n) ==> (!n ==> holes_apart@(h as int, g as int))),
+        forall|h: usize, g: usize| 1 <= g < h < count ==> #[trigger] call_requires(apart_check, (h, g)),
+        forall|h: usize, g: usize, r: Result<bool, E>| 1 <= g < h < count && #[trigger] call_ensures(apart_check, (h, g), r)
+            ==> (r matches Ok(ok) ==> ok == holes_apart@(h as int, g as int)),
+    ensures out matches Ok(true) ==> holes_apart@(i, j) || holes_apart@(j, i),
 {
-    match defect(count, rings) {
-        Ok(None) => Ok(true),
-        Ok(Some(_)) => Ok(false),
-        Err(error) => Err(error),
+    let mut check = PolygonCheck::new(count);
+    loop
+        invariant
+            check.valid(),
+            check.count() == count,
+            forall|h: int| #[trigger] check.shell_checked(h) ==> cuts_shell@(h),
+            forall|h: int, g: int| #[trigger] check.pair_checked(h, g) ==> holes_apart@(h, g),
+            forall|h: usize| 1 <= h < count ==> #[trigger] call_requires(in_shell, (h,)),
+            forall|h: usize, r: Result<bool, E>| 1 <= h < count && #[trigger] call_ensures(in_shell, (h,), r)
+                ==> (r matches Ok(ok) ==> ok == cuts_shell@(h as int)),
+            forall|h: usize, g: usize| 1 <= g < h < count ==> #[trigger] call_requires(near, (h, g)),
+            forall|h: usize, g: usize, r: Result<bool, E>| 1 <= g < h < count && #[trigger] call_ensures(near, (h, g), r)
+                ==> (r matches Ok(n) ==> (!n ==> holes_apart@(h as int, g as int))),
+            forall|h: usize, g: usize| 1 <= g < h < count ==> #[trigger] call_requires(apart_check, (h, g)),
+            forall|h: usize, g: usize, r: Result<bool, E>| 1 <= g < h < count && #[trigger] call_ensures(apart_check, (h, g), r)
+                ==> (r matches Ok(ok) ==> ok == holes_apart@(h as int, g as int)),
+        decreases check.remaining(),
+    {
+        let answer = match check.next() {
+            RingCheck::InShell(h) => match in_shell(h) { Ok(v) => v, Err(e) => return Err(e) },
+            RingCheck::Near(h, g) => match near(h, g) { Ok(v) => v, Err(e) => return Err(e) },
+            RingCheck::Apart(h, g) => match apart_check(h, g) { Ok(v) => v, Err(e) => return Err(e) },
+            RingCheck::Done(None) => return Ok(true),
+            RingCheck::Done(Some(_)) => return Ok(false),
+        };
+        check.advance(answer);
     }
 }
 

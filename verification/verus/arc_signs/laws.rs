@@ -1,4 +1,4 @@
-use crate::signs::{Names, Orients, crosses, meet, named, on, ordered, swapped, vertex_crosses};
+use crate::signs::{MeetPoint, Names, Orients, crosses, meet, named, on, ordered, swapped, vertex_crosses};
 use vstd::prelude::*;
 
 verus! {
@@ -59,7 +59,7 @@ proof fn a_point_crosses_nothing<P, S: Names<P>>(a: int, c: int, d: int)
 {}
 
 /// Arcs with a common vertex meet, and the list of the points where they do is not empty.
-fn arcs_with_a_common_vertex_meet<P, E, S: Orients<P, E>>(a: &P, b: &P, c: &P, by: &mut S) -> (out: Result<Vec<P>, E>)
+fn arcs_with_a_common_vertex_meet<P, E, S: Orients<P, E>>(a: &P, b: &P, c: &P, by: &mut S) -> (out: Result<Vec<MeetPoint<P>>, E>)
     requires !S::opposed(S::place(*a), S::place(*b)), !S::opposed(S::place(*a), S::place(*c)),
     ensures out matches Ok(found) ==> found@.len() > 0,
 {
@@ -69,7 +69,7 @@ fn arcs_with_a_common_vertex_meet<P, E, S: Orients<P, E>>(a: &P, b: &P, c: &P, b
         S::arcs(S::place(*a), S::place(*a), S::place(*c));
         assert(on::<P, S>(S::place(*a), S::place(*a), S::place(*b)));
         assert(on::<P, S>(S::place(*a), S::place(*a), S::place(*c)));
-        assert(named::<P, S>(found@, S::place(*a)));
+        assert(named::<P, S>(found@, S::place(*a), S::place(*b), S::place(*a), S::place(*c), S::place(*a)));
     }
     Ok(found)
 }

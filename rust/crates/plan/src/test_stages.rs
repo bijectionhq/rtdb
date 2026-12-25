@@ -12,41 +12,41 @@
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
-#[cfg(not(verus_keep_ghost))]
-pub trait Conditions {}
-#[cfg(not(verus_keep_ghost))]
-impl<T> Conditions for T {}
+/// The non-empty tests of one stage, standing beside each other.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct Stage<T> {
+    pub first: T,
+    pub rest: Vec<T>,
+}
+
+/// Non-empty stages standing one behind another.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct Ordered<T> {
+    pub first: Stage<T>,
+    pub behind: Vec<Stage<T>>,
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// What two conditions become.
-pub trait Conditions: Sized {
-    /// Both, in any order.
-    spec fn both(first: Self, next: Self) -> Self;
-
-    /// `next` for the rows that pass `first`.
-    spec fn then(first: Self, next: Self) -> Self;
+impl<T> Stage<T> {
+    /// The tests of this stage in order.
+    pub open spec fn all(self) -> Seq<T> {
+        seq![self.first] + self.rest@
+    }
 }
 
-/// The tests of one stage as one condition.
-pub open spec fn together<T: Conditions>(tests: Seq<T>) -> T
-    recommends tests.len() > 0,
-    decreases tests.len(),
-{
-    if tests.len() <= 1 { tests[0] } else { T::both(together(tests.drop_last()), tests.last()) }
+impl<T> Ordered<T> {
+    /// The tests of each stage, in order.
+    pub open spec fn stages(self) -> Seq<Seq<T>> {
+        seq![self.first.all()] + self.behind@.map_values(|s: Stage<T>| s.all())
+    }
 }
 
-pub open spec fn conjunction<T: Conditions>(tests: Seq<T>) -> Option<T> {
-    if tests.len() == 0 { None } else { Some(together(tests)) }
-}
-
-/// The stages as one condition, each behind those before it.
-pub open spec fn ordered<T: Conditions>(stages: Seq<(usize, Vec<T>)>) -> T
-    recommends stages.len() > 0,
-    decreases stages.len(),
-{
-    if stages.len() <= 1 { together(stages[0].1@) } else { T::then(ordered(stages.drop_last()), together(stages.last().1@)) }
+pub open spec fn stage_seqs<T>(stages: Seq<(usize, Vec<T>)>) -> Seq<Seq<T>> {
+    stages.map_values(|s: (usize, Vec<T>)| s.1@)
 }
 
 /// Each stage has a test, and two neighbours are two stages.
@@ -96,24 +96,15 @@ proof fn written_at_most_squared(held: Seq<usize>, count: nat)
 
 } // verus!
 
-/// How two conditions are written as one.
-pub trait Written: Conditions + Sized {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Self::both(self, next)))]
-    fn beside(self, next: Self) -> Self;
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Self::then(self, next)))]
-    fn behind(self, next: Self) -> Self;
-}
-
-/// The tests as one condition that holds each of them once: those of a stage beside each other, and each stage behind those
+/// The tests as ordered stages that hold each of them once: those of a stage beside each other, and each stage behind those
 /// before it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is None <==> tests@.len() == 0,
         out matches Some(condition) ==> exists|stages: Seq<(usize, Vec<T>)>|
-            #[trigger] flat(stages) == tests@ && apart(stages) && stages.len() > 0 && condition == ordered(stages),
+            #[trigger] flat(stages) == tests@ && apart(stages) && stages.len() > 0 && condition.stages() == stage_seqs(stages),
 ))]
-pub fn in_order<T: Written>(tests: Vec<(usize, T)>) -> Option<T> {
+pub fn in_order<T>(tests: Vec<(usize, T)>) -> Option<Ordered<T>> {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost asked = tests@; }
     let stages = by_stage(tests);
@@ -122,7 +113,7 @@ pub fn in_order<T: Written>(tests: Vec<(usize, T)>) -> Option<T> {
         let ghost all = stages@;
         let ghost mut count: int = 0;
     }
-    let mut whole: Option<T> = None;
+    let mut whole: Option<Ordered<T>> = None;
     let mut waiting = stages.into_iter();
     #[cfg(verus_keep_ghost)]
     proof! { assert(all.skip(0) =~= all); }
@@ -132,7 +123,7 @@ pub fn in_order<T: Written>(tests: Vec<(usize, T)>) -> Option<T> {
             IteratorSpec::remaining(&waiting) == all.skip(count),
             apart(all),
             whole is None <==> count == 0,
-            whole matches Some(condition) ==> condition == ordered(all.take(count)),
+            whole matches Some(condition) ==> condition.stages() == stage_seqs(all.take(count)),
         ensures
             count == all.len(),
         decreases all.len() - count,
@@ -147,15 +138,18 @@ pub fn in_order<T: Written>(tests: Vec<(usize, T)>) -> Option<T> {
         }
         if let Some(stage) = one_stage(tests) {
             whole = Some(match whole {
-                None => stage,
-                Some(before) => before.behind(stage),
+                None => Ordered { first: stage, behind: Vec::new() },
+                Some(mut before) => {
+                    before.behind.push(stage);
+                    before
+                }
             });
         }
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(all.take(count + 1).drop_last() =~= all.take(count));
             assert(all.take(count + 1).last() == all[count]);
-            assert(whole matches Some(condition) && condition == ordered(all.take(count + 1)));
+            assert(whole matches Some(condition) && condition.stages() =~= stage_seqs(all.take(count + 1)));
             count = count + 1;
         }
     }
@@ -172,14 +166,18 @@ pub fn in_order<T: Written>(tests: Vec<(usize, T)>) -> Option<T> {
 }
 
 /// The tests beside each other, each once.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == conjunction(tests@)))]
-pub fn one_stage<T: Written>(tests: Vec<T>) -> Option<T> {
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> tests@.len() == 0,
+        out matches Some(stage) ==> stage.all() == tests@,
+))]
+pub fn one_stage<T>(tests: Vec<T>) -> Option<Stage<T>> {
     #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost all = tests@;
         let ghost mut count: int = 0;
     }
-    let mut stage: Option<T> = None;
+    let mut stage: Option<Stage<T>> = None;
     let mut waiting = tests.into_iter();
     #[cfg(verus_keep_ghost)]
     proof! { assert(all.skip(0) =~= all); }
@@ -188,7 +186,7 @@ pub fn one_stage<T: Written>(tests: Vec<T>) -> Option<T> {
             0 <= count <= all.len(),
             IteratorSpec::remaining(&waiting) == all.skip(count),
             stage is None <==> count == 0,
-            stage matches Some(condition) ==> condition == together(all.take(count)),
+            stage matches Some(condition) ==> condition.all() == all.take(count),
         ensures
             count == all.len(),
         decreases all.len() - count,
@@ -202,14 +200,17 @@ pub fn one_stage<T: Written>(tests: Vec<T>) -> Option<T> {
             assert(all.skip(count).skip(1) =~= all.skip(count + 1));
         }
         stage = Some(match stage {
-            None => test,
-            Some(before) => before.beside(test),
+            None => Stage { first: test, rest: Vec::new() },
+            Some(mut before) => {
+                before.rest.push(test);
+                before
+            }
         });
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(all.take(count + 1).drop_last() =~= all.take(count));
             assert(all.take(count + 1).last() == all[count]);
-            assert(stage matches Some(condition) && condition == together(all.take(count + 1)));
+            assert(stage matches Some(condition) && condition.all() =~= all.take(count + 1));
             count = count + 1;
         }
     }

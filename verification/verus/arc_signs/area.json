@@ -17,6 +17,7 @@
     "proof::signs::ordered_ccw": "rust/crates/geometry/src/arcs/signs.rs",
     "proof::signs::vertex_crossing": "rust/crates/geometry/src/arcs/signs.rs",
     "proof::signs::edge_or_vertex_crossing": "rust/crates/geometry/src/arcs/signs.rs",
+    "proof::signs::point_of": "rust/crates/geometry/src/arcs/signs.rs",
     "proof::signs::add": "rust/crates/geometry/src/arcs/signs.rs",
     "proof::signs::meet": "rust/crates/geometry/src/arcs/signs.rs",
     "proof::signs::crosses_oddly": "rust/crates/geometry/src/arcs/signs.rs",
@@ -139,8 +140,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/arcs/signs.rs",
-          "find": "        if by.coincide(p, &found[i])? {",
-          "replace": "        if !by.coincide(p, &found[i])? {"
+          "find": "        if by.coincide(p, existing)? {",
+          "replace": "        if !by.coincide(p, existing)? {"
         }
       ],
       "expect": [
@@ -156,7 +157,7 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/arcs/signs.rs",
-          "find": "        if by.contains(d, a, b)? && by.contains(d, c, d)? {\n            add(d, &mut found, by)?;\n        }\n",
+          "find": "        if by.contains(d, a, b)? && by.contains(d, c, d)? {\n            add(MeetPoint::D, d, a, b, c, d, &mut found, by)?;\n        }\n",
           "replace": ""
         }
       ],
@@ -287,13 +288,30 @@
         }
       ]
     },
+    "a_point_is_resolved_to_a": {
+      "defect": "The second endpoint of the first arc is read as the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "fn point_of<'a, P, S: Names<P>>(m: &'a MeetPoint<P>, a: &'a P, b: &'a P, c: &'a P, d: &'a P) -> &'a P {\n    match m {\n        MeetPoint::A => a,\n        MeetPoint::B => b,",
+          "replace": "fn point_of<'a, P, S: Names<P>>(m: &'a MeetPoint<P>, a: &'a P, b: &'a P, c: &'a P, d: &'a P) -> &'a P {\n    match m {\n        MeetPoint::A => a,\n        MeetPoint::B => a,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "function": "point_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_point_is_never_added": {
       "defect": "A common point is not written down.",
       "mutate": [
         {
           "file": "rust/crates/geometry/src/arcs/signs.rs",
-          "find": "fn add<P, E, S: Orients<P, E>>(p: &P, found: &mut Vec<P>, by: &mut S) -> Result<(), E> {\n",
-          "replace": "fn add<P, E, S: Orients<P, E>>(p: &P, found: &mut Vec<P>, by: &mut S) -> Result<(), E> {\n    return Ok(());\n"
+          "find": "fn add<P, E, S: Orients<P, E>>(\n    tag: MeetPoint<P>, p: &P, a: &P, b: &P, c: &P, d: &P, found: &mut Vec<MeetPoint<P>>, by: &mut S,\n) -> Result<(), E> {\n",
+          "replace": "fn add<P, E, S: Orients<P, E>>(\n    tag: MeetPoint<P>, p: &P, a: &P, b: &P, c: &P, d: &P, found: &mut Vec<MeetPoint<P>>, by: &mut S,\n) -> Result<(), E> {\n    return Ok(());\n"
         }
       ],
       "expect": [

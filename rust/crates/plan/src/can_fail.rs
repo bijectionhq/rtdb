@@ -1,7 +1,7 @@
 //! Which expressions can fail for a row, and predicates that keep one from failing for a row that another left out.
 
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, value::Value};
-use crate::{AggregateExpr, AggregateFunction, BinaryOp, Expr, UnaryOp, failure_step::{Asks, Operand, never_fails}, test_stages::{Rising, Written, held_before, in_order, rising}};
+use crate::{AggregateExpr, AggregateFunction, BinaryOp, Expr, UnaryOp, failure_step::{Asks, Operand, never_fails}, test_stages::{Rising, Stage, held_before, in_order, rising}};
 
 /// Whether `expression` has a value for every row. False where that is not known.
 ///
@@ -134,23 +134,15 @@ fn escapes_its_end(pattern: &str, escape: Option<char>) -> bool {
 
 /// `first`, and then `next` for the rows that `first` passes. In an expression whose value is asked for, AND also asks
 /// `next` where `first` is unknown, so `first` is tested for true wherever `next` can fail.
-fn then(first: Expr, next: Expr) -> Expr {
+pub(crate) fn then(first: Expr, next: Expr) -> Expr {
     let first = if decides(&next) || matches!(first, Expr::Unary { op: UnaryOp::IsTrue, .. }) { first }
         else { Expr::unary(UnaryOp::IsTrue, first) };
     Expr::binary(BinaryOp::And, first, next)
 }
 
-/// Verus does not read an expression. So this stands for a conjunction of two, and no proof opens it.
-#[cfg(verus_keep_ghost)]
-impl crate::test_stages::Conditions for Expr {
-    fn both(_: Self, _: Self) -> Self { unimplemented!() }
-    fn then(_: Self, _: Self) -> Self { unimplemented!() }
-}
-
-impl Written for Expr {
-    fn beside(self, next: Self) -> Self { Self::binary(BinaryOp::And, self, next) }
-
-    fn behind(self, next: Self) -> Self { then(self, next) }
+/// The tests of one stage joined with `And`.
+pub(crate) fn stage_expr(stage: Stage<Expr>) -> Expr {
+    stage.rest.into_iter().fold(stage.first, |acc, next| Expr::binary(BinaryOp::And, acc, next))
 }
 
 /// One predicate that passes the rows that pass each of `conjuncts`, and fails for no row that an earlier one leaves out.
@@ -210,7 +202,7 @@ impl Tests {
     /// reads the same stages back, so a condition that is lifted again and again does not grow.
     pub(crate) fn condition(mut self) -> Option<Expr> {
         self.0.sort_by_key(|(stage, _)| *stage);
-        in_order(self.0)
+        in_order(self.0).map(|ordered| ordered.behind.into_iter().map(stage_expr).fold(stage_expr(ordered.first), then))
     }
 
     /// Whether one of the tests must run after another.

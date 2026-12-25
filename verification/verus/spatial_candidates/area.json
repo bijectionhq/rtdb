@@ -60,8 +60,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/spatial_index/sought.rs",
-          "find": "            append_below(&mut ranges, class as u8, wider.as_slice());",
-          "replace": "            append_below(&mut ranges, class as u8, exact.as_slice());"
+          "find": "                    append_below(&mut ranges, class as u8, cover.as_slice());",
+          "replace": "                    append_below(&mut ranges, class as u8, exact);"
         }
       ],
       "expect": [
@@ -94,8 +94,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/spatial_index/sought.rs",
-          "find": "    append_cover_ranges(&mut ranges, shapes, exact.as_slice());",
-          "replace": "    append_below(&mut ranges, shapes, exact.as_slice());"
+          "find": "    append_cover_ranges(&mut ranges, shapes, exact);",
+          "replace": "    append_below(&mut ranges, shapes, exact);"
         }
       ],
       "expect": [
@@ -128,8 +128,8 @@
       "mutate": [
         {
           "file": "verification/verus/spatial_candidates/laws.rs",
-          "find": "Ok(ranges) => Ok((class, ranges)),",
-          "replace": "Ok(ranges) => Ok((0, ranges)),"
+          "find": "    (class, ranges)",
+          "replace": "    (0, ranges)"
         }
       ],
       "expect": [
@@ -145,8 +145,8 @@
       "mutate": [
         {
           "file": "verification/verus/spatial_candidates/laws.rs",
-          "find": "exact_reach, false, 9, 0) {",
-          "replace": "exact_reach, false, 10, 0) {"
+          "find": "exact_reach, wider, false, 9, 0);",
+          "replace": "exact_reach, wider, false, 10, 0);"
         }
       ],
       "expect": [
@@ -179,8 +179,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/spatial_index/sought.rs",
-          "find": "fn sought_ranges<E, C: Covers<E>>(\n    covers: &mut C, reaches: &[f64], exact_reach: f64, unknown: bool, shapes: u8, room: usize,\n) -> Result<Vec<KeyRange>, E> {\n",
-          "replace": "fn sought_ranges<E, C: Covers<E>>(\n    covers: &mut C, reaches: &[f64], exact_reach: f64, unknown: bool, shapes: u8, room: usize,\n) -> Result<Vec<KeyRange>, E> {\n    return Ok(Vec::new());\n"
+          "find": "fn sought_ranges(\n    exact: &[CellId], reaches: &[f64], exact_reach: f64, wider: &[Option<Vec<CellId>>], unknown: bool, shapes: u8, room: usize,\n) -> Vec<KeyRange> {\n",
+          "replace": "fn sought_ranges(\n    exact: &[CellId], reaches: &[f64], exact_reach: f64, wider: &[Option<Vec<CellId>>], unknown: bool, shapes: u8, room: usize,\n) -> Vec<KeyRange> {\n    return Vec::new();\n"
         }
       ],
       "expect": [

@@ -63,7 +63,9 @@ mod basis;
 mod boundary;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod codec;
+mod drop_step;
 mod edit;
+mod key_step;
 mod opening;
 mod parked;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -147,28 +149,47 @@ impl CollectionKey {
         }
     }
 
-    pub fn kind(&self) -> CollectionKind {
+    fn register_kind(&self) -> Option<CollectionKind> {
         match self {
-            Self::RootRegister { .. } => CollectionKind::RootRegister,
+            Self::RootRegister { .. } => Some(CollectionKind::RootRegister),
+            Self::LogKeysRetired { .. } => Some(CollectionKind::LogKeysRetired),
+            Self::LossHolds { .. } => Some(CollectionKind::LossHolds),
+            Self::KeySweepCursor { .. } => Some(CollectionKind::KeySweepCursor),
+            Self::SegmentDropCursor { .. } => Some(CollectionKind::SegmentDropCursor),
+            Self::RetiredKeyLeases { .. } => Some(CollectionKind::RetiredKeyLeases),
+            _ => None,
+        }
+    }
+
+    fn disposal_kind(&self) -> Option<CollectionKind> {
+        match self {
+            Self::SegmentDemand { .. } => Some(CollectionKind::SegmentDemand),
+            Self::FinalRetirement { .. } => Some(CollectionKind::FinalRetirement),
+            Self::ClaimsClosed { .. } => Some(CollectionKind::ClaimsClosed),
+            Self::ErasesClosed { .. } => Some(CollectionKind::ErasesClosed),
+            Self::HeldAnswerFloor { .. } => Some(CollectionKind::HeldAnswerFloor),
+            Self::DisposalReady { .. } => Some(CollectionKind::DisposalReady),
+            Self::DisposalSettled { .. } => Some(CollectionKind::DisposalSettled),
+            _ => None,
+        }
+    }
+
+    fn named_kind(&self) -> CollectionKind {
+        match self {
             Self::Retirement { .. } => CollectionKind::Retirement,
             Self::SegmentRetirement { .. } => CollectionKind::SegmentRetirement,
             Self::KeeperRelease { .. } => CollectionKind::KeeperRelease,
-            Self::LogKeysRetired { .. } => CollectionKind::LogKeysRetired,
-            Self::LossHolds { .. } => CollectionKind::LossHolds,
-            Self::KeySweepCursor { .. } => CollectionKind::KeySweepCursor,
-            Self::SegmentDropCursor { .. } => CollectionKind::SegmentDropCursor,
-            Self::RetiredKeyLeases { .. } => CollectionKind::RetiredKeyLeases,
-            Self::SegmentDemand { .. } => CollectionKind::SegmentDemand,
-            Self::FinalRetirement { .. } => CollectionKind::FinalRetirement,
-            Self::ClaimsClosed { .. } => CollectionKind::ClaimsClosed,
-            Self::ErasesClosed { .. } => CollectionKind::ErasesClosed,
-            Self::HeldAnswerFloor { .. } => CollectionKind::HeldAnswerFloor,
             Self::Claim { .. } => CollectionKind::Claim,
             Self::StagedPayload { .. } => CollectionKind::StagedPayload,
             Self::Tombstone { .. } => CollectionKind::Tombstone,
-            Self::DisposalReady { .. } => CollectionKind::DisposalReady,
-            Self::DisposalSettled { .. } => CollectionKind::DisposalSettled,
+            _ => CollectionKind::RootRegister,
         }
+    }
+
+    pub fn kind(&self) -> CollectionKind {
+        if let Some(kind) = self.register_kind() { return kind; }
+        if let Some(kind) = self.disposal_kind() { return kind; }
+        self.named_kind()
     }
 
     pub fn encode(&self) -> Result<ObjectKey> {
@@ -191,57 +212,68 @@ impl CollectionKey {
         Ok(directory.object(name)?)
     }
 
+    fn parse_register_unit_key(kind: CollectionKind, database: Uuid) -> Option<Self> {
+        match kind {
+            CollectionKind::RootRegister => Some(Self::RootRegister { database }),
+            CollectionKind::LogKeysRetired => Some(Self::LogKeysRetired { database }),
+            CollectionKind::LossHolds => Some(Self::LossHolds { database }),
+            CollectionKind::KeySweepCursor => Some(Self::KeySweepCursor { database }),
+            CollectionKind::SegmentDropCursor => Some(Self::SegmentDropCursor { database }),
+            CollectionKind::RetiredKeyLeases => Some(Self::RetiredKeyLeases { database }),
+            _ => None,
+        }
+    }
+
+    fn parse_disposal_unit_key(kind: CollectionKind, database: Uuid) -> Option<Self> {
+        match kind {
+            CollectionKind::SegmentDemand => Some(Self::SegmentDemand { database }),
+            CollectionKind::FinalRetirement => Some(Self::FinalRetirement { database }),
+            CollectionKind::ClaimsClosed => Some(Self::ClaimsClosed { database }),
+            CollectionKind::ErasesClosed => Some(Self::ErasesClosed { database }),
+            CollectionKind::HeldAnswerFloor => Some(Self::HeldAnswerFloor { database }),
+            CollectionKind::DisposalReady => Some(Self::DisposalReady { database }),
+            CollectionKind::DisposalSettled => Some(Self::DisposalSettled { database }),
+            _ => None,
+        }
+    }
+
+    fn parse_unit_key(kind: CollectionKind, database: Uuid, key: &ObjectKey) -> Result<Self> {
+        Self::parse_register_unit_key(kind, database)
+            .or_else(|| Self::parse_disposal_unit_key(kind, database))
+            .ok_or_else(|| bad_key(key, "missing record name"))
+    }
+
+    fn parse_named_key(kind: CollectionKind, database: Uuid, name: &str, key: &ObjectKey) -> Result<Self> {
+        match kind {
+            CollectionKind::Retirement => {
+                let (at_seg, root_seg) = name.split_once('-').ok_or_else(|| bad_key(key, "missing retirement root digest"))?;
+                let at = rtdb_value::decimal20::parse(at_seg.as_bytes()).ok_or_else(|| bad_key(key, "invalid retirement position"))?;
+                let root = rtdb_value::ordered_hex::parse_hex_bytes::<32>(root_seg).ok_or_else(|| bad_key(key, "invalid retirement root digest"))?;
+                Ok(Self::Retirement { database, identity: (at, root) })
+            }
+            CollectionKind::SegmentRetirement => Ok(Self::SegmentRetirement { database, segment: parse_simple_uuid(name).ok_or_else(|| bad_key(key, "invalid segment id"))? }),
+            CollectionKind::KeeperRelease => {
+                let (id, pool) = name.split_once('/').ok_or_else(|| bad_key(key, "invalid keeper release name"))?;
+                let segment = parse_simple_uuid(id).ok_or_else(|| bad_key(key, "invalid keeper release segment"))?;
+                let pool = logkeeper_contract::PoolName::new(pool).ok_or_else(|| bad_key(key, "invalid keeper release pool"))?;
+                Ok(Self::KeeperRelease { database, segment, pool: pool.as_str().to_owned() })
+            }
+            CollectionKind::StagedPayload => Ok(Self::StagedPayload { database, address: name.parse().map_err(|_| bad_key(key, "invalid staged payload address"))? }),
+            CollectionKind::Claim => {
+                let ClaimName { database, claimant, ring, object } = ClaimName::parse(key).map_err(|_| bad_key(key, "invalid or foreign upload claim"))?;
+                Ok(Self::Claim { database, claimant, ring, object })
+            }
+            CollectionKind::Tombstone => Ok(Self::Tombstone { database, version: parse_simple_uuid(name).ok_or_else(|| bad_key(key, "invalid tombstone version"))? }),
+            _ => Err(bad_key(key, "extra path segment after the database")),
+        }
+    }
+
     /// Parses `key` for `expected_database`, refusing malformed, non-canonical, or foreign-database keys at decode time.
     pub fn parse(key: &ObjectKey, expected_database: Uuid) -> Result<Self> {
         let (kind, database, name) = CollectionKind::read(key).ok_or_else(|| bad_key(key, "unknown record kind or invalid database"))?;
-        let one = |record: Self| match name {
-            None => Ok(record),
-            Some(_) => Err(bad_key(key, "extra path segment after the database")),
-        };
-        let named = || name.ok_or_else(|| bad_key(key, "missing record name"));
-        let parsed = match kind {
-            CollectionKind::RootRegister => one(Self::RootRegister { database })?,
-            CollectionKind::LogKeysRetired => one(Self::LogKeysRetired { database })?,
-            CollectionKind::LossHolds => one(Self::LossHolds { database })?,
-            CollectionKind::KeySweepCursor => one(Self::KeySweepCursor { database })?,
-            CollectionKind::SegmentDropCursor => one(Self::SegmentDropCursor { database })?,
-            CollectionKind::RetiredKeyLeases => one(Self::RetiredKeyLeases { database })?,
-            CollectionKind::SegmentDemand => one(Self::SegmentDemand { database })?,
-            CollectionKind::FinalRetirement => one(Self::FinalRetirement { database })?,
-            CollectionKind::ClaimsClosed => one(Self::ClaimsClosed { database })?,
-            CollectionKind::ErasesClosed => one(Self::ErasesClosed { database })?,
-            CollectionKind::HeldAnswerFloor => one(Self::HeldAnswerFloor { database })?,
-            CollectionKind::DisposalReady => one(Self::DisposalReady { database })?,
-            CollectionKind::DisposalSettled => one(Self::DisposalSettled { database })?,
-            CollectionKind::Retirement => {
-                let (at_seg, root_seg) = named()?.split_once('-').ok_or_else(|| bad_key(key, "missing retirement root digest"))?;
-                let at = rtdb_value::decimal20::parse(at_seg.as_bytes()).ok_or_else(|| bad_key(key, "invalid retirement position"))?;
-                let root = rtdb_value::ordered_hex::parse_hex_bytes::<32>(root_seg).ok_or_else(|| bad_key(key, "invalid retirement root digest"))?;
-                Self::Retirement { database, identity: (at, root) }
-            }
-            CollectionKind::SegmentRetirement => {
-                let segment = parse_simple_uuid(named()?).ok_or_else(|| bad_key(key, "invalid segment id"))?;
-                Self::SegmentRetirement { database, segment }
-            }
-            CollectionKind::KeeperRelease => {
-                let (id, pool) = named()?.split_once('/').ok_or_else(|| bad_key(key, "invalid keeper release name"))?;
-                let segment = parse_simple_uuid(id).ok_or_else(|| bad_key(key, "invalid keeper release segment"))?;
-                let pool = logkeeper_contract::PoolName::new(pool).ok_or_else(|| bad_key(key, "invalid keeper release pool"))?;
-                Self::KeeperRelease { database, segment, pool: pool.as_str().to_owned() }
-            }
-            CollectionKind::StagedPayload => {
-                let address = named()?.parse().map_err(|_| bad_key(key, "invalid staged payload address"))?;
-                Self::StagedPayload { database, address }
-            }
-            CollectionKind::Claim => {
-                let ClaimName { database, claimant, ring, object } = ClaimName::parse(key)
-                    .map_err(|_| bad_key(key, "invalid or foreign upload claim"))?;
-                Self::Claim { database, claimant, ring, object }
-            }
-            CollectionKind::Tombstone => {
-                let version = parse_simple_uuid(named()?).ok_or_else(|| bad_key(key, "invalid tombstone version"))?;
-                Self::Tombstone { database, version }
-            }
+        let parsed = match name {
+            None => Self::parse_unit_key(kind, database, key)?,
+            Some(name) => Self::parse_named_key(kind, database, name, key)?,
         };
         if parsed.database() != expected_database {
             return Err(bad_key(key, "collection key belongs to another database"));
@@ -353,26 +385,32 @@ struct RootWrite {
 impl RootWrite {
     fn schedule(edited: &Edited, observed: Option<&ObservedRoot>) -> Result<Self> {
         let mut write = WriteId::fresh();
-        while observed.is_some_and(|held| held.write == write) {
+        while observed.is_some_and(|held| key_step::write_id_collides(held.write == write)) {
             write = WriteId::fresh();
         }
         let predecessor = observed.map(|held| (held.tag.clone(), held.bytes.clone()));
         Ok(Self { predecessor, bytes: edited.register().encode(write)? })
     }
 
+    async fn send_raw(&self, store: &UnitStore, key: &ObjectKey) -> std::result::Result<bool, StorageError> {
+        match &self.predecessor {
+            None => store.create(key, self.bytes.clone()).await.map(|outcome| matches!(outcome, CreateOutcome::Created(_))),
+            Some((tag, _)) => store.replace(key, tag, self.bytes.clone()).await.map(|outcome| matches!(outcome, ReplaceOutcome::Replaced(_))),
+        }
+    }
+
     /// Sends the scheduled bytes once. Only a provider error that may have applied leaves the outcome unknown.
     async fn send(&self, store: &UnitStore, key: &ObjectKey) -> Result<RootSend> {
-        let reply = match &self.predecessor {
-            None => store.create(key, self.bytes.clone()).await
-                .map(|outcome| matches!(outcome, CreateOutcome::Created(_))),
-            Some((tag, _)) => store.replace(key, tag, self.bytes.clone()).await
-                .map(|outcome| matches!(outcome, ReplaceOutcome::Replaced(_))),
+        let (ok_applied, unknown_write, err) = match self.send_raw(store, key).await {
+            Ok(applied) => (Some(applied), false, None),
+            Err(error) => (None, error.is_unknown_write(), Some(error)),
         };
-        match reply {
-            Ok(true) => Ok(RootSend::Applied),
-            Ok(false) => Ok(RootSend::Refused),
-            Err(error) if error.is_unknown_write() => Ok(RootSend::Unknown),
-            Err(error) => Err(error.into()),
+        match (key_step::classify_root_send(ok_applied, unknown_write), err) {
+            (key_step::RootSendReply::Applied, _) => Ok(RootSend::Applied),
+            (key_step::RootSendReply::Refused, _) => Ok(RootSend::Refused),
+            (key_step::RootSendReply::Unknown, _) => Ok(RootSend::Unknown),
+            (key_step::RootSendReply::Fatal, Some(error)) => Err(error.into()),
+            (key_step::RootSendReply::Fatal, None) => Err(malformed_retirement()),
         }
     }
 
@@ -407,7 +445,7 @@ impl RootRegister {
     fn decode(bytes: &[u8]) -> Result<(Self, WriteId)> {
         let malformed = || Anomaly::from_code(crate::errors::ROOT_REGISTRY, "A root register is malformed");
         let format = *bytes.first().ok_or_else(malformed)?;
-        if format != codec::FORMAT {
+        if !key_step::format_matches(format, codec::FORMAT) {
             return Err(Anomaly::from_code(
                 crate::errors::ROOT_REGISTRY_FORMAT,
                 format!("Root register format {format} is not known to this node"),
@@ -464,6 +502,14 @@ pub struct RetirementSettlement<'a> {
     seals: Vec<(ObjectKey, UnitSeal)>,
 }
 
+fn require_unit_objects(objects: &[ObjectKey]) -> Result<()> {
+    for object in objects {
+        // Checkpoint objects have a separate, positioned retirement authority.
+        if !rtdb_unit_store::unit_name::is_unit(object) { return Err(malformed_retirement()); }
+    }
+    Ok(())
+}
+
 impl RetirementSettlement<'_> {
     pub fn at(&self) -> u64 { self.at }
 
@@ -471,13 +517,8 @@ impl RetirementSettlement<'_> {
     /// do not rewrite the full record once per object. A retry inherits the reservation, including
     /// after an ambiguous erase or a lost admission-close CAS.
     pub async fn reserve_objects(&mut self, objects: &[ObjectKey]) -> Result<bool> {
-        if objects.is_empty() {
-            return Ok(true);
-        }
-        for object in objects {
-            // Checkpoint objects have a separate, positioned retirement authority.
-            if !rtdb_unit_store::unit_name::is_unit(object) { return Err(malformed_retirement()); }
-        }
+        if objects.is_empty() { return Ok(true); }
+        require_unit_objects(objects)?;
         let Some((bytes, tag)) = self.store.get_tagged(&self.key).await? else { return Ok(false) };
         if tag != self.tag { return Ok(false); }
         let mut record = Retirement::decode(&bytes)?;
@@ -563,6 +604,29 @@ impl RetirementWrite {
         Ok(retires)
     }
 
+    async fn merge_existing_retirement(&self, store: &UnitStore) -> Result<(bool, bool, bool, bool, bool)> {
+        let Some((existing_bytes, tag)) = store.get_tagged(&self.key).await? else { return Ok((false, false, false, false, false)); };
+        let existing = Retirement::decode(&existing_bytes)?;
+        let Some(merged) = existing.join(&self.retirement) else { return Ok((true, false, false, false, false)); };
+        let same = merged == existing;
+        let replaced = !same && matches!(store.replace(&self.key, &tag, merged.encode()?).await?, ReplaceOutcome::Replaced(_));
+        Ok((true, true, same, replaced, !merged.retired.is_empty()))
+    }
+
+    async fn record_once(&self, store: &UnitStore) -> Result<Option<bool>> {
+        let created = matches!(store.create(&self.key, self.bytes.clone()).await?, CreateOutcome::Created(_));
+        let (has_existing, merged_present, merged_same, replaced, retired_non_empty) = if created {
+            (false, false, false, false, !self.retirement.retired.is_empty())
+        } else {
+            self.merge_existing_retirement(store).await?
+        };
+        match drop_step::retirement_cas_step(created, has_existing, merged_present, merged_same, replaced, retired_non_empty) {
+            drop_step::RecordCasOutcome::Done(retired) => Ok(Some(retired)),
+            drop_step::RecordCasOutcome::Retry => Ok(None),
+            drop_step::RecordCasOutcome::Conflict => Err(StorageError::ConflictingObject(self.key.to_string()).into()),
+        }
+    }
+
     /// Records this retirement under `collection/retired/<db>/<at>-<root>`.
     ///
     /// A root `(at, root)` can be republished before collection removes its prior retirement
@@ -574,23 +638,7 @@ impl RetirementWrite {
         let mut backoff = store.cas_backoff();
         loop {
             backoff.wait().await;
-            if matches!(store.create(&self.key, self.bytes.clone()).await?, CreateOutcome::Created(_)) {
-                return Ok(!self.retirement.retired.is_empty());
-            }
-            let Some((existing_bytes, tag)) = store.get_tagged(&self.key).await? else {
-                continue;
-            };
-            let existing = Retirement::decode(&existing_bytes)?;
-            let Some(merged) = existing.join(&self.retirement) else {
-                return Err(StorageError::ConflictingObject(self.key.to_string()).into());
-            };
-            if merged == existing {
-                return Ok(!existing.retired.is_empty());
-            }
-            let encoded = merged.encode()?;
-            if matches!(store.replace(&self.key, &tag, encoded).await?, ReplaceOutcome::Replaced(_)) {
-                return Ok(!merged.retired.is_empty());
-            }
+            if let Some(done) = self.record_once(store).await? { return Ok(done); }
         }
     }
 }
@@ -628,7 +676,7 @@ impl Retirement {
     /// and its key has to go all the same.
     pub fn sealed_by(mut self, seals: impl IntoIterator<Item = (ObjectKey, UnitSeal)>) -> Self {
         let retired: BTreeSet<&ObjectKey> = self.retired.iter().map(RetiredObject::key).collect();
-        self.seals.extend(seals.into_iter().filter(|(key, _)| retired.contains(key) && rtdb_unit_store::unit_name::is_unit(key)));
+        self.seals.extend(seals.into_iter().filter(|(key, _)| key_step::keep_recorded_seal(retired.contains(key), rtdb_unit_store::unit_name::is_unit(key))));
         self
     }
 
@@ -636,7 +684,7 @@ impl Retirement {
     pub fn recorded_seals(&self) -> BTreeMap<ObjectKey, UnitSeal> { self.seals.iter().cloned().collect() }
 
     pub fn is_empty(&self) -> bool {
-        self.retired.is_empty() && self.added.is_empty()
+        key_step::is_record_empty(self.retired.is_empty(), self.added.is_empty())
     }
 
     /// The one merge of two records of one root identity `(at, root)`, or `None` for different roots or a reserved addition. A compatible record
@@ -682,7 +730,7 @@ impl Retirement {
             format: u8,
         }
         let header: Header = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
-        if header.format != COLLECTION_FORMAT {
+        if !key_step::format_matches(header.format, COLLECTION_FORMAT) {
             return Err(Anomaly::from_code(
                 crate::errors::RETIREMENT_FORMAT,
                 format!("Retirement record format {} is not known to this node", header.format),
@@ -752,7 +800,7 @@ impl FinalRetirement {
             format: u8,
         }
         let header: Header = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
-        if header.format != COLLECTION_FORMAT {
+        if !key_step::format_matches(header.format, COLLECTION_FORMAT) {
             return Err(Anomaly::from_code(
                 crate::errors::RETIREMENT_FORMAT,
                 format!("Final retirement record format {} is not known to this node", header.format),
@@ -1039,13 +1087,15 @@ pub fn predecessor_drop_admitted(
     db: &logkeeper_contract::DbRef,
     extent: SegmentExtent,
 ) -> bool {
-    if !segment.consistent() || !segment.db().same_database(db)
-        || extent != SegmentExtent::fenced(&segment.genesis, Lsn(extent.end))
-    {
-        return false;
-    }
-    if extent.begins_log {
-        return true;
+    match drop_step::admit_predecessor_extent(
+        segment.consistent(),
+        segment.db().same_database(db),
+        extent == SegmentExtent::fenced(&segment.genesis, Lsn(extent.end)),
+        extent.begins_log,
+    ) {
+        drop_step::PredecessorAdmit::Invalid => return false,
+        drop_step::PredecessorAdmit::BeginsLog => return true,
+        drop_step::PredecessorAdmit::CheckJournal => {}
     }
     let Some((pred_id, pred_base, pred_end)) = immediate_local_predecessor(segment, db) else {
         return false;
@@ -1255,7 +1305,7 @@ impl<'a> CollectionRecords<'a> {
         covered.sort_by_key(|entry| entry.root);
         pending.sort();
         let next = RootRegister { epoch, covered, pending };
-        if self.read_root_register(database).await?.is_some_and(|held| held.permits(epoch) && !next.keeps_newest(held.newest_cut())) {
+        if self.read_root_register(database).await?.is_some_and(|held| key_step::should_delete_before_install(held.permits(epoch), next.keeps_newest(held.newest_cut()))) {
             delete_missing_ok(self.store, &CollectionKey::RootRegister { database }.encode()?).await?;
         }
         self.edit_roots(database, epoch, RootEdit::Install(&next)).await.map(drop)
@@ -1288,7 +1338,8 @@ impl<'a> CollectionRecords<'a> {
     /// a declared loss wait for the decision about legal holds, and a later call retires them.
     pub async fn delete_root_register(&self, ended: &StoredEnding, time: &rtdb_log::KeeperTime) -> Result<()> {
         let database = ended.database();
-        if self.is_disposed(database).await? && !self.loss_remains(ended).await?.kept() {
+        let disposed = self.is_disposed(database).await?;
+        if disposed && key_step::should_retire_disposed_payloads(disposed, self.loss_remains(ended).await?.kept()) {
             self.retire_disposed_payloads(database, time).await?;
         }
         let key = CollectionKey::RootRegister { database }.encode()?;
@@ -1369,7 +1420,7 @@ impl<'a> CollectionRecords<'a> {
         current.seals.extend(seals);
         // The same name cannot change sealing identity across retries.
         if !current.seals_each_name_once() { return Err(malformed_retirement()); }
-        let tag = if current == *observed {
+        let tag = if !drop_step::seals_require_replace(current == *observed) {
             tag
         } else {
             match self.store.replace(key, &tag, current.encode()?).await? {
@@ -1503,7 +1554,7 @@ impl<'a> CollectionRecords<'a> {
             return Err(StorageError::MissingObject(listed.key.to_string()).into());
         };
         let row = SegmentRetirement::decode(&bytes)?;
-        if row.state.deadline().is_some() { self.store.remember_row(listed.key.clone(), tag, bytes); }
+        if drop_step::should_remember_settled_row(row.state.deadline().is_some()) { self.store.remember_row(listed.key.clone(), tag, bytes); }
         Ok((segment, row))
     }
 
@@ -1657,45 +1708,63 @@ impl<'a> CollectionRecords<'a> {
         self.finish_segment_drops(log, forget).await.map(drop)
     }
 
-    async fn finish_segment_drops(
-        &self, log: &DatabaseLog, forget: impl FnOnce(&[SegmentId]) + Send,
-    ) -> Result<usize> {
-        let prefix = CollectionKind::SegmentRetirement.of(log.database())?.into_key();
-        let mut dropped = Vec::new();
-        type Position = (u64, u64, Uuid);
-        let cursor = CollectionKey::SegmentDropCursor { database: log.database() }.encode()?;
-        let observed = self.store.get_tagged(&cursor).await?;
-        let resumed: Option<Position> = observed.as_ref()
-            .map(|(bytes, _)| serde_json::from_slice(bytes).map_err(|_| malformed_retirement()))
-            .transpose()?;
-        // Rank the suffix before the wrapped prefix, independent of object listing order.
-        let mut window = BTreeMap::new();
-        let mut overflow_pending = 0_usize;
-        let mut failure = None;
+    fn record_drop_window_row(
+        resumed: Option<(u64, u64, Uuid)>, dropped: &mut Vec<SegmentId>,
+        window: &mut BTreeMap<(bool, (u64, u64, Uuid)), SegmentRetirement>,
+        overflow_pending: &mut usize, segment: Uuid, retirement: SegmentRetirement,
+    ) {
+        match retirement.state {
+            SegmentRetirementState::Settled(_) => { dropped.push(SegmentId(segment.as_u128())); }
+            SegmentRetirementState::Withdrawn(_) => {}
+            _ => {
+                let position = (retirement.extent.base, retirement.extent.end, segment);
+                window.insert((Some(position) <= resumed, position), retirement);
+                match drop_step::window_overflow(window.len(), MAX_SEGMENT_DROP_RETRIES_PER_PASS) {
+                    drop_step::WindowDecision::PopOverflow => { window.pop_last(); *overflow_pending += 1; }
+                    drop_step::WindowDecision::Keep => {}
+                }
+            }
+        }
+    }
+
+    async fn scan_segment_drops(
+        &self, database: Uuid, resumed: Option<(u64, u64, Uuid)>,
+    ) -> Result<(Vec<SegmentId>, BTreeMap<(bool, (u64, u64, Uuid)), SegmentRetirement>, usize, Option<Anomaly>)> {
+        let prefix = CollectionKind::SegmentRetirement.of(database)?.into_key();
+        let (mut dropped, mut window, mut overflow_pending, mut failure) = (Vec::new(), BTreeMap::new(), 0_usize, None);
         let mut walk = rtdb_blob::ListingWalk::begin();
         while let Some(after) = walk.asks() {
             let page = self.store.list_page(&prefix, after, SEGMENT_JOURNAL_LIST_PAGE).await?;
             walk.advance(page.next, Some(&prefix))?;
-            for loaded in self.segment_rows(log.database(), &page.entries).await {
+            for loaded in self.segment_rows(database, &page.entries).await {
                 match loaded {
-                    Ok((segment, retirement)) => match retirement.state {
-                        SegmentRetirementState::Settled(_) => {
-                            dropped.push(SegmentId(segment.as_u128()));
-                        }
-                        SegmentRetirementState::Withdrawn(_) => {}
-                        _ => {
-                            let position = (retirement.extent.base, retirement.extent.end, segment);
-                            window.insert((Some(position) <= resumed, position), retirement);
-                            if window.len() > MAX_SEGMENT_DROP_RETRIES_PER_PASS {
-                                window.pop_last();
-                                overflow_pending += 1;
-                            }
-                        }
-                    },
+                    Ok((segment, retirement)) => Self::record_drop_window_row(resumed, &mut dropped, &mut window, &mut overflow_pending, segment, retirement),
                     Err(error) => { failure.get_or_insert(error); }
                 }
             }
         }
+        Ok((dropped, window, overflow_pending, failure))
+    }
+
+    async fn save_segment_drop_cursor(
+        &self, cursor: &ObjectKey, observed: Option<(Bytes, Tag)>, last: Option<(u64, u64, Uuid)>, overflow_pending: usize,
+    ) -> Result<()> {
+        if !drop_step::should_advance_drop_cursor(overflow_pending, last.is_some()) { return Ok(()); }
+        let Some(last) = last else { return Ok(()); };
+        let bytes = Bytes::from(serde_json::to_vec(&last).map_err(|_| malformed_retirement())?);
+        self.write_tagged_bytes(cursor, observed.as_ref().map(|(_, tag)| tag), bytes).await.map(drop)
+    }
+
+    async fn finish_segment_drops(
+        &self, log: &DatabaseLog, forget: impl FnOnce(&[SegmentId]) + Send,
+    ) -> Result<usize> {
+        let cursor = CollectionKey::SegmentDropCursor { database: log.database() }.encode()?;
+        let observed = self.store.get_tagged(&cursor).await?;
+        let resumed: Option<(u64, u64, Uuid)> = observed.as_ref()
+            .map(|(bytes, _)| serde_json::from_slice(bytes).map_err(|_| malformed_retirement()))
+            .transpose()?;
+        // Rank the suffix before the wrapped prefix, independent of object listing order.
+        let (mut dropped, window, overflow_pending, mut failure) = self.scan_segment_drops(log.database(), resumed).await?;
         let mut pending = overflow_pending;
         let last = window.last_key_value().map(|((_, position), _)| *position);
         let mut selected: Vec<_> = window.into_iter().map(|((_, position), row)| (position, row)).collect();
@@ -1712,13 +1781,7 @@ impl<'a> CollectionRecords<'a> {
         forget(&dropped);
         // Only a completed attempt window may move the hint. A competing winner already
         // paid for a window from this tag. Never replay a stale position against its new tag.
-        if overflow_pending != 0 && let Some(last) = last {
-            let bytes = Bytes::from(serde_json::to_vec(&last).map_err(|_| malformed_retirement())?);
-            match observed {
-                None => { let _ = self.store.create(&cursor, bytes).await?; }
-                Some((_, tag)) => { let _ = self.store.replace(&cursor, &tag, bytes).await?; }
-            }
-        }
+        self.save_segment_drop_cursor(&cursor, observed, last, overflow_pending).await?;
         failure.map_or(Ok(pending), Err)
     }
 
@@ -1742,7 +1805,7 @@ impl<'a> CollectionRecords<'a> {
         let id = Uuid::from_u128(segment.0);
         let record = self.edit_segment_drop(log.database(), id, DropEdit::End(extent)).await?
             .ok_or_else(malformed_retirement)?;
-        if record.state.deadline().is_none() {
+        if drop_step::needs_tombstone_acknowledgement(record.state.deadline().is_some()) {
             self.acknowledge_segment_drop(log, record.extent, acknowledgement).await?;
         }
         Ok(DropDisposition::Dropped)
@@ -1776,6 +1839,24 @@ impl<'a> CollectionRecords<'a> {
         self.retire_local_segments(log, &given_up).await
     }
 
+    async fn drop_below_lost_candidate(
+        &self, log: &DatabaseLog, ended: &rtdb_log::database_scope::EndedLog,
+        settled: &BTreeSet<Uuid>, candidate: rtdb_log::database_scope::TerminalSegment,
+    ) -> Result<()> {
+        let id = Uuid::from_u128(candidate.id().0);
+        if matches!(drop_step::below_lost_step(settled.contains(&id), false), drop_step::BelowLostStep::Skip) {
+            return Ok(());
+        }
+        self.take_over_segment(log, candidate.keepers()).await?;
+        let record = self.edit_segment_drop(log.database(), id, DropEdit::End(terminal_extent(&candidate))).await?
+            .ok_or_else(malformed_retirement)?;
+        if matches!(drop_step::below_lost_step(false, record.state.deadline().is_some()), drop_step::BelowLostStep::Drop) {
+            let acknowledgement = log.drop_terminal_segment(ended, &candidate).await?;
+            self.acknowledge_segment_drop(log, record.extent, acknowledgement).await?;
+        }
+        Ok(())
+    }
+
     /// Drops the keys of the segments of the released loss `lost` that hold nothing above its end. A quorum sealed them, and
     /// the successor continues from them, so they need no decision about legal holds. The last segment stays, and so does the
     /// one before it where that was given up too, with the members its installation recorded and every other key that a
@@ -1793,15 +1874,7 @@ impl<'a> CollectionRecords<'a> {
         // Newest first: the first is the lost segment. The oldest key goes first, as in a whole retirement.
         let below: Vec<_> = local.into_iter().skip(1).filter(|segment| segment.end().0 <= end).collect();
         for candidate in below.into_iter().rev() {
-            let id = Uuid::from_u128(candidate.id().0);
-            if settled.contains(&id) { continue; }
-            self.take_over_segment(log, candidate.keepers()).await?;
-            let record = self.edit_segment_drop(log.database(), id, DropEdit::End(terminal_extent(&candidate))).await?
-                .ok_or_else(malformed_retirement)?;
-            if record.state.deadline().is_none() {
-                let acknowledgement = log.drop_terminal_segment(&ended, &candidate).await?;
-                self.acknowledge_segment_drop(log, record.extent, acknowledgement).await?;
-            }
+            self.drop_below_lost_candidate(log, &ended, &settled, candidate).await?;
         }
         Ok(())
     }
@@ -1829,7 +1902,10 @@ impl<'a> CollectionRecords<'a> {
         let outside = self.owes_outside_journal(log.database(), &retirements).await?;
         let tiled = ended_log_deadline(end, lost, &retirements, None);
         let settled = journal_settles_log(tiled.is_some(), recorded, outside);
-        Ok(tiled.filter(|_| settled).map_or(LostLog::Held, LostLog::Settled))
+        Ok(match (drop_step::judge_lost_settlement(tiled.is_some(), settled), tiled) {
+            (drop_step::LostSettlement::Settled, Some(deadline)) => LostLog::Settled(deadline),
+            _ => LostLog::Held,
+        })
     }
 
     /// Retires the ended log and every key it can still have. Every extent it opens is journalled before its key is deleted.
@@ -1874,7 +1950,7 @@ impl<'a> CollectionRecords<'a> {
         }
         // A numeric end cannot distinguish an omitted last empty segment.
         let whole = self.log_keys_retired(log.database()).await?;
-        if whole.is_none() && self.retired_key_leases(log.database()).await?.pending_segments.is_empty() {
+        if whole.is_none() && drop_step::may_settle_from_journal(true, self.retired_key_leases(log.database()).await?.pending_segments.is_empty()) {
             let rows = self.segment_retirements(log.database()).await?;
             let outside = self.owes_outside_journal(log.database(), &rows).await?;
             let tiled = terminal.and_then(|last| ended_log_deadline(end, last, &rows, None));
@@ -1903,7 +1979,7 @@ impl<'a> CollectionRecords<'a> {
             let page = match page {
                 Ok(page) => page,
                 Err(error) => {
-                    if attempted != after {
+                    if matches!(drop_step::sweep_error_cursor(attempted != after), drop_step::SweepErrorAction::SaveCursor) {
                         self.save_key_sweep_cursor(log.database(), tag, KeySweepCursor {
                             format: COLLECTION_FORMAT, scope, after: attempted.map(|id| Uuid::from_u128(id.0)), saw_work: true,
                         }).await?;
@@ -1954,20 +2030,16 @@ impl<'a> CollectionRecords<'a> {
         let key = CollectionKey::KeySweepCursor { database }.encode()?;
         let Some((bytes, tag)) = self.store.get_tagged(&key).await? else { return Ok(None) };
         let cursor: KeySweepCursor = serde_json::from_slice(&bytes).map_err(|_| malformed_retirement())?;
-        if cursor.format != COLLECTION_FORMAT { return Err(malformed_retirement()); }
+        if !key_step::format_matches(cursor.format, COLLECTION_FORMAT) { return Err(malformed_retirement()); }
         Ok(Some((cursor, tag)))
     }
 
     /// The page belongs to exactly the observation that supplied its starting position.
     pub async fn save_key_sweep_cursor(&self, database: Uuid, tag: Option<&Tag>, cursor: KeySweepCursor) -> Result<()> {
-        if cursor.format != COLLECTION_FORMAT { return Err(malformed_retirement()); }
+        if !key_step::format_matches(cursor.format, COLLECTION_FORMAT) { return Err(malformed_retirement()); }
         let key = CollectionKey::KeySweepCursor { database }.encode()?;
         let encoded = serde_json::to_vec(&cursor).map(Bytes::from).map_err(|_| malformed_retirement())?;
-        let applied = match tag {
-            None => matches!(self.store.create(&key, encoded).await?, CreateOutcome::Created(_)),
-            Some(tag) => matches!(self.store.replace(&key, tag, encoded).await?, ReplaceOutcome::Replaced(_)),
-        };
-        if applied { Ok(()) } else { Err(rtdb_log::log_error(Refusal::Busy)) }
+        if self.write_tagged_bytes(&key, tag, encoded).await? { Ok(()) } else { Err(rtdb_log::log_error(Refusal::Busy)) }
     }
 
     pub async fn clear_key_sweep_cursor(&self, database: Uuid, tag: Option<&Tag>) -> Result<()> {
@@ -1992,10 +2064,10 @@ impl<'a> CollectionRecords<'a> {
         let bytes = serde_json::to_vec(&record).map(Bytes::from).map_err(|_| malformed_retirement())?;
         match self.store.create(&CollectionKey::LogKeysRetired { database }.encode()?, bytes).await? {
             CreateOutcome::Created(_) => Ok(()),
-            CreateOutcome::Occupied => match self.log_keys_retired(database).await? {
-                Some(held) if held.end == record.end => Ok(()),
-                _ => Err(malformed_retirement()),
-            },
+            CreateOutcome::Occupied => {
+                let held_end = self.log_keys_retired(database).await?.map(|held| held.end);
+                if key_step::log_keys_conflict_ok(held_end, record.end) { Ok(()) } else { Err(malformed_retirement()) }
+            }
         }
     }
 
@@ -2113,7 +2185,7 @@ impl<'a> CollectionRecords<'a> {
         leases: &[RetiredKeyLease],
         now: Option<rtdb_log::Witnessed>,
     ) -> Result<()> {
-        if leases.is_empty() {
+        if !key_step::has_retired_leases_to_write(leases.is_empty()) {
             return Ok(());
         }
         self.update_key_leases(database, |next| {
@@ -2228,24 +2300,35 @@ impl<'a> CollectionRecords<'a> {
         })
     }
 
+    async fn write_tagged_bytes(&self, key: &ObjectKey, tag: Option<&Tag>, bytes: Bytes) -> Result<bool> {
+        Ok(match tag {
+            None => matches!(self.store.create(key, bytes).await?, CreateOutcome::Created(_)),
+            Some(tag) => matches!(self.store.replace(key, tag, bytes).await?, ReplaceOutcome::Replaced(_)),
+        })
+    }
+
+    async fn run_lease_edit_once(
+        &self, database: Uuid, key: &ObjectKey, update: &impl Fn(&mut RetiredKeyLeases) -> Result<()>,
+    ) -> lease_edit_run::End<Anomaly> {
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.lease_edit_act(database, key, update, act).await.unwrap_or_else(lease_edit_run::Told::Failed))
+        };
+        let Ok(end) = drive(lease_edit_run::begin(), port).await;
+        end
+    }
+
     async fn update_key_leases(
         &self, database: Uuid, update: impl Fn(&mut RetiredKeyLeases) -> Result<()>,
     ) -> Result<()> {
         let key = &CollectionKey::RetiredKeyLeases { database }.encode()?;
-        let update = &update;
         let mut backoff = self.store.cas_backoff();
         for _ in 0..MAX_KEY_SWEEP_CAS_ATTEMPTS {
             backoff.wait().await;
-            let port = |act| async move {
-                Ok::<_, Infallible>(self.lease_edit_act(database, key, update, act).await.unwrap_or_else(lease_edit_run::Told::Failed))
-            };
-            let Ok(end) = drive(lease_edit_run::begin(), port).await;
-            match end {
+            match self.run_lease_edit_once(database, key, &update).await {
                 Ok(()) => return Ok(()),
                 Err(lease_edit_run::Unfinished::Moved) => {}
                 Err(lease_edit_run::Unfinished::Sealed) => break,
-                Err(lease_edit_run::Unfinished::Mismatch) => return Err(malformed_retirement()),
-                Err(lease_edit_run::Unfinished::Failed(error)) => return Err(error),
+                Err(other) => return Err(lease_edit_error(other)),
             }
         }
         Err(rtdb_log::log_error(Refusal::Busy))
@@ -2347,7 +2430,7 @@ impl<'a> CollectionRecords<'a> {
     /// Whether `database` has any writer-epoch claim strictly older than `epoch`.
     pub async fn any_writer_claim_before(&self, database: Uuid, epoch: u64) -> Result<bool> {
         Ok(self.claims(database).await?.values().flatten().any(|claim| {
-            matches!(claim.claimant, Claimant::WriterEpoch { epoch: claimed, .. } if claimed.0 < epoch)
+            matches!(claim.claimant, Claimant::WriterEpoch { epoch: claimed, .. } if key_step::writer_claim_older(claimed.0, epoch))
         }))
     }
 
@@ -2392,7 +2475,7 @@ impl<'a> CollectionRecords<'a> {
         &self, database: Uuid, position: Lsn, projected: rtdb_value::coord::Version, ring: Option<KeyringId>, objects: &[ObjectKey],
     ) -> Result<()> {
         // Version 0 is the name of the claim to replace.
-        if projected.0 == 0 { return Ok(()); }
+        if !key_step::should_commit_log_tail(projected.0) { return Ok(()); }
         self.claim_projected_log_tail(database, position, projected, ring, objects).await?;
         self.withdraw_log_tail(database, position, ring, objects).await
     }
@@ -2532,6 +2615,25 @@ impl<'a> CollectionRecords<'a> {
         }
     }
 
+    async fn write_disposal_ready_once(&self, key: &ObjectKey, record: DisposalSettled) -> Result<bool> {
+        let observed = self.store.get_tagged(key).await?;
+        let current = observed.as_ref().map(|(bytes, _)| serde_json::from_slice::<DisposalSettled>(bytes)).transpose()
+            .map_err(|_| malformed_disposal())?;
+        let (next, action) = match Completion::from(record).over(current.map(Completion::from)) {
+            Receipt::Create => (Some(record), drop_step::ready_write_action(true, false, false)),
+            Receipt::Raise(next) => (Some(next.into()), drop_step::ready_write_action(false, true, false)),
+            Receipt::Stands => (None, drop_step::ready_write_action(false, false, true)),
+            Receipt::Conflict => (None, drop_step::ready_write_action(false, false, false)),
+        };
+        let next = match (action, next) {
+            (drop_step::ReadyWriteAction::Write, Some(next)) => next,
+            (drop_step::ReadyWriteAction::Stands, _) => return Ok(true),
+            _ => return Err(malformed_disposal()),
+        };
+        let bytes = serde_json::to_vec(&next).map(Bytes::from).map_err(|_| malformed_disposal())?;
+        self.write_tagged_bytes(key, observed.as_ref().map(|(_, tag)| tag), bytes).await
+    }
+
     async fn write_disposal_ready(&self, database: Uuid, record: DisposalSettled) -> Result<()> {
         let key = CollectionKey::DisposalReady { database }.encode()?;
         let mut backoff = self.store.cas_backoff();
@@ -2540,21 +2642,7 @@ impl<'a> CollectionRecords<'a> {
             if rtdb_effects::buggify!("reclaim_ledger::delay_disposal_ready") {
                 rtdb_effects::yield_now().await;
             }
-            let observed = self.store.get_tagged(&key).await?;
-            let current = observed.as_ref().map(|(bytes, _)| serde_json::from_slice::<DisposalSettled>(bytes)).transpose()
-                .map_err(|_| malformed_disposal())?;
-            let next = match Completion::from(record).over(current.map(Completion::from)) {
-                Receipt::Create => record,
-                Receipt::Raise(next) => next.into(),
-                Receipt::Stands => return Ok(()),
-                Receipt::Conflict => return Err(malformed_disposal()),
-            };
-            let bytes = serde_json::to_vec(&next).map(Bytes::from).map_err(|_| malformed_disposal())?;
-            let written = match &observed {
-                None => matches!(self.store.create(&key, bytes).await?, CreateOutcome::Created(_)),
-                Some((_, tag)) => matches!(self.store.replace(&key, tag, bytes).await?, ReplaceOutcome::Replaced(_)),
-            };
-            if written { return Ok(()); }
+            if self.write_disposal_ready_once(&key, record).await? { return Ok(()); }
         }
         Err(rtdb_log::log_error(Refusal::Busy))
     }
@@ -2793,9 +2881,8 @@ impl LeaseRow {
         let row: Self = decode_envelope(LEASE_FORMAT, bytes).map_err(|_| malformed_retirement())?;
         if let Self::Open(leases) = &row {
             let pending = &leases.pending_segments;
-            if pending.len() > rtdb_log::MAX_KEY_DISCOVERY_PAGE
-                || pending.iter().collect::<BTreeSet<_>>().len() != pending.len()
-            {
+            let unique_len = pending.iter().collect::<BTreeSet<_>>().len();
+            if !key_step::lease_pending_well_formed(pending.len(), unique_len, rtdb_log::MAX_KEY_DISCOVERY_PAGE) {
                 return Err(malformed_retirement());
             }
         }
@@ -2826,6 +2913,14 @@ impl RetiredKeyLeases {
 
     pub fn holds_unbounded(&self, now: rtdb_log::Witnessed) -> bool {
         key_leases::every_erase_waits(!self.pending_segments.is_empty(), &self.entries, is_past(now))
+    }
+}
+
+fn lease_edit_error(unfinished: lease_edit_run::Unfinished<Anomaly>) -> Anomaly {
+    match unfinished {
+        lease_edit_run::Unfinished::Failed(error) => error,
+        lease_edit_run::Unfinished::Moved | lease_edit_run::Unfinished::Sealed => rtdb_log::log_error(Refusal::Busy),
+        lease_edit_run::Unfinished::Mismatch => malformed_retirement(),
     }
 }
 

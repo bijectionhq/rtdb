@@ -1,0 +1,987 @@
+{
+  "summary": "Pure decision steps carved out of the writer, flush and restore pipeline orchestrators: append-witness and plain-put eligibility, maintenance admission, cut continuation and side-effect flags, flush cut due and table/cut/retention/sweep gating, and restore record, attempt, cut and answer-floor checks.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer.rs",
+    "rust/crates/writer/src/pipeline/flush.rs",
+    "rust/crates/writer/src/pipeline/restore.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::writer_plan::allows_append_witness": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::skips_deadline_decode": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::admit_maintenance_step": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::next_cut_schedule": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::step_cut_schedule": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::cut_effects": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::allows_idle_cut": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::epoch_matches": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::router_purge_settled": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::tells_own_erase": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::should_withdraw_on_drop_refusal": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::adaptive_burst_capacity": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::needs_writer_fold_reload": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::post_burst_mask_allowed": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::router_overtaken_refused": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::key_in_doubt": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::flush_window_exhausted": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::settled_bytes_due": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::reports_ship_stall": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::flush_plan::has_live_work": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+    "proof::flush_plan::flush_due_now": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+    "proof::flush_plan::pending_tip_matches": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+    "proof::flush_plan::needs_ordered_sections": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+    "proof::flush_plan::lacks_absorbed_sketches": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+    "proof::flush_plan::should_eager_catalog_publish": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+    "proof::flush_plan::commit_cut_unmoved": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+    "proof::flush_plan::root_erasure_is_current": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+    "proof::flush_plan::drop_pass_needed": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+    "proof::flush_plan::sweep_seat_valid": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+    "proof::flush_plan::sweep_scope_valid": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+    "proof::flush_plan::collection_report_still_current": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+    "proof::flush_plan::projected_head_version": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+    "proof::flush_plan::chain_target_within_head": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+    "proof::flush_plan::needs_deadline_trim": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+    "proof::restore_plan::receipt_identity_matches": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+    "proof::restore_plan::committed_page_valid": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+    "proof::restore_plan::starts_resumed": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+    "proof::restore_plan::private_scope_valid": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+    "proof::restore_plan::rewind_record_valid": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+    "proof::restore_plan::stamp_record_valid": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+    "proof::restore_plan::base_needs_settle": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+    "proof::restore_plan::cut_time_agrees": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+    "proof::restore_plan::head_shows_stamp": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+    "proof::restore_plan::unwoken_birth_matches": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+    "proof::restore_plan::lane_history_kept": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+    "proof::restore_plan::restore_deadlines_empty": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+    "proof::restore_plan::unreadable_answer_floor": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+    "proof::restore_plan::passed_answers_due": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+    "proof::restore_plan::restore_epoch_matches": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+    "proof::restore_plan::unscoped_head_shows_restore": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+    "proof::laws::a_waiting_publication_forces_cut_drain": "verification/verus/writer_pipeline_steps/laws.rs",
+    "proof::laws::an_unsettled_prefix_never_dispatches_settled_maintenance": "verification/verus/writer_pipeline_steps/laws.rs",
+    "proof::laws::a_forced_stamp_never_uses_append_witness": "verification/verus/writer_pipeline_steps/laws.rs",
+    "proof::laws::a_flush_without_live_work_is_never_due": "verification/verus/writer_pipeline_steps/laws.rs",
+    "proof::laws::an_unsettled_head_projects_zero_and_fenced_collection_stops": "verification/verus/writer_pipeline_steps/laws.rs",
+    "proof::laws::a_restore_record_and_floor_keep_their_bounds": "verification/verus/writer_pipeline_steps/laws.rs"
+  },
+  "controls": {
+    "append_witness_ignores_round_requirement": {
+      "defect": "A mutation requiring a witness round still uses an append witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "!force_stamped && batchable && open_time && !needs_round\n}",
+          "replace": "!force_stamped && batchable && open_time\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "allows_append_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plain_put_skips_with_head_removals": {
+      "defect": "A staged append with head removals skips deadline decode.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    facts.no_expiries\n        && facts.no_head_removals\n        && facts.no_reaction_edits\n        && facts.no_retirement_section\n        && facts.has_decision\n        && (facts.plain_sql || facts.plain_adapter)\n}",
+          "replace": "    facts.no_expiries\n        && facts.no_reaction_edits\n        && facts.no_retirement_section\n        && facts.has_decision\n        && (facts.plain_sql || facts.plain_adapter)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "skips_deadline_decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unsettled_maintenance_dispatches": {
+      "defect": "A settled-required maintenance submission dispatches on an unsettled prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "MaintenanceClass::SettledRequired => MaintenanceDecision::RefuseUnsettled,",
+          "replace": "MaintenanceClass::SettledRequired => MaintenanceDecision::Dispatch,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "admit_maintenance_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "next_cut_ignores_log_roll": {
+      "defect": "A pending log roll does not force a finishing cut to drain.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    if log_rolls_next {\n        CutSchedule::Drain\n    } else {\n        CutSchedule::IfDue\n    }",
+          "replace": "    let _ = log_rolls_next;\n    CutSchedule::IfDue"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "next_cut_schedule",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "step_cut_ignores_waiting_publications": {
+      "defect": "Waiting derived publications do not force a cut step to drain.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    if waiting_empty {\n        requested\n    } else {\n        CutSchedule::Drain\n    }",
+          "replace": "    let _ = waiting_empty;\n    requested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "step_cut_schedule",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cut_effects_keeps_failed_task": {
+      "defect": "A failed cut step still keeps a next task.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "let keep = succeeded && has_next_task;",
+          "replace": "let keep = has_next_task;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "cut_effects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "idle_cut_allows_active_cut": {
+      "defect": "An idle cut deadline is scheduled while another cut is active.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "!cut_active && nonzero_max_age && prefix_settled\n}",
+          "replace": "nonzero_max_age && prefix_settled\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "allows_idle_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epoch_matches_always_true": {
+      "defect": "Epoch check accepts a mismatched writer epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    settled_epoch == expected_epoch\n}",
+          "replace": "    settled_epoch >= expected_epoch\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "epoch_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "router_purge_ignores_unlogged": {
+      "defect": "A router generation retires while its erase puncture is still unlogged.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    subject_present && !unlogged\n}",
+          "replace": "    subject_present\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "router_purge_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tells_own_erase_ignores_database": {
+      "defect": "An inherited erase receipt is treated as this database's own erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    has_erasure && same_database\n}",
+          "replace": "    has_erasure\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "tells_own_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_refusal_ignores_conflict": {
+      "defect": "A segment conflict on drop fails to withdraw the writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    ends_writer || is_conflict\n}",
+          "replace": "    ends_writer\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "should_withdraw_on_drop_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "burst_capacity_exceeds_max": {
+      "defect": "Adaptive burst capacity ignores the upper cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    if chosen < max_cap { chosen } else { max_cap }\n}",
+          "replace": "    let _ = max_cap; chosen\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "adaptive_burst_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_reload_ignores_decode_failure": {
+      "defect": "An undecodable trust-only check skips writer fold reload.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "        Some(v) => v,\n        None => true,\n    }\n}",
+          "replace": "        Some(v) => v,\n        None => false,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "needs_writer_fold_reload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "post_burst_mask_runs_while_leaving": {
+      "defect": "A leaving writer still appends inherited erase masks after a burst.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    !leaving && admits_masks\n}",
+          "replace": "    admits_masks\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "post_burst_mask_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "router_overtaken_refuses_erase": {
+      "defect": "An erasing router commit is refused as overtaken.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    !is_erase && ledger_overtaken\n}",
+          "replace": "    ledger_overtaken\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "router_overtaken_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_in_doubt_ignores_reseal": {
+      "defect": "A pending reseal no longer flags the writer's segment key as in doubt.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    needs_reseal || key_refused\n}",
+          "replace": "    key_refused\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "key_in_doubt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flush_window_exhausted_off_by_one": {
+      "defect": "A flush window of 1 is treated as exhausted.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    window == 0\n}",
+          "replace": "    window <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "flush_window_exhausted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settled_bytes_due_ignores_active_cut": {
+      "defect": "A settled prefix reports bytes due while a cut is already open.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    cut_none && policy_bytes_due\n}",
+          "replace": "    policy_bytes_due\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "settled_bytes_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reports_ship_stall_on_success": {
+      "defect": "A succeeded shipment reports a stall incident.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    failed && stalled\n}",
+          "replace": "    stalled\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "reports_ship_stall",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "has_live_work_ignores_batch_times": {
+      "defect": "Pending batch times without last writes are treated as no live work.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    !(last_writes_empty && batch_times_empty)\n}",
+          "replace": "    !last_writes_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "function": "has_live_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flush_due_without_live_work": {
+      "defect": "A park trigger marks a flush due even with no live work.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    has_live && (is_park || policy_due || bytes_due || forced)\n}",
+          "replace": "    is_park || (has_live && (policy_due || bytes_due || forced))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "function": "flush_due_now",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pending_tip_ignores_meta": {
+      "defect": "A pending cut matches without matching fold metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    cut_through == basis_frontier && same_meta\n}",
+          "replace": "    cut_through == basis_frontier\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "function": "pending_tip_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ordered_sections_ignores_index_objects": {
+      "defect": "Output files carrying index objects fail to require ordered sections.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    has_backfill || has_file_retirement || has_index_objects\n}",
+          "replace": "    has_backfill || has_file_retirement\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "function": "needs_ordered_sections",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lacks_sketches_always_false": {
+      "defect": "An erase-absorbing rewrite missing absorbed sketches is allowed through.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    absorbs_erase_rewrite && !has_absorbed_sketches\n}",
+          "replace": "    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "function": "lacks_absorbed_sketches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "eager_catalog_publish_ignores_applied": {
+      "defect": "A non-applied derived publication still triggers an eager catalog publish.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    is_applied && writer_owned && !skip_buggify\n}",
+          "replace": "    writer_owned && !skip_buggify\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "function": "should_eager_catalog_publish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "commit_cut_ignores_erasure_current": {
+      "defect": "A cut commits as unmoved even when its erase mark is stale.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    stands && basis_matches && erasure_current\n}",
+          "replace": "    stands && basis_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "function": "commit_cut_unmoved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "root_erasure_ignores_sketch_drops": {
+      "defect": "Pending sketch drops are ignored when checking root erasure currency.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    mark_matches && sketch_drops_empty\n}",
+          "replace": "    mark_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "function": "root_erasure_is_current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_pass_ignores_purged_barrier": {
+      "defect": "A segment drop pass skips when only the purged barrier check is owed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    has_through || has_extra_outstanding || check_purged_barrier\n}",
+          "replace": "    has_through || has_extra_outstanding\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "function": "drop_pass_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sweep_seat_ignores_observed": {
+      "defect": "A residual sweep advances without matching the observed head.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    same_epoch && same_segment && matches_observed\n}",
+          "replace": "    same_epoch && same_segment\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "function": "sweep_seat_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sweep_scope_ignores_checkpoint": {
+      "defect": "A residual sweep continues after checkpoint verification fails.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    same_head_version && same_drop_limit && same_register && checkpoint_verified\n}",
+          "replace": "    same_head_version && same_drop_limit && same_register\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "function": "sweep_scope_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "collection_report_ignores_fence": {
+      "defect": "A fenced writer still reports collection dues.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    same_epoch && head_matches_epoch && !fence_seen\n}",
+          "replace": "    same_epoch && head_matches_epoch\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "function": "collection_report_still_current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "projected_head_returns_unsettled_version": {
+      "defect": "An unsettled head projects its own version instead of zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    if settled { head_version } else { 0 }\n}",
+          "replace": "    let _ = settled; head_version\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "function": "projected_head_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "chain_target_allows_above_head": {
+      "defect": "A chain target strictly above head is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    target <= head\n}",
+          "replace": "    target >= head\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "function": "chain_target_within_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "deadline_trim_runs_while_pending_append": {
+      "defect": "Reaction cuts are trimmed while a row deadline append is pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    has_index && retained_version != 0 && !has_pending_append\n}",
+          "replace": "    has_index && retained_version != 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "function": "needs_deadline_trim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "receipt_identity_ignores_retry": {
+      "defect": "A stored receipt matches another retry digest on the same database.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "find": "    same_database && same_retry\n}",
+          "replace": "    same_database\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "function": "receipt_identity_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "committed_page_allows_multiple_records": {
+      "defect": "A restore private segment page with more than one record is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "find": "    same_segment && same_lsn && record_count == 1\n}",
+          "replace": "    same_segment && same_lsn && record_count >= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "function": "committed_page_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "starts_resumed_without_claim": {
+      "defect": "A restore attempt resumes a segment without holding a restore claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "find": "    has_claim && has_segment\n}",
+          "replace": "    has_segment\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "function": "starts_resumed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "private_scope_ignores_cell": {
+      "defect": "A private restore accepts a scope naming another cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "find": "    same_database && same_pool && same_cell\n}",
+          "replace": "    same_database && same_pool\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "function": "private_scope_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rewind_record_allows_unmasked": {
+      "defect": "An unmasked rewind record passes validation.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "find": "    masking && same_through && same_root && same_previous\n}",
+          "replace": "    same_through && same_root && same_previous\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "function": "rewind_record_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stamp_record_allows_masked": {
+      "defect": "A masked record passes head-stamp validation.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "find": "    !masking && is_beacon && marker_matches\n}",
+          "replace": "    is_beacon && marker_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "function": "stamp_record_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "base_needs_settle_ignores_checkpoint": {
+      "defect": "A Cold base without a checkpoint is treated as needing settlement.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "find": "    is_cold && has_checkpoint\n}",
+          "replace": "    is_cold\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "function": "base_needs_settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cut_time_agrees_accepts_missing_recorded": {
+      "defect": "An explicit cut timestamp matches a cut with no recorded time.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "find": "        Some(t) => match recorded {\n            Some(r) => r == t,\n            None => false,\n        },",
+          "replace": "        Some(t) => match recorded {\n            Some(r) => r == t,\n            None => true,\n        },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "function": "cut_time_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "head_shows_stamp_strict_inequality": {
+      "defect": "A head standing exactly at the stamp position fails to show the stamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "find": "    recorded_lsn >= stamp_at\n}",
+          "replace": "    recorded_lsn > stamp_at\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "function": "head_shows_stamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unwoken_birth_ignores_state_head": {
+      "defect": "An unwoken birth check ignores whether state_head stands at root_lsn.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "find": "    is_cold_birth && head_recorded == root_lsn && state_head == root_lsn\n}",
+          "replace": "    is_cold_birth && head_recorded == root_lsn\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "function": "unwoken_birth_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lane_history_kept_allows_below_floor": {
+      "defect": "A restored lane below the keeper floor is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "find": "        Some(v) => v >= floor,\n        None => true,\n    }\n}",
+          "replace": "        Some(v) => v <= floor,\n        None => true,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "function": "lane_history_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_deadlines_empty_ignores_expiry_indexes": {
+      "defect": "Automatic expiry indexes are skipped when staging restored deadlines.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "find": "    pre_roots_default && folded_empty && !has_expiry_indexes\n}",
+          "replace": "    pre_roots_default && folded_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "function": "restore_deadlines_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unreadable_answer_floor_returns_min": {
+      "defect": "Unreadable answer floor picks the lower bound instead of the higher.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "find": "    if restored >= raised { restored } else { raised }\n}",
+          "replace": "    if restored <= raised { restored } else { raised }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "function": "unreadable_answer_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "passed_answers_due_ignores_min_readable": {
+      "defect": "Passed answers run even when the read floor is at Timestamp::MIN.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "find": "    in_force != 0 && !readable_is_min\n}",
+          "replace": "    in_force != 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "function": "passed_answers_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_epoch_matches_allows_greater": {
+      "defect": "Restore exposure accepts a mismatched successor epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "find": "    scope_successor == writer_epoch\n}",
+          "replace": "    scope_successor >= writer_epoch\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "function": "restore_epoch_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unscoped_head_shows_restore_strict": {
+      "defect": "An unscoped head standing exactly at the restore marker does not show it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "find": "    recorded_lsn >= marker_lsn\n}",
+          "replace": "    recorded_lsn > marker_lsn\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "function": "unscoped_head_shows_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_cut_drain_broken": {
+      "defect": "Code and contract fail to force drain when derived publications are waiting.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    !waiting_empty ==> out is Drain,\n    waiting_empty ==> out == requested,",
+          "replace": "    out == requested,"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    if waiting_empty {\n        requested\n    } else {\n        CutSchedule::Drain\n    }",
+          "replace": "    let _ = waiting_empty;\n    requested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/writer_pipeline_steps/laws.rs",
+          "function": "a_waiting_publication_forces_cut_drain",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "law_flush_empty_live_broken": {
+      "defect": "Code and contract allow a park trigger to flush with no live work.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    out == (has_live && (is_park || policy_due || bytes_due || forced)),",
+          "replace": "    out == (is_park || (has_live && (policy_due || bytes_due || forced))),"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    has_live && (is_park || policy_due || bytes_due || forced)\n}",
+          "replace": "    is_park || (has_live && (policy_due || bytes_due || forced))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/writer_pipeline_steps/laws.rs",
+          "function": "a_flush_without_live_work_is_never_due",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "law_restore_unmasked_rewind_broken": {
+      "defect": "Code and contract allow an unmasked rewind record to pass validation.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "find": "    out == (masking && same_through && same_root && same_previous),",
+          "replace": "    out == (same_through && same_root && same_previous),"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "find": "    masking && same_through && same_root && same_previous\n}",
+          "replace": "    same_through && same_root && same_previous\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/writer_pipeline_steps/laws.rs",
+          "function": "a_restore_record_and_floor_keep_their_bounds",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

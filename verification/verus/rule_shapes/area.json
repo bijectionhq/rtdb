@@ -8,6 +8,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::plan_shape::cheapest_first": "rust/crates/plan/src/plan_shape.rs",
+    "proof::plan_shape::by_column": "rust/crates/plan/src/plan_shape.rs",
+    "proof::rule_shapes::is_steady": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::same_condition": "rust/crates/plan/src/rule_shapes.rs",
     "proof::rule_shapes::select_below_join": "rust/crates/plan/src/rule_shapes.rs",
     "proof::rule_shapes::select_into_condition": "rust/crates/plan/src/rule_shapes.rs",
     "proof::rule_shapes::condition_below_join": "rust/crates/plan/src/rule_shapes.rs",
@@ -33,13 +37,47 @@
     "proof::rule_shapes::select_membership": "rust/crates/plan/src/rule_shapes.rs"
   },
   "controls": {
+    "cheapest_first_drops_a_test": {
+      "defect": "Reordering selections by cost drops the last selection.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/plan_shape.rs",
+          "find": "    tests\n}\n\n/// Orders scan tests",
+          "replace": "    let _ = tests.pop();\n    tests\n}\n\n/// Orders scan tests"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/plan_shape.rs",
+          "function": "cheapest_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "by_column_drops_failing_tests": {
+      "defect": "Scan tests that can fail are dropped when ordering by column.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/plan_shape.rs",
+          "find": "    certain.append(&mut failing);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/plan_shape.rs",
+          "function": "by_column",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_selection_moves_to_the_side_that_is_extended": {
       "defect": "WHERE b.x IS NULL over a left join runs below it, and rows of a with no match come back that had one.",
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "    if right.alone_reads(test) && join_push::selection_moves(kind, false) {\n",
-          "replace": "    if right.alone_reads(test) {\n"
+          "find": "    if query.test.binds_right && join_push::selection_moves(query.kind, false) {\n",
+          "replace": "    if query.test.binds_right {\n"
         }
       ],
       "expect": [
@@ -55,7 +93,7 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "    if !moves_below(!P::never_fails(test), leaves_out) { return Ok(None); }\n",
+          "find": "    if !moves_below(!query.test.total, leaves_out) { return None; }\n",
           "replace": ""
         }
       ],
@@ -72,8 +110,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "        let plan = P::join(kind, same_condition::<P>(on), selected, right.same())?;\n",
-          "replace": "        let plan = P::join(JoinKind::Inner, same_condition::<P>(on), selected, right.same())?;\n"
+          "find": "        let plan = Built::Join {\n            kind: query.kind,\n            on: same_condition(query.on),\n            left: Selected { input: query.left, tests: left_tests },",
+          "replace": "        let plan = Built::Join {\n            kind: JoinKind::Inner,\n            on: same_condition(query.on),\n            left: Selected { input: query.left, tests: left_tests },"
         }
       ],
       "expect": [
@@ -89,8 +127,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "        Some(on) => P::same_test(on).beside(P::same_test(test)),\n",
-          "replace": "        Some(_) => P::same_test(test),\n"
+          "find": "        Some(on) => BuiltTest::Both(on.expr, query.test.expr),\n",
+          "replace": "        Some(_) => BuiltTest::Given(query.test.expr),\n"
         }
       ],
       "expect": [
@@ -106,8 +144,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "    } else if join_push::condition_moves(kind, true) && left.alone_reads(test) {\n",
-          "replace": "    } else if left.alone_reads(test) {\n"
+          "find": "    } else if join_push::condition_moves(kind, true) && test.binds_left {\n",
+          "replace": "    } else if test.binds_left {\n"
         }
       ],
       "expect": [
@@ -123,8 +161,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "    if matches!(kind, JoinKind::Inner) && left.is_fixed() && right.is_fixed() {\n",
-          "replace": "    if left.is_fixed() && right.is_fixed() {\n"
+          "find": "    if matches!(kind, JoinKind::Inner) && query.left_fixed && query.right_fixed {\n",
+          "replace": "    if query.left_fixed && query.right_fixed {\n"
         }
       ],
       "expect": [
@@ -157,7 +195,7 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "        if P::never_fails(&one) {\n",
+          "find": "        if one.total {\n",
           "replace": "        if true {\n"
         }
       ],
@@ -174,8 +212,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "        } else if !P::never_fails(&one) || !P::is_steady(&one) {\n",
-          "replace": "        } else if !P::is_steady(&one) {\n"
+          "find": "        } else if !one.total || !one.is_steady {\n",
+          "replace": "        } else if !one.is_steady {\n"
         }
       ],
       "expect": [
@@ -191,8 +229,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "    let plan = selected(new_applied.same(), above)?;\n",
-          "replace": "    let plan = new_applied.same();\n"
+          "find": "    let plan = Built::OverBoth { node: query.applied, input: new_input, dependent: new_dependent, above: above_sel.test };\n",
+          "replace": "    let plan = Built::OverBoth { node: query.applied, input: new_input, dependent: new_dependent, above: None };\n"
         }
       ],
       "expect": [
@@ -208,8 +246,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "            Shown::Rows { none, known: true } => Some(if none { input.same() } else { input.no_rows() }),\n",
-          "replace": "            Shown::Rows { none: _, known: true } => Some(input.same()),\n"
+          "find": "            Some(if query.rows_none { Built::Keep(query.input) } else { Built::Empty { of: query.input } })\n",
+          "replace": "            Some(Built::Keep(query.input))\n"
         }
       ],
       "expect": [
@@ -225,7 +263,7 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "    if let Some(partial) = partial { stack.push(partial); }\n",
+          "find": "    if let Some(partial) = query.partial { sel.tests.push(partial); }\n",
           "replace": ""
         }
       ],
@@ -242,7 +280,7 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "        if P::never_fails(&one) { certain.push(one); }\n",
+          "find": "        if one.total { certain.push(one); }\n",
           "replace": "        certain.push(one);\n"
         }
       ],
@@ -259,8 +297,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "P::same_test(first).behind(P::same_test(test))",
-          "replace": "P::same_test(test).behind(P::same_test(first))"
+          "find": "    Some(Built::Select { test: BuiltTest::Then(query.first.expr, query.test.expr), input: query.input })",
+          "replace": "    Some(Built::Select { test: BuiltTest::Then(query.test.expr, query.first.expr), input: query.input })"
         }
       ],
       "expect": [
@@ -276,8 +314,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "!P::is_steady(first) || !moves_below(!P::never_fails(test), true) { return Ok(None); }",
-          "replace": "!P::is_steady(first) { return Ok(None); }"
+          "find": "!query.first.is_steady || !moves_below(!query.test.total, true) { return None; }",
+          "replace": "!query.first.is_steady { return None; }"
         }
       ],
       "expect": [
@@ -293,8 +331,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "    if !P::is_steady(test) || !projection.is_copying() { return Ok(None); }\n    let Some(below) =",
-          "replace": "    if !P::is_steady(test) { return Ok(None); }\n    let Some(below) ="
+          "find": "    if !query.is_steady || !query.is_copying { return None; }\n    let Some(below) =",
+          "replace": "    if !query.is_steady { return None; }\n    let Some(below) ="
         }
       ],
       "expect": [
@@ -310,8 +348,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "    Ok(Some(restricted.select(P::same_test(test))?))\n",
-          "replace": "    Ok(Some(restricted))\n"
+          "find": "    Some(Built::OverSelect { node: query.projection, input: query.input, below: weaker.expr, above: Some(query.test.expr) })\n",
+          "replace": "    Some(Built::OverSelect { node: query.projection, input: query.input, below: weaker.expr, above: None })\n"
         }
       ],
       "expect": [
@@ -327,8 +365,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "!input.alone_reads(test) || !moves_below(!P::never_fails(test), !outer) { return",
-          "replace": "!input.alone_reads(test) { return"
+          "find": "!query.test.binds_left || !moves_below(!query.test.total, !query.outer) { return",
+          "replace": "!query.test.binds_left { return"
         }
       ],
       "expect": [
@@ -344,8 +382,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "P::slice(P::same_bound(offset), P::same_bound(fetch), input.same())",
-          "replace": "P::slice(None, P::same_bound(fetch), input.same())"
+          "find": "Some(Built::OverSlice { node: query.projection, input: query.input, offset: query.offset, fetch: query.fetch })",
+          "replace": "Some(Built::OverSlice { node: query.projection, input: query.input, offset: None, fetch: query.fetch })"
         }
       ],
       "expect": [
@@ -361,8 +399,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "P::page(page.order_by, page.offset, page.fetch, page.input)",
-          "replace": "P::page(P::unordered(), page.offset, page.fetch, page.input)"
+          "find": "Some(Built::Page { order: OutputOrder::Given(page.order_by), offset: page.offset, fetch: page.fetch, input: page.input })",
+          "replace": "Some(Built::Page { order: OutputOrder::None, offset: page.offset, fetch: page.fetch, input: page.input })"
         }
       ],
       "expect": [
@@ -378,8 +416,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "grown.push(P::same_test(test).beside(P::same_test(one)));",
-          "replace": "grown.push(P::same_test(test));"
+          "find": "grown.push(ScanEntry { test: BuiltTest::Both(test, one.expr), total: true, column: one.column });",
+          "replace": "grown.push(ScanEntry { test: BuiltTest::Given(test), total: true, column: one.column });"
         }
       ],
       "expect": [
@@ -395,8 +433,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "    let selected = input.same().select(member)?;\n",
-          "replace": "    let selected = input.same();\n"
+          "find": "    Some(Built::WithTrueMark { mark: query.marked, input: query.input, member: member.expr })\n",
+          "replace": "    Some(Built::Keep(query.input))\n"
         }
       ],
       "expect": [
@@ -412,8 +450,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "    if !is_steady::<P>(on) { return Ok(None); }\n    let Some(condition) = P::by_conjuncts",
-          "replace": "    let Some(condition) = P::by_conjuncts"
+          "find": "    if !query.is_steady { return None; }\n    let Some(condition) = query.restated",
+          "replace": "    let Some(condition) = query.restated"
         }
       ],
       "expect": [
@@ -429,8 +467,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "P::page(P::same_order(order), None, None, input.same())",
-          "replace": "P::page(P::unordered(), None, None, input.same())"
+          "find": "pub fn sort_with_no_bound<P, O>(query: SortOnly<P, O>) -> Built<P, (), O, ()> {\n    Built::Page { order: OutputOrder::Given(query.order), offset: None, fetch: None, input: query.input }\n}",
+          "replace": "pub fn sort_with_no_bound<P, O>(query: SortOnly<P, O>) -> Built<P, (), O, ()> {\n    Built::Page { order: OutputOrder::None, offset: None, fetch: None, input: query.input }\n}"
         }
       ],
       "expect": [
@@ -446,8 +484,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "P::page(P::unordered(), P::same_bound(offset), P::same_bound(fetch), input.same())",
-          "replace": "P::page(P::unordered(), None, P::same_bound(fetch), input.same())"
+          "find": "pub fn bound_with_no_sort<P, B>(query: SliceOnly<P, B>) -> Built<P, (), (), B> {\n    Built::Page { order: OutputOrder::None, offset: query.offset, fetch: query.fetch, input: query.input }\n}",
+          "replace": "pub fn bound_with_no_sort<P, B>(query: SliceOnly<P, B>) -> Built<P, (), (), B> {\n    Built::Page { order: OutputOrder::None, offset: None, fetch: query.fetch, input: query.input }\n}"
         }
       ],
       "expect": [
@@ -463,8 +501,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "    query.picked_from(lower)\n",
-          "replace": "    Ok(Some(lower.same()))\n"
+          "find": "    let Some(plan) = query.composed else { return None };\n    Some(Built::Keep(plan))\n",
+          "replace": "    None\n"
         }
       ],
       "expect": [
@@ -480,8 +518,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "        Some(test) => input.select(test),\n",
-          "replace": "        Some(_) => Ok(input),\n"
+          "find": "        Some(stage) => OptionalSelection { input, test: Some(stage) },\n",
+          "replace": "        Some(_) => OptionalSelection { input, test: None },\n"
         }
       ],
       "expect": [
@@ -497,7 +535,7 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "    if !query.keeps_each_draw(lower) { return Ok(None); }\n",
+          "find": "    if !query.keeps_draws { return None; }\n",
           "replace": ""
         }
       ],
@@ -514,7 +552,7 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "        Some(on) => P::is_steady(on),\n",
+          "find": "        Some(on) => on.is_steady,\n",
           "replace": "        Some(_) => true,\n"
         }
       ],
@@ -531,7 +569,7 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
-          "find": "        Some(on) => Some(P::same_test(on)),\n",
+          "find": "        Some(on) => Some(BuiltTest::Given(on.expr)),\n",
           "replace": "        Some(_) => None,\n"
         }
       ],
