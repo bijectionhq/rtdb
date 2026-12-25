@@ -19,10 +19,9 @@ use sha2::{Digest, Sha256};
 use crate::{
     batch::EventBatch,
     event::{EncodedEvent, EventRef, StoredEvent, StoredOperation, encoded_units},
-    label_slots::{Dictionary, Slots, Stems, WIDTH},
-    page_facts::{PageFold, Seen, facts_of, flags_of},
-    tag_marks::{Tag as Stem, joined, meet, tag_mark},
-    zone_skip::{Asked, PageFacts, UnitTag, decide},
+    label_slots::Stems,
+    page_facts::{PageFold, Seen},
+    tag_marks::{Tag as Stem, joined, tag_mark},
 };
 
 pub use crate::page_facts::{
@@ -31,6 +30,11 @@ pub use crate::page_facts::{
 };
 pub use crate::zone_skip::ZoneMapDecision;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod compiled;
+pub use compiled::{CompiledZoneMapQuery, IndexedPage, IndexedZoneMaps, PageDirectoryZoneMaps};
+use compiled::{CompiledClearance, LabelClauseMask};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod entry;
@@ -47,6 +51,9 @@ pub use question::{LabelDomain, ValidTimeRange, ZoneMapQuery};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod summaries;
 use summaries::read_summaries;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod summary;
 
 const _: () = assert!(entry::EPOCH == FLAG_HAS_ALL_ERASED_BEFORE_EPOCH);
 const _: () = assert!(entry::EMPTY == FLAG_EMPTY_PAGE);
@@ -244,36 +251,10 @@ impl ZoneMapQuery {
     }
 
     fn compile_with(&self, salt: &[u8; 32], lattice: Option<&CompiledLabelLattice>) -> CompiledZoneMapQuery {
-        let clearance = self.labels.as_ref().map(|(domain, labels)| {
-            let Some(index) = lattice else {
-                return CompiledClearance { domain: *domain, bloom: label_mask(salt, labels), clause: None };
-            };
-            let mut bloom = 0;
-            let tags = labels.iter().map(|label| label_stem(salt, label))
-                .inspect(|tag| bloom = joined(bloom, tag_mark(tag)));
-            let clause = Some(index.compile(tags));
-            CompiledClearance { domain: *domain, bloom, clause }
-        });
-        let (closed_unit_bloom, closed_unit_tags) =
-            if self.prune_closed_units && !self.closed_unit_digests.is_empty() {
-                let bloom = unit_mask(salt, self.closed_unit_digests.iter());
-                let tags = self
-                    .closed_unit_digests
-                    .iter()
-                    .map(|digest| salted_unit_tag(salt, digest))
-                    .collect();
-                (bloom, tags)
-            } else {
-                (0, Vec::new())
-            };
-        CompiledZoneMapQuery {
-            salt: *salt,
-            clearance,
-            valid_range: self.valid_range,
-            erasure_epoch: self.erasure_epoch,
-            closed_unit_bloom,
-            closed_unit_tags,
-        }
+        let closed_unit_bloom = if self.prune_closed_units { unit_mask(salt, self.closed_unit_digests.iter()) } else { 0 };
+        compiled::compiled(
+            self, lattice, *salt, |label| label_stem(salt, label), |unit| salted_unit_tag(salt, unit), closed_unit_bloom,
+        )
     }
 
     /// Evaluates this query against one [`PageZoneMap`] under `zone_map_salt`.
@@ -282,27 +263,9 @@ impl ZoneMapQuery {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct CompiledClearance {
-    domain: LabelDomain,
-    bloom: u64,
-    clause: Option<LabelClauseMask>,
-}
-
-/// Directory-scoped compiled [`ZoneMapQuery`] for page pruning across every page
-/// sharing one `zone_map_salt` without recomputing SHA-256 hashes per page.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CompiledZoneMapQuery {
-    salt: [u8; 32],
-    clearance: Option<CompiledClearance>,
-    valid_range: Option<ValidTimeRange>,
-    erasure_epoch: Option<u64>,
-    closed_unit_bloom: u64,
-    closed_unit_tags: Vec<[u8; 16]>,
-}
-
 impl CompiledZoneMapQuery {
-    /// Whether this directory query covers the page's full visibility domain.
+    /// Whether the labels alone decide on this page. A read then leaves out its own test of the page's visibility, which can
+    /// only make it open more pages.
     pub fn covers_labels(&self, zm: &PageZoneMap) -> bool {
         self.clearance.as_ref().is_some_and(|c| c.clause.is_some() && c.domain.matches_flags(zm.flags))
             && zm.flags & FLAG_HAS_UNLABELED_OR_CONTROL == 0
@@ -310,23 +273,16 @@ impl CompiledZoneMapQuery {
 
     /// Evaluates a standalone page using the conservative salted Bloom summary.
     pub fn evaluate(&self, zm: &PageZoneMap) -> ZoneMapDecision {
-        self.evaluate_with(zm, None)
+        self.judge(zm, None, false)
     }
 
-    fn evaluate_with(&self, zm: &PageZoneMap, index: Option<(&CompiledLabelLattice, usize)>) -> ZoneMapDecision {
-        let asked = Asked {
-            window: self.valid_range.map(|range| (range.from, range.to)), epoch: self.erasure_epoch, closed_slots: None,
-        };
-        let closes = |tag: &UnitTag| !self.closed_unit_tags.is_empty()
-            && (zm.flags & FLAG_EXACT_UNIT_BITSET != 0 || meet(zm.erasure_unit_bloom, self.closed_unit_bloom))
-            && self.closed_unit_tags.contains(tag);
-        let misses = || self.clearance.as_ref().is_some_and(|clearance| {
-            clearance.domain.matches_flags(zm.flags) && match (index, &clearance.clause) {
-                (Some((lattice, page)), Some(clause)) => !lattice.intersects(page, clause),
-                _ => !meet(zm.label_bloom_or_bitset, clearance.bloom),
-            }
-        });
-        decide(&zm.facts(), &asked, closes, misses)
+    /// The slots of this question are those of `lattice` only where both share the dictionary itself.
+    fn shares_slots(&self, lattice: &CompiledLabelLattice) -> bool {
+        match (lattice, self.clearance.as_ref().and_then(|clearance| clearance.clause.as_ref())) {
+            (CompiledLabelLattice::Compact { stems, .. }, Some(LabelClauseMask::Compact { stems: dictionary, .. })) =>
+                Arc::ptr_eq(stems, dictionary),
+            _ => true,
+        }
     }
 }
 
@@ -338,32 +294,6 @@ impl ZoneMapDecision {
 }
 
 impl PageZoneMap {
-    /// Constructs a zone map representing an empty page.
-    pub const fn empty() -> Self {
-        Self {
-            label_bloom_or_bitset: 0,
-            erasure_unit_bloom: 0,
-            all_erased_before_epoch: None,
-            min_valid_from: i64::MAX,
-            max_valid_to: i64::MIN,
-            flags: FLAG_EMPTY_PAGE,
-            single_unit_salted_tag: None,
-        }
-    }
-
-    /// Constructs a conservative zone map that matches every query (zero false negatives).
-    pub const fn conservative_all() -> Self {
-        Self {
-            label_bloom_or_bitset: u64::MAX,
-            erasure_unit_bloom: u64::MAX,
-            all_erased_before_epoch: None,
-            min_valid_from: i64::MIN,
-            max_valid_to: i64::MAX,
-            flags: FLAG_HAS_UNLABELED_OR_CONTROL,
-            single_unit_salted_tag: None,
-        }
-    }
-
     /// Constructs a zone map with exact interned label/unit bitsets and valid-time bounds.
     #[cfg(test)]
     pub const fn exact_bitset(
@@ -443,17 +373,7 @@ impl PageZoneMap {
     /// with zero false negatives. A page that names no unit but states that its rows have one contradicts itself, so it
     /// is read.
     pub fn may_contain_any_erasure_unit(&self, zone_map_salt: &[u8; 32], units: &[[u8; 32]]) -> bool {
-        if self.is_empty() || units.is_empty() {
-            return false;
-        }
-        if self.erasure_unit_bloom == 0 {
-            return self.flags & FLAG_ALL_ROWS_UNIT_BOUND != 0 || self.single_unit_salted_tag.is_some();
-        }
-        if (self.flags & FLAG_EXACT_UNIT_BITSET) != 0 {
-            return true;
-        }
-        let query_mask = unit_mask(zone_map_salt, units.iter());
-        meet(self.erasure_unit_bloom, query_mask)
+        !units.is_empty() && summary::may_hold(self, unit_mask(zone_map_salt, units.iter()))
     }
 
     #[inline]
@@ -472,23 +392,18 @@ impl PageZoneMap {
     /// Guarantees zero false negatives.
     pub fn evaluate(&self, zone_map_salt: Option<&[u8; 32]>, filter: &ZoneMapFilter<'_>) -> ZoneMapDecision {
         let closed = &filter.closed_units;
-        let asked = Asked {
-            window: filter.valid_range.map(|range| (range.from, range.to)), epoch: closed.erasure_epoch,
-            closed_slots: closed.exact_closed_unit_bitset,
-        };
-        let closes = |tag: &UnitTag| zone_map_salt.is_some_and(|salt| {
-            closed.closed_unit_digests.iter().any(|digest| salted_unit_tag(salt, digest) == *tag)
+        let closed_unit_tags = zone_map_salt.map_or_else(Vec::new, |salt| {
+            closed.closed_unit_digests.iter().map(|digest| salted_unit_tag(salt, digest)).collect()
         });
-        let misses = || filter.clearance_mask.is_some_and(|clearance| !meet(self.label_bloom_or_bitset, clearance));
-        decide(&self.facts(), &asked, closes, misses)
-    }
-
-    /// What this summary says of all rows of its page.
-    fn facts(&self) -> PageFacts {
-        facts_of(
-            self.flags, self.min_valid_from, self.max_valid_to, self.all_erased_before_epoch, self.erasure_unit_bloom,
-            self.single_unit_salted_tag,
-        )
+        CompiledZoneMapQuery {
+            salt: zone_map_salt.copied().unwrap_or_default(),
+            clearance: filter.clearance_mask.map(|bloom| CompiledClearance { domain: LabelDomain::Any, bloom, clause: None }),
+            valid_range: filter.valid_range,
+            erasure_epoch: closed.erasure_epoch,
+            closed_slots: closed.exact_closed_unit_bitset,
+            closed_unit_bloom: u64::MAX,
+            closed_unit_tags,
+        }.evaluate(self)
     }
 
     /// Returns `true` iff this page may contain rows matching `filter`.
@@ -529,73 +444,7 @@ pub fn may_match_zone_map(
     zm.may_match(zone_map_salt, &filter)
 }
 
-/// Per-directory collection of salted [`PageZoneMap`]s stored inside `RTDBDIR3`.
-///
-/// Lives inside the sealed `PageDirectory` so cryptographic erasure of the metadata unit
-/// destroys both `zone_map_salt` and every page's zone map simultaneously.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PageDirectoryZoneMaps {
-    pub zone_map_salt: [u8; 32],
-    pub pages: Vec<PageZoneMap>,
-}
-
-/// Sealed directory metadata keeps the page order and label dictionary together.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct IndexedZoneMaps {
-    pub(crate) maps: PageDirectoryZoneMaps,
-    pub(crate) lattice: CompiledLabelLattice,
-}
-
-/// The slots of a clause are those of the dictionary beside them.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum LabelClauseMask {
-    Compact { stems: Arc<Dictionary>, slots: Slots },
-    Overflow(Stems),
-}
-
 impl CompiledLabelLattice {
-    fn new(pages: Vec<Stems>) -> Self {
-        let mut stems = Stems::new();
-        for tag in pages.iter().flat_map(|page| page.as_slice()) {
-            stems.insert(*tag);
-            if stems.len() > WIDTH { break; }
-        }
-        match Dictionary::new(stems) {
-            Some(stems) => {
-                let pages = pages.iter().map(|page| stems.slots(page.as_slice())).collect();
-                Self::Compact { stems: Arc::new(stems), pages }
-            }
-            None => Self::Overflow(pages),
-        }
-    }
-
-    fn compile(&self, labels: impl IntoIterator<Item = Stem>) -> LabelClauseMask {
-        let labels = Stems::of(&labels.into_iter().collect::<Vec<_>>());
-        match self {
-            Self::Compact { stems, .. } => {
-                LabelClauseMask::Compact { stems: Arc::clone(stems), slots: stems.slots(labels.as_slice()) }
-            }
-            Self::Overflow(_) => LabelClauseMask::Overflow(labels),
-        }
-    }
-
-    fn intersects(&self, page: usize, query: &LabelClauseMask) -> bool {
-        match (self, query) {
-            (Self::Compact { stems, pages }, LabelClauseMask::Compact { stems: dictionary, slots }) =>
-                !Arc::ptr_eq(stems, dictionary) || pages.get(page).is_none_or(|held| held.meets(*slots)),
-            (Self::Overflow(pages), LabelClauseMask::Overflow(labels)) =>
-                pages.get(page).is_none_or(|held| held.meets(labels)),
-            _ => true,
-        }
-    }
-
-    pub(crate) fn encoded_len(&self) -> Option<usize> {
-        match self {
-            Self::Compact { stems, pages } => pages.len().checked_mul(16)?.checked_add(1 + stems.as_slice().len() * 32),
-            Self::Overflow(pages) => pages.iter().try_fold(1usize, |n, tags| n.checked_add(4)?.checked_add(tags.len().checked_mul(32)?)),
-        }
-    }
-
     pub(crate) fn encode(&self, bytes: &mut Vec<u8>) -> Result<()> {
         write_lattice(self, bytes).map_err(|why| invalid(why.reason()))
     }
@@ -603,13 +452,6 @@ impl CompiledLabelLattice {
     pub(crate) fn decode(rest: &mut &[u8], summaries: &[PageZoneMap]) -> Result<Self> {
         read_lattice(rest, summaries).map_err(|why| damaged(why.reason()))
     }
-}
-
-/// A page and its distinct salted tags before directory-wide interning.
-pub struct IndexedPage {
-    pub(crate) page: PageZoneMap,
-    salt: [u8; 32],
-    tags: Stems,
 }
 
 impl IndexedPage {
@@ -622,7 +464,7 @@ impl IndexedZoneMaps {
     pub fn maps(&self) -> &PageDirectoryZoneMaps { &self.maps }
 
     pub fn from_indexed(zone_map_salt: [u8; 32], indexed: Vec<IndexedPage>) -> Result<Self> {
-        if indexed.iter().any(|page| page.salt != zone_map_salt) {
+        if !compiled::of_one_salt(&indexed, &zone_map_salt) {
             return Err(invalid("Page labels use a different directory salt"));
         }
         let (pages, tags) = indexed.into_iter().map(|entry| (entry.page, entry.tags)).unzip();
@@ -634,9 +476,7 @@ impl IndexedZoneMaps {
     }
 
     pub fn evaluate(&self, page: usize, query: &CompiledZoneMapQuery) -> ZoneMapDecision {
-        if self.maps.zone_map_salt != query.salt { return ZoneMapDecision::MayMatch; }
-        let Some(zm) = self.maps.pages.get(page) else { return ZoneMapDecision::MayMatch; };
-        query.evaluate_with(zm, Some((&self.lattice, page)))
+        self.judge(page, query, query.shares_slots(&self.lattice))
     }
 }
 
@@ -728,11 +568,10 @@ impl PageZoneMapBuilder {
     /// any, so every erasure scan opens the page, and no closed unit hides it.
     fn observe(&mut self, header: EventHeader, label_column: Option<&str>, label: Option<&[u8]>, units: Option<&[Stem]>) {
         if self.fold.is_empty() { self.label_column = label_column.map(str::to_owned); }
-        if units.is_none() { self.erasure_unit_bloom = u64::MAX; }
+        self.erasure_unit_bloom = summary::with_units(
+            self.erasure_unit_bloom, units, |unit| unit_bit(&self.zone_map_salt, unit),
+        );
         let units = units.unwrap_or_default();
-        for unit in units {
-            self.erasure_unit_bloom = joined(self.erasure_unit_bloom, unit_bit(&self.zone_map_salt, unit));
-        }
         let label = label.filter(|label| !label.is_empty() && self.label_column.as_deref() == label_column)
             .map(|label| label_stem(&self.zone_map_salt, label));
         let seen = match header.op {
@@ -749,19 +588,9 @@ impl PageZoneMapBuilder {
     }
 
     pub fn finish(self) -> PageZoneMap {
-        if self.fold.is_empty() {
-            return PageZoneMap::empty();
-        }
-        let page = self.fold.finish(|unit| salted_unit_tag(&self.zone_map_salt, unit));
-        PageZoneMap {
-            label_bloom_or_bitset: self.fold.marks(),
-            erasure_unit_bloom: self.erasure_unit_bloom,
-            all_erased_before_epoch: page.erased_before,
-            min_valid_from: page.first,
-            max_valid_to: page.last,
-            flags: flags_of(&page, self.label_column.is_none()),
-            single_unit_salted_tag: page.common,
-        }
+        summary::summary_of(
+            &self.fold, self.erasure_unit_bloom, self.label_column.is_none(), |unit| salted_unit_tag(&self.zone_map_salt, unit),
+        )
     }
 }
 

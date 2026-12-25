@@ -1,0 +1,514 @@
+{
+  "summary": "Whether a read passes over a page, from the rows of the page to the decision. The summary of a page and the labels of its directory hold of all its rows, the question is compiled for the directory without asking for less, and where the read passes over the page the question keeps none of its rows. An erasure scan opens every page with a mark of its unit, and one with units that nobody can read. Assumed in the laws: a unit of the page and another, closed one have different tags. Read, not proved: the salted hashes, the cells that labels and units are read from, and that two questions with one dictionary are recognised by its address.",
+  "caller_sources": [
+    "rust/crates/format/src/lib.rs",
+    "rust/crates/format/src/zone_map.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::summary::a_join_has_both": "rust/crates/format/src/zone_map/summary.rs",
+    "proof::summary::PageZoneMap::empty": "rust/crates/format/src/zone_map/summary.rs",
+    "proof::summary::PageZoneMap::conservative_all": "rust/crates/format/src/zone_map/summary.rs",
+    "proof::summary::PageZoneMap::facts": "rust/crates/format/src/zone_map/summary.rs",
+    "proof::summary::summary_of": "rust/crates/format/src/zone_map/summary.rs",
+    "proof::summary::with_units": "rust/crates/format/src/zone_map/summary.rs",
+    "proof::summary::may_hold": "rust/crates/format/src/zone_map/summary.rs",
+    "proof::compiled::a_listed_tag_is_marked": "rust/crates/format/src/zone_map/compiled.rs",
+    "proof::compiled::no_common_tag": "rust/crates/format/src/zone_map/compiled.rs",
+    "proof::compiled::no_common_slot": "rust/crates/format/src/zone_map/compiled.rs",
+    "proof::compiled::tags_have_one_width": "rust/crates/format/src/zone_map/compiled.rs",
+    "proof::compiled::CompiledLabelLattice::new": "rust/crates/format/src/zone_map/compiled.rs",
+    "proof::compiled::CompiledLabelLattice::compile": "rust/crates/format/src/zone_map/compiled.rs",
+    "proof::compiled::CompiledLabelLattice::intersects": "rust/crates/format/src/zone_map/compiled.rs",
+    "proof::compiled::CompiledLabelLattice::encoded_len": "rust/crates/format/src/zone_map/compiled.rs",
+    "proof::compiled::names_one": "rust/crates/format/src/zone_map/compiled.rs",
+    "proof::compiled::compiled": "rust/crates/format/src/zone_map/compiled.rs",
+    "proof::compiled::CompiledZoneMapQuery::closes": "rust/crates/format/src/zone_map/compiled.rs",
+    "proof::compiled::CompiledZoneMapQuery::misses": "rust/crates/format/src/zone_map/compiled.rs",
+    "proof::compiled::CompiledZoneMapQuery::judge": "rust/crates/format/src/zone_map/compiled.rs",
+    "proof::compiled::of_one_salt": "rust/crates/format/src/zone_map/compiled.rs",
+    "proof::compiled::IndexedZoneMaps::judge": "rust/crates/format/src/zone_map/compiled.rs",
+    "proof::laws::a_page_passed_over_has_no_kept_row": "verification/verus/zone_compiled/laws.rs",
+    "proof::laws::an_erasure_scan_opens_the_page_of_its_unit": "verification/verus/zone_compiled/laws.rs"
+  },
+  "controls": {
+    "an_empty_page_counts_as_full": {
+      "defect": "The summary of no rows does not say that there are none.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "find": "            flags: FLAG_EMPTY_PAGE,",
+          "replace": "            flags: FLAG_HAS_UNLABELED_OR_CONTROL,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_page_starts_at_zero": {
+      "defect": "A page whose rows nobody could sum up is taken to have no row before the year 1970.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "find": "            min_valid_from: i64::MIN,",
+          "replace": "            min_valid_from: 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "function": "conservative_all",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_page_has_no_unit": {
+      "defect": "An erasure scan passes over a page whose rows nobody could sum up.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "find": "            erasure_unit_bloom: u64::MAX,",
+          "replace": "            erasure_unit_bloom: 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "function": "conservative_all",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_bounds_are_read_the_wrong_way_round": {
+      "defect": "The first and the last time of a summary change places.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "find": "self.flags, self.min_valid_from, self.max_valid_to,",
+          "replace": "self.flags, self.max_valid_to, self.min_valid_from,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "function": "facts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_ends_where_it_starts": {
+      "defect": "The summary of a page has its first time as its last, so later rows are hidden.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "find": "        max_valid_to: page.last,",
+          "replace": "        max_valid_to: page.first,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "function": "summary_of",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_labels_of_a_page_are_lost": {
+      "defect": "The summary has no mark of any label.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "find": "        label_bloom_or_bitset: fold.marks(),",
+          "replace": "        label_bloom_or_bitset: 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "function": "summary_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "units_that_nobody_can_read_are_none": {
+      "defect": "A row with a damaged unit cell adds no mark, and the erasure scan passes over it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "find": "            return u64::MAX;\n",
+          "replace": "            return held;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "function": "with_units",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_unit_is_not_marked": {
+      "defect": "The units of a row are marked from the second on.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "find": "    let mut at = 0usize;",
+          "replace": "    let mut at = if units.len() > 0 { 1usize } else { 0usize };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "function": "with_units",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_page_is_opened_where_the_marks_miss": {
+      "defect": "An erasure scan opens the pages without its unit and passes over those with it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "find": "    meet(held, wanted)\n",
+          "replace": "    !meet(held, wanted)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "function": "may_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_with_slots_is_passed_over": {
+      "defect": "A page that gives each unit a slot is never opened for an erasure, although slots tell nothing of marks.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "find": "if page.flags & FLAG_EXACT_UNIT_BITSET != 0 { return true; }",
+          "replace": "if page.flags & FLAG_EXACT_UNIT_BITSET != 0 { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/summary.rs",
+          "function": "may_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_labels_of_the_first_page_are_lost": {
+      "defect": "The labels of the first page are not in the dictionary of the directory.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "        let mut at = 0usize;\n        #[cfg_attr(verus_keep_ghost, verus_spec(\n            invariant\n                at <= pages@.len(), stems.well(),",
+          "replace": "        let mut at = if pages.len() > 0 { 1usize } else { 0usize };\n        #[cfg_attr(verus_keep_ghost, verus_spec(\n            invariant\n                at <= pages@.len(), stems.well(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "function": "new",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_page_gets_the_slots_of_another": {
+      "defect": "Every page gets the slots of the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "stems.slots(pages[done].as_slice())",
+          "replace": "stems.slots(pages[0].as_slice())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "function": "new",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_labels_of_a_read_are_dropped": {
+      "defect": "A read asks a directory with many labels for none of its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "LabelClauseMask::Overflow(Stems::of(labels))",
+          "replace": "LabelClauseMask::Overflow(Stems::new())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "function": "compile",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "slots_of_another_directory_are_compared": {
+      "defect": "Slots are compared although they count into another dictionary.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "if !same || page >= pages.len() { return true; }",
+          "replace": "if page >= pages.len() { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "function": "intersects",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_slot_takes_eight_bytes": {
+      "defect": "The slots of a page are counted with half their bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "pages.len().checked_mul(16)",
+          "replace": "pages.len().checked_mul(8)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "function": "encoded_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_length_of_a_list_is_not_counted": {
+      "defect": "The four bytes before a list are left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "own.checked_add(4)",
+          "replace": "own.checked_add(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "function": "encoded_len",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "every_tag_is_named": {
+      "defect": "Any tag counts as one of a list that is not empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "        if matches!(compare(tags[at].as_slice(), tag.as_slice()), Ordering::Equal) {",
+          "replace": "        if !matches!(compare(tags[at].as_slice(), tag.as_slice()), Ordering::Equal) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "function": "names_one",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "units_are_closed_for_newer_versions": {
+      "defect": "Closed units hide rows although the question does not ask for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "    if query.prune_closed_units {\n",
+          "replace": "    if true {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "function": "compiled",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_epoch_of_a_read_becomes_the_last_one": {
+      "defect": "A read takes every erased row for gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "erasure_epoch: query.erasure_epoch, closed_slots",
+          "replace": "erasure_epoch: Some(u64::MAX), closed_slots"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "function": "compiled",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_shared_mark_closes_a_page": {
+      "defect": "A page is closed where a mark of its units is that of a closed unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "            && names_one(self.closed_unit_tags.as_slice(), tag)",
+          "replace": "            && (names_one(self.closed_unit_tags.as_slice(), tag) || true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "function": "closes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "places_are_tested_as_visibility_labels": {
+      "defect": "The labels of a read are applied to pages with labels of the other kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "        if !held.domain.matches_flags(page.flags) { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "function": "misses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "marks_that_meet_are_a_miss": {
+      "defect": "A page is hidden where its marks and those of the read meet.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "                let met = meet(page.label_bloom_or_bitset, held.bloom);",
+          "replace": "                let met = !meet(page.label_bloom_or_bitset, held.bloom);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "function": "misses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "one_salt_is_not_compared": {
+      "defect": "A page of another salt is put into the directory.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "if !matches!(compare(pages[at].salt.as_slice(), salt.as_slice()), Ordering::Equal) {",
+          "replace": "if false && !matches!(compare(pages[at].salt.as_slice(), salt.as_slice()), Ordering::Equal) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "function": "of_one_salt",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_question_for_another_salt_is_asked": {
+      "defect": "A question that was compiled for another directory passes over pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "        if !matches!(compare(self.maps.zone_map_salt.as_slice(), query.salt.as_slice()), Ordering::Equal)\n            || page >= self.maps.pages.len()\n",
+          "replace": "        if page >= self.maps.pages.len()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "labels_are_not_compared": {
+      "defect": "Every page whose rows all have labels is hidden, whatever the read may see.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "let missed = facts.labelled && self.misses(page, index, same);",
+          "replace": "let missed = facts.labelled;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "function": "judge",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "lists_that_meet_are_a_miss": {
+      "defect": "Lists that meet are taken to miss.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "let met = pages[page].meets(labels);",
+          "replace": "let met = !pages[page].meets(labels);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "function": "intersects",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_labels_of_a_read_have_no_marks": {
+      "defect": "The labels of a read have no marks.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "let bloom = marks_of(tags.as_slice());",
+          "replace": "let bloom = 0u64;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "function": "compiled",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_read_asks_for_no_time": {
+      "defect": "The time that a read asks for ends where it starts, so every page is hidden.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "Some((range.from, range.to)), None => None },\n            epoch",
+          "replace": "Some((range.from, range.from)), None => None },\n            epoch"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "function": "judge",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
