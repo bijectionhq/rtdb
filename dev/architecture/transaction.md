@@ -1216,6 +1216,14 @@ Two rows say less than is proven.
 A write that found the queue closed, or whose response failed after its commit, is told as unknown.
 Its client asks for the key either way, and that answer is the exact one.
 
+Bijection's client reads the effect as it is told, except in four places of its crate `rtdb`.
+A change of what the table tells has to look at them.
+
+- `settle_first_send` (`connection/verdict.rs`) takes an open refusal as not applied if `appended_nothing` is set and the client knows that the key was sent once. It relies on the first row, and leaves the reasons that speak of the key open.
+- `settle_refused_creator` (`connection/verdict.rs`) takes an open `Unauthorized`, `Forbidden` or `PoolClosed` of a Create as not applied. The reason says what stopped this call. Whether an earlier one made the database is asked separately.
+- `after_grant` (`connection/verdict/feed.rs`) takes an open refusal that ends a feed as not applied once the feed's cursor pin was granted. What may stand is the pin, which the reader holds.
+- `submit_mismatch` (`client/data_port/epochs.rs`) accepts an `EpochMismatch` of a Submit only with `NOT_APPLIED`. One with an open effect is an error of the protocol there, and not a conflict to try again.
+
 # Requirements of the serving process
 
 `rtdb-adapter-api::requirement` owns the names a client puts in `x-rtdb-require`.
