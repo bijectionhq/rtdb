@@ -13,7 +13,7 @@ use rtdb_format::{
     arrow_tail::{TAIL_BYTES, TailFault, footer_place},
     batch::EventBatch,
     ipc::{PageDecoder, PageProjection, inspect_file_reserved},
-    metadata::{MetadataFile, MetadataNode, OpenedPointDirectory},
+    metadata::{MetadataFile, MetadataNode, OpenedPointDirectory, StoredIndex, UnrootedIndex, unrooted},
     page_directory::PageDirectory,
     run_index::{Membership, PointDirectory, PointNode},
     zone_map::{
@@ -591,19 +591,22 @@ impl PageReader {
     }
 
     fn with_page_directory(
-        mut self, metadata: &OpenedTrieMetadata, required: bool, memory: &Arc<MemoryBudget>,
+        mut self, key: &ObjectKey, index: StoredPages<'_>, required: bool, memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
         let mut query_charge = None;
-        let Some((directory, decoder)) = metadata.file.page_directory(|bound| {
+        let reserve = |bound: usize| -> Result<Arc<MemoryReservation>> {
             let opening = memory.reserve(bound)?;
             query_charge = Some(Arc::clone(&opening));
             Ok(opening)
-        }).map_err(|error| metadata_told(self.storage.object_store(), &metadata.key, error))? else {
+        };
+        let directory = match index {
+            StoredPages::Whole(file) => file.page_directory(reserve),
+            StoredPages::Unrooted(index) => index.page_directory(reserve),
+        };
+        let Some((directory, decoder)) = directory.map_err(|error| metadata_told(self.storage.object_store(), key, error))? else {
             if required { return Err(self.damaged("Published trie lacks its page directory")); }
-            self.leaves = Some(metadata.file.leaf_count());
             return Ok(self);
         };
-        self.require_leaf_per_page(metadata.file.leaf_count(), decoder.page_count())?;
         let file_size = directory.file_size();
         self.check_directory_length(file_size)?;
         let layout = Arc::new(CachedLayout {
@@ -628,9 +631,21 @@ impl PageReader {
     }
 
     pub fn with_metadata(self, metadata: &OpenedTrieMetadata, required: bool, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let mut file = self.with_every_page(metadata, required, memory)?;
+        if metadata.point.is_some() { return Ok(file); }
+        let leaves = metadata.file.leaf_count();
+        match file.opened.as_ref().map(|opened| opened.layout.decoder.page_count()) {
+            Some(pages) => file.require_leaf_per_page(leaves, pages)?,
+            None => file.leaves = Some(leaves),
+        }
+        Ok(file)
+    }
+
+    /// As [`Self::with_metadata`], for whoever reads each page by its place in the file and asks no leaf where a row is.
+    fn with_every_page(self, metadata: &OpenedTrieMetadata, required: bool, memory: &Arc<MemoryBudget>) -> Result<Self> {
         match &metadata.point {
             Some(point) => self.with_point_directory(&point.directory, Arc::clone(&point.reservation)),
-            None => self.with_page_directory(metadata, required, memory),
+            None => self.with_page_directory(&metadata.key, StoredPages::Whole(&metadata.file), required, memory),
         }
     }
 
@@ -1121,6 +1136,18 @@ async fn visit_trie_events_as(
     ).await
 }
 
+/// The metadata of a trie as it is stored. Only an erase and its search see one without a root ([`read_index`]).
+enum OpenedIndex {
+    Rooted(OpenedTrieMetadata),
+    Unrooted(UnrootedIndex, Arc<MemoryReservation>),
+}
+
+/// Where a stored index records the places of the pages.
+enum StoredPages<'a> {
+    Whole(&'a MetadataFile),
+    Unrooted(&'a UnrootedIndex),
+}
+
 pub struct OpenedTrieMetadata {
     key: ObjectKey,
     length: u64,
@@ -1230,13 +1257,42 @@ async fn load_point_directory(
     Ok(Some((point, charge)))
 }
 
+/// The metadata file `key`, for whoever asks its index which pages can hold a row. An index that does not lead to every row
+/// of `trie` is refused.
 pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Option<&CatalogTrie>,
     memory: &Arc<MemoryBudget>) -> Result<OpenedTrieMetadata> {
-    load_metadata(storage, &key, trie, memory).await.map_err(|error| metadata_told(storage.object_store(), &key, error))
+    let whole = match load_index(storage, &key, trie, memory).await {
+        Ok(OpenedIndex::Rooted(metadata)) => require_every_row(&metadata.file, trie).map(|()| metadata),
+        Ok(OpenedIndex::Unrooted(..)) => Err(unrooted()),
+        Err(error) => Err(error),
+    };
+    whole.map_err(|error| metadata_told(storage.object_store(), &key, error))
 }
 
-async fn load_metadata(storage: &Arc<BufferPool>, key: &ObjectKey, trie: Option<&CatalogTrie>,
-    memory: &Arc<MemoryBudget>) -> Result<OpenedTrieMetadata> {
+/// The metadata file `key`, whatever its index leads to, for an erase and its search. They read every page where the index
+/// does not say which hold a row.
+async fn read_index(storage: &Arc<BufferPool>, key: &ObjectKey, trie: &CatalogTrie, memory: &Arc<MemoryBudget>) -> Result<OpenedIndex> {
+    let index = load_index(storage, key, Some(trie), memory).await.map_err(|error| metadata_told(storage.object_store(), key, error))?;
+    if matches!(index, OpenedIndex::Unrooted(..)) { let _told = metadata_told(storage.object_store(), key, unrooted()); }
+    Ok(index)
+}
+
+/// Refuses an index whose leaves hold another number of rows than the catalog records of `trie`. A reader would find nothing
+/// in the pages that such an index leaves out.
+fn require_every_row(metadata: &MetadataFile, trie: Option<&CatalogTrie>) -> Result<()> {
+    let count = |rows: i64| u64::try_from(rows).map_err(|error| rtdb_format::errors::CORRUPT_TRIE_METADATA.because(error));
+    let mut leaves = Vec::new();
+    for node in metadata.nodes() {
+        let MetadataNode::Leaf { columns, .. } = node else { continue };
+        leaves.push(columns.statistics()?.rows().map(count).transpose()?);
+    }
+    let recorded = trie.and_then(|trie| trie.metadata.as_ref()).and_then(|metadata| metadata.row_count).map(count).transpose()?;
+    if page_routes::leads_to_every_row(&leaves, recorded) { return Ok(()); }
+    Err(rtdb_format::errors::CORRUPT_TRIE_METADATA.because("The page index of a trie does not lead to every row of its data file"))
+}
+
+async fn load_index(storage: &Arc<BufferPool>, key: &ObjectKey, trie: Option<&CatalogTrie>,
+    memory: &Arc<MemoryBudget>) -> Result<OpenedIndex> {
     let length = trie.and_then(|trie| trie.metadata_file_size);
     let index = trie.and_then(|trie| trie.run_index.as_ref());
     let (lease, cache_owned) = match (length, trie.and_then(CatalogTrie::metadata_object)) {
@@ -1265,10 +1321,13 @@ async fn load_metadata(storage: &Arc<BufferPool>, key: &ObjectKey, trie: Option<
         } else {
             rtdb_format::ipc::ArrowFile::from_inspected_reader(cursor, None, layout)?
         };
-        (MetadataFile::read_file(file)?, None, reservation)
+        match MetadataFile::read_index(file)? {
+            StoredIndex::Rooted(file) => (file, None, reservation),
+            StoredIndex::Unrooted(index) => return Ok(OpenedIndex::Unrooted(index, reservation)),
+        }
     };
     let metadata = Arc::new(metadata);
-    Ok(OpenedTrieMetadata { key: key.clone(), length: measured, file: metadata, point, _reservation: reservation })
+    Ok(OpenedIndex::Rooted(OpenedTrieMetadata { key: key.clone(), length: measured, file: metadata, point, _reservation: reservation }))
 }
 
 enum PointRoute<'a> {
@@ -1593,14 +1652,16 @@ pub async fn route_pages(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, check_cancelled: impl Fn() -> Result<()>,
     _slug: &TableSlug, trie: &CatalogTrie, admits: impl Fn(Iid, Iid) -> bool,
 ) -> Result<RoutedPages> {
-    find_routes(storage, memory, check_cancelled, trie, admits).await?.for_reader().ok_or_else(|| no_root(storage, trie))
+    let routed = find_routes(storage, memory, check_cancelled, trie, admits).await?.for_reader().ok_or_else(|| no_root(storage, trie))?;
+    if let Some(full) = &routed._full {
+        require_every_row(&full.file, Some(trie)).map_err(|error| metadata_told(storage.object_store(), &full.key, error))?;
+    }
+    Ok(routed)
 }
 
-/// The refusal of a page index without a root, told to an operator at its first time. Every writer writes a root, over a file
-/// without a row too.
+/// The refusal of a page index without a root, told to an operator at its first time.
 fn no_root(storage: &BufferPool, trie: &CatalogTrie) -> Anomaly {
-    metadata_told(storage.object_store(), &trie.metadata_key(),
-        rtdb_format::errors::CORRUPT_TRIE_METADATA.because("The page index of a trie has no root"))
+    metadata_told(storage.object_store(), &trie.metadata_key(), unrooted())
 }
 
 /// As [`route_pages`], with an index that has no root as its own case. It is the only one that is [`Routes::Unknown`] here.
@@ -1618,7 +1679,7 @@ async fn find_routes(
             None
         }
         None => {
-            let metadata = read_metadata(storage, metadata_key.clone(), Some(trie), memory).await?;
+            let OpenedIndex::Rooted(metadata) = read_index(storage, &metadata_key, trie, memory).await? else { return Ok(Routes::Unknown) };
             let require_directory = trie.metadata_file_size.is_some()
                 && !file.is_parquet_data(memory).await?;
             file = file.with_metadata(&metadata, require_directory, memory)?;
@@ -1651,9 +1712,11 @@ async fn find_routes(
 /// a file whose metadata key is punctured. That file is read by its own footer, and what its pages rest on then is that
 /// each opens only under its object's name, its place in it and its key.
 async fn every_page_of(file: PageReader, trie: &CatalogTrie, memory: &Arc<MemoryBudget>) -> Result<PageReader> {
-    let metadata = read_metadata(&file.storage, trie.metadata_key(), Some(trie), memory).await;
-    match metadata {
-        Ok(metadata) => file.with_metadata(&metadata, trie.metadata_file_size.is_some(), memory),
+    let key = trie.metadata_key();
+    let required = trie.metadata_file_size.is_some();
+    match read_index(&file.storage, &key, trie, memory).await {
+        Ok(OpenedIndex::Rooted(metadata)) => file.with_every_page(&metadata, required, memory),
+        Ok(OpenedIndex::Unrooted(index, _held)) => file.with_page_directory(&key, StoredPages::Unrooted(&index), required, memory),
         Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => Ok(file),
         Err(error) => Err(error),
     }
@@ -1704,10 +1767,7 @@ pub async fn erased_pages_of(
         {
             Ok(Routes::To(RoutedPages { file, pages, .. })) => (file, Routes::To(pages.into_keys().collect::<Vec<usize>>())),
             // A damaged file never stops an erase.
-            Ok(Routes::Unknown) => {
-                let _told = no_root(storage, trie);
-                (every_page_of(reader, trie, memory).await?, Routes::Unknown)
-            }
+            Ok(Routes::Unknown) => (every_page_of(reader, trie, memory).await?, Routes::Unknown),
             // spec/erasure.allium: if punctured routing metadata prevents an audit from routing
             // the file, read its exact data pages using the footer instead of aborting the pass.
             Err(error) if unreadable(&error) => (every_page_of(reader, trie, memory).await?, Routes::Unknown),
@@ -1851,8 +1911,9 @@ pub async fn held_versions_of(
 /// metadata does not open.
 async fn pages_of_puts(storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, trie: &CatalogTrie) -> Result<BTreeSet<usize>> {
     let mut puts_alone = BTreeMap::<usize, bool>::new();
-    match read_metadata(storage, trie.metadata_key(), Some(trie), memory).await {
-        Ok(metadata) => for node in metadata.file.nodes() {
+    match read_index(storage, &trie.metadata_key(), trie, memory).await {
+        Ok(OpenedIndex::Unrooted(..)) => {}
+        Ok(OpenedIndex::Rooted(metadata)) => for node in metadata.file.nodes() {
             let MetadataNode::Leaf { data_page_index, columns } = node else { continue };
             let stats = columns.statistics()?;
             let count = |name| stats.root_column(name).and_then(|column| column.count());
@@ -2357,6 +2418,7 @@ impl KeyedTrie {
                     (Arc::new(metadata), None, [Some(reservation), None])
                 };
                 let decoded_bytes = decode_budget.used_bytes();
+                require_every_row(&file_meta, Some(trie)).map_err(told)?;
                 let pages = extract_keyed_pages(&file_meta)?;
                 let pages_bytes: usize = pages.iter().map(KeyedPage::memory_bytes).sum();
                 let charge_bytes = decoded_bytes
@@ -3776,13 +3838,18 @@ pub(in crate::persisted) mod zone_map_tests {
         .unwrap();
 
         let mut meta_builder = MetadataBuilder::new(true, true, StatsSeed::from_subkey(&[1u8; 32]));
-        if leaves > 0 {
-            let l0 = meta_builder.write_leaf(&b0).unwrap();
-            let l1 = (leaves == 2).then(|| meta_builder.write_leaf(&b1).unwrap());
-            meta_builder.write_iid_branch([Some(l0), l1, None, None]).unwrap();
-        }
+        let l0 = meta_builder.write_leaf(&b0).unwrap();
+        let l1 = (leaves == 2).then(|| meta_builder.write_leaf(&b1).unwrap());
+        meta_builder.write_iid_branch([Some(l0), l1, None, None]).unwrap();
         let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
-        let meta_bytes = metadata.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
+        let budget = rtdb_budget::memory::MemoryBudget::new(1 << 30);
+        // No writer makes an index without a root, so its stored form is made by hand.
+        let meta_bytes = if leaves == 0 {
+            let empty = arrow_array::RecordBatch::new_empty(Arc::clone(metadata.schema()));
+            rtdb_format::ipc::write_file_pages(metadata.schema(), [&empty], &budget).unwrap()
+        } else {
+            metadata.write(&budget).unwrap()
+        };
 
         let store = rtdb_unit_store::memory::writer();
         let pool = Arc::new(BufferPool::new(store, 8 << 20, rtdb_effects::system::monotonic()));
@@ -3896,8 +3963,24 @@ pub(in crate::persisted) mod zone_map_tests {
             let refused = route_pages(&pool, &memory, || Ok(()), &slug, &trie, |_, _| true).await.err().unwrap();
             assert!(refused.is(&Kind::Fault(FaultKind::CorruptObject)));
             assert_eq!(refused.context.get("key"), Some(&trie.metadata_key().to_string().into()));
+            assert!(KeyedTrie::open(&pool, &memory, &slug, &trie).await.err().unwrap().is(&Kind::Fault(FaultKind::CorruptObject)));
+            assert!(read_metadata(&pool, trie.metadata_key(), Some(&trie), &memory).await.is_err());
         }
         assert_eq!(recorder.take().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_index_that_leads_to_fewer_rows_than_the_catalog_records_is_refused_before_the_data_is_opened() {
+        let (pool, memory, mut descriptor) = sealed_parquet_fixture_with_leaves(1).await;
+        let rows = |rows| Some(rtdb_format::trie::proto::TrieMetadata { row_count: Some(rows), ..Default::default() });
+        let slug = TableSlug::recorded("public$cold").unwrap();
+        descriptor.summary.get_or_insert_default().metadata = rows(2);
+        let trie = CatalogTrie::published(&descriptor).unwrap();
+        assert!(KeyedTrie::open(&pool, &memory, &slug, &trie).await.err().unwrap().is(&Kind::Fault(FaultKind::CorruptObject)));
+        assert!(route_pages(&pool, &memory, || Ok(()), &slug, &trie, |_, _| false).await.is_err());
+        descriptor.summary.get_or_insert_default().metadata = rows(1);
+        let trie = CatalogTrie::published(&descriptor).unwrap();
+        KeyedTrie::open(&pool, &memory, &slug, &trie).await.unwrap();
     }
 
     #[tokio::test]

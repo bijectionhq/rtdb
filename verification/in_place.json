@@ -6769,6 +6769,7 @@
         "rtdb_fold_persisted::persisted::page_routes::Routes::for_erase": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
         "rtdb_fold_persisted::persisted::page_routes::Routes::for_reader": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
         "rtdb_fold_persisted::persisted::page_routes::every_page": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
+        "rtdb_fold_persisted::persisted::page_routes::leads_to_every_row": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
         "rtdb_fold_persisted::persisted::page_times::PageTimes::joined": "rust/crates/fold-persisted/src/persisted/page_times.rs",
         "rtdb_fold_persisted::persisted::page_times::PageTimes::may_meet": "rust/crates/fold-persisted/src/persisted/page_times.rs",
         "rtdb_fold_persisted::persisted::page_times::PageTimes::may_reach": "rust/crates/fold-persisted/src/persisted/page_times.rs",

@@ -1,5 +1,5 @@
 {
-  "summary": "Which pages of a data file a read opens. A page index without a root says of no page that it holds nothing: a reader has no answer then and refuses, and an erase reads every page.",
+  "summary": "Which pages of a data file a read opens. A page index without a root says of no page that it holds nothing: a reader has no answer then and refuses, and an erase reads every page. A reader also refuses an index whose leaves hold another number of rows than the catalog records of the file.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/page_reader.rs"
   ],
@@ -9,7 +9,8 @@
   "required_functions": {
     "proof::page_routes::Routes::for_reader": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
     "proof::page_routes::Routes::for_erase": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
-    "proof::page_routes::every_page": "rust/crates/fold-persisted/src/persisted/page_routes.rs"
+    "proof::page_routes::every_page": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
+    "proof::page_routes::leads_to_every_row": "rust/crates/fold-persisted/src/persisted/page_routes.rs"
   },
   "controls": {
     "an_erase_takes_an_index_without_a_root_for_no_page": {
@@ -77,6 +78,40 @@
           "file": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
           "function": "every_page",
           "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "an_index_that_leaves_out_rows_is_whole": {
+      "defect": "A reader takes an index for whole that leads to fewer rows than its file holds, and answers that they are not there.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
+          "find": "Some(sum) => sum == recorded, None",
+          "replace": "Some(sum) => sum <= recorded, None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
+          "function": "leads_to_every_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_leaf_is_not_counted": {
+      "defect": "The rows of a leaf are left out of the sum.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
+          "find": "Some(sum) => sum.checked_add(rows), None => None",
+          "replace": "Some(sum) => Some(sum), None => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
+          "function": "leads_to_every_row",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

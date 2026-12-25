@@ -40,7 +40,7 @@ pub(super) fn plan(inputs: &[InputMetadata], part: &[u8]) -> Result<Vec<Task>> {
     if part.len() > 64 || part.iter().any(|bucket| *bucket > 3) { return Err(crate::invalid("Compaction IID path is invalid")); }
     let mut initial = Vec::new();
     for (segment, input) in inputs.iter().enumerate() {
-        if let Some(root) = input.file.root_index() { expand(segment, input, root, &mut initial)?; }
+        expand(segment, input, input.file.root_index(), &mut initial)?;
     }
     let mut stack = vec![(Vec::new(), initial)];
     let mut tasks = Vec::new();

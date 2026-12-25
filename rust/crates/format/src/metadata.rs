@@ -367,11 +367,51 @@ impl std::fmt::Debug for LeafColumns {
     }
 }
 
+/// The page index of a data file. It has a root: [`Self::rooted`] makes every one, and a stored index without a root is an
+/// [`UnrootedIndex`].
 #[derive(Clone, Debug)]
 pub struct MetadataFile {
     nodes: Vec<MetadataNode>,
     schema: SchemaRef,
     stored_bytes: usize,
+}
+
+/// A stored page index without a root. It leads to no page, although its data file can hold rows, so nobody can look for a
+/// row in it. An erase must not stop at it, and reads each page of the data file by the place that the directory records.
+#[derive(Clone, Debug)]
+pub struct UnrootedIndex {
+    schema: SchemaRef,
+}
+
+/// What a stored page index is read as.
+pub enum StoredIndex {
+    Rooted(MetadataFile),
+    Unrooted(UnrootedIndex),
+}
+
+impl StoredIndex {
+    /// The index, or the refusal of one without a root. Every reader but an erase asks here.
+    pub fn rooted(self) -> Result<MetadataFile> {
+        match self {
+            Self::Rooted(file) => Ok(file),
+            Self::Unrooted(_) => Err(unrooted()),
+        }
+    }
+}
+
+impl UnrootedIndex {
+    pub fn page_directory(
+        &self, reserve: impl FnOnce(usize) -> Result<Arc<MemoryReservation>>,
+    ) -> Result<Option<(PageDirectory, PageDecoder)>> { directory_in(&self.schema, reserve) }
+}
+
+/// The refusal of a page index without a root. Every writer writes a root, over a file without a row too.
+pub fn unrooted() -> Anomaly { damaged("The page index of a trie has no root") }
+
+fn directory_in(
+    schema: &SchemaRef, reserve: impl FnOnce(usize) -> Result<Arc<MemoryReservation>>,
+) -> Result<Option<(PageDirectory, PageDecoder)>> {
+    schema.metadata().get(PAGE_DIRECTORY).map(|encoded| PageDirectory::decode(encoded, reserve)).transpose()
 }
 
 pub struct OpenedMetadata {
@@ -804,10 +844,19 @@ impl MetadataFile {
         if let Some(sketches) = sketches {
             schema = Arc::new(schema.as_ref().clone().with_metadata([(COLUMN_SKETCHES.to_owned(), sketches.clone())].into()));
         }
-        Ok(Self { nodes, schema, stored_bytes })
+        Self::rooted(nodes, schema, stored_bytes).ok_or_else(unrooted)
     }
 
-    pub fn read_file(mut file: ArrowFile) -> Result<Self> {
+    /// The one maker of a file. None where `nodes` has no root.
+    fn rooted(nodes: Vec<MetadataNode>, schema: SchemaRef, stored_bytes: usize) -> Option<Self> {
+        (!nodes.is_empty()).then_some(Self { nodes, schema, stored_bytes })
+    }
+
+    /// The index that `file` holds. One without a root is refused.
+    pub fn read_file(file: ArrowFile) -> Result<Self> { Self::read_index(file)?.rooted() }
+
+    /// The index that `file` holds, with or without a root.
+    pub fn read_index(mut file: ArrowFile) -> Result<StoredIndex> {
         if file.page_count() != 1 { return Err(damaged("Trie metadata must contain exactly one Arrow record batch")); }
         let batch = file.read_page(0).map_err(stored)?;
         let index = batch.schema().index_of("nodes").map_err(|error| damaged(error.to_string()))?;
@@ -877,7 +926,8 @@ impl MetadataFile {
         let directory_bytes = [PAGE_DIRECTORY, COLUMN_SKETCHES].iter()
             .map(|key| schema.metadata().get(*key).map_or(0, String::capacity)).sum::<usize>();
         let stored_bytes = stored_bytes.checked_add(directory_bytes).ok_or_else(metadata_size)?;
-        Ok(Self { nodes: decoded, schema, stored_bytes })
+        let without_root = UnrootedIndex { schema: Arc::clone(&schema) };
+        Ok(Self::rooted(decoded, schema, stored_bytes).map_or(StoredIndex::Unrooted(without_root), StoredIndex::Rooted))
     }
 
     pub fn from_nodes(nodes: Vec<MetadataNode>, recency_branches: bool) -> Result<Self> {
@@ -919,7 +969,7 @@ impl MetadataFile {
             }
         }
         let columns = Field::new("columns", DataType::List(Arc::new(Field::new("$data$", DataType::Struct(columns.into()), false))), false);
-        Ok(Self { nodes, schema: metadata_schema(columns, recency_branches), stored_bytes: 0 })
+        Self::rooted(nodes, metadata_schema(columns, recency_branches), 0).ok_or_else(|| invalid("A page index requires a root"))
     }
 
     pub fn with_page_directory(mut self, directory: &PageDirectory) -> Result<Self> {
@@ -953,7 +1003,7 @@ impl MetadataFile {
     pub fn page_directory(
         &self, reserve: impl FnOnce(usize) -> Result<Arc<MemoryReservation>>,
     ) -> Result<Option<(PageDirectory, PageDecoder)>> {
-        self.schema.metadata().get(PAGE_DIRECTORY).map(|encoded| PageDirectory::decode(encoded, reserve)).transpose()
+        directory_in(&self.schema, reserve)
     }
 
     pub fn write(&self, memory: &Arc<MemoryBudget>) -> Result<Vec<u8>> {
@@ -1106,12 +1156,13 @@ impl MetadataFile {
     /// What a file read from storage retains: its node arrays, which its leaves decode from, and its node index.
     pub fn stored_bytes(&self) -> usize { self.stored_bytes }
     pub fn schema(&self) -> &SchemaRef { &self.schema }
-    pub fn root_index(&self) -> Option<usize> { self.nodes.len().checked_sub(1) }
+    /// The root is the last node.
+    pub fn root_index(&self) -> usize { self.nodes.len().saturating_sub(1) }
 
     #[allow(clippy::indexing_slicing, reason = "Every file is built with each child before its parent, so a walk from the root stays inside the nodes.")]
     pub fn leaves(&self) -> Vec<(Vec<u8>, usize)> {
         let mut leaves = Vec::new();
-        let mut pending = self.root_index().map(|root| vec![(root, Vec::new())]).unwrap_or_default();
+        let mut pending = vec![(self.root_index(), Vec::new())];
         while let Some((node, path)) = pending.pop() {
             match &self.nodes[node] {
                 MetadataNode::Nil => {}

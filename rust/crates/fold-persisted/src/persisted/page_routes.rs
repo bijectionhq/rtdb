@@ -2,7 +2,8 @@
 //!
 //! The index of a file is damaged where it has no root: it leads to no page, although the file can hold rows. A reader that
 //! took this for a file without rows would answer that nothing is there, so it refuses. An erase must not stop at a damaged
-//! file, and must not leave a row behind either, so it reads every page. The Verus area `page_routes` mounts this file.
+//! file, and must not leave a row behind either, so it reads every page. A reader also refuses an index whose leaves hold
+//! another number of rows than the catalog records of the file. The Verus area `page_routes` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -28,6 +29,53 @@ impl Routes<Vec<usize>> {
     }
 }
 
+/// The rows of the first `upto` leaves together.
+pub(super) open spec fn rows_of(leaves: Seq<Option<u64>>, upto: int) -> int
+    decreases upto,
+{
+    if upto <= 0 { 0 } else { rows_of(leaves, upto - 1) + match leaves[upto - 1] { Some(rows) => rows as int, None => 0 } }
+}
+
+/// Each leaf records how many rows its page holds.
+pub(super) open spec fn all_counted(leaves: Seq<Option<u64>>) -> bool {
+    forall|i: int| 0 <= i < leaves.len() ==> (#[trigger] leaves[i]) is Some
+}
+
+proof fn rows_grow(leaves: Seq<Option<u64>>, from: int, to: int)
+    requires 0 <= from <= to <= leaves.len(),
+    ensures 0 <= rows_of(leaves, from) <= rows_of(leaves, to),
+    decreases to,
+{
+    if from < to { rows_grow(leaves, from, to - 1); } else if 0 < from { rows_grow(leaves, from - 1, from - 1); }
+}
+
+}
+
+/// Whether a page index leads to every row of its data file: its `leaves` hold as many rows as are `recorded` of the file.
+/// Where the record or a leaf has no count, nothing can be judged before the file is opened.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    recorded matches Some(rows) && all_counted(leaves@) ==> out == (rows_of(leaves@, leaves@.len() as int) == rows),
+    recorded is None || !all_counted(leaves@) ==> out,
+))]
+pub(super) fn leads_to_every_row(leaves: &[Option<u64>], recorded: Option<u64>) -> bool {
+    let Some(recorded) = recorded else { return true };
+    let mut sum = Some(0u64);
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= leaves@.len(),
+            forall|i: int| 0 <= i < at ==> (#[trigger] leaves@[i]) is Some,
+            match sum { Some(sum) => rows_of(leaves@, at as int) == sum, None => rows_of(leaves@, at as int) > u64::MAX },
+        decreases leaves@.len() - at,
+    ))]
+    while at < leaves.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! { rows_grow(leaves@, at as int, at as int + 1); }
+        let Some(rows) = leaves[at] else { return true };
+        sum = match sum { Some(sum) => sum.checked_add(rows), None => None };
+        at += 1;
+    }
+    match sum { Some(sum) => sum == recorded, None => false }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -77,7 +125,16 @@ fn every_page(count: usize) -> Vec<usize> {
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use super::Routes;
+    use super::{Routes, leads_to_every_row};
+
+    #[test]
+    fn an_index_leads_to_every_row_that_is_recorded() {
+        assert!(leads_to_every_row(&[Some(2), Some(3)], Some(5)));
+        assert!(!leads_to_every_row(&[Some(2)], Some(5)));
+        assert!(!leads_to_every_row(&[Some(u64::MAX), Some(1)], Some(0)));
+        assert!(leads_to_every_row(&[], Some(0)), "a file without a row has no leaf");
+        assert!(leads_to_every_row(&[Some(2), None], Some(9)) && leads_to_every_row(&[Some(2)], None));
+    }
 
     #[test]
     fn an_index_without_a_root_stops_a_reader_and_sends_an_erase_to_every_page() {

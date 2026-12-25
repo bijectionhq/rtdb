@@ -637,9 +637,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             let trie_key = Arc::new(trie.key.clone());
             let memory = self.read.evaluator.memory();
             let mut pending = MetadataStack::default();
-            if let Some(node) = metadata_file.root_index() {
-                pending.push(MetadataVisit { node, path: [0; MAX_IID_DEPTH], depth: 0, recency: trie_recency }, memory)?;
-            }
+            let root = metadata_file.root_index();
+            pending.push(MetadataVisit { node: root, path: [0; MAX_IID_DEPTH], depth: 0, recency: trie_recency }, memory)?;
             while let Some(visit) = pending.entries.pop() {
                 self.read.evaluator.check_cancelled()?;
                 let path = visit.path.get(..visit.depth)

@@ -1260,7 +1260,6 @@ rust/crates/fold-persisted/src/persisted/page_reader.rs	open_event_file	shell	gi
 rust/crates/fold-persisted/src/persisted/page_reader.rs	opened_page_rows	shell	gives back what `read_range` answers and names its error; adds no argument
 rust/crates/fold-persisted/src/persisted/page_reader.rs	page_decode_bound	shell	gives back what `page_bound`, `with_builder_bound` answer for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/page_reader.rs	page_decodes	shell	gives back what `budget`, `page_decodes` answer for its own arguments and fields
-rust/crates/fold-persisted/src/persisted/page_reader.rs	read_metadata	shell	gives back what `load_metadata` answers and names its error; adds no argument
 rust/crates/fold-persisted/src/persisted/page_reader.rs	read_point_directory	shell	gives back what `load_point_directory` answers and names its error; adds no argument
 rust/crates/fold-persisted/src/persisted/page_reader.rs	require_leaf_per_page	shell	gives back what `require_leaf_per_page` answers and names its error; adds no argument
 rust/crates/fold-persisted/src/persisted/page_reader.rs	told	shell	gives back what `data_told` answers and names its error; adds no argument
