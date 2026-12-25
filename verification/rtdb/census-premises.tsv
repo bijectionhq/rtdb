@@ -1,0 +1,17 @@
+# A generic contract with a premise on a type, the law that gives the premise, and the types that ship (premises.py).
+# A generic caller answers for its own types, in a row of its own.
+path	function	law	types
+rust/crates/adapter-server/src/protocol/interests/witness_step.rs	*	write_touch::iids_are_ordered	Iid
+rust/crates/erasure/src/passes/collection/catalog_candidates.rs	*	object_key_order::object_keys_are_ordered	ObjectKey
+rust/crates/typed/src/judge/bounds/charges.rs	*	named_keys::bounds_are_ordered	BoundKey
+rust/crates/typed/src/judge/bounds/rows.rs	*	named_keys::bounds_are_ordered	BoundKey
+rust/crates/typed/src/judge/bounds/shifts.rs	*	named_keys::instants_are_ordered	At
+rust/crates/typed/src/judge/sweep_page.rs	*	named_keys::the_judge_asks_with_lawful_keys	(&TableName, &[u8])
+rust/crates/typed/src/judge/told.rs	*	named_keys::the_judge_asks_with_lawful_keys	TableName; (TableName, Vec<u8>); (TableName, Vec<u8>, String)
+rust/crates/typed/src/maintained/ranked_key.rs	*	ranked_window::service_ranks_are_ordered	FloatWord; RankWord; RankedRowKey
+rust/crates/typed/src/maintained/window.rs	*	ranked_window::service_ranks_are_ordered	FloatWord; RankWord; RankedRowKey
+rust/crates/typed/src/maintained/window_maps.rs	*	ranked_window::service_ranks_are_ordered	FloatWord; RankWord; RankedRowKey
+rust/crates/typed/src/planning/join_runs.rs	*	join_key::keys_are_ordered	JoinKey
+rust/crates/typed/src/seen.rs	*	named_keys::the_judge_asks_with_lawful_keys	TableName; (TableName, Vec<u8>); (TableName, Vec<u8>, String)
+rust/crates/typed/src/submit/fit.rs	*	named_keys::bounds_are_ordered	BoundKey
+rust/crates/value/src/lookup.rs	at	rust/crates/value::names_are_ordered	DomainName

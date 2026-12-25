@@ -263,6 +263,7 @@
         "rtdb_value::domain::declared::is_name_byte": "rust/crates/value/src/domain/declared.rs",
         "rtdb_value::domain::declared::is_well_formed": "rust/crates/value/src/domain/declared.rs",
         "rtdb_value::domain::declared::mixed": "rust/crates/value/src/domain/declared.rs",
+        "rtdb_value::domain::declared::names_are_ordered": "rust/crates/value/src/domain/declared.rs",
         "rtdb_value::domain::declared::step": "rust/crates/value/src/domain/declared.rs",
         "rtdb_value::domain::declared::tagged": "rust/crates/value/src/domain/declared.rs",
         "rtdb_value::ending::WriteState::effect": "rust/crates/value/src/ending.rs",

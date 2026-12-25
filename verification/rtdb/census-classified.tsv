@@ -157,7 +157,6 @@ rust/crates/adapter-server/src/protocol/fields.rs	require_pair	shell	shape_step:
 rust/crates/adapter-server/src/protocol/fields.rs	require_token	shell	shape_step::token decides; open callees: require (this file)
 rust/crates/adapter-server/src/protocol/fields.rs	retry_identity	shell	passes the call on with its own arguments; open callees: retry_key_from_wire (adapter-api/src/typed/submit.rs)
 rust/crates/adapter-server/src/protocol/interests.rs	admission	shell	gives back what it holds
-rust/crates/adapter-server/src/protocol/interests.rs	next_witness_premise	shell	gives back what it holds; open callees: next_premise (adapter-server/src/protocol/interests/witnesses.rs)
 rust/crates/adapter-server/src/protocol/interests.rs	next_witness_wake	shell	gives back what it holds; open callees: next_wake (adapter-server/src/protocol/interests/witnesses.rs)
 rust/crates/adapter-server/src/protocol/interests.rs	place_keys	shell	passes the call on with its own arguments; open callees: place_key_range (value/src/place.rs)
 rust/crates/adapter-server/src/protocol/interests.rs	register	shell	passes the call on with its own arguments; open callees: register_target (this file)
@@ -2741,7 +2740,6 @@ rust/crates/fold-persisted/src/persisted/read_set/keys.rs	table	shell	gives the 
 rust/crates/fold-persisted/src/persisted/read_set/keys.rs	valid_at	shell	gives the time of each kind of count that has one
 rust/crates/fold-persisted/src/persisted/read_set/keys.rs	visible	shell	hands the events to `selected_event` and the found one to `selected_receipt`
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	row_window_exhausted	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/fold-persisted/src/persisted/read_set/seek.rs	binary_payload	shell	hands the ends of the range to `payload` with the tag of a binary id
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	restore_order	shell	puts each history that `restored` gives at its place
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	copy_charged	shell	charges each row before it copies the list
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	missing_history	shell	puts one fixed error code and its text together; its caller has already refused

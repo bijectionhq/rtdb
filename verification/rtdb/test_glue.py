@@ -1191,5 +1191,49 @@ class PassedOver(unittest.TestCase):
         self.assertIn("external bodies in stand-ins 1, in 1 files", trust)
 
 
+class LawfulTypes(unittest.TestCase):
+    """A contract that asks something of a type parameter counts only with a law that names the types that ship."""
+
+    LIB = ("mod order;\n#[cfg(verus_keep_ghost)]\nuse order::stands;\n"
+           "#[cfg_attr(verus_keep_ghost, verus_spec(out => requires stands::<K>(), ensures out))]\n"
+           "pub fn told<K: Ord>(key: K) -> bool { true }\n"
+           "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out))]\npub fn free<K: Ord>(key: K) -> bool { true }\n")
+    ORDER = ("verus! {\npub open spec fn stands<K: Ord>() -> bool { obeys_cmp::<K>() }\n"
+             "pub open spec fn other<K: Ord>() -> bool { true }\n"
+             "pub proof fn keys_stand() ensures obeys_cmp::<Key>() {}\n"
+             "pub proof fn weak() ensures obeys_eq_spec::<Key>() {}\n"
+             "pub proof fn any<K: Ord>() ensures obeys_cmp::<K>() {}\n}\n")
+
+    def unmet(self, row: str | None, order=None):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            laws = {f"proof::order::{name}": "src/order.rs" for name in ("keys_stand", "weak", "any")}
+            (root / "verus/keys").mkdir(parents=True)
+            (root / "verus/keys/area.json").write_text(json.dumps({"required_functions": laws}))
+            table = root / "laws.tsv"
+            if row:
+                table.write_text("path\tfunction\tlaw\ttypes\n" + row + "\n")
+            said = {path: census.read_premises(text, census.scan(text)["items"])
+                    for path, text in (("src/lib.rs", self.LIB), ("src/order.rs", order or self.ORDER))}
+            drifted = []
+            owed = census.premises.unmet(root, table, ["verus"], None, said, lambda path: "", lambda path: None, drifted)
+            return sorted(name for _, _, name in owed), drifted
+
+    def test_a_premise_behind_a_name_is_found_and_a_law_of_the_shipped_type_gives_it(self):
+        self.assertEqual(self.unmet(None), (["told"], []))
+        self.assertEqual(self.unmet("src/lib.rs\ttold\tkeys::keys_stand\tKey"), ([], []))
+
+    def test_a_law_that_says_less_leaves_it_open(self):
+        self.assertEqual(self.unmet("src/lib.rs\t*\tkeys::weak\tKey"), (["told"], []))
+
+    def test_a_row_without_such_a_law_is_refused(self):
+        for law, types, why in (("keys::any", "Key", "type parameter"), ("keys::gone", "Key", "no proof function"),
+                                ("keys::keys_stand", "Other", "does not name Other"), ("keys::keys_stand", "", "does not name any type")):
+            owed, drifted = self.unmet(f"src/lib.rs\ttold\t{law}\t{types}")
+            self.assertEqual(owed, ["told"])
+            self.assertIn(why, "".join(drifted))
+        self.assertIn("no contract there", "".join(self.unmet("src/lib.rs\tfree\tkeys::keys_stand\tKey")[1]))
+
+
 if __name__ == "__main__":
     unittest.main()

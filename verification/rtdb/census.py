@@ -92,6 +92,7 @@ try:  # only a repository with a list of functions for tests has it
 except ModuleNotFoundError:
     release_gate = None
 from rust_ast import read_tree  # noqa: E402  (same directory)
+import premises  # noqa: E402  (same directory)
 sys.path.append(str(HERE.parent))  # RTDB has the audit one directory up
 import vacuity_audit  # noqa: E402
 AUDIT = tuple(Path(vacuity_audit.__file__).with_name(name) for name in ("vacuity_audit.py", "unsafe_sites.py"))
@@ -133,6 +134,8 @@ UNUSED_LINK = "linked to an unused definition"
 UNREAD_IMPL = "contract of its trait, in an impl that Verus does not read"
 # Its status until glue.py is done: neither covered nor to be judged. Then it is open.
 ASSUMED_OWN = "assumed of our own code"
+# Open whatever the body looks like: no review and no glue rule takes such a function.
+HELD_OPEN = "held open"
 # Whether Verus reads such a contract at all is unknown until a run names its function.
 UNNAMED_IN_PLACE = "contract that no in-place run of this source names"
 UNCHECKED_BODY = re.compile(r"\bproof\s*\{[^{}]*(?<![.\w])(?:admit\s*\(\s*\)|assume\s*\()")
@@ -595,17 +598,25 @@ def scan(text: str, impl_contracts: dict | None = None) -> dict:
 
 
 # The parts of a file's record in `census_cache.Sources`, each made from its text alone.
-SCAN, TREE, NAMES, MOUNTS, GATES = range(5)
+SCAN, TREE, NAMES, MOUNTS, GATES, PREMISES = range(6)
 
 
 def read_source(macros: tuple[str, ...], impl_contracts: dict | None, text: str) -> tuple[bytes, ...]:
     """Everything the census reads in one Rust file."""
     names = frozenset(FN.findall(blank(text)))
     said = blank_keep_strings(text)
+    scanned = scan(text, impl_contracts)
     mounts = PATH_ATTR.findall(said) + INCLUDE.findall(said)
     return tuple(pickle.dumps(part, protocol=5) for part in (
-        scan(text, impl_contracts), read_tree(text, macros), names, mounts,
-        release_gate.gates_in(text, sys.modules[__name__]) if release_gate else None))
+        scanned, read_tree(text, macros), names, mounts,
+        release_gate.gates_in(text, sys.modules[__name__]) if release_gate else None, read_premises(text, scanned["items"])))
+
+
+def read_premises(text: str, items: list[dict] = ()) -> dict | None:
+    """What a file says of the types that its contracts hold for."""
+    code = blank(text)
+    return premises.read(code, item_end, [(i["at"], i["line"], i["name"], attributes_before(code, i["at"])[1])
+                                          for i in items if i["kind"] == "fn" and i["contract"] and not i["test"]])
 
 
 # ---------------------------------------------------------------- repository model
@@ -646,7 +657,7 @@ class Repo:
 
     def keep(self) -> None:
         """Keep what is read of the sources, and whole answers, in `.cache/census-v1`."""
-        own = ("census.py", "census_cache.py", "glue.py", "rust_ast.py", *OWNERS, "census-scope.json")
+        own = ("census.py", "census_cache.py", "glue.py", "premises.py", "rust_ast.py", *OWNERS, "census-scope.json")
         self.engine = engine_digest(*(HERE / name for name in own),
                                     *AUDIT, RUNNER / "control_scope.py", RUNNER / "mutants.py")
 
@@ -1100,6 +1111,11 @@ def take_census(repo: Repo):
             holders[directory] = [key for key in gate_keys(directory) if key in gated_files]
         return next((gated_files[key] for key in holders[directory]), None)
 
+    unmet = premises.unmet(
+        repo.root, HERE / premises.LAWS, repo.scope.get("verus_areas", []), repo.scope.get("in_place_controls"),
+        {path: said for path in files if (said := sources.part(path, PREMISES))}, repo.crate_of,
+        lambda path: read_premises((repo.root / path).read_text()) if (repo.root / path).is_file() else None, repo.drifted)
+
     rows = []
     for path in files:
         rule = repo.unit_rule(path)
@@ -1168,6 +1184,8 @@ def take_census(repo: Repo):
                 else:
                     basis = "-"
             reviewed = None
+            if status in ("verified", "linked") and (path, item["line"], name) in unmet:
+                status, basis = HELD_OPEN, premises.UNMET
             shut = (gates.of_item(path, item["line"], name)
                     if key in marked and item["kind"] == "fn" and status != "out-of-scope" else [])
             if shut:
@@ -1190,7 +1208,7 @@ def take_census(repo: Repo):
                 if status == "shell":
                     status, reviewed = "open", basis  # glue.py may still certify it
                 if status == "open" and relied_on(path, item):
-                    status, basis, reviewed = ASSUMED_OWN, UNREAD_IMPL, None
+                    status, basis, reviewed = HELD_OPEN, UNREAD_IMPL, None
             rows.append({
                 "path": path, "line": item["line"], "kind": item["kind"], "name": name,
                 "unit": repo.crate_of(path), "tier": "test" if basis == "test code" else rule["tier"],
@@ -1216,8 +1234,8 @@ def take_census(repo: Repo):
             r["cover"] = ordered.get(f"{r['path']}::{r['name']}", {})
             r["basis"] += "; order covered by " + (" and ".join(f"{k} {v}" for k, v in sorted(r["cover"].items())) or "none")
     for r in rows:
-        if r["status"] == ASSUMED_OWN:
-            r["status"], r["reason"] = "open", UNREAD_IMPL
+        if r["status"] == HELD_OPEN:
+            r["status"], r["reason"] = "open", r["basis"]
     repo.check_schedule(ordered, rows, scanned)
     if repo.drifted and not repo.report_drift:
         raise SystemExit("\n".join(repo.drifted))
@@ -1308,6 +1326,7 @@ def scoreboard(name: str, rows, issues=None, outdated: int = 0) -> str:
             f"Verus-only twins {sum(r['basis'] == TWIN_BASIS for r in rows)}; "
             f"unused links {sum(r['basis'] == UNUSED_LINK for r in rows)}; {order_board(rows)}; "
             f"{ASSUMED_OWN} {assumed(rows)}; "
+            f"contracts for types that no law names {sum(r['basis'] == premises.UNMET for r in rows)}; "
             f"in-place contracts that no run names {sum(r['basis'] == UNNAMED_IN_PLACE for r in rows)}, "
             f"named by a run of older source {outdated}"
             + f"; contracts only assumed {sum(r['basis'] == ASSUMED_BASIS for r in rows)}"
