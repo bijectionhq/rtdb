@@ -26,7 +26,7 @@ use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_catalog::publish::RootPublish};
 use uuid::Uuid;
 
-use super::{Lsn, WriterCore, flush::Trigger};
+use super::{Lsn, WriterCore};
 use crate::retention::RetentionSnapshot;
 use rtdb_fold_persisted::history::{inherited_bound, settlement::Settlement};
 use rtdb_fold_persisted::durable_roots::{CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot};
@@ -334,7 +334,7 @@ impl Forks<'_> {
         self.database.refresh().await?;
         let writer_epoch = self.database.authority()?;
         if at.is_none() {
-            while self.database.flush_writer().flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
+            self.database.flush_writer().flush_down(writer_epoch).await?;
             if !self.database.require_prefix()?.transactions.head().live().last_writes().is_empty() {
                 return Err(Anomaly::from_code(crate::errors::RETAINED_ROOT, "Rows remain unflushed at the head"));
             }
