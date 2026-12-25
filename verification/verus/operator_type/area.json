@@ -294,6 +294,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_type_without_its_computation": {
+      "defect": "A pair with a type and a computation is taken for one without.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "        (Some(computation), Some(gives)) => Some(Operator { computation, gives }),",
+          "replace": "        (Some(_), Some(_)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "both",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rest_has_only_its_fraction": {
+      "defect": "What % leaves of a decimal is planned with as many digits as it has after the point, and none before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "precision: shape.precision, scale: shape.scale, bit_width: shape.bit_width }),\n        None => None,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == number_result",
+          "replace": "precision: shape.scale, scale: shape.scale, bit_width: shape.bit_width }),\n        None => None,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == number_result"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "rest_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

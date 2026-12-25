@@ -39,6 +39,17 @@ async fn temporal_precision_survives_sql_binding_and_arrow_execution() {
     assert_eq!(query("SELECT CAST(DURATION 'PT1S' AS DURATION(99999999999999999999))","UTC").await.unwrap_err().code.name,"rtdb.sql/sql-error");
 }
 
+/// `query` compares the planned type of the column with the one that it is written in. (Unrun.)
+#[tokio::test]
+async fn the_clock_is_planned_in_the_zone_that_its_value_has() {
+    for zone in ["UTC", "America/New_York"] {
+        let expected = V::instant(0, U::Microsecond, zone);
+        for source in ["SELECT CURRENT_TIMESTAMP", "SELECT NOW()", "SELECT CASE WHEN true THEN CURRENT_TIMESTAMP END"] {
+            assert_eq!(query(source, zone).await.unwrap().1, expected, "{source}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_date_has_no_time_cast() {
     let error = query("SELECT CAST(DATE '2020-01-05' AS TIME) AS ts", "UTC").await.unwrap_err();
