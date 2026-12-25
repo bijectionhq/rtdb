@@ -9137,3 +9137,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Not proved: that `page_loss` in protocol/continuation.rs and in read_progress.rs lists every refusal that such an event causes. Routing answers (`Gone`, `Moved`) and a page token past its time keep their own words, and so do a Flight ticket and an SQL page that answers in another order.
 - **`_meta_double` of a nullable number is planned as a nullable DOUBLE (lang, 2026-12-25, by reading).** It was planned as NULL, while a row gives the DOUBLE.
   Owes the build and the test `the_double_of_a_nullable_number_is_planned_as_a_nullable_double`.
+- **A cut along the antimeridian doesn't make a position uncertain (geometry, 2026-12-25, by reading).** Changed answers: `classify` of a position near 180 inside a polygon or multipolygon that is cut there is `inside`; before it was `uncertain`, though the same shape elsewhere, or as a collection, gave `inside`. It costs the search of the union's boundary, only where an area has an edge at 180 and the position is near an edge.
+  Owes the build and tests of `rtdb-geometry`, of them new `a_cut_along_the_antimeridian_is_no_boundary`.

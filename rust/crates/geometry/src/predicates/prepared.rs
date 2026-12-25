@@ -445,9 +445,7 @@ impl PreparedGeometry {
                     work,
                 )?;
             }
-            if super::within_slack(boundary, accuracy) {
-                return Ok("uncertain");
-            }
+            return super::settled(point, accuracy, boundary, relation, &self.geometry, self.edges(), work);
         }
         Ok(if relation == Rel::Outside {
             "outside"

@@ -16,6 +16,27 @@ use crate::{
     Rel,
 };
 
+/// Whether the boundary of the members' union comes as near to a position as
+/// its accuracy.
+pub(super) fn reaches_boundary(
+    point: Pos,
+    accuracy: f64,
+    geometry: &Geometry,
+    members: &[&Geometry],
+    work: &mut GeometryWork,
+) -> Result<bool, GeometryRefusal> {
+    visit_boundary(geometry, members, BoundaryDomain::Union, work, &mut |piece, work| {
+        let distance = space_segment_distance(
+            &geometry.space,
+            (point, point),
+            (piece.start, piece.end),
+            f64::INFINITY,
+            work,
+        )?;
+        Ok(within_slack(distance, accuracy + piece.rounding_error_m))
+    })
+}
+
 /// A collection is a union. Member boundaries covered by another member's
 /// interior, or by area on both sides of a shared edge, are not its boundary.
 /// Refinement partitions edges at every crossing before deciding exposure.
@@ -62,22 +83,7 @@ pub(super) fn classify(
         let inside = relevant.iter().try_fold(false, |inside, member| {
             Ok::<_, GeometryRefusal>(inside || point_relation(point, member, work)? != Rel::Outside)
         })?;
-        let reaches = visit_boundary(
-            geometry,
-            &relevant,
-            BoundaryDomain::Union,
-            work,
-            &mut |piece, work| {
-                let distance = space_segment_distance(
-                    &geometry.space,
-                    (point, point),
-                    (piece.start, piece.end),
-                    f64::INFINITY,
-                    work,
-                )?;
-                Ok(within_slack(distance, accuracy + piece.rounding_error_m))
-            },
-        )?;
+        let reaches = reaches_boundary(point, accuracy, geometry, &relevant, work)?;
         Ok(if reaches {
             "uncertain"
         } else if inside {
@@ -184,6 +190,29 @@ mod tests {
             "uncertain",
         )?;
         Ok(())
+    }
+    /// One shape written on either side of the antimeridian and one that is
+    /// cut there have the same classifications.
+    #[test]
+    fn a_cut_along_the_antimeridian_is_no_boundary() -> Result<(), GeometryRefusal> {
+        let split = json!({"type":"MultiPolygon","coordinates":[square(179.0,-1.0,180.0,1.0)["coordinates"],square(-180.0,-1.0,-179.0,1.0)["coordinates"]]});
+        let whole = square(-1.0, -1.0, 1.0, 1.0);
+        let cap = square(-180.0, 60.0, 180.0, 90.0);
+        let half = square(179.0, -1.0, 180.0, 1.0);
+        for (at, turned) in [([180.0, 0.0], [0.0, 0.0]), ([-179.99, 0.5], [0.01, 0.5]), ([179.0, 0.0], [-1.0, 0.0]), ([180.0, 1.0], [0.0, 1.0]), ([178.0, 0.0], [-2.0, 0.0])] {
+            let expected = match turned[0] {
+                -1.0 => "uncertain",
+                -2.0 => "outside",
+                _ if turned[1] == 1.0 => "uncertain",
+                _ => "inside",
+            };
+            verify(split.clone(), GeometrySpace::wgs84_xy(), at, 100.0, expected)?;
+            verify(whole.clone(), GeometrySpace::wgs84_xy(), turned, 100.0, expected)?;
+        }
+        verify(cap.clone(), GeometrySpace::wgs84_xy(), [180.0, 80.0], 100.0, "inside")?;
+        verify(cap, GeometrySpace::wgs84_xy(), [77.0, 90.0], 100.0, "inside")?;
+        // Without its other half the antimeridian bounds it.
+        verify(half, GeometrySpace::wgs84_xy(), [180.0, 0.0], 100.0, "uncertain")
     }
     #[test]
     fn prepared_classification_never_implicitly_projects_height() -> Result<(), GeometryRefusal> {

@@ -446,8 +446,25 @@ fn classify_with(
     for &edge in edges {
         boundary = space_segment_distance(&area.space, (point, point), edge, boundary, work)?;
     }
-    if within_slack(boundary, accuracy) {
-        return Ok("uncertain");
+    settled(point, accuracy, boundary, relation, area, edges, work)
+}
+
+/// The classification of a position at a known accuracy above zero, from its
+/// distance to the nearest edge and its own relation. A cut along the
+/// antimeridian is interior: where an area has an edge there, the boundary
+/// that is left is asked before a position counts as uncertain.
+fn settled(
+    point: Pos, accuracy: f64, nearest_edge: f64, relation: Rel, area: &Geometry, edges: &[(Pos, Pos)],
+    work: &mut GeometryWork,
+) -> Result<&'static str, GeometryRefusal> {
+    if within_slack(nearest_edge, accuracy) {
+        work.charge(edges.len())?;
+        let cut = area.space.frame.is_geographic()
+            && is_area(area)
+            && edges.iter().any(|(p, q)| p[0].abs() == 180.0 && q[0].abs() == 180.0);
+        if !cut || collection::reaches_boundary(point, accuracy, area, &[area], work)? {
+            return Ok("uncertain");
+        }
     }
     Ok(if relation == Rel::Outside {
         "outside"
