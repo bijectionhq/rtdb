@@ -20,7 +20,7 @@ Nothing was compiled, run or measured for it, and every size is an estimate.
 | The index of archived log (`reclaim-ledger`, `seal_archive.rs`) | `RTDB-SEAL-INDEX` 3, a counted list of packs | Each read of the index would be refused with `rtdb/seal-index-format`. A writer that owes a pack and every collection read it, so an erase would not end |
 | The custody of a staged payload (`reclaim-ledger`, `staged_payload.rs`) | the number of units has eight bytes in place of four, and units out of order are refused | Where such a record is left, no writer would start and no disposal would end, with `rtdb/staged-payload-format` |
 
-**An existing database is refused when it opens.** The fold encoder was 8 with this change and is 19 now, and every root of an earlier build names a lower one, so the answer is `rtdb/fold-encoder` and the head stays as it is ([version fence](version-fence.md#the-fence-at-the-opening)).
+**An existing database is refused when it opens.** The fold encoder was 8 with this change and is 20 now, and every root of an earlier build names a lower one, so the answer is `rtdb/fold-encoder` and the head stays as it is ([version fence](version-fence.md#the-fence-at-the-opening)).
 This also closes a database that never forked, never archived log and has no staged payload open. To tell it apart, each opening would have to read all three kinds of record, and there is no production data to save.
 Databases that a build before `3872593b5c` wrote were refused already, because that commit had advanced the encoder an hour before these records changed.
 All need the reset that this page asks for: let each open erase end under the old build, take its receipt, and start from new databases. The release notes say the same.
@@ -38,7 +38,7 @@ A later change raised the fold encoder to 9. Some fields of these records could 
 | The erasure snapshot (`rtdb.fold.ErasureSnapshot`): `SettledEvent`, `SettledCorrection`, `HeldCopies` | each field has presence and is required | A settled event without its time was one from 1970, so the next compaction forgot it and the event could settle twice |
 | The fence floors (`rtdb.fold.FenceFloors`) and the fence edits (`rtdb.fold.FenceEdits`), with the enrollment tags | the epoch and the generation of an issuer, `enrolled`, `active_enrollment` and `ledger_stamp` have presence and are required | An issuer without its epoch was one from before the register was rebuilt, and an active enrollment became an inactive one |
 
-The changes below raised the fold encoder to 15, for the same reason. Encoder 16 came with spatial recipe v3, and encoder 17 when each publication came to say which erases its files were masked under. Encoder 18 came when the box of a spatial cell counted the rounding of its sides. Encoder 19 came when the summary of a cold manifest came to state each of its bounds.
+The changes below raised the fold encoder to 15, for the same reason. Encoder 16 came with spatial recipe v3, and encoder 17 when each publication came to say which erases its files were masked under. Encoder 18 came when the box of a spatial cell counted the rounding of its sides. Encoder 19 came when the summary of a cold manifest came to state each of its bounds, and encoder 20 when a grouped expiry and a custody dependency came to state each field.
 
 | Record | What changed | What a lost field did before |
 |---|---|---|
@@ -58,6 +58,7 @@ The changes below raised the fold encoder to 15, for the same reason. Encoder 16
 | The range that a guard or a constraint counts (`rtdb.tx.CountRange`, `rtdb.fold.CountRangeEntry`) | `lower` and `upper` say a key or `unbounded`, `valid_at` as above, and all three are required | Another range was counted, at another time |
 | A grouped constraint (`rtdb.tx.GroupedCount`, `rtdb.fold.GroupedCountEntry`) | `width` says a prefix or `whole_value` in place of `prefix_bytes`, `valid_at` as above, and both are required | The rows of one prefix were counted in many groups, so more of them were let in |
 | The index of the cold archives (`rtdb.fold.ColdArchiveIndex`), encoder 19 | the times, the counts and the two versions of each summary, and the generation of each section, have presence and are required | A summary without its newest version was one that ends at version zero, so every read passed over its runs |
+| The grouped expiries (`rtdb.fold.GroupedExpiryCarries`) and the custody dependencies (`rtdb.fold.CustodyEdepHistory`), encoder 20 | every field that is written has presence and is required | A grouped expiry without its time was one from 1970, so a total at an earlier time counted it and the next compaction dropped it |
 
 Four records of the cell name the fence of a suspension by its version too, and two name the end of a declared loss by it, since the versions of an imported database are not its log positions. The new field is required, and nothing converts an earlier record. A cell is made anew for the move of Bijection, so none should meet one.
 

@@ -423,6 +423,14 @@ pub mod folded {
         pub schema: Option<String>, pub table: Option<String>, pub row: Option<Vec<u8>>, pub through_time: Option<i64>,
         pub through_ordinal: Option<u64>, pub exact: Vec<MaskedVersionMark>, pub through_version: Option<u64>, pub issuer_slot: Option<u32>,
     }
+    pub mod grouped_expiry_carries {
+        pub struct Admission {
+            pub schema: Option<String>, pub table: Option<String>, pub projection: Option<Vec<u8>>, pub generation: Option<u64>,
+            pub ordered_group: Option<Vec<u8>>, pub admitted_micros: Option<i64>, pub rows: Option<u64>, pub sums: Vec<Vec<u8>>,
+            pub live_erase: Option<bool>, pub admitted_version: Option<u64>, pub absorbed_shard: Option<u32>,
+            pub absorbed_place: Option<u64>,
+        }
+    }
     pub mod cold_archive_index {
         /// Carried whole.
         pub struct SectionKey { pub identity: Vec<u8>, pub generation: Option<u64> }

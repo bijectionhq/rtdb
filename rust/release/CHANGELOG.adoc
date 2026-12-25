@@ -8,7 +8,7 @@ Take these steps in this order.
 Each one names the section or the reason below.
 
 . *Find out whether the step is a reset.*
-It is one if the cell runs a build from before `03a1ee2766`, or if a build with a fold encoder below 19 wrote a database that you want to keep. The new build refuses such a database when it opens, with `rtdb/fold-encoder`.
+It is one if the cell runs a build from before `03a1ee2766`, or if a build with a fold encoder below 20 wrote a database that you want to keep. The new build refuses such a database when it opens, with `rtdb/fold-encoder`.
 Then make a new cell or new databases with this build alone, and stop here: a rolling release does not work, and there is no migration.
 . *Read what changes for callers* before anything is replaced: `statement_timeout`, the SQL answers, the refused request fields, the refused `UPDATE` and `PATCH` of a row that carries an erasure unit outside the typed tables ("Erasure units on native writes"), and the forks for which there is no way back.
 There is no way back to the earlier build once this one has recorded a drop, the disposal of an ended census member, or a pass of an erase.
@@ -1568,11 +1568,12 @@ Control keeps who ordered each rotation and when.
 It protects only segments created after it: older segment keys stay under their old key, and no old key is retired.
 It is therefore not by itself an answer to a leaked key.
 
-=== The summary of a cold manifest states each of its bounds
+=== A cold manifest, a grouped expiry and a custody dependency state each of their fields
 
 The index of the cold archives keeps, for each cold manifest, its times, its counts, its newest version and the erase that it has settled. Each is required now.
 A summary that lost its newest version was read as one that ends at version zero, and every read passed over its runs. Now the head is refused with `rtdb.fold/invalid-snapshot` and the name of the bound.
-The fold encoder is 19, so a database of an earlier build is refused when it opens and has to be made again.
+The same holds for the rows of a group that expired or were erased: a record that lost its time was read as one from 1970, and a total could count it at the wrong time.
+The fold encoder is 20, so a database of an earlier build is refused when it opens and has to be made again.
 
 === A `Transact` of `rtdb.v1` says its window
 

@@ -479,4 +479,13 @@ fn a_holder_crosses_whole(row: carried::HolderRow, stored: kept_fields::HolderRo
     assert(told.position == Some(sent.position) && told.valid_from == Some(sent.valid_from) && told.valid_to == sent.valid_to);
 }
 
+/// What a total takes off for expired rows is counted once, at the version and the time where they settled.
+fn a_grouped_expiry_settles_where_it_did(row: folded_fields::CarryRow) {
+    let ghost sent = row;
+    let told = folded_fields::carry(folded_fields::carry_message(row));
+    assert(told.generation == Some(sent.generation) && told.rows == Some(sent.rows) && told.live_erase == Some(sent.live_erase));
+    assert(told.admitted_micros == Some(sent.admitted_micros) && told.admitted_version == Some(sent.admitted_version));
+    assert(told.absorbed_place == sent.absorbed_place && told.absorbed_shard == sent.absorbed_shard);
+}
+
 }

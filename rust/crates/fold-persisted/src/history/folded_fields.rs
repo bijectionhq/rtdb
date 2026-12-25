@@ -13,6 +13,7 @@ use vstd::prelude::*;
 use crate::proto::{
     erasure_snapshot::{HeldCopies, SettledEvent},
     fence_floors::Issuer,
+    grouped_expiry_carries::Admission,
     instant_series_edit::{span, Span},
     BasisEntry, CountRangeEntry, ForkCapEntry, ForkEdgeEntry, HistoryPin, PublicationAddressEntry, RestoreEntry, RestoreMarkEntry, ScopedHoldEntry,
 };
@@ -196,6 +197,76 @@ pub(super) fn restore_mark(wire: RestoreMarkEntry) -> MarkFields {
     } = wire;
     MarkFields {
         position, cap, at, marker_commit_micros, previous_marker,
+    }
+}
+
+/// The rows of one group that settled at one version, every field as it was stored.
+pub(super) struct CarryFields {
+    pub(super) schema: Option<String>,
+    pub(super) table: Option<String>,
+    pub(super) projection: Option<Vec<u8>>,
+    /// The generation of the section that counts the group.
+    pub(super) generation: Option<u64>,
+    pub(super) ordered_group: Option<Vec<u8>>,
+    pub(super) admitted_micros: Option<i64>,
+    pub(super) admitted_version: Option<u64>,
+    pub(super) rows: Option<u64>,
+    pub(super) sums: Vec<Vec<u8>>,
+    pub(super) live_erase: Option<bool>,
+    /// The owner and the version of its place that the partial was taken from. Both are `None` for this owner's own.
+    pub(super) absorbed_shard: Option<u32>,
+    pub(super) absorbed_place: Option<u64>,
+}
+
+/// The same as its writer has it.
+pub(super) struct CarryRow {
+    pub(super) schema: String,
+    pub(super) table: String,
+    pub(super) projection: Vec<u8>,
+    pub(super) generation: u64,
+    pub(super) ordered_group: Vec<u8>,
+    pub(super) admitted_micros: i64,
+    pub(super) admitted_version: u64,
+    pub(super) rows: u64,
+    pub(super) sums: Vec<Vec<u8>>,
+    pub(super) live_erase: bool,
+    pub(super) absorbed_shard: Option<u32>,
+    pub(super) absorbed_place: Option<u64>,
+}
+
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    out.schema == wire.schema, out.table == wire.table, out.projection == wire.projection, out.generation == wire.generation,
+    out.ordered_group == wire.ordered_group, out.admitted_micros == wire.admitted_micros,
+    out.admitted_version == wire.admitted_version, out.rows == wire.rows, out.sums == wire.sums,
+    out.live_erase == wire.live_erase, out.absorbed_shard == wire.absorbed_shard, out.absorbed_place == wire.absorbed_place,
+))]
+pub(super) fn carry(wire: Admission) -> CarryFields {
+    let Admission {
+        schema, table, projection, generation, ordered_group, admitted_micros, rows, sums, live_erase, admitted_version, absorbed_shard,
+        absorbed_place,
+    } = wire;
+    CarryFields {
+        schema, table, projection, generation, ordered_group, admitted_micros, admitted_version, rows, sums, live_erase, absorbed_shard,
+        absorbed_place,
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    out.schema == Some(row.schema), out.table == Some(row.table), out.projection == Some(row.projection),
+    out.generation == Some(row.generation), out.ordered_group == Some(row.ordered_group),
+    out.admitted_micros == Some(row.admitted_micros), out.admitted_version == Some(row.admitted_version),
+    out.rows == Some(row.rows), out.sums == row.sums, out.live_erase == Some(row.live_erase),
+    out.absorbed_shard == row.absorbed_shard, out.absorbed_place == row.absorbed_place,
+))]
+pub(super) fn carry_message(row: CarryRow) -> Admission {
+    let CarryRow {
+        schema, table, projection, generation, ordered_group, admitted_micros, admitted_version, rows, sums, live_erase, absorbed_shard,
+        absorbed_place,
+    } = row;
+    Admission {
+        schema: Some(schema), table: Some(table), projection: Some(projection), generation: Some(generation),
+        ordered_group: Some(ordered_group), admitted_micros: Some(admitted_micros), rows: Some(rows), sums, live_erase: Some(live_erase),
+        admitted_version: Some(admitted_version), absorbed_shard, absorbed_place,
     }
 }
 

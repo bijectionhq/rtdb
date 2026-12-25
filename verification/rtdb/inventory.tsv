@@ -12774,3 +12774,4 @@ verification/verus/mark_age/proof.rs	-	verus	keep	r-w1-core	How old the masking 
 verification/verus/mark_age/proof.rs	mark_age	verus	keep	r-w1-core	How old the masking marks of a reading are (mark_age)	design	active
 rust/crates/erase-ledger/src/mark_age.rs	mark_age	verus	keep	r-w1-core	How old the masking marks of a reading are (mark_age)	design	active
 rust/crates/erase-ledger/src/erase_ledger.rs	mark_age	verus	keep	r-w1-core	How old the masking marks of a reading are (mark_age)	design	active
+rust/crates/fold-persisted/src/history/expiry_carries.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active

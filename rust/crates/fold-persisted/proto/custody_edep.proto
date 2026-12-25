@@ -8,7 +8,7 @@ message CustodyEdep {
 
 message CustodyEdepHistory {
   message Increase {
-    uint64 at_version = 1;
+    optional uint64 at_version = 1;
     optional uint64 dependency = 2;
   }
   repeated Increase increases = 1;

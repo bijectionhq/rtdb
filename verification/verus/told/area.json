@@ -15,6 +15,7 @@
     "rust/crates/catalog/src/publish_record.rs",
     "rust/crates/fold-persisted/src/history/cold_archive.rs",
     "rust/crates/fold-persisted/src/history/edits.rs",
+    "rust/crates/fold-persisted/src/history/expiry_carries.rs",
     "rust/crates/fold-persisted/src/history/fence_floors.rs",
     "rust/crates/fold-persisted/src/history/held_copies.rs",
     "rust/crates/fold-persisted/src/history/lineage_mask.rs",
@@ -172,6 +173,8 @@
     "proof::folded_fields::edge": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::restore": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::restore_mark": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+    "proof::folded_fields::carry": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+    "proof::folded_fields::carry_message": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::scoped_hold": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::pin": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::count": "rust/crates/fold-persisted/src/history/folded_fields.rs",
@@ -273,7 +276,8 @@
     "proof::laws::a_guard_watches_what_was_named": "verification/verus/told/laws.rs",
     "proof::laws::a_feed_selects_what_was_named": "verification/verus/told/laws.rs",
     "proof::laws::a_footprint_keeps_what_was_read": "verification/verus/told/laws.rs",
-    "proof::laws::a_holder_crosses_whole": "verification/verus/told/laws.rs"
+    "proof::laws::a_holder_crosses_whole": "verification/verus/told/laws.rs",
+    "proof::laws::a_grouped_expiry_settles_where_it_did": "verification/verus/told/laws.rs"
   },
   "controls": {
     "a_missing_field_has_a_wrong_length": {
@@ -3767,6 +3771,57 @@
         {
           "file": "verification/verus/told/laws.rs",
           "function": "a_holder_crosses_whole",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_grouped_expiry_settles_at_its_generation": {
+      "defect": "The version at which a group expired is read from the generation of its section.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "find": "ordered_group, admitted_micros, admitted_version, rows, sums, live_erase, absorbed_shard,\n        absorbed_place,\n    }\n}\n\n#[",
+          "replace": "ordered_group, admitted_micros, admitted_version: generation, rows, sums, live_erase, absorbed_shard,\n        absorbed_place,\n    }\n}\n\n#["
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "function": "carry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_live_erase_is_stored_as_an_expiry": {
+      "defect": "A group that a live erase ended is stored as one that expired, so a compaction drops it too early.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "find": "sums, live_erase: Some(live_erase),",
+          "replace": "sums, live_erase: Some(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "function": "carry_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reader_of_a_grouped_expiry_promises_nothing": {
+      "defect": "The reader of a grouped expiry does not say when it settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "find": "out.ordered_group == wire.ordered_group, out.admitted_micros == wire.admitted_micros,\n",
+          "replace": "out.ordered_group == wire.ordered_group,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_grouped_expiry_settles_where_it_did",
           "category": "assertion failed"
         }
       ]

@@ -5,17 +5,17 @@ package rtdb.fold;
 // Payload-free grouped residues scoped to a single owner.
 message GroupedExpiryCarries {
   message Admission {
-    string schema = 1;
-    string table = 2;
-    bytes projection = 3;
-    uint64 generation = 4;
-    bytes ordered_group = 5;
-    sint64 admitted_micros = 6;
-    uint64 rows = 7;
+    optional string schema = 1;
+    optional string table = 2;
+    optional bytes projection = 3;
+    optional uint64 generation = 4;
+    optional bytes ordered_group = 5;
+    optional sint64 admitted_micros = 6;
+    optional uint64 rows = 7;
     // Signed 256-bit coefficients, fixed-width big-endian two's complement.
     repeated bytes sums = 8;
     // Live erase admissions retain their valid-time boundary across compaction.
-    bool live_erase = 9;
+    optional bool live_erase = 9;
     optional uint64 admitted_version = 10;
     // Both fields identify an absorbed partial. Local admissions omit both.
     optional uint32 absorbed_shard = 11;

@@ -11,7 +11,7 @@ use rtdb_value::{
 
 use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
 
-use super::{DbHead, IndexHead, snapshots::{invalid, malformed}, value_line::{PastCut, ValueLine}};
+use super::{DbHead, IndexHead, snapshots::{invalid, malformed, SNAPSHOT}, value_line::{PastCut, ValueLine}};
 use crate::{
     proto,
     schemas::{
@@ -136,7 +136,7 @@ impl Schema for CustodyEdepHistory {
         let increases = self.0.entries()
             .iter()
             .map(|(version, stamp)| proto::custody_edep_history::Increase {
-                at_version: version.0,
+                at_version: Some(version.0),
                 dependency: Some(*stamp),
             })
             .collect();
@@ -147,7 +147,7 @@ impl Schema for CustodyEdepHistory {
         let wire = proto::CustodyEdepHistory::decode(bytes).map_err(malformed)?;
         let mut increases = ValueLine::new();
         for increase in wire.increases {
-            let version = Version(increase.at_version);
+            let version = Version(SNAPSHOT.required(increase.at_version, "the version of a custody dependency")?);
             let stamp = increase.dependency
                 .ok_or_else(|| invalid("A custody dependency increase requires a value"))?;
             if !(matches!(enters(&increases, version, stamp), Ok(true)) && increases.enter(version, stamp)) {
