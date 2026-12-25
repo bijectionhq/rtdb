@@ -50,7 +50,7 @@ impl SegmentCompactor {
             RecencyMode::Partition => None,
             RecencyMode::Preserve => job.output.recency(),
         };
-        let Merged { outputs, accounted } = merged;
+        let Merged { outputs, accounted, unread } = merged;
         let written: usize = outputs.iter().flat_map(|output| &output.leaves).map(|leaf| leaf.rows).sum();
         let counted = accounted.kept();
         let Some(rows) = accounted.written(job.inputs.len(), written as u64) else {
@@ -103,7 +103,8 @@ impl SegmentCompactor {
                 &self.memory,
                 stats_seed,
                 cancellation,
-            ).map_err(|error| if graduates { RefusedGraduation::refuse(error) } else { error })?;
+            ).map_err(|error| if graduates { RefusedGraduation::refuse(error) } else { error })
+                .map_err(|error| crate::UnaccountedFile::blamed(error, &unread))?;
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
             }

@@ -61,6 +61,7 @@ fn telemetry(
         [
             (rtdb_maintenance::ROWS_OUTSIDE_BOUNDS_TOTAL, rtdb_maintenance::errors::OUTSIDE_BOUNDS),
             (rtdb_maintenance::UNITS_MISSED_TOTAL, rtdb_maintenance::errors::UNITS_MISSED),
+            (rtdb_maintenance::UNREAD_CELL_TOTAL, rtdb_maintenance::errors::UNREAD_CELL),
         ].into_iter().chain(rtdb_unit_store::damaged::METRICS),
     )?;
     let opened = MetricsExporter::open(

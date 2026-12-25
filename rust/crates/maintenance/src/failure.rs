@@ -53,7 +53,7 @@ impl CompactionFailure {
 pub struct UnjudgedRow {
     pub page: u64,
     pub iid: String,
-    /// The column of the cell, of which the file's index entries are made. Without one the cell is that of the row's units.
+    /// The column of the cell. Without one the cell is that of the row's units.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub column: Option<String>,
     /// Where the cell lies if not in this file: another version of the row, which the index entries are made of too.
@@ -110,10 +110,24 @@ impl UnaccountedFile {
 
     /// The refusal of a rewrite of the file `name`, which holds `row`.
     pub(crate) fn unjudged(name: ObjectName, trie: &TrieKey, recorded: Option<u64>, row: UnjudgedRow) -> Anomaly {
-        match Self::new(name, trie, recorded, None) {
-            Ok(file) => Self::refuse(format!("Page {} of {trie} holds {row}", row.page), &[Self { unjudged: Some(row), ..file }]),
-            Err(error) => error,
-        }
+        let message = format!("Page {} of {trie} holds {row}", row.page);
+        match Self::holding(name, trie, recorded, row) { Ok(file) => Self::refuse(message, &[file]), Err(error) => error }
+    }
+
+    /// The file `name` by the first of its rows with a cell that cannot be read.
+    pub(crate) fn holding(name: ObjectName, trie: &TrieKey, recorded: Option<u64>, row: UnjudgedRow) -> Result<Self> {
+        Ok(Self { unjudged: Some(row), ..Self::new(name, trie, recorded, None)? })
+    }
+
+    /// `error`, which ended the writing of a rewrite, or the refusal of `unread` for it, the inputs with a cell that no reader
+    /// decodes. Such a cell cannot be written under another type than its own. The file is then set aside, and its trial takes it
+    /// alone, under the types it has. An error that passes, or that says itself what to do, stands.
+    pub(crate) fn blamed(error: Anomaly, unread: &[Self]) -> Anomaly {
+        let passes = matches!(error.category(), AnomalyCategory::Busy | AnomalyCategory::Unavailable | AnomalyCategory::Interrupted);
+        if unread.is_empty() || passes || error.is_memory_exhausted() || error.code == rtdb_unit_store::errors::MAINTENANCE_CLOSED
+            || !Self::refused_by(&error).is_empty() || RefusedGraduation::refused_by(&error) { return error; }
+        Self::refuse(format!("A rewrite of files with a cell that no reader decodes ended with {}: {}",
+            error.code.name, error.message.as_deref().unwrap_or("no message")), unread)
     }
 
     /// The refusal of a rewrite that does not account for the rows of `files`.
@@ -161,6 +175,11 @@ pub struct RefusedFile {
     pub file: UnaccountedFile,
 }
 
+impl RefusedFile {
+    /// What an operator reads of the file where a rewrite copied its damaged cell and refused nothing.
+    pub fn carried(&self) -> impl std::fmt::Display + '_ { CarriedCell(self) }
+}
+
 /// What an operator reads: the file, the two counts, what waits and what to do.
 impl std::fmt::Display for RefusedFile {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -168,7 +187,8 @@ impl std::fmt::Display for RefusedFile {
         let UnaccountedFile { file, trie, recorded, read, unjudged } = &self.file;
         let table = self.table.schema_and_table();
         if let Some(row) = unjudged {
-            let why = if row.column.is_none() { "no rewrite can tell whether an erase covers it" } else { "no rewrite can make its index entries" };
+            let why = if row.column.is_none() { "no rewrite can tell whether an erase covers it" }
+                else { "no rewrite can make its index entries or give the column another type" };
             return write!(formatter, "Page {} of {file} ({trie}) of table {table} holds {row}, so {why}. The file stays live and is left out of merges, and the other files \
                 of the table go on. A pruning or an erasure that needs the file rewritten stays owed, \
                 and the database goes on taking writes. Erase the row by its id. The \
@@ -187,6 +207,23 @@ impl std::fmt::Display for RefusedFile {
             writes of the database are refused. A level-0 file (l00) keeps one of the table's level-0 places, and when \
             refused files take them all, the table's writes and erasures are refused. Before that, deploy a build that reads the \
             file whole. A restart tries the file at once, and a running node tries it each hour")
+    }
+}
+
+/// Reports of a file with a cell that no reader decodes and that a rewrite copied as it was stored, one for each file that a
+/// rewrite reads. The copy has the cell too, so a file is reported again with each rewrite until the row is erased.
+pub const UNREAD_CELL_TOTAL: &str = "rtdb_unread_cell_total";
+
+/// What an operator reads of a cell that a rewrite carries on: where it is, what the rewrite does and what ends it.
+pub(crate) struct CarriedCell<'a>(pub(crate) &'a RefusedFile);
+
+impl std::fmt::Display for CarriedCell<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let RefusedFile { table, file: UnaccountedFile { file, trie, unjudged, .. }, .. } = self.0;
+        write!(formatter, "{file} ({trie}) of table {}", table.schema_and_table())?;
+        if let Some(row) = unjudged { write!(formatter, " holds {row}, on page {}", row.page)?; }
+        formatter.write_str(". This rewrite copies the cell as it is stored, so the other rows are merged and erased as ever, and each \
+            read of the cell goes on failing. The file can hold more such rows. Erase the row by its id, or write it again")
     }
 }
 
@@ -580,6 +617,10 @@ pub trait CompactionObserver: Send + Sync {
 
     /// Called by the node or worker that rewrites a file, once for each file whose unit evidence leaves out a unit of its rows.
     fn units_missed(&self, missed: &MissedUnits);
+
+    /// Called by the node or worker that rewrites a file, once for each file with a cell that no reader decodes and that the
+    /// rewrite copies as it is stored. `held` names the first row with one.
+    fn unread_cell(&self, held: &RefusedFile);
 }
 
 /// Logs each failure as one ERROR event whose fields are the failure's own.
@@ -613,6 +654,11 @@ impl CompactionObserver for LoggingCompactionObserver {
             code = crate::errors::UNITS_MISSED.name, "{missed}");
     }
 
+    fn unread_cell(&self, held: &RefusedFile) {
+        tracing::error!(database = %held.database, table = %held.table.schema_and_table(), file = %held.file.file,
+            trie = %held.file.trie, code = crate::errors::UNREAD_CELL.name, "{}", held.carried());
+    }
+
     fn refused(&self, refused: &Refused) {
         match refused {
             Refused::File(file) => tracing::error!(database = %file.database, table = %file.table.schema_and_table(), file = %file.file.file,
@@ -642,6 +688,22 @@ mod tests {
         let received: Anomaly = serde_json::from_slice(&serde_json::to_vec(&refused).unwrap()).unwrap();
         assert!(RefusedGraduation::refused_by(&received) && UnaccountedFile::refused_by(&received).is_empty());
         assert!(!RefusedGraduation::refused_by(&RefusedGraduation::refuse(crate::closed())));
+    }
+
+    #[test]
+    fn a_failed_write_is_blamed_on_the_files_with_a_damaged_cell_unless_it_says_what_to_do() {
+        let name = PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x4000_8000_0000_0000_0001), sequence: 7 }.history_name();
+        let row = UnjudgedRow::new(3, rtdb_value::id::Iid([7; 16]), Some("uri".to_owned()));
+        let file = UnaccountedFile::holding(name, &"l00-rc-b07".parse().unwrap(), Some(5), row).unwrap();
+        let unread = std::slice::from_ref(&file);
+        assert_eq!(UnaccountedFile::refused_by(&UnaccountedFile::blamed(crate::invalid("no such type"), unread)), [file.clone()]);
+        assert_eq!(UnaccountedFile::blamed(crate::invalid("no such type"), &[]).code, crate::invalid("").code);
+        assert_eq!(UnaccountedFile::blamed(crate::closed(), unread).code, crate::closed().code);
+        let warm = RefusedGraduation::refuse(Anomaly::from_code(rtdb_format::errors::INVALID_PARQUET, "too wide"));
+        assert!(RefusedGraduation::refused_by(&UnaccountedFile::blamed(warm, unread)));
+        let held = RefusedFile { database: uuid::Uuid::from_u128(1), table: TableRef::new("public", "docs"), file };
+        let shown = held.carried().to_string();
+        for part in [held.file.file.as_str(), "on page 3", "public/docs", "whose column uri"] { assert!(shown.contains(part), "{part}: {shown}"); }
     }
 
     #[test]

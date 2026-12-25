@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_maintenance::{CompactionFailure, CompactionObserver, LoggingCompactionObserver, MissedUnits, OutsideBounds, ROWS_OUTSIDE_BOUNDS_TOTAL, UNITS_MISSED_TOTAL, Refused, RemovalBehind, RemovalState};
+use rtdb_maintenance::{CompactionFailure, CompactionObserver, LoggingCompactionObserver, MissedUnits, OutsideBounds, RefusedFile, ROWS_OUTSIDE_BOUNDS_TOTAL, UNITS_MISSED_TOTAL, UNREAD_CELL_TOTAL, Refused, RemovalBehind, RemovalState};
 use rtdb_observe::{Incident, IncidentSink};
 use rtdb_value::error::Code;
 
@@ -139,7 +139,7 @@ pub const COMMIT_TIME_AHEAD_TOTAL: &str = "rtdb_commit_time_ahead_total";
 pub const ERASE_JOB_UNARMED_TOTAL: &str = "rtdb_erase_job_unarmed_total";
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 39] = [
+pub const METRICS: [(&str, Code); 40] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
     (LOG_HISTORY_SPLIT_TOTAL, rtdb_log::errors::LOG_HISTORY_SPLIT),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
@@ -148,6 +148,7 @@ pub const METRICS: [(&str, Code); 39] = [
     (REWRITE_UNACCOUNTED_TOTAL, rtdb_maintenance::errors::UNACCOUNTED),
     (ROWS_OUTSIDE_BOUNDS_TOTAL, rtdb_maintenance::errors::OUTSIDE_BOUNDS),
     (UNITS_MISSED_TOTAL, rtdb_maintenance::errors::UNITS_MISSED),
+    (UNREAD_CELL_TOTAL, rtdb_maintenance::errors::UNREAD_CELL),
     (rtdb_maintenance::PATCH_OUTGROWN_TOTAL, rtdb_format::errors::PATCHED_PAGE_OUTGROWN),
     (JOB_UNUSABLE_REPLY_TOTAL, rtdb_maintenance::errors::UNUSABLE_REPLY),
     (JOB_MEMORY_TOTAL, rtdb_maintenance::errors::JOB_MEMORY),
@@ -223,5 +224,10 @@ impl CompactionObserver for CompactionIncidents {
     fn units_missed(&self, missed: &MissedUnits) {
         self.0.record(Incident::new(UNITS_MISSED_TOTAL, rtdb_maintenance::errors::UNITS_MISSED.name, missed.to_string())
             .with_database(missed.database.to_string()));
+    }
+
+    fn unread_cell(&self, held: &RefusedFile) {
+        self.0.record(Incident::new(UNREAD_CELL_TOTAL, rtdb_maintenance::errors::UNREAD_CELL.name, held.carried().to_string())
+            .with_database(held.database.to_string()));
     }
 }

@@ -162,6 +162,10 @@ groups:
         expr: increase(rtdb_units_missed_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: A file held rows with an erasure unit that its unit filter or unit set leaves out, so an erase of that unit may have passed the file over and its purge receipt may be false. The log line names the database, the table, the file and the units by digest, and the RTDB monitoring guide says under "Writer incidents" what to do
+      - alert: RtdbUnreadCell
+        expr: increase(rtdb_unread_cell_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: A file holds a cell that no reader decodes. The rewrite copies the cell as it is stored, so merges and erases of the other rows go on, and each read of the cell fails. The log line names the database, the table, the file, the page, the row and the column, and the RTDB monitoring guide says under "Writer incidents" what to do
       - alert: RtdbPatchOutgrown
         expr: increase(rtdb_patch_outgrown_total{job="rtdb"}[1h]) > 0
         annotations:

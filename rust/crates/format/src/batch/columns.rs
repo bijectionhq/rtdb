@@ -10,12 +10,15 @@ use rtdb_value::{logical::LogicalType, error::Result, uri::UriParts};
 
 use crate::{event::{EncodedEvent, PutColumn, event_size, invalid}, ipc::{funded::sole_grant, slice_rules::{LEG_TABLES, leg_spans}}};
 use super::cell_rules::{Whole, as_it_lies, walk_of, whole_cell};
+use super::damaged_cell::{Taken, taken_cell};
 use rtdb_value::column_type::ColumnKind;
 
 struct Source<'a> {
     field: &'a Field,
     array: &'a dyn Array,
     relayout: bool,
+    /// Whether the copy has the type of this source, in the same layout.
+    own_type: bool,
     picks: Vec<(usize, usize)>,
 }
 
@@ -64,16 +67,15 @@ pub(super) fn gather_column<E: EncodedEvent>(
                     }
                     let relayout = field.data_type() != target.data_type() || field.metadata() != target.metadata();
                     let slot = sources.len();
-                    sources.push(Source { field, array, relayout, picks: Vec::new() });
+                    sources.push(Source { field, array, relayout, own_type: !relayout && stored == *logical, picks: Vec::new() });
                     slots.insert(key, slot);
                     slot
                 };
-                if row >= array.len() || (!logical.nullable() && array.is_null(row))
-                    || !valid_cell(field, array, row, true)
-                {
-                    return Ok(None);
-                }
                 let Some(source) = sources.get_mut(slot) else { return Ok(None); };
+                if row >= array.len() || (!logical.nullable() && array.is_null(row)) { return Ok(None); }
+                let whole = valid_cell(field, array, row, true);
+                let unread = !whole && source.own_type && rtdb_columnar::read_value_as(logical, field, array, row).is_err();
+                if taken_cell(whole, source.own_type, unread) == Taken::Read { return Ok(None); }
                 let row = if source.relayout {
                     let position = source.picks.len();
                     source.picks.push((0, row));

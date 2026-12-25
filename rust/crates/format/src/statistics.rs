@@ -249,7 +249,7 @@ fn write_column(field: &Field, array: &dyn Array, root: bool, blooms: Blooms, ma
                 }
             } else {
                 let span = mask.span(array.len());
-                let present = |row: usize| -> Result<bool> { Ok(mask.keeps(row) && reader.is_present(array, row)?) };
+                let present = |row: usize| -> Result<bool> { Ok(mask.keeps(row) && reader.stored(array, row)? != rtdb_columnar::StoredCell::Absent) };
                 i64::try_from(crate::page_bounds::count_present(span.start, span.end, present)?).map_err(invalid)?
             }
         }
@@ -431,7 +431,7 @@ fn run_presence_count<R: RunEndIndexType>(
     for span in spans {
         let row = span.start;
         let selected = mask.count_in(span);
-        if selected != 0 && reader.is_present(runs, row)? {
+        if selected != 0 && reader.stored(runs, row)? != rtdb_columnar::StoredCell::Absent {
             count += selected;
         }
     }

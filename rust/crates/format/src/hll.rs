@@ -3,7 +3,7 @@ use std::{ops::Range, sync::Arc};
 
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
 use arrow_schema::{DataType, Field};
-use rtdb_columnar::ColumnPresence;
+use rtdb_columnar::{ColumnPresence, StoredCell};
 use crate::{catalog::entry::combine_hll_registers, ipc::funded::sole_grant};
 use {rtdb_value::{error::{Anomaly, Result}, id::StatsSeed}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
@@ -192,7 +192,8 @@ fn fold_event_batch(
 }
 
 fn cell_hash(reader: &ColumnPresence<'_>, field: &Field, array: &dyn Array, row: usize, seed: StatsSeed) -> Result<Option<i32>> {
-    if reader.is_present(array, row)? {
+    // A sketch counts distinct values, and a damaged cell has none.
+    if reader.stored(array, row)? == StoredCell::Present {
         return rtdb_columnar::hash_cell(field, array, row, 0).map(|canonical| Some(seed.hll_hash(canonical)));
     }
     Ok(None)

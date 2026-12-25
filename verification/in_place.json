@@ -8373,6 +8373,7 @@
         "rtdb_format::batch::cell_rules::one_name": "rust/crates/format/src/batch/cell_rules.rs",
         "rtdb_format::batch::cell_rules::walk_of": "rust/crates/format/src/batch/cell_rules.rs",
         "rtdb_format::batch::cell_rules::whole_cell": "rust/crates/format/src/batch/cell_rules.rs",
+        "rtdb_format::batch::damaged_cell::taken_cell": "rust/crates/format/src/batch/damaged_cell.rs",
         "rtdb_format::batch::event_columns::admits": "rust/crates/format/src/batch/event_columns.rs",
         "rtdb_format::batch::event_columns::one_place": "rust/crates/format/src/batch/event_columns.rs",
         "rtdb_format::batch::event_columns::optional": "rust/crates/format/src/batch/event_columns.rs",

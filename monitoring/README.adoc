@@ -358,6 +358,12 @@ The log line names the database, the table, the file and the units by digest. Th
 What to do: take each named digest that has a purge receipt. If the line says that an erase on record closes it, the content leaves that file with this rewrite; date the removal by it. If not, the erase may have retired, so erase the unit again. A file that no rewrite takes is not checked.
 |`RtdbUnitsMissed`
 
+|`rtdb_unread_cell_total`
+|A rewrite read a cell that no reader decodes, such as a URI that does not parse, in a table without index entries. Counted once for each file and rewrite, by the node or the worker that rewrites. The rewrite copies the cell as it is stored, so the other rows are merged and erased as ever, and each read of the cell goes on failing.
+The log line names the database, the table, the file, and the page, the row and the column of the first such cell. The copy has the cell too, so the next rewrite counts it again.
+What to do: write the row again or erase it by its id. If a merge cannot write the cell, because another file gives its column another type, `rtdb_rewrite_unaccounted_total` counts and the file is rewritten alone.
+|`RtdbUnreadCell`
+
 |`rtdb_patch_outgrown_total`
 |An erase cannot rewrite a page in its place, because the page would be longer without the erased rows. Counted each time an erase tries. The erase waits, and the rows stay in the file.
 The log line names the database, the table, the file and the page.

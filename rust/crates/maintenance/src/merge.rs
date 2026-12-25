@@ -223,6 +223,8 @@ struct RetainedPages {
 pub(crate) struct Merged {
     pub(crate) outputs: Vec<MergeOutput>,
     pub(crate) accounted: Accounted<rtdb_value::object::ObjectName>,
+    /// The inputs with a cell that no reader decodes and that the outputs hold as it was stored.
+    pub(crate) unread: Vec<UnaccountedFile>,
 }
 
 struct MergePlan {
@@ -345,7 +347,7 @@ impl SegmentCompactor {
             let units = HeldUnits::of(RecordedUnits::read(&job.table, input.trie(), &self.store, &self.memory).await?);
             inputs.push(InputSegment {
                 name: input.name(), data_key, key, data, cap: input.cap(), data_digest: input.data_digest(),
-                rows: input.recorded_rows(), units,
+                rows: input.recorded_rows(), units, unread: None,
             });
         }
         let include_admissions = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::WRITE_ADMISSION_FIELD).is_ok());
@@ -505,23 +507,28 @@ impl SegmentCompactor {
             }
             events.truncate(retained);
         }
-        if indexed {
-            // The entries of the output are derived from its rows, and a row without its cell would have no entry there: a search
-            // would pass over it in silence. A row that the mask took is gone by now, so its erase makes the file whole again.
-            for event in &events {
-                let read = match event.unread_column(&self.memory) {
-                    Ok(None) => RowRead::Whole,
-                    Ok(Some(column)) => RowRead::Unread(column.to_owned()),
-                    Err(error) => RowRead::NoAnswer(error),
-                };
-                match row_fate(read, true) {
-                    RowFate::Taken | RowFate::Hidden => {}
-                    RowFate::Refused(column) => {
-                        let row = UnjudgedRow::new(page, event.iid, Some(column));
-                        return Err(UnaccountedFile::unjudged(input.name, &input.key, input.rows, row));
+        // A row that the mask took is gone by now, so its erase makes the file whole again.
+        for event in &events {
+            let read = match event.unread_column(&self.memory) {
+                Ok(None) => RowRead::Whole,
+                Ok(Some(column)) => RowRead::Unread(column.to_owned()),
+                Err(error) => RowRead::NoAnswer(error),
+            };
+            match row_fate(read, true) {
+                RowFate::Taken | RowFate::Hidden => {}
+                RowFate::Refused(column) => {
+                    let row = UnjudgedRow::new(page, event.iid, Some(column));
+                    // The entries of an indexed output are derived from its rows, and a row without its cell would have no entry
+                    // there: a search would pass over it in silence.
+                    if indexed { return Err(UnaccountedFile::unjudged(input.name, &input.key, input.rows, row)); }
+                    // Without entries the cell is copied as it is stored, or an erase of another row of the file would never end.
+                    if input.unread.is_none() {
+                        let file = UnaccountedFile::holding(input.name, &input.key, input.rows, row)?;
+                        self.observer.unread_cell(&crate::RefusedFile { database: self.database.uuid(), table: job.table.clone(), file: file.clone() });
+                        input.unread = Some(file);
                     }
-                    RowFate::Again(error) => return Err(error),
                 }
+                RowFate::Again(error) => return Err(error),
             }
         }
         if positions == EventPositionLayout::Mixed {
@@ -688,7 +695,8 @@ impl SegmentCompactor {
                     .map_err(|error| names_its_input(error, inputs, &rows, &sources))?;
             } else {
                 for (index, events) in dealt.into_outputs() {
-                    outputs.get_mut(index).ok_or_else(unplaced)?.write(&events, task.path.clone(), &self.config, &self.memory, cancellation)?;
+                    outputs.get_mut(index).ok_or_else(unplaced)?.write(&events, task.path.clone(), &self.config, &self.memory, cancellation)
+                        .map_err(|error| UnaccountedFile::blamed(error, &unread_files(inputs)))?;
                 }
             }
             self.monotonic.yield_now().await;
@@ -717,7 +725,7 @@ impl SegmentCompactor {
         if !refused.is_empty() {
             return Err(UnaccountedFile::refuse(format!("A rewrite does not account for the rows of {}", found.join("; ")), &refused));
         }
-        Ok(Merged { outputs, accounted })
+        Ok(Merged { outputs, accounted, unread: unread_files(inputs) })
     }
 
     /// Pruning establishes a new history across the task's recency outputs. A row of `outside` keeps its whole one, and a row
@@ -795,6 +803,8 @@ fn names_its_input(error: Anomaly, inputs: &[InputSegment], rows: &[planner::Pag
     let row = UnjudgedRow { elsewhere: Some(elsewhere), ..UnjudgedRow::new(page, iid, Some(cell.column)) };
     UnaccountedFile::unjudged(input.name, &input.key, input.rows, row)
 }
+
+fn unread_files(inputs: &[InputSegment]) -> Vec<UnaccountedFile> { inputs.iter().filter_map(|input| input.unread.clone()).collect() }
 
 fn partition_ceiling(date: CivilDate) -> Option<Timestamp> {
     if date.year() < 0 {

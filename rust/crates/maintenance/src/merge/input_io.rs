@@ -34,6 +34,8 @@ pub(super) struct InputSegment {
     /// The rows the file records that it holds.
     pub(super) rows: Option<u64>,
     pub(super) units: HeldUnits,
+    /// The file by its first row with a cell that no reader decodes, once the merge has met one and goes on.
+    pub(super) unread: Option<crate::UnaccountedFile>,
 }
 
 impl InputSegment {

@@ -2044,6 +2044,9 @@ impl NewerOfRow {
 /// column where the row's units cannot. `indexed` says whether a merge makes index entries of the rows, and rows below
 /// `dropped_below` are of an earlier table of the name.
 ///
+/// Without entries a merge copies a damaged cell as it is stored, and an owed file is rewritten alone, under its own types. So such
+/// a cell keeps no removal from the file, and the merge that meets it names it.
+///
 /// A merge leaves some rows out before it makes entries. Of a row that it may leave out this says nothing, so the merge itself
 /// refuses the file where the row stays after all.
 #[doc(hidden)]

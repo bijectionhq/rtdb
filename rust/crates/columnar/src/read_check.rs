@@ -7,6 +7,15 @@ use crate::{EXTENSION_NAME_KEY, from_field, leg_name, read_value_as, schema::sca
 use rtdb_budget::memory::MemoryBudget;
 use crate::{read_rules::{self, Reading, Shape}, values::held_type};
 
+/// What a stored cell is to whoever counts the cells of a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoredCell {
+    Absent,
+    Present,
+    /// It holds something that no reader decodes.
+    Unread,
+}
+
 pub struct ColumnPresence<'a> {
     field: &'a Field,
     logical: LogicalType,
@@ -52,6 +61,17 @@ impl<'a> ColumnPresence<'a> {
         }
         if self.check { check_cell(self.field, array, row, false)?; }
         present(self.field, array, row)
+    }
+
+    /// The cell for a count, which a damaged one does not stop. It is not absent: a page that counts it so would be passed over
+    /// by a search that has to meet it.
+    pub fn stored(&self, array: &dyn Array, row: usize) -> Result<StoredCell> {
+        if row >= array.len() || array.data_type() != self.field.data_type() { return Err(layout()); }
+        Ok(match self.is_present(array, row) {
+            Ok(true) => StoredCell::Present,
+            Ok(false) => StoredCell::Absent,
+            Err(_) => StoredCell::Unread,
+        })
     }
 }
 
@@ -537,6 +557,16 @@ mod tests {
             assert!(ColumnPresence::new(&field).unwrap().is_present(&array, 0).unwrap(), "a flush counts it: {bounds:?}");
             assert_eq!(crate::read_value(&field, &array, 0).is_ok(), sound, "{bounds:?}");
         }
+    }
+
+    #[test]
+    fn a_damaged_cell_is_counted_and_is_not_absent() {
+        let field = crate::to_field("v", &LogicalType::Scalar(ScalarType::Uri).maybe()).unwrap();
+        let array = StringArray::from(vec![Some("%"), None, Some("https://example.com")]);
+        let presence = ColumnPresence::new(&field).unwrap();
+        assert!(presence.is_present(&array, 0).is_err());
+        assert_eq!([0, 1, 2].map(|row| presence.stored(&array, row).unwrap()), [StoredCell::Unread, StoredCell::Absent, StoredCell::Present]);
+        assert!(presence.stored(&array, 3).is_err());
     }
 
     #[test]

@@ -1,0 +1,133 @@
+{
+  "summary": "A cell that no reader decodes goes through each merge that keeps its type, as it is stored, and is never written under another type. A cell that a reader decodes in another form is not copied as it lies. Premises: the caller says rightly whether a cell is whole, whether a reader decodes it and whether the types are one.",
+  "caller_sources": [
+    "rust/crates/format/src/batch/columns.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::damaged_cell::taken_cell": "rust/crates/format/src/batch/damaged_cell.rs",
+    "proof::laws::a_damaged_cell_passes_the_merges_that_keep_its_type": "verification/verus/damaged_cell/laws.rs",
+    "proof::laws::a_cell_in_another_form_is_read": "verification/verus/damaged_cell/laws.rs"
+  },
+  "controls": {
+    "a_damaged_cell_gets_another_type": {
+      "defect": "A cell that no reader decodes is copied under another type, where a reader could take its bytes for a value.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/damaged_cell.rs",
+          "find": "whole || (own_type && unread)",
+          "replace": "whole || unread"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/damaged_cell.rs",
+          "function": "taken_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_damaged_cell_stops_its_file": {
+      "defect": "A cell that no reader decodes fails the merge of its file, and the erase of each other row in it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/damaged_cell.rs",
+          "find": "whole || (own_type && unread)",
+          "replace": "whole"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/damaged_cell.rs",
+          "function": "taken_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_readable_cell_is_copied_in_its_old_form": {
+      "defect": "A cell that a reader decodes in another form is copied as it lies.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/damaged_cell.rs",
+          "find": "whole || (own_type && unread)",
+          "replace": "whole || own_type"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/damaged_cell.rs",
+          "function": "taken_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rule_stops_a_file": {
+      "defect": "The rule and its check fail the merge of a file with a damaged cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/damaged_cell.rs",
+          "find": "    unread && own_type ==> out is Copied,\n",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/format/src/batch/damaged_cell.rs",
+          "find": "whole || (own_type && unread)",
+          "replace": "whole"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/damaged_cell/laws.rs",
+          "function": "a_damaged_cell_passes_the_merges_that_keep_its_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rule_changes_a_type": {
+      "defect": "The rule and its check copy a damaged cell under another type.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/damaged_cell.rs",
+          "find": "    !whole && !own_type ==> out is Read,\n",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/format/src/batch/damaged_cell.rs",
+          "find": "whole || (own_type && unread)",
+          "replace": "whole || unread"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/damaged_cell/laws.rs",
+          "function": "a_damaged_cell_passes_the_merges_that_keep_its_type",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_rule_copies_an_old_form": {
+      "defect": "The rule and its check copy a cell that a reader decodes in another form.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/damaged_cell.rs",
+          "find": "    !whole && !unread ==> out is Read,\n",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/format/src/batch/damaged_cell.rs",
+          "find": "whole || (own_type && unread)",
+          "replace": "whole || own_type"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/damaged_cell/laws.rs",
+          "function": "a_cell_in_another_form_is_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
