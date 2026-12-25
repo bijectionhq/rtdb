@@ -1,0 +1,218 @@
+{
+  "summary": "An attempt to bear a database under its turn. Its timer stands before anything else, a fresh id is looked up in storage before its record is written, and nothing of the database is in storage before the record has the id. A birth that takes a name is told only once it is published, and only then is its timer cleared.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/acts/birth.rs"
+  ],
+  "required_functions": {
+    "proof::create_run::begin": "rust/crates/cell/src/lifecycle/acts/create_run.rs",
+    "proof::create_run::take": "rust/crates/cell/src/lifecycle/acts/create_run.rs",
+    "proof::create_run::CreateRun::on": "rust/crates/cell/src/lifecycle/acts/create_run.rs",
+    "proof::create_run::CreateRun::step": "rust/crates/cell/src/lifecycle/acts/create_run.rs",
+    "proof::laws::the_timer_stands_first": "verification/verus/create_run/laws.rs",
+    "proof::laws::a_fresh_id_is_checked_before_its_record": "verification/verus/create_run/laws.rs",
+    "proof::laws::the_record_comes_before_the_birth": "verification/verus/create_run/laws.rs",
+    "proof::laws::an_unpublished_birth_keeps_its_timer": "verification/verus/create_run/laws.rs",
+    "proof::laws::a_birth_without_a_name_keeps_its_timer": "verification/verus/create_run/laws.rs"
+  },
+  "controls": {
+    "the_record_is_skipped": {
+      "defect": "A birth is written under an id that no record holds, so an import can take the same id.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/create_run.rs",
+          "find": "        Next::Ask(Act::Record, CreateRun { order, stage: Stage::Recording(timer) })\n",
+          "replace": "        Next::Ask(Act::Bear, CreateRun { order, stage: Stage::Bearing(timer) })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/create_run.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_used_id_is_recorded": {
+      "defect": "A fresh attempt records an id that storage has already.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/create_run.rs",
+          "find": "                    Next::Ask(Act::Check, CreateRun { order, stage: Stage::Checking(timer) })\n",
+          "replace": "                    take(order, timer)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/create_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unpublished_birth_is_told": {
+      "defect": "The caller hears of a birth whose name does not lead to it yet.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/create_run.rs",
+          "find": "                    Next::Ask(Act::Publish, CreateRun { order, stage: Stage::Publishing(timer, birth) })\n",
+          "replace": "                    Next::Done(Ok(Borne { timer, birth, cleared: false }))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/create_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_successor_loses_its_timer": {
+      "defect": "The timer of a successor is cleared while its loss is not at its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/create_run.rs",
+          "find": "                    Next::Done(Ok(Borne { timer, birth, cleared: false }))\n",
+          "replace": "                    Next::Done(Ok(Borne { timer, birth, cleared: true }))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/create_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failure_loses_its_reason": {
+      "defect": "A failed act is told as an answer that belongs to another act.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/create_run.rs",
+          "find": "            (_, Told::Failed(why)) => Next::Done(Err(Unborn::Failed(why))),",
+          "replace": "            (_, Told::Failed(_)) => Next::Done(Err(Unborn::Odd)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/create_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_run_starts_with_the_check": {
+      "defect": "A run starts with the check, in the contract and in the code.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/create_run.rs",
+          "find": "        leads::<Act, Told<T, B, F>, End<T, B, F>, CreateRun<T, B>>(out, order),\n        out == ask::<T, B, F>(Act::Arm, order, Stage::Arming),",
+          "replace": "        out == ask::<T, B, F>(Act::Check, order, Stage::Arming),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/create_run.rs",
+          "find": "    Next::Ask(Act::Arm, CreateRun { order, stage: Stage::Arming })\n",
+          "replace": "    Next::Ask(Act::Check, CreateRun { order, stage: Stage::Arming })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/create_run/laws.rs",
+          "function": "the_timer_stands_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retried_id_is_checked_too": {
+      "defect": "An id that was tried before is claimed to be checked as well.",
+      "mutate": [
+        {
+          "file": "verification/verus/create_run/laws.rs",
+          "find": "    requires order.fresh,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/create_run/laws.rs",
+          "function": "a_fresh_id_is_checked_before_its_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_genesis_record_is_written_again": {
+      "defect": "The record of a genesis database, which stands already, is claimed to be written again.",
+      "mutate": [
+        {
+          "file": "verification/verus/create_run/laws.rs",
+          "find": "    requires order.records,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/create_run/laws.rs",
+          "function": "the_record_comes_before_the_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_published_birth_is_not_told": {
+      "defect": "A birth that was published is claimed to be a failure.",
+      "mutate": [
+        {
+          "file": "verification/verus/create_run/laws.rs",
+          "find": "    run.on(Told::Failed(why))",
+          "replace": "    run.on(Told::Published)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/create_run/laws.rs",
+          "function": "an_unpublished_birth_keeps_its_timer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_with_a_name_ends_unnamed": {
+      "defect": "A birth that takes a name is claimed to end without one.",
+      "mutate": [
+        {
+          "file": "verification/verus/create_run/laws.rs",
+          "find": "    requires !order.names,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/create_run/laws.rs",
+          "function": "a_birth_without_a_name_keeps_its_timer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_run_begins_without_a_timer": {
+      "defect": "The run asks for the check before it has a timer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/create_run.rs",
+          "find": "    Next::Ask(Act::Arm, CreateRun { order, stage: Stage::Arming })\n",
+          "replace": "    Next::Ask(Act::Check, CreateRun { order, stage: Stage::Arming })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/create_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

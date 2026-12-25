@@ -2,7 +2,7 @@
 
 use std::convert::Infallible;
 use std::time::Duration;
-use rtdb_effects::plan::drive;
+use rtdb_effects::plan::{drive, lent};
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_store::register::Db;
 use rtdb_store::register::{CasOutcome, Tagged};
@@ -27,6 +27,7 @@ use crate::residency::Tenancy;
 use rtdb_cell_records::standing::{Standing, StandingEvent, TerminalDecision};
 use rtdb_head_look::told_end::{EndKind, read_end};
 use super::bind_run::{self, Unborn};
+use super::create_run;
 use super::discard_run::{self, Undone};
 use super::verbs::{ended, quarantined_during};
 
@@ -166,34 +167,29 @@ impl LifecycleActs {
         {
             return Err(birth_conflict(db));
         }
-        let attempt = async {
-            // A retry over a bound name arms it too. It writes the birth root again, and the database can be dropped and
-            // disposed of on another node meanwhile. The timer ends no database whose name binds it.
-            let unbound_due = self.heads.arm_unbound_birth(db).await?;
-            // A first claim leaves no record under an id that storage has already.
-            if admission == BirthAdmission::Fresh {
-                self.heads.require_unused_media(db).await?;
-            }
-            // The record comes before anything in storage. It takes the id against an import from a lost region, it fixes the
-            // access that the birth signs, and it says which loss an unborn or unnamed successor waits for.
-            if claim != IdClaim::Genesis {
-                self.record_birth(db, &named).await?;
-            }
-            // The birth signs what this record stores, and nothing else can give it terms.
-            let born = self.heads.birth(db, plan, named.terms(db)?, admission).await?;
-            if takes_name {
-                self.bind_born(db, name).await?;
-            }
-            Ok::<_, Anomaly>((unbound_due, born))
+        let order = create_run::Order {
+            fresh: admission == BirthAdmission::Fresh, records: claim != IdClaim::Genesis, names: takes_name,
         };
+        let named = &named;
+        let port = |(act, mut plan): (_, Option<BirthPlan>)| async move {
+            let told = self.create_act(db, act, name, named, admission, &mut plan).await;
+            Ok::<_, Infallible>((told.unwrap_or_else(create_run::Told::Failed), plan))
+        };
+        let attempt = drive(lent(create_run::begin(order), Some(plan)), port);
         // The arm, the record, the birth and the publication spend the same bound. It is polled first, so an attempt that
         // slept past it issues no further write.
-        let (unbound_due, mut born) = tokio::select! {
+        let Ok((attempted, _)) = tokio::select! {
             biased;
             outlived = self.heads.birth_outlived() => return Err(outlived),
-            attempted = attempt => attempted?,
+            attempted = attempt => attempted,
         };
-        if takes_name && let Some(armed) = &unbound_due {
+        let create_run::Borne { timer, birth: mut born, cleared } = attempted.map_err(|why| match why {
+            create_run::Unborn::Failed(error) => error,
+            create_run::Unborn::Odd => Anomaly::from_code(
+                rtdb_cell_records::errors::ACT_ANSWER, format!("{db}: an act of the birth was answered as another one"),
+            ),
+        })?;
+        if cleared && let Some(armed) = &timer {
             let _ = self.heads.clear_unbound_birth(armed).await;
         }
         if is_created && born.birth_bytes.is_empty() {
@@ -214,6 +210,41 @@ impl LifecycleActs {
         self.due_reporter.report(db.0, rtdb_cell_due::due::ReportPosition::sealed(born.version, Lsn(born.lsn)), &exact).await?;
         self.heads.run_hygiene(db).await?;
         Ok(born)
+    }
+
+    /// Carries out one act of an attempt to bear `db`. An error says nothing of whether a write landed. The birth signs the
+    /// terms of the record that is written, and nothing else can give it terms.
+    async fn create_act(
+        &self, db: Db, act: create_run::Act, name: &str, named: &NamedRecord, admission: BirthAdmission, plan: &mut Option<BirthPlan>,
+    ) -> Result<create_run::Told<Option<rtdb_cell_due::due_queue::ArmedTimer>, Born, Anomaly>> {
+        use create_run::{Act, Told};
+        Ok(match act {
+            // A retry over a bound name arms it too. It writes the birth root again, and the database can be dropped and
+            // disposed of on another node meanwhile. The timer ends no database whose name binds it.
+            Act::Arm => Told::Armed(self.heads.arm_unbound_birth(db).await?),
+            // A first claim leaves no record under an id that storage has already.
+            Act::Check => {
+                self.heads.require_unused_media(db).await?;
+                Told::Unused
+            }
+            // The record takes the id against an import from a lost region, it fixes the access that the birth signs, and it
+            // says which loss an unborn or unnamed successor waits for.
+            Act::Record => {
+                self.record_birth(db, named).await?;
+                Told::Recorded
+            }
+            Act::Bear => {
+                let plan = plan.take().ok_or_else(|| Anomaly::from_code(
+                    rtdb_cell_records::errors::ACT_ANSWER, format!("{db}: one attempt was asked for two births"),
+                ))?;
+                let born = self.heads.birth(db, plan, named.terms(db)?, admission).await?;
+                Told::Born(born)
+            }
+            Act::Publish => {
+                self.bind_born(db, name).await?;
+                Told::Published
+            }
+        })
     }
 
     /// Takes `name` off `db` as [`name_next`] says, by the head that was read after `db` took it. The caller holds the turn of

@@ -9831,3 +9831,6 @@ rtdb-format, rtdb-value, rtdb-query-operators and rtdb-resolve (`mutation_encodi
 - **Every row that passes a filter meets the shape that the interest index files it under (typed, adapter-server, 2026-12-25, by reading).** `filter/shape.rs` and `query/tuple_expr/number_form.rs`; `interests/place.rs` drives them.
   Owes the area `filter_shape` with its 5 planted errors, and the build and tests of `rtdb-typed` and `rtdb-adapter-server`.
   Read, not proved: that the derived order of `Value` ties two values of one kind other than numbers where the canonical order does, and that `Row` answers `Column::value` as the index reads it.
+- **An attempt to bear a database under its turn is a proved plan (cell, 2026-12-25, by reading).** `acts/create_run.rs` orders the timer, the check of storage, the record, the birth and the publication for `LifecycleActs::birth_under_turn`; the driver `create_act` reads and writes.
+  Owes the new area `create_run` (9 functions, 11 controls), the shells `authz-deny-by-default` and `route-journal` with their changed planted errors, and the build and the tests of `rtdb-cell` and of `rtdb-host` (`cell`: creates, forks in one step, loss successors).
+  Read, not proved: that the one bound around the plan ends every act of it, and that the timer of an attempt that stopped finds what it left.
