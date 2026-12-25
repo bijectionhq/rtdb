@@ -49,6 +49,7 @@ mod authority_cut;
 mod cut_step;
 mod damaged;
 pub use damaged::{Undecoded, undecoded};
+mod founder_step;
 mod kek_order_step;
 pub(crate) mod life_step;
 mod member_end_step;
@@ -57,6 +58,7 @@ mod replace_step;
 use replace_step::{KeyTime, NameState, NewerPark, before_end, key_time, may_follow, parking};
 mod roster_step;
 mod sweep_step;
+pub(crate) mod witness_step;
 use receipt_write_step::{HeldReceipt, finishing, reserving};
 pub use authority_cut::AuthorityEpoch;
 mod claim_run;
@@ -505,17 +507,17 @@ impl Provisioned {
     /// Whether an order of `owner` goes on with this birth. A retry key lives for a day and a birth may take longer, so the
     /// caller that reserved the birth continues it under every later key. The caller of this compares the request.
     pub fn owned_by(&self, owner: &RetryId) -> bool {
-        self.owner == *owner || (self.held_until_micros.is_some() && self.owner.principal == owner.principal)
+        witness_step::owns_birth(self.owner == *owner, self.held_until_micros.is_some(), self.owner.principal == owner.principal)
     }
 
     /// Until when an id that its caller chose is kept, where the first request came at `now_millis`.
     pub fn held_from(now_millis: i64) -> i64 {
-        now_millis.saturating_mul(1_000).saturating_add(i64::try_from(UNBORN_HELD.as_micros()).unwrap_or(i64::MAX))
+        witness_step::held_until(now_millis, i64::try_from(UNBORN_HELD.as_micros()).unwrap_or(i64::MAX))
     }
 
     /// When the first request for an id that its caller chose came, in microseconds.
     pub fn asked_at_micros(&self) -> Option<i64> {
-        self.held_until_micros.map(|until| until.saturating_sub(i64::try_from(UNBORN_HELD.as_micros()).unwrap_or(i64::MAX)))
+        self.held_until_micros.map(|until| witness_step::asked_at(until, i64::try_from(UNBORN_HELD.as_micros()).unwrap_or(i64::MAX)))
     }
 
     /// Whether `self` reserves the same birth as `asked`, whoever of the same caller's keys came first.
@@ -711,7 +713,7 @@ struct MemberScanCoverage {
 
 impl MemberScanCoverage {
     fn proves_absence(&self) -> bool {
-        self.exhaustive && self.unreadable_names == 0 && self.unreadable_nodes.is_empty()
+        witness_step::proves_absence(self.exhaustive, self.unreadable_names, self.unreadable_nodes.len())
     }
 }
 

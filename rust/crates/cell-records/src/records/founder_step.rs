@@ -1,0 +1,81 @@
+//! What follows in the trust history of a cell and in the entry of a founder. Verus area `founder_entry`.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Whether the entry of the trust history at `index` belongs there: its number, the digest of the one before, and its roots.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> revision == index + 1 && follows && canonical_roots))]
+pub(super) fn continues_history(index: u64, revision: u64, follows: bool, canonical_roots: bool) -> bool {
+    revision > 0 && revision - 1 == index && follows && canonical_roots
+}
+
+/// What a rotation finds at the revision that it expects to replace.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Rotation {
+    /// The revision is the current one. `same` says that it has the asked roots.
+    Current { same: bool },
+    /// Another revision followed it. `same` says that this one has the asked roots.
+    Replaced { same: bool },
+}
+
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Rotate {
+    Write,
+    /// This rotation happened already.
+    Answer,
+    /// Another rotation came first.
+    Conflict,
+    /// The roots are those that already count.
+    Nothing,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Write <==> found == (Rotation::Current { same: false }),
+    out is Answer <==> found == (Rotation::Replaced { same: true }),
+    out is Conflict <==> found == (Rotation::Replaced { same: false }),
+))]
+pub(super) fn rotating(found: Rotation) -> Rotate {
+    match found {
+        Rotation::Current { same } => if same { Rotate::Nothing } else { Rotate::Write },
+        Rotation::Replaced { same } => if same { Rotate::Answer } else { Rotate::Conflict },
+    }
+}
+
+/// Whether the entry of a founder went back since `prior` was read. `same` says that both entries are equal, and `same_pool`
+/// that they name one pool. An entry may only grow, and a revision never has two contents.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> now < prior || (now == prior && !same) || !same_pool,
+))]
+pub(super) fn went_back(prior: u64, now: u64, same: bool, same_pool: bool) -> bool {
+    now < prior || (now == prior && !same) || !same_pool
+}
+
+/// What a decision about a raise says it came to.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Raise {
+    /// The entry that stood after it, and whether that declares the asked bound.
+    Accepted { revision: u64, bound: bool },
+    OtherRevision,
+    Lowered,
+}
+
+/// Whether a recorded decision agrees with itself. `decided_at` is the revision of the entry that it saw.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> match raise {
+        Raise::Accepted { revision, bound } => expected == decided_at && bound
+            && (revision == decided_at || revision == decided_at + 1),
+        Raise::OtherRevision => expected != decided_at,
+        Raise::Lowered => expected == decided_at,
+    },
+))]
+pub(super) fn decided(raise: Raise, expected: u64, decided_at: u64) -> bool {
+    match raise {
+        Raise::Accepted { revision, bound } => expected == decided_at && bound && revision >= decided_at && revision - decided_at <= 1,
+        Raise::OtherRevision => expected != decided_at,
+        Raise::Lowered => expected == decided_at,
+    }
+}

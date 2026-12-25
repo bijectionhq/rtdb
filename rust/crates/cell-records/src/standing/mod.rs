@@ -31,7 +31,8 @@ use rtdb_writer::{ScopeRef, WriterAdmission};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::records::{life_step::{ResumeNumbers, resume_holds_together, suspension_began}, restore_step::{SuspensionOrder, relies}};
+use crate::records::{life_step::{ResumeNumbers, resume_holds_together, suspension_began}, restore_step::{SuspensionOrder, relies},
+    witness_step::{HeadPlace, fence_covers, resume_covers, suspension_holds}};
 use lawful_step::{Act, Place, Stand, annex_keeps, may_follow};
 use parked_step::{EraseStep, Erasures, ParkedHead, ResumeStep, erase_step, resume_step};
 use rtdb_log::head_annex::STANDING_TAG;
@@ -219,6 +220,8 @@ impl SuspensionCut {
     pub fn told(&self) -> TerminalCut { self.fence().told() }
 
     fn parked(&self) -> ParkedHead { ParkedHead { position: self.head_position, version: self.head_version } }
+
+    fn place(&self) -> HeadPlace { HeadPlace { version: self.head_version, position: self.head_position } }
 }
 
 /// Mandatory CAS precondition on erase-while-suspended and `Resume` (Amendment 8).
@@ -575,6 +578,7 @@ impl Standing {
         log.require_not_moving(head).await.map_err(rtdb_log::log_error)?;
         let control = log.control_annex(head).await.map_err(rtdb_log::log_error)?;
         let standing = Self::decode(&control)?;
+        let here = HeadPlace { version: head.version.0, position: head.value.recorded().0 };
         match &standing {
             Self::Ended(_) => {
                 return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "A head without an End states that its database ended"));
@@ -583,14 +587,12 @@ impl Standing {
                 return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "The head contains an unsealed suspension"));
             }
             Self::Live { service: Service::Suspended { identity, fence, .. }, .. }
-                if identity.database_id != log.database() || fence.head_version > head.version.0
-                    || fence.head_position > head.value.recorded().0 =>
+                if !fence_covers(identity.database_id == log.database(), fence.place(), here) =>
             {
                 return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "The suspension fence does not cover this head"));
             }
             Self::Live { service: Service::Resuming { identity, selected, .. }, .. }
-                if identity.database_id != log.database() || selected.cut.head_position != head.value.recorded().0
-                    || head.version.0 <= selected.cut.head_version =>
+                if !resume_covers(identity.database_id == log.database(), selected.cut.place(), here) =>
             {
                 return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "The pending Resume does not cover this head"));
             }
@@ -969,8 +971,8 @@ impl Standing {
         let Self::Live {
             service: Service::Suspended { identity, fence, verified_through, non_erase_at: None, .. }, ..
         } = self else { return None; };
-        (identity.database_id == db.0 && version >= fence.head_version
-            && (fence.head_position..=*verified_through).contains(&position)).then(|| HeldSuspension {
+        let at = HeadPlace { version, position };
+        suspension_holds(identity.database_id == db.0, fence.place(), *verified_through, at).then(|| HeldSuspension {
             scope: ScopeRef { database_id: db, writer_epoch: identity.writer_epoch },
             retry_key: identity.retry_key.clone(),
         })

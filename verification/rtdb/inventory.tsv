@@ -15120,3 +15120,21 @@ verification/verus/group_key/proof.rs	-	verus	keep	r-w1-core	GROUP-KEY-1..3: two
 verification/verus/group_key/proof.rs	group_key	verus	keep	r-w1-core	GROUP-KEY-1..3: two keys of one query, and two values of a distinct count, have the same bytes exactly where they are one group (group_key)	design	active
 verification/verus/value_bytes/model.rs	value_bytes	verus	keep	r-w1-core	VALUE-BYTES-1..5: the bytes of a value end and say one thing, and two rows show the same bytes exactly where they are alike (value_bytes)	design	active
 verification/verus/value_bytes/model.rs	-	verus	keep	r-w1-core	VALUE-BYTES-1..5: the bytes of a value end and say one thing, and two rows show the same bytes exactly where they are alike (value_bytes)	design	active
+rust/crates/cell-records/src/records/founder_step.rs	founder_entry	verus	keep	r-w1-core	FOUNDER-ENTRY-1..4: What follows in the trust history of a cell and in the entry of a founder (founder_entry)	design	active
+rust/crates/cell-records/src/records/founder_authority.rs	founder_entry	verus	keep	r-w1-core	FOUNDER-ENTRY-1..4: What follows in the trust history of a cell and in the entry of a founder (founder_entry)	inferred	active
+verification/verus/founder_entry/area.json	-	verus	keep	r-w1-core	FOUNDER-ENTRY-1..4: What follows in the trust history of a cell and in the entry of a founder (founder_entry)	design	active
+verification/verus/founder_entry/area.json	founder_entry	verus	keep	r-w1-core	FOUNDER-ENTRY-1..4: What follows in the trust history of a cell and in the entry of a founder (founder_entry)	design	active
+verification/verus/founder_entry/laws.rs	-	verus	keep	r-w1-core	FOUNDER-ENTRY-1..4: What follows in the trust history of a cell and in the entry of a founder (founder_entry)	design	active
+verification/verus/founder_entry/laws.rs	founder_entry	verus	keep	r-w1-core	FOUNDER-ENTRY-1..4: What follows in the trust history of a cell and in the entry of a founder (founder_entry)	design	active
+verification/verus/founder_entry/proof.rs	-	verus	keep	r-w1-core	FOUNDER-ENTRY-1..4: What follows in the trust history of a cell and in the entry of a founder (founder_entry)	design	active
+verification/verus/founder_entry/proof.rs	founder_entry	verus	keep	r-w1-core	FOUNDER-ENTRY-1..4: What follows in the trust history of a cell and in the entry of a founder (founder_entry)	design	active
+rust/crates/cell-records/src/records/witness_step.rs	record_witness	verus	keep	r-w1-core	RECORD-WITNESS-1..5: What a record or a head annex proves about the database that asks (record_witness)	design	active
+rust/crates/cell-records/src/records.rs	record_witness	verus	keep	r-w1-core	RECORD-WITNESS-1..5: What a record or a head annex proves about the database that asks (record_witness)	inferred	active
+rust/crates/cell-records/src/records/authority_cut.rs	record_witness	verus	keep	r-w1-core	RECORD-WITNESS-1..5: What a record or a head annex proves about the database that asks (record_witness)	inferred	active
+rust/crates/cell-records/src/standing/mod.rs	record_witness	verus	keep	r-w1-core	RECORD-WITNESS-1..5: What a record or a head annex proves about the database that asks (record_witness)	inferred	active
+verification/verus/record_witness/area.json	-	verus	keep	r-w1-core	RECORD-WITNESS-1..5: What a record or a head annex proves about the database that asks (record_witness)	design	active
+verification/verus/record_witness/area.json	record_witness	verus	keep	r-w1-core	RECORD-WITNESS-1..5: What a record or a head annex proves about the database that asks (record_witness)	design	active
+verification/verus/record_witness/laws.rs	-	verus	keep	r-w1-core	RECORD-WITNESS-1..5: What a record or a head annex proves about the database that asks (record_witness)	design	active
+verification/verus/record_witness/laws.rs	record_witness	verus	keep	r-w1-core	RECORD-WITNESS-1..5: What a record or a head annex proves about the database that asks (record_witness)	design	active
+verification/verus/record_witness/proof.rs	-	verus	keep	r-w1-core	RECORD-WITNESS-1..5: What a record or a head annex proves about the database that asks (record_witness)	design	active
+verification/verus/record_witness/proof.rs	record_witness	verus	keep	r-w1-core	RECORD-WITNESS-1..5: What a record or a head annex proves about the database that asks (record_witness)	design	active

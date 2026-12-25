@@ -1,0 +1,168 @@
+{
+  "summary": "What a record or a head annex proves about the database that asks.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/records.rs",
+    "rust/crates/cell-records/src/records/authority_cut.rs",
+    "rust/crates/cell-records/src/standing/mod.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "witness_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::witness_step::owns_birth": "rust/crates/cell-records/src/records/witness_step.rs",
+    "proof::witness_step::held_until": "rust/crates/cell-records/src/records/witness_step.rs",
+    "proof::witness_step::asked_at": "rust/crates/cell-records/src/records/witness_step.rs",
+    "proof::witness_step::proves_absence": "rust/crates/cell-records/src/records/witness_step.rs",
+    "proof::witness_step::disposes": "rust/crates/cell-records/src/records/witness_step.rs",
+    "proof::witness_step::fence_covers": "rust/crates/cell-records/src/records/witness_step.rs",
+    "proof::witness_step::resume_covers": "rust/crates/cell-records/src/records/witness_step.rs",
+    "proof::witness_step::suspension_holds": "rust/crates/cell-records/src/records/witness_step.rs",
+    "proof::laws::another_principal_owns_nothing": "verification/verus/record_witness/laws.rs",
+    "proof::laws::the_time_of_a_birth_reads_back": "verification/verus/record_witness/laws.rs",
+    "proof::laws::an_unread_member_proves_nothing": "verification/verus/record_witness/laws.rs",
+    "proof::laws::a_revocation_is_carried_on": "verification/verus/record_witness/laws.rs",
+    "proof::laws::another_database_covers_nothing": "verification/verus/record_witness/laws.rs"
+  },
+  "controls": {
+    "any_caller_owns_a_held_birth": {
+      "defect": "Any caller goes on with a birth whose id another chose.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/witness_step.rs",
+          "find": "    same_key || (held && same_principal)\n}",
+          "replace": "    same_key || held\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/witness_step.rs",
+          "function": "owns_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_hold_wraps": {
+      "defect": "A hold that cannot be stored ends at once.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/witness_step.rs",
+          "find": "if until > i64::MAX as i128 { i64::MAX }",
+          "replace": "if until > i64::MAX as i128 { i64::MIN }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/witness_step.rs",
+          "function": "held_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_early_ask_wraps": {
+      "defect": "A birth that is held from before the first time seems asked at the last.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/witness_step.rs",
+          "find": "else if asked < i64::MIN as i128 { i64::MIN }",
+          "replace": "else if asked < i64::MIN as i128 { i64::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/witness_step.rs",
+          "function": "asked_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_broken_listing_proves_absence": {
+      "defect": "A listing that stopped halfway proves that a member is absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/witness_step.rs",
+          "find": "    exhaustive && unreadable_names == 0 && unread_members == 0\n}",
+          "replace": "    unreadable_names == 0 && unread_members == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/witness_step.rs",
+          "function": "proves_absence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_revocation_is_retired": {
+      "defect": "A cut drops a revocation, and the principal is admitted again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/witness_step.rs",
+          "find": "        Disposed::Retired => !holder && !revocation,\n        Disposed::CarriedOn => !holder,\n    }\n}",
+          "replace": "        Disposed::Retired => !holder,\n        Disposed::CarriedOn => !holder,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/witness_step.rs",
+          "function": "disposes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fence_ahead_of_its_head": {
+      "defect": "A fence counts that lies after the head which states it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/witness_step.rs",
+          "find": "    own && fence.version <= head.version && fence.position <= head.position\n}",
+          "replace": "    own && fence.version <= head.version\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/witness_step.rs",
+          "function": "fence_covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_resume_after_a_commit": {
+      "defect": "A Resume goes on although the head committed after its cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/witness_step.rs",
+          "find": "    own && cut.position == head.position && cut.version < head.version\n}",
+          "replace": "    own && cut.position <= head.position && cut.version < head.version\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/witness_step.rs",
+          "function": "resume_covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_nobody_verified": {
+      "defect": "A reader is held at a place that nobody verified.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/witness_step.rs",
+          "find": " && fence.position <= at.position && at.position <= verified_through\n}",
+          "replace": " && fence.position <= at.position\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/witness_step.rs",
+          "function": "suspension_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

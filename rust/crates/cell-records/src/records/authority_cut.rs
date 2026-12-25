@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use super::{Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Register, RegisterKey, cut_step::{HeldCut, activating, beginning}};
+use super::{Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Register, RegisterKey, cut_step::{HeldCut, activating, beginning}, witness_step::{Disposed, disposes}};
 
 const SCAN_DOMAIN: &[u8] = b"rtdb.authz/authority-cut-scan/v1\0";
 const GRANT_ROOT_OWNER_DOMAIN: &[u8] = b"rtdb.authz/authority-cut-owner/grant-roots/v1\0";
@@ -154,11 +154,12 @@ pub(super) enum Disposition {
 
 impl Disposition {
     fn valid(self, family: Family) -> bool {
-        match self {
-            Self::Fenced(proof) => family.holder() && nonzero(&proof),
-            Self::Retired(proof) => !family.holder() && !matches!(family, Family::Revocations | Family::RevocationFolds) && nonzero(&proof),
-            Self::Imported(proof) | Self::Quarantined(proof) => !family.holder() && nonzero(&proof),
-        }
+        let (how, proof) = match self {
+            Self::Fenced(proof) => (Disposed::Fenced, proof),
+            Self::Retired(proof) => (Disposed::Retired, proof),
+            Self::Imported(proof) | Self::Quarantined(proof) => (Disposed::CarriedOn, proof),
+        };
+        disposes(how, family.holder(), matches!(family, Family::Revocations | Family::RevocationFolds), nonzero(&proof))
     }
 }
 

@@ -1,0 +1,144 @@
+{
+  "summary": "What follows in the trust history of a cell and in the entry of a founder.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/records/founder_authority.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "founder_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::founder_step::continues_history": "rust/crates/cell-records/src/records/founder_step.rs",
+    "proof::founder_step::rotating": "rust/crates/cell-records/src/records/founder_step.rs",
+    "proof::founder_step::went_back": "rust/crates/cell-records/src/records/founder_step.rs",
+    "proof::founder_step::decided": "rust/crates/cell-records/src/records/founder_step.rs",
+    "proof::laws::a_repeated_rotation_writes_nothing": "verification/verus/founder_entry/laws.rs",
+    "proof::laws::a_lost_rotation_is_told": "verification/verus/founder_entry/laws.rs",
+    "proof::laws::a_revision_has_one_content": "verification/verus/founder_entry/laws.rs",
+    "proof::laws::a_raise_over_another_revision_is_refused": "verification/verus/founder_entry/laws.rs"
+  },
+  "controls": {
+    "a_history_with_a_gap": {
+      "defect": "A revision of the trust history is missing, and the history still opens.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "find": "revision > 0 && revision - 1 == index",
+          "replace": "revision > 0 && revision - 1 >= index"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "function": "continues_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_history_with_a_break": {
+      "defect": "A revision names another one before it than the one that stands there.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "find": "revision - 1 == index && follows && canonical_roots",
+          "replace": "revision - 1 == index && canonical_roots"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "function": "continues_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_rotation_answers": {
+      "defect": "A caller is told that its roots count, while those of another do.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "find": "if same { Rotate::Answer } else { Rotate::Conflict }",
+          "replace": "Rotate::Answer"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "function": "rotating",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_same_roots_again": {
+      "defect": "A rotation to the same roots writes another revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "find": "if same { Rotate::Nothing } else { Rotate::Write }",
+          "replace": "Rotate::Write"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "function": "rotating",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_contents_of_a_revision": {
+      "defect": "An entry changed its content without a new revision, and nobody notices.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "find": "    now < prior || (now == prior && !same) || !same_pool\n}",
+          "replace": "    now < prior || !same_pool\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "function": "went_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_raise_that_skips_revisions": {
+      "defect": "A decision counts whose entry is not the next one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "find": " && revision >= decided_at && revision - decided_at <= 1,",
+          "replace": " && revision >= decided_at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "function": "decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_raise_to_another_bound": {
+      "defect": "A decision counts whose entry declares another bound than the caller asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "find": "expected == decided_at && bound && revision >= decided_at",
+          "replace": "expected == decided_at && revision >= decided_at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "function": "decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

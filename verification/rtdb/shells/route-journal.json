@@ -490,7 +490,7 @@
         "rust/crates/cell-records/src/records.rs"
       ],
       "require": {
-        "only the caller that reserved a birth continues it under a later key": "pub fn owned_by\\(&self, owner: &RetryId\\) -> bool \\{\\s+self\\.owner == \\*owner \\|\\| \\(self\\.held_until_micros\\.is_some\\(\\) && self\\.owner\\.principal == owner\\.principal\\)\\s+\\}"
+        "only the caller that reserved a birth continues it under a later key": "pub fn owned_by\\(&self, owner: &RetryId\\) -> bool \\{\\s+witness_step::owns_birth\\(self\\.owner == \\*owner, self\\.held_until_micros\\.is_some\\(\\), self\\.owner\\.principal == owner\\.principal\\)\\s+\\}"
       }
     },
     {

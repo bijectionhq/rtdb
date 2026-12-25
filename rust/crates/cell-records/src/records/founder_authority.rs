@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{settlement::entry_settles, standing::ReceiptKey};
 use rtdb_history::lineage::AudienceSeed;
+use super::founder_step::{Raise, Rotate, Rotation, continues_history, decided, rotating, went_back};
 use super::{check_receipt_admission, Anomaly, CasOutcome, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Db, Pool, Register, Result, Tagged};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -108,9 +109,8 @@ impl FounderTrust {
     fn verify(&self) -> Result<()> {
         let mut predecessor = None;
         for (index, revision) in self.revisions.iter().enumerate() {
-            if revision.revision.get() != index as u64 + 1 || revision.predecessor != predecessor
-                || revision.roots.is_empty() || !revision.roots.is_sorted_by(|left, right| left < right)
-            {
+            let canonical_roots = !revision.roots.is_empty() && revision.roots.is_sorted_by(|left, right| left < right);
+            if !continues_history(index as u64, revision.revision.get(), revision.predecessor == predecessor, canonical_roots) {
                 return Err(integrity("The founder trust history is not a continuous canonical chain"));
             }
             predecessor = Some(revision.digest());
@@ -186,21 +186,22 @@ enum FounderOutcome {
 
 impl FounderDecision {
     fn open(&self, cell: &Cell, db: Db, trust: &FounderTrust) -> Result<FounderAuthority> {
-        let expected = self.request.expected_revision == self.decided_at;
+        let agrees = |raise| decided(raise, self.request.expected_revision.get(), self.decided_at.get());
         match &self.outcome {
-            FounderOutcome::Accepted(signed) if expected => {
+            FounderOutcome::Accepted(signed) => {
                 let accepted = signed.verify(cell, db, trust)?;
-                let revision = accepted.entry_revision();
-                if (revision != self.decided_at && Some(revision) != self.decided_at.checked_add(1))
-                    || accepted.stale_work_bound() != StaleWorkBound::Declared(self.request.bound_micros)
-                {
+                let raise = Raise::Accepted {
+                    revision: accepted.entry_revision().get(),
+                    bound: accepted.stale_work_bound() == StaleWorkBound::Declared(self.request.bound_micros),
+                };
+                if !agrees(raise) {
                     return Err(integrity("The accepted raise disagrees with the decision or its predecessor"));
                 }
                 Ok(accepted)
             }
-            FounderOutcome::RevisionConflict if !expected => Err(Anomaly::from_code(Kind::Conflict(ConflictKind::OptimisticConflict).code(),
+            FounderOutcome::RevisionConflict if agrees(Raise::OtherRevision) => Err(Anomaly::from_code(Kind::Conflict(ConflictKind::OptimisticConflict).code(),
                 "The founder entry no longer has the expected revision")),
-            FounderOutcome::BoundLowered if expected => Err(Anomaly::from_code(crate::errors::STALE_WORK_BOUND_LOWERED,
+            FounderOutcome::BoundLowered if agrees(Raise::Lowered) => Err(Anomaly::from_code(crate::errors::STALE_WORK_BOUND_LOWERED,
                 "A founder's declared stale-work bound cannot be lowered").with_remedy(rtdb_value::error::Remedy::BoundLowered)),
             _ => Err(integrity("The founder decision disagrees with its observed revision")),
         }
@@ -330,17 +331,22 @@ impl ControlRecords {
         let prior = observed.value.at(expected_revision).map_err(|_| conflict())?;
         let current = observed.value.current()?;
         let revision = expected_revision.checked_add(1).ok_or_else(|| integrity("The founder trust revision is exhausted"))?;
-        if current.revision != expected_revision {
-            let successor = observed.value.at(revision).map_err(|_| conflict())?;
-            if successor.roots != roots {
-                return Err(conflict());
+        let found = if current.revision == expected_revision {
+            prior.require_signer(cell, control)?;
+            Rotation::Current { same: current.roots == roots }
+        } else {
+            Rotation::Replaced { same: observed.value.at(revision).map_err(|_| conflict())?.roots == roots }
+        };
+        match rotating(found) {
+            Rotate::Write => {}
+            Rotate::Answer => {
+                current.require_signer(cell, control).or_else(|_| prior.require_signer(cell, control))?;
+                return Ok(revision);
             }
-            current.require_signer(cell, control).or_else(|_| prior.require_signer(cell, control))?;
-            return Ok(revision);
-        }
-        prior.require_signer(cell, control)?;
-        if current.roots == roots {
-            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "A founder trust rotation requires different roots"));
+            Rotate::Conflict => return Err(conflict()),
+            Rotate::Nothing => {
+                return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "A founder trust rotation requires different roots"));
+            }
         }
         let next = TrustRevision { revision, predecessor: Some(current.digest()), roots };
         next.trust()?;
@@ -543,9 +549,7 @@ impl ControlRecords {
             let trust = self.require_founder_trust(cell).await?;
             let current = next.authority.verify(cell, db, &trust)?;
             if let Some((previous, pool)) = &observed
-                && (current.entry_revision() < previous.entry_revision()
-                    || (current.entry_revision() == previous.entry_revision() && &current != previous)
-                    || &next.receipt_pool != pool)
+                && went_back(previous.entry_revision().get(), current.entry_revision().get(), &current == previous, &next.receipt_pool == pool)
             {
                 return Err(integrity("The founder entry regressed or equivocated during replacement"));
             }
