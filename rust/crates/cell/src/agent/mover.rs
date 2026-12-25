@@ -3,7 +3,7 @@ use std::{cmp::Reverse, collections::{BTreeMap, BTreeSet}, net::SocketAddr, sync
 use futures::{StreamExt, channel::mpsc, stream::FuturesUnordered};
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_store::register::{Db, NodeId};
-use {rtdb_value::{coord::DatabaseId, error::{Anomaly, ConflictKind, Kind, MayStand, Result}}, logkeeper_contract::effects::{Monotonic, WallClock}};
+use {rtdb_value::{coord::DatabaseId, error::{AfterApply, Anomaly, ConflictKind, Kind, MayStand, Result, behind_what_stands}}, logkeeper_contract::effects::{Monotonic, WallClock}};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_cell_due::due_runner::limits::within_limits;
@@ -180,7 +180,15 @@ impl Mover {
         None
     }
 
+    /// Moves the database from this node to `node`, on an operator's order. The order carries no identity, so a repeat of one
+    /// whose answer was lost cannot be told from a new one. A node without a writer of the database therefore answers from the
+    /// head: the order is done where the head names `node`, and any refusal leaves open whether an earlier send moved it.
     pub async fn move_to(&self, db_id: DatabaseId, node: &str) -> Result<()> {
+        let held = self.residency.seats().held(Db(db_id.uuid())).is_some();
+        behind_what_stands(!held, self.move_to_member(db_id, node).await)
+    }
+
+    async fn move_to_member(&self, db_id: DatabaseId, node: &str) -> Result<()> {
         let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
         let candidate = self.presence.member_named(self.residency.seats().cell(), &NodeId::new(node), budget).await.ok_or_else(|| {
             Anomaly::from_code(rtdb_cell_records::errors::MOVE_TO, format!("{node} advertises no member record"))
@@ -401,10 +409,18 @@ impl Mover {
     ) -> Result<()> {
         match self.hand_over_to(db_id, std::slice::from_ref(candidate), budget, target).await? {
             HandedOver::Taken => Ok(()),
-            HandedOver::NotHeld => Err(Anomaly::from_code(
-                rtdb_cell_records::errors::MOVE_TO, format!("This node holds no writer of {db_id}, so it moved nothing"),
-            )),
+            HandedOver::NotHeld => Ok(self.require_taken_earlier(Db(db_id.uuid()), candidate, budget).await?),
         }
+    }
+
+    /// This node holds no writer of `db`. An earlier send of the same move can be why: it is done if the head names `candidate`,
+    /// and open otherwise, since the seal of that send can still land.
+    async fn require_taken_earlier(&self, db: Db, candidate: &WriterPeer, budget: &DispatchBudget) -> AfterApply<()> {
+        let writer = budget.run(self.residency.remote_writer(db)).await.ok_or_else(dispatch_unavailable)??;
+        if writer == Some(candidate.writer()) { return Ok(()); }
+        Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_TO, format!(
+            "This node holds no writer of {db}, and its head does not name {}. An earlier move of it may have been carried out", candidate.node(),
+        )).into())
     }
 
     /// As [`Self::hand_over_for`], to the first of `candidates` that takes the database. The fence comes before the first

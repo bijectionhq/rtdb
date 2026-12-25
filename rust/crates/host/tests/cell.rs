@@ -1836,21 +1836,30 @@ async fn a_drain_leaves_time_for_the_next_node_when_the_first_one_does_not_answe
 
 /// (Unrun.)
 #[tokio::test(flavor = "multi_thread")]
-async fn a_move_asked_of_a_node_that_holds_no_writer_is_refused_and_moves_nothing() {
+async fn a_repeated_move_is_done_where_the_head_names_the_node_and_open_otherwise() {
     let cell = Cell::new();
-    let holder = cell.start_node().await.unwrap();
-    let other = cell.start_node().await.unwrap();
-    let db = cell.create("orders", &holder).await.unwrap();
-    holder.put(db, &[(1, "stays")]).await.unwrap();
-    let before = holder.head_version(db).await.unwrap().1;
+    let source = cell.start_node().await.unwrap();
+    let target = cell.start_node().await.unwrap();
+    let db = cell.create("orders", &source).await.unwrap();
+    source.put(db, &[(1, "stays")]).await.unwrap();
+    let database = rtdb_value::coord::DatabaseId::from(db.0);
+    let named = |node: &Node| node.identity().node().to_string();
 
-    let moved = other.agent().mover().move_to(rtdb_value::coord::DatabaseId::from(db.0), &holder.identity().node().to_string()).await;
-    let refused = moved.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell_records::errors::MOVE_TO);
-    assert_eq!(refused.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
-    assert_eq!(holder.head_version(db).await.unwrap().1, before);
-    holder.kill().await;
-    other.kill().await;
+    source.agent().mover().move_to(database, &named(&target)).await.unwrap();
+    let moved = source.head_version(db).await.unwrap().1;
+    // The answer to the first order was lost, so the operator sends it again.
+    source.agent().mover().move_to(database, &named(&target)).await.unwrap();
+    assert_eq!(source.head_version(db).await.unwrap().1, moved, "the repeat moves nothing");
+
+    for refused in [
+        source.agent().mover().move_to(database, &named(&source)).await.unwrap_err(),
+        source.agent().mover().move_to(database, "no-such-node").await.unwrap_err(),
+    ] {
+        assert_eq!(refused.code, rtdb_cell_records::errors::MOVE_TO);
+        assert_eq!(refused.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied);
+    }
+    source.kill().await;
+    target.kill().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
