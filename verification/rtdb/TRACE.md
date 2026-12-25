@@ -817,6 +817,7 @@ The table says what is registered. A run record says what passed.
 | [`after_erase`](../verus/after_erase/area.json) | 5 | 3 | `rust/crates/typed/src/changes/after_erase.rs` |
 | [`age`](../verus/age/area.json) | 1 | 3 | `rust/crates/value/src/calendar/age.rs` |
 | [`aggregate_rules`](../verus/aggregate_rules/area.json) | 4 | 4 | `rust/crates/query-operators/src/aggregate_rules.rs` |
+| [`aggregate_stop`](../verus/aggregate_stop/area.json) | 1 | 2 | `rust/crates/typed/src/read/aggregate_stop.rs`, `rust/crates/value/src/lex.rs`, `rust/crates/value/src/byte_order_keys.rs`, `rust/crates/value/src/lex_native.rs`, `rust/crates/value/src/index_key/bound.rs`, `rust/crates/value/src/index_key/span.rs` |
 | [`algebra`](../verus/algebra/area.json) | 46 | 16 | `rust/crates/value/src/algebra/cut.rs`, `rust/crates/value/src/algebra/fold.rs`, `rust/crates/value/src/algebra/heap.rs`, `rust/crates/value/src/algebra/join.rs`, `rust/crates/value/src/algebra/members.rs` |
 | [`anchored_request`](../verus/anchored_request/area.json) | 4 | 3 | `rust/crates/tx/src/family/request/placed.rs` |
 | [`angular_sectors`](../verus/angular_sectors/area.json) | 29 | 11 | `rust/crates/geometry/src/topology/sectors.rs` |

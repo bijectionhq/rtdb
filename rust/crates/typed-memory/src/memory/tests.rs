@@ -6823,6 +6823,50 @@ fn aggregate_answer_guards_replay_signed_prefix_pages_and_their_continuations() 
 }
 
 #[test]
+fn an_aggregate_page_depends_on_the_entry_it_leaves_behind_a_bound() {
+    use rtdb_typed::{filter::{Column, Compare, Filter}, query::Measure};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns.push(ColumnDef { name: "ordinal".into(), ty: ColumnType::Int64, nullable: false, backfill: None });
+    def.indexes = vec![IndexDef { name: "by_ordinal".into(), kind: IndexKind::Ordered { columns: vec!["ordinal".into()] } }];
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let place = |number: usize| (number as u32).to_be_bytes().to_vec();
+    let indexed = |number: usize, ordinal: i64| {
+        let Mutation::Put { table, mut row } = put(1, "row", b"unit/subject") else { unreachable!() };
+        (row.id, row.place) = (place(number), place(number));
+        row.columns.insert("ordinal".into(), Term::Value(Value::Int64(ordinal)));
+        Mutation::Put { table, row }
+    };
+    // Each place holds one row above the bound, so the page leaves the last place only.
+    let stop = read::SECTION_PAGE_WORK;
+    for (batch, start) in (0..=stop).step_by(64).enumerate() {
+        let rows = (start..(start + 64).min(stop + 1)).map(|number| indexed(number, 9)).collect();
+        apply(&mut db, u8::try_from(batch + 2).unwrap(), rows);
+    }
+    let query = Query {
+        predicate: Predicate {
+            places: (0..=stop).map(place).collect(),
+            filter: Some(Filter::Compare { column: Column::Field("ordinal".into()), op: Compare::Ge, value: Value::Int64(5) }),
+            ..text().predicate
+        },
+        shape: Shape::Aggregate { group_by: Vec::new(), measures: vec![Measure::Count] },
+        ..text()
+    };
+    let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 26, Timestamp(90), None)).unwrap();
+    assert!(matches!(&read.result.answers[0].answer, Answer::SectionAggregate { resume: Some(_), .. }));
+    let first = read.recorded_answers.into_iter().next().flatten().unwrap();
+    // The row falls below the bound, and nothing is left behind the page.
+    apply(&mut db, 91, vec![indexed(stop, 1)]);
+    let judged = db.submit(&Submit {
+        fence_lineage: None, blinding: None,
+        database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(92),
+        guards: vec![first.guard()], ops: Vec::new(), alternative: None, within: None,
+    }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(92));
+    assert!(matches!(judged, Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
+}
+
+#[test]
 fn an_off_page_document_displaces_the_shared_fusion_winner() {
     use rtdb_typed::{model::F64, query::{FuseComponent, FuseRank}};
 

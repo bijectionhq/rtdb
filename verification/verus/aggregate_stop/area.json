@@ -1,0 +1,58 @@
+{
+  "summary": "Where a page of an aggregate stops. The next page starts at a key that finds the entry this page left, and this page depends on every key up to that entry, because its continuation says that the entry is there.",
+  "caller_sources": [
+    "rust/crates/typed/src/read.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::aggregate_stop::stop_before": "rust/crates/typed/src/read/aggregate_stop.rs"
+  },
+  "controls": {
+    "a_page_depends_on_its_own_start_only": {
+      "defect": "A page depends on the keys below the start of the next one, so nobody sees that the entry it left is gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/aggregate_stop.rs",
+          "find": "let end = successor(prefix);",
+          "replace": "let end = successor(from);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/aggregate_stop.rs",
+          "function": "stop_before",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/typed/src/read/aggregate_stop.rs",
+          "function": "stop_before",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_next_page_starts_before_the_bound": {
+      "defect": "The next page starts at the group, before the bound of its range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/aggregate_stop.rs",
+          "find": "let from = if inside { start } else { prefix };",
+          "replace": "let from = prefix;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/aggregate_stop.rs",
+          "function": "stop_before",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/typed/src/read/aggregate_stop.rs",
+          "function": "stop_before",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

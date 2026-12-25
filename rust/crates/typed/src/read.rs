@@ -79,6 +79,8 @@ mod minimum;
 #[cfg(any(test, feature = "test-support"))]
 pub mod operator_cases;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod aggregate_stop;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_bytes;
 mod page_cuts;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -93,6 +95,7 @@ pub mod series;
 mod walk_ranges;
 mod work;
 
+use aggregate_stop::{AggregateStop, stop_before};
 pub use ended_page::{PageLoss, PageTold, page_told};
 pub use first_expiry::ExpiryWindow;
 use held::{Held, Reads, Sought};
@@ -2488,6 +2491,7 @@ fn aggregate_page(
     let mut contributors = rtdb_index::section::ContributorDigest::default();
     let complete = matches!(query.shape, Shape::CompleteCount | Shape::CompleteGroups { .. });
     let mut resume = None;
+    let mut depends_below = None;
     let mut group_inputs = GroupInputs::new();
     let invalid_count = || Anomaly::from_code(crate::errors::ORDERED_SUMMARY, "The ordered sections have an invalid row count");
     if let Some(read) = read {
@@ -2535,11 +2539,13 @@ fn aggregate_page(
                             crate::errors::ORDERED_SUMMARY, "An ordered aggregate has an invalid prefix",
                         ))?;
                         if !complete && examined == SECTION_PAGE_WORK {
+                            let AggregateStop { next, end } = stop_before(&remaining.0, prefix.key);
                             resume = Some(SectionCursor {
                                 cut: cut.basis,
                                 context: context.take().ok_or_else(|| invalid_predicate("An aggregate page resumes once"))?(&key),
-                                position: SectionPosition::Aggregate { next: remaining.0.clone().max(prefix.key.to_vec()) },
+                                position: SectionPosition::Aggregate { next },
                             });
+                            depends_below = Some(end);
                             break;
                         }
                         let end = successor(prefix.key);
@@ -2622,9 +2628,8 @@ fn aggregate_page(
         groups.push_section(&batch, budget)?;
     }
     if let Some(work) = &mut work { work.section(work.index_entries > 0); }
-    if let Some(SectionCursor { position: SectionPosition::Aggregate { next }, .. }) = &resume {
-        // The page depends on the first key that it leaves too, because its continuation says that this key is there.
-        ranges = rtdb_index_witness::clipped(&ranges, &(Vec::new(), successor(next)));
+    if let Some(end) = depends_below {
+        ranges = rtdb_index_witness::clipped(&ranges, &(Vec::new(), end));
     }
     let residual = if plan.predicate_in_ranges { None } else { query.predicate.row_filter().cloned() };
     let covered = || CoveredInputs::new(plan.fields(), residual);
