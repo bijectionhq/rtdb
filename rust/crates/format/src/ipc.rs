@@ -23,6 +23,7 @@ pub mod pages;
 mod projection;
 pub mod read;
 mod record_spans;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod slice_rules;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod validity;

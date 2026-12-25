@@ -1,6 +1,7 @@
 {
-  "summary": "A slice of a column is written as if it stood alone: its offsets count from its own first value, and no bit stands behind the last row of a bitmap. Writers and reader take both rules from here.",
+  "summary": "A slice of a column is written as if it stood alone: its offsets count from its own first value, the rows of a union lie in their legs in order without a gap, and no bit stands behind the last row of a bitmap. Writers and reader take the rules from here.",
   "caller_sources": [
+    "rust/crates/format/src/batch/columns.rs",
     "rust/crates/format/src/batch_ipc/slice.rs",
     "rust/crates/format/src/ipc/canonical.rs",
     "rust/crates/format/src/ipc/decoded_schema.rs",
@@ -11,8 +12,10 @@
   ],
   "required_functions": {
     "proof::slice_rules::moved_offset": "rust/crates/format/src/ipc/slice_rules.rs",
+    "proof::slice_rules::leg_spans": "rust/crates/format/src/ipc/slice_rules.rs",
     "proof::slice_rules::cleaned_last_byte": "rust/crates/format/src/ipc/slice_rules.rs",
     "proof::laws::a_list_keeps_its_length": "verification/verus/arrow_slice_rules/laws.rs",
+    "proof::laws::a_row_finds_its_value": "verification/verus/arrow_slice_rules/laws.rs",
     "proof::laws::equal_rows_have_equal_last_bytes": "verification/verus/arrow_slice_rules/laws.rs"
   },
   "controls": {
@@ -114,6 +117,57 @@
         {
           "file": "verification/verus/arrow_slice_rules/laws.rs",
           "function": "equal_rows_have_equal_last_bytes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_gap_in_a_leg_is_passed_over": {
+      "defect": "A row that lies behind a gap in its leg is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "find": "else if ends[leg] != place { return None; }",
+          "replace": "else if ends[leg] > place { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "function": "leg_spans",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_leg_ends_at_its_last_row": {
+      "defect": "The end of a leg is the place of its last row, which is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "find": "ends[leg] = place + 1;",
+          "replace": "ends[leg] = place;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "function": "leg_spans",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_row_keeps_its_place_in_the_whole_column": {
+      "defect": "A row of a slice is looked for where it lay in the column.",
+      "mutate": [
+        {
+          "file": "verification/verus/arrow_slice_rules/laws.rs",
+          "find": "moved_offset(place, starts[tag as usize], 0)",
+          "replace": "moved_offset(place, 0, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/arrow_slice_rules/laws.rs",
+          "function": "a_row_finds_its_value",
           "category": "assertion failed"
         }
       ]

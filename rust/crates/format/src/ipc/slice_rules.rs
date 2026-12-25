@@ -7,7 +7,7 @@
 
 use crate::packed_bits::last_byte_mask;
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use {rtdb_value::sequence::rank, vstd::prelude::*};
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -17,6 +17,23 @@ pub open spec fn in_front(rows: usize, at: u8) -> bool { rows % 8 == 0 || at < r
 
 /// An offset, counted from `first` and behind `before` other values.
 pub open spec fn moved(offset: int, first: int, before: int) -> int { before + offset - first }
+
+/// The first `rows` rows lie in their legs in their order, without a gap, from the places `starts` on.
+pub open spec fn placed_in_order(tags: Seq<i8>, places: Seq<i32>, starts: Seq<usize>, rows: int) -> bool {
+    forall|row: int| 0 <= row < rows ==> {
+        &&& 0 <= #[trigger] tags[row]
+        &&& rank(tags, tags[row], row) < rank(tags, tags[row], rows)
+        &&& places[row] == starts[tags[row] as int] + rank(tags, tags[row], row)
+    }
+}
+
+/// Behind the first `rows` rows each leg ends as many places behind its start as rows name it.
+pub open spec fn ended(tags: Seq<i8>, starts: Seq<usize>, ends: Seq<usize>, rows: int) -> bool {
+    forall|leg: i8| 0 <= leg ==> {
+        &&& #[trigger] ends[leg as int] == starts[leg as int] + rank(tags, leg, rows)
+        &&& rank(tags, leg, rows) == 0 ==> ends[leg as int] == 0
+    }
+}
 
 }
 
@@ -31,6 +48,42 @@ pub open spec fn moved(offset: int, first: int, before: int) -> int { before + o
 pub fn moved_offset(offset: usize, first: usize, before: usize) -> Option<usize> {
     if offset < first { return None; }
     before.checked_add(offset - first)
+}
+
+/// Where the rows of each leg of a dense union begin and end in that leg, by the tag. Both are 0 for a leg that no row
+/// names. `None` where the rows of a leg do not lie in their order without a gap, and for a negative tag or place.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some((starts, ends)) ==> places@.len() == tags@.len() && starts@.len() == 128 && ends@.len() == 128
+        && placed_in_order(tags@, places@, starts@, tags@.len() as int) && ended(tags@, starts@, ends@, tags@.len() as int),
+))]
+pub fn leg_spans(tags: &[i8], places: &[i32]) -> Option<(Vec<usize>, Vec<usize>)> {
+    if places.len() != tags.len() { return None; }
+    let mut starts: Vec<usize> = vec![0; 128];
+    let mut ends: Vec<usize> = vec![0; 128];
+    let mut row = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            row <= tags@.len(), places@.len() == tags@.len(), starts@.len() == 128, ends@.len() == 128,
+            placed_in_order(tags@, places@, starts@, row as int), ended(tags@, starts@, ends@, row as int),
+        decreases tags@.len() - row,
+    ))]
+    while row < tags.len() {
+        let tag = tags[row];
+        if tag < 0 || places[row] < 0 { return None; }
+        let (leg, place) = (tag as usize, places[row] as usize);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(ends@[tag as int] == starts@[tag as int] + rank(tags@, tag, row as int));
+            assert forall|other: i8| #[trigger] rank(tags@, other, row + 1)
+                == rank(tags@, other, row as int) + if other == tag { 1nat } else { 0nat } by {}
+            // A leg that has no row yet is that of none of the rows in front.
+            assert forall|r: int| 0 <= r < row && #[trigger] tags@[r] == tag implies rank(tags@, tag, row as int) > 0 by {}
+        }
+        if ends[leg] == 0 { starts[leg] = place; } else if ends[leg] != place { return None; }
+        ends[leg] = place + 1;
+        row += 1;
+    }
+    Some((starts, ends))
 }
 
 /// The last byte of a bitmap of `rows` bits with nothing behind them. `None` where `last` is that byte already.
@@ -64,6 +117,15 @@ mod tests {
     fn offsets_count_from_the_slice() {
         assert_eq!((moved_offset(7, 5, 0), moved_offset(7, 5, 10), moved_offset(5, 5, 0)), (Some(2), Some(12), Some(0)));
         assert_eq!((moved_offset(4, 5, 0), moved_offset(1, 0, usize::MAX)), (None, None));
+    }
+
+    #[test]
+    fn the_legs_of_a_slice_lie_without_a_gap() {
+        let (starts, ends) = leg_spans(&[4, 7, 4, 127, 4], &[2, 0, 3, 9, 4]).unwrap();
+        assert_eq!((starts[4], ends[4], starts[7], ends[7], starts[127], ends[127]), (2, 5, 0, 1, 9, 10));
+        assert_eq!((starts[5], ends[5], starts.len(), ends.len()), (0, 0, 128, 128));
+        assert_eq!((leg_spans(&[4, 4], &[0, 2]), leg_spans(&[4, 4], &[1, 0])), (None, None));
+        assert_eq!((leg_spans(&[-1], &[0]), leg_spans(&[0], &[-1]), leg_spans(&[0], &[])), (None, None, None));
     }
 
     #[test]

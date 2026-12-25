@@ -8,7 +8,7 @@ use rtdb_columnar::{EXTENSION_NAME_KEY, FundedColumn, copy_event_cells, copy_sel
     estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, event_relayout_bound, from_field, relayout_event_column};
 use rtdb_value::{logical::LogicalType, error::Result, uri::UriParts};
 
-use crate::{event::{EncodedEvent, PutColumn, event_size, invalid}, ipc::funded::sole_grant};
+use crate::{event::{EncodedEvent, PutColumn, event_size, invalid}, ipc::{funded::sole_grant, slice_rules::leg_spans}};
 
 struct Source<'a> {
     field: &'a Field,
@@ -160,15 +160,10 @@ fn compact_event_layout(array: &dyn Array, masked: bool) -> bool {
             // A final event gather can change the union tags masked by a null parent.
             if masked { return false; }
             let union = array.as_union();
-            let mut lengths = [0; 128];
-            for row in 0..union.len() {
-                let Some(length) = lengths.get_mut(union.type_id(row) as usize) else { return false };
-                if union.value_offset(row) != *length { return false; }
-                *length += 1;
-            }
-            fields.iter().all(|(id, _)| {
+            let Some((starts, ends)) = union.offsets().and_then(|places| leg_spans(union.type_ids(), places)) else { return false };
+            starts.iter().all(|&start| start == 0) && fields.iter().all(|(id, _)| {
                 let child = union.child(id);
-                lengths.get(id as usize) == Some(&child.len()) && compact_event_layout(child.as_ref(), false)
+                ends.get(id as usize) == Some(&child.len()) && compact_event_layout(child.as_ref(), false)
             })
         }
         DataType::Struct(_) => array.as_struct().columns().iter()

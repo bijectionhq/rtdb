@@ -11651,3 +11651,6 @@ verification/verus/evidence_run/proof.rs	evidence_run	verus	keep	r-w1-core	Where
 rust/crates/effects/src/plan/contract.rs	evidence_run	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs	evidence_run	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	evidence_run	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
+verification/rtdb/shells/column-layouts.json	-	shell	keep	r-w1-core	A column that is stored, projected or gathered keeps its layout, its rows and the id of its schema: the matches over the types of Arrow that no contract reaches [rtdb-format]	design	active
+rust/crates/format/src/batch/columns.rs	arrow_slice_rules	verus	keep	r-w1-core	A slice of a column is written as if it stood alone: offsets, union legs and bitmaps (arrow_slice_rules)	design	active
+rust/crates/value/src/sequence.rs	arrow_slice_rules	verus	keep	r-w1-core	A slice of a column is written as if it stood alone: offsets, union legs and bitmaps (arrow_slice_rules)	design	active

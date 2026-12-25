@@ -1,6 +1,7 @@
 // Why the bytes of a slice do not depend on the column that it was cut from.
 
-use crate::slice_rules::{cleaned_last_byte, in_front, moved_offset};
+use crate::sequence::rank;
+use crate::slice_rules::{cleaned_last_byte, in_front, leg_spans, moved_offset};
 use vstd::prelude::*;
 
 verus! {
@@ -16,6 +17,20 @@ fn a_list_keeps_its_length(from: usize, to: usize, first: usize, before: usize)
     }
     let own = moved_offset(first, first, 0);
     assert(own == Some(0usize));
+}
+
+/// ARROW-SLICE-RULES-3: in the leg of a slice that stands alone a row lies behind the rows in front of it that name the
+/// same leg, wherever the slice was cut, and the leg has a place for it.
+fn a_row_finds_its_value(tags: &[i8], places: &[i32], row: usize)
+    requires row < tags@.len(),
+{
+    if let Some((starts, ends)) = leg_spans(tags, places) {
+        let tag = tags[row];
+        let place = places[row] as usize;
+        let own = moved_offset(place, starts[tag as usize], 0);
+        assert(own matches Some(own) && own == rank(tags@, tag, row as int));
+        assert(starts@[tag as int] <= place < ends@[tag as int]);
+    }
 }
 
 /// The byte that is written: the cleaned one, or the one that was clean.

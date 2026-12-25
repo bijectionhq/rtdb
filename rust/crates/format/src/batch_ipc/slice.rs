@@ -7,7 +7,7 @@ use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
 use super::IPC_ALIGNMENT;
-use crate::ipc::slice_rules::{cleaned_last_byte, moved_offset};
+use crate::ipc::slice_rules::{cleaned_last_byte, leg_spans, moved_offset};
 use rtdb_columnar::{nested_layout, run_end_within, runs_of_rows};
 
 pub(super) fn prepare(array: &dyn Array, field: &Field, rows: Range<usize>, memory: &Arc<MemoryBudget>)
@@ -104,20 +104,7 @@ fn dense_union(data: &ArrayData, fields: &UnionFields, rows: Range<usize>, build
     let tags = data.buffer::<i8>(0).get(rows.clone())?;
     let offsets = data.buffer::<i32>(1).get(rows.clone())?;
     // Arrow IPC 58.4.1 writes dense union buffers as supplied, including when a list encloses the union (#242).
-    let mut starts = [0; 128];
-    let mut ends = [0; 128];
-    for (&tag, &offset) in tags.iter().zip(offsets) {
-        let tag = usize::try_from(tag).ok()?;
-        let offset = usize::try_from(offset).ok()?;
-        let (start, end) = (starts.get_mut(tag)?, ends.get_mut(tag)?);
-        if *end == 0 {
-            *start = offset;
-        } else if offset != *end {
-            return None;
-        }
-        *end = offset + 1;
-    }
-
+    let (starts, ends) = leg_spans(tags, offsets)?;
     let children = fields.iter().zip(data.child_data()).map(|((tag, _), child)| {
         let tag = usize::try_from(tag).ok()?;
         slice(child, *starts.get(tag)?..*ends.get(tag)?, work, depth)
@@ -129,9 +116,10 @@ fn dense_union(data: &ArrayData, fields: &UnionFields, rows: Range<usize>, build
         offset_values.slice_with_length(start * size_of::<i32>(), size_of_val(offsets))
     } else {
         reserve(work, size_of_val(offsets))?;
-        // The loop above has found the start of every tag.
-        let start = |tag: i8| starts.get(tag as usize).map_or(0, |start| *start as i32);
-        Buffer::from_vec(tags.iter().zip(offsets).map(|(&tag, &offset)| offset - start(tag)).collect())
+        let moved = tags.iter().zip(offsets).map(|(&tag, &offset)| {
+            i32::try_from(moved_offset(usize::try_from(offset).ok()?, *starts.get(tag as usize)?, 0)?).ok()
+        });
+        Buffer::from_vec(moved.collect::<Option<Vec<i32>>>()?)
     };
     let id_slots = fields.iter().map(|(tag, _)| tag as usize + 1).max().unwrap_or(1);
     reserve(work, id_slots * size_of::<Option<ArrayRef>>())?;
