@@ -2,7 +2,7 @@
 //! as the change they describe. Side-index declarations live on the captured table catalog
 //! (`IndexDeclaration`, introspected via `xt.indexes`); count constraints live in `xt.count_constraints`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::snapshot::Snapshot;
@@ -19,13 +19,14 @@ use rtdb_value::{
 };
 
 use super::db_writer::DbHead;
+use super::index_change::{self, Change};
 use super::{BranchTable, CountRange, GroupedCount};
 
 pub fn count_constraints() -> TableRef { TableRef::new("xt", "count_constraints") }
 
 /// Writes what one record's definitions `declared` change in the catalog tables and side-index declarations.
-/// `before` is the metadata the record started from: a declaration updates only the declarations and count-constraint
-/// rows it added, changed or removed.
+/// `before` is the metadata the record started from: a definition updates only the declarations and count-constraint
+/// rows that it added, changed or removed since the one before it, which can be of the same record.
 pub(super) fn write_declarations(
     declared: &[(TableRef, BranchTable)],
     before: &DbHead,
@@ -33,15 +34,18 @@ pub(super) fn write_declarations(
     buffer: &mut TransactionBuffer<Snapshot>,
 ) -> Result<()> {
     let mut constraints_declared = false;
+    let undefined = BranchTable::default();
+    let mut latest = BTreeMap::new();
     for (table, definition) in declared {
-        let previous = before.definition(table, before.head().basis).cloned().unwrap_or_default();
-        for ((target, name), change) in index_declaration_changes(table, &previous, definition, cut.basis.position()) {
+        let previous = latest.insert(table, definition)
+            .or_else(|| before.definition(table, before.head().basis)).unwrap_or(&undefined);
+        for ((target, name), change) in index_declaration_changes(table, previous, definition, cut.basis.position()) {
             match change {
                 Some(declaration) => buffer.declare_index(declaration)?,
                 None => buffer.drop_index(target, name)?,
             }
         }
-        write_constraints(buffer, &mut constraints_declared, table, &previous, definition)?;
+        write_constraints(buffer, &mut constraints_declared, table, previous, definition)?;
     }
     Ok(())
 }
@@ -55,26 +59,21 @@ pub(super) fn index_declaration_changes(
     position: u64,
 ) -> BTreeMap<(TableRef, String), Option<IndexDeclaration>> {
     let mut changes = BTreeMap::new();
-    for (name, index) in &definition.indexes {
-        if previous.indexes.get(name) == Some(index) {
-            continue;
-        }
-        changes.insert(
-            (table.clone(), name.clone()),
-            Some(index.declaration(table, position)),
-        );
-    }
-    for name in previous.indexes.keys().filter(|name| !definition.indexes.contains_key(*name)) {
-        changes.insert((table.clone(), name.clone()), None);
-    }
-    for (name, declaration) in &definition.side_indexes {
-        if previous.side_indexes.get(name) == Some(declaration) {
-            continue;
-        }
-        changes.insert((table.clone(), name.clone()), Some(declaration.clone()));
-    }
-    for name in previous.side_indexes.keys().filter(|name| !definition.side_indexes.contains_key(*name)) {
-        changes.insert((table.clone(), name.clone()), None);
+    let names: BTreeSet<_> = [previous, definition].into_iter()
+        .flat_map(|table| table.indexes.keys().chain(table.side_indexes.keys())).collect();
+    for name in names {
+        let was = previous.indexes.contains_key(name) || previous.side_indexes.contains_key(name);
+        let next = match (definition.side_indexes.get(name), definition.indexes.get(name)) {
+            (Some(side), _) => Some((previous.side_indexes.get(name) == Some(side), side.clone())),
+            (None, Some(index)) => Some((previous.indexes.get(name) == Some(index), index.declaration(table, position))),
+            (None, None) => None,
+        };
+        let change = match index_change::change(was, next.as_ref().map(|(same, _)| *same)) {
+            Change::Keep => continue,
+            Change::Install => next.map(|(_, declaration)| declaration),
+            Change::Drop => None,
+        };
+        changes.insert((table.clone(), name.clone()), change);
     }
     changes
 }
@@ -169,4 +168,30 @@ fn grouped_row(table: &TableRef, name: &str, rule: &GroupedCount) -> StructField
     cells.insert("predicate_columns".into(), Value::list(rule.equals.keys().cloned().map(Value::Utf8).collect()));
     cells.insert("predicate_values".into(), Value::list(rule.equals.values().cloned().map(Value::Binary).collect()));
     cells
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_fold_persisted::meta::IndexDefinition;
+
+    #[test]
+    fn each_definition_of_a_record_changes_the_index_declarations_from_the_one_before_it() {
+        let table = TableRef::new("public", "docs");
+        let ordered = |column: &str| IndexDefinition { name: "x".into(), column: column.into(), additional_columns: Vec::new() };
+        let indexed = |index: IndexDefinition| BranchTable { indexes: BTreeMap::from([("x".into(), index)]), ..Default::default() };
+        let side = |generation| IndexDeclaration {
+            kind: rtdb_format::derived::KindId::literal("search"), ..ordered("body").declaration(&table, generation)
+        };
+        let searched = |declaration| BranchTable { side_indexes: BTreeMap::from([("x".into(), declaration)]), ..Default::default() };
+        let key = (table.clone(), "x".to_owned());
+        let changes = |from: &BranchTable, to: &BranchTable| index_declaration_changes(&table, from, to, 9);
+        let none = BranchTable::default();
+
+        assert_eq!(changes(&indexed(ordered("a")), &none), BTreeMap::from([(key.clone(), None)]));
+        assert_eq!(changes(&none, &indexed(ordered("a"))), BTreeMap::from([(key.clone(), Some(ordered("a").declaration(&table, 9)))]));
+        assert_eq!(changes(&indexed(ordered("a")), &indexed(ordered("a"))), BTreeMap::new());
+        assert_eq!(changes(&indexed(ordered("a")), &searched(side(9))), BTreeMap::from([(key.clone(), Some(side(9)))]));
+        assert_eq!(changes(&searched(side(3)), &indexed(ordered("a"))), BTreeMap::from([(key, Some(ordered("a").declaration(&table, 9)))]));
+    }
 }

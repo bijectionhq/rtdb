@@ -95,6 +95,7 @@ pub use adapter_resolve::probe_single_log_descendant_bindings;
 pub(crate) use adapter_resolve::check_decision;
 mod checked;
 mod held;
+mod index_change;
 mod record_floor;
 pub use record_floor::least_put_bytes;
 pub use rtdb_log::segment_log::RecordRoom;

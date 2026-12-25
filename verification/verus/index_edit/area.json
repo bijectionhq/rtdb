@@ -1,5 +1,5 @@
 {
-  "summary": "Which edits of one index a transaction can hold. It keeps the last one, and that one leaves what all of them would (replaces, the_last_edit_is_both). A preparation takes the place of no drop and no declaration, and neither takes the place of a preparation.",
+  "summary": "Which edits of one index a transaction can hold. It keeps the last one, and that one leaves what all of them would (replaces, the_last_edit_is_both). A preparation takes the place of no drop and no declaration, and neither takes the place of a preparation. Each definition that a record gives a table changes the catalog from the one before it (change), so the catalog holds the indexes of the last (the_catalog_has_the_last_definition).",
   "flags": [
     "--edition",
     "2024",
@@ -8,11 +8,14 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/fold-persisted/src/live/transaction.rs"
+    "rust/crates/fold-persisted/src/live/transaction.rs",
+    "rust/crates/tx/src/transact/system_tables.rs"
   ],
   "required_functions": {
     "proof::index_step::replaces": "rust/crates/fold-persisted/src/live/transaction/index_step.rs",
-    "proof::laws::the_last_edit_is_both": "verification/verus/index_edit/laws.rs"
+    "proof::index_change::change": "rust/crates/tx/src/transact/index_change.rs",
+    "proof::laws::the_last_edit_is_both": "verification/verus/index_edit/laws.rs",
+    "proof::laws::the_catalog_has_the_last_definition": "verification/verus/index_edit/laws.rs"
   },
   "controls": {
     "a_preparation_replaces_a_drop": {
@@ -63,6 +66,57 @@
           "file": "verification/verus/index_edit/laws.rs",
           "function": "the_last_edit_is_both",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_dropped_index_stays_in_the_catalog": {
+      "defect": "The catalog keeps an index that a definition no longer has.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/index_change.rs",
+          "find": "if was { Change::Drop }",
+          "replace": "if !was { Change::Drop }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/index_change.rs",
+          "function": "change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_changed_index_is_kept_as_it_was": {
+      "defect": "The catalog keeps the declaration that a definition replaced.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/index_change.rs",
+          "find": "Some(false) => Change::Install",
+          "replace": "Some(false) => Change::Keep"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/index_change.rs",
+          "function": "change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_definition_is_a_change_from_the_first": {
+      "defect": "Each definition of a record is taken as a change from the metadata before the record, so an index that the record drops and declares again is gone from the catalog.",
+      "mutate": [
+        {
+          "file": "verification/verus/index_edit/laws.rs",
+          "find": "let was = definitions[at - 1];",
+          "replace": "let was = definitions[0];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/index_edit/laws.rs",
+          "function": "the_catalog_has_the_last_definition",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }
