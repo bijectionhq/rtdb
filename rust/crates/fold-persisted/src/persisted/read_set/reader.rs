@@ -1,5 +1,5 @@
 use super::*;
-use crate::persisted::{first_ids::FirstIds, last_below::LastBelow, page_choice::{self, Looks, Rows, Standing}, page_fetch::{self, Arrival, OnPage, Sending, SentPages}, page_reader::{KeyedPage, PrefetchConfig, memory_left, next_prefetched, number}, read_ahead::ReadAhead};
+use crate::persisted::{first_ids::FirstIds, last_below::{LastBelow, Parts}, page_choice::{self, Looks, Rows, Standing}, page_fetch::{self, Arrival, OnPage, Sending, SentPages}, page_reader::{KeyedPage, PrefetchConfig, memory_left, next_prefetched, number}, read_ahead::ReadAhead};
 use futures::stream::FuturesOrdered;
 use rtdb_catalog::rebuild_account::RebuildReason;
 use rtdb_format::{metadata::iid_path::{path_contains, path_range}, page_ids, page_walk::{Bounds, Selection}};
@@ -1716,27 +1716,24 @@ impl<'a> Reader<'a> {
             TimeLookup::Predecessor { iid_hi } => iid_hi,
         };
         let table = batches_table();
-        let mut found = LastBelow::new(number(target));
+        let mut last = LastBelow::new(number(target));
         for segment in self.snapshot.iter_segments(&table) {
-            for row in segment.ordered_events()? {
-                let key = number(row.header.iid);
-                if found.wants(key) { found.take(key, row.source.event()?); }
-            }
+            for row in segment.ordered_events()? { last.meet(number(row.header.iid), || row.source.event())?; }
         }
         if let Some(entry) = self.snapshot.table_entry(&table) {
-            let mut files = self.files(&table, None)?;
-            let bound = |file: &CatalogTrie| batch_upper_bound(target, file.first, file.key.through(), file.fork_cap);
-            files.sort_by_key(|file| std::cmp::Reverse(bound(file)));
-            for trie in files {
-                let Some(upper) = bound(trie) else { break };
-                if found.settles(number(upper)) { break; }
+            // A file without a bound starts above the position, so it shows no row at or below it.
+            let mut files: Vec<_> = self.files(&table, None)?.into_iter().filter_map(|file| {
+                batch_upper_bound(target, file.first, file.key.through(), file.fork_cap).map(|upper| (number(upper), (upper, file)))
+            }).collect();
+            files.sort_by_key(|(upper, _)| std::cmp::Reverse(*upper));
+            let mut files = Parts::of(files);
+            while let Some((upper, trie)) = last.next(&mut files) {
                 if let Some(event) = crate::persisted::page_reader::trie_predecessor(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, upper).await? {
-                    let key = number(event.iid);
-                    if found.wants(key) { found.take(key, event); }
+                    last.meet(number(event.iid), || Ok::<_, Anomaly>(event))?;
                 }
             }
         }
-        let Some(event) = found.into_row() else { return Ok(None); };
+        let Some(event) = last.into_row() else { return Ok(None); };
         charge(&event)?;
         let StoredOperation::Put(cells) = &event.operation else { return Ok(None); };
         Ok(time_cell(cells.get("t")).map(|time| (event.iid, time)))

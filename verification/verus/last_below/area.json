@@ -1,5 +1,5 @@
 {
-  "summary": "Which stored batch dates a version: the last one at or below it. Rows are met in any order, and a file or a page is left out only where none of its rows can beat the one that is held.",
+  "summary": "Which stored batch dates a version: the last one at or below it. Rows are met in any order (meet, of_page), and a file or a page is passed over only where none of its rows can beat the one that is held (next). The readers of the files and of the pages of a file run these steps.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/page_reader.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/reader.rs"
@@ -11,10 +11,13 @@
     "proof::last_below::LastBelow::new": "rust/crates/fold-persisted/src/persisted/last_below.rs",
     "proof::last_below::LastBelow::wants": "rust/crates/fold-persisted/src/persisted/last_below.rs",
     "proof::last_below::LastBelow::settles": "rust/crates/fold-persisted/src/persisted/last_below.rs",
-    "proof::last_below::LastBelow::take": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+    "proof::last_below::LastBelow::meet": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+    "proof::last_below::LastBelow::next": "rust/crates/fold-persisted/src/persisted/last_below.rs",
     "proof::last_below::LastBelow::into_row": "rust/crates/fold-persisted/src/persisted/last_below.rs",
-    "proof::laws::last_of_a_file": "verification/verus/last_below/laws.rs",
-    "proof::laws::the_last_batch_is_found_in_any_file": "verification/verus/last_below/laws.rs"
+    "proof::last_below::LastBelow::of_page": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+    "proof::last_below::Parts::of": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+    "proof::laws::the_held_row_is_the_last_of_every_part": "verification/verus/last_below/laws.rs",
+    "proof::laws::what_is_decided_stays_decided": "verification/verus/last_below/laws.rs"
   },
   "controls": {
     "the_batch_at_the_position_is_passed_over": {
@@ -85,23 +88,6 @@
         }
       ]
     },
-    "lastbelow_take_forgets_some_key_row": {
-      "defect": "`take` answers `None` in place of `Some((key, row))`.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
-          "find": "pub(crate) fn take(&mut self, key: u128, row: T) { self.best = Some((key, row)); }",
-          "replace": "pub(crate) fn take(&mut self, key: u128, row: T) { self.best = None; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
-          "function": "take",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "last_below_new_loses_the_target": {
       "defect": "`LastBelow::new` answers target zero.",
       "mutate": [
@@ -119,37 +105,105 @@
         }
       ]
     },
-    "a_file_answers_the_first_row_it_meets": {
-      "defect": "A file answers the first row at or below the position, although a later one follows.",
+    "a_wanted_row_is_read_and_dropped": {
+      "defect": "A row that beats the held one is read and not kept.",
       "mutate": [
         {
-          "file": "verification/verus/last_below/laws.rs",
-          "find": "let key = rows[next];\n        if last.wants(key)",
-          "replace": "let key = rows[next];\n        if last.best.is_none() && last.wants(key)"
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "find": "                self.best = Some((key, read));\n                Ok(())",
+          "replace": "                Ok(())"
         }
       ],
       "expect": [
         {
-          "file": "verification/verus/last_below/laws.rs",
-          "function": "last_of_a_file",
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "function": "meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_answers_the_first_row_it_meets": {
+      "defect": "A page answers its first row at or below the position, although a later one follows.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "find": "if last.wants(at) { last.best",
+          "replace": "if last.best.is_none() && last.wants(at) { last.best"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "function": "of_page",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_part_that_can_hold_a_later_row_is_passed_over": {
+      "defect": "The search passes over a file that can still hold a later batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "find": "if !self.settles(upper) { return Some(part); }",
+          "replace": "if self.settles(upper) { return Some(part); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "function": "next",
           "category": "invariant not satisfied at end of loop body"
         }
       ]
     },
-    "the_first_file_with_a_row_ends_the_search": {
-      "defect": "The search stops at the first file that shows a row, although the next one can hold a later row.",
+    "the_first_part_is_never_read": {
+      "defect": "The search begins at the second file.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "find": "{ Self { parts, next: 0 } }",
+          "replace": "{ Self { parts, next: 1 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_shows_a_row_above_its_bound": {
+      "defect": "A file can show a row above the bound that it is passed over by.",
       "mutate": [
         {
           "file": "verification/verus/last_below/laws.rs",
-          "find": "if last.settles(files[next].0) {",
-          "replace": "if last.best.is_some() {"
+          "find": "shown[i].contains(key) ==> key <= parts.parts@[i].0,",
+          "replace": "shown[i].contains(key) ==> true,"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/last_below/laws.rs",
-          "function": "the_last_batch_is_found_in_any_file",
-          "category": "invariant not satisfied at end of loop body"
+          "function": "the_held_row_is_the_last_of_every_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_search_holds_an_earlier_row": {
+      "defect": "A search that goes on may hold a lower row than before.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "find": "(later.best matches Some(next) && held.0 <= next.0)",
+          "replace": "later.best is Some"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/last_below/laws.rs",
+          "function": "what_is_decided_stays_decided",
+          "category": "postcondition not satisfied"
         }
       ]
     }

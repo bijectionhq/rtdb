@@ -3,7 +3,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, io::Cursor, sync::{Arc, OnceLock}};
 
-use super::{last_below::LastBelow, page_choice::{self, IdSummary, PageSeen}, page_times::PageTimes, read_ahead::ReadAhead};
+use super::{last_below::{LastBelow, Parts}, page_choice::{self, IdSummary, PageSeen}, page_times::PageTimes, read_ahead::ReadAhead};
 use arrow_buffer::Buffer;
 use bytes::Bytes;
 use futures::stream::{FuturesOrdered, StreamExt};
@@ -2488,21 +2488,17 @@ pub(crate) async fn trie_predecessor(
     if pages.is_empty() { return Ok(None); }
     file.open(memory).await?;
     // Two pages of one path, which hold rows of other dates, may both hold a row below the target.
-    let mut best = LastBelow::new(number(target));
-    for (_, upper, page) in pages {
-        if best.settles(number(upper)) { continue; }
+    let mut pages = Parts::of(pages.into_iter().map(|(_, upper, page)| (number(upper), page)).collect());
+    let mut last = LastBelow::new(number(target));
+    while let Some(page) = last.next(&mut pages) {
         if cancellation.is_cancelled() { return Err(point_cancelled()); }
         let (batch, _charge) = file.decode_event_page(page, memory, DataProjection::Full, true).await?;
         let events = file.events(batch)?;
         let iids = events.iids()?;
-        let mut found = LastBelow::new(number(target));
-        for row in 0..events.len() {
-            let key = number(iids.get(row)?);
-            if found.wants(key) { found.take(key, row); }
-        }
-        if let Some((key, row)) = found.best && best.wants(key) { best.take(key, events.read_event(row)?); }
+        let on_page = LastBelow::of_page(number(target), events.len(), |row| iids.get(row).map(number))?;
+        if let Some((key, row)) = on_page.best { last.meet(key, || events.read_event(row))?; }
     }
-    Ok(best.into_row())
+    Ok(last.into_row())
 }
 
 /// An IID as the number that orders as it does.
