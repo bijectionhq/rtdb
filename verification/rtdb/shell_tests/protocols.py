@@ -1317,7 +1317,7 @@ class ProtocolsShellTests(ShellCase):
             ("a filtered batch time keeps only the labels held for its batch",
              "events.iter_mut().for_each(|event| labels.restrict(event));", "let _ = labels;"),
             ("a filtered batch time keeps only the labels held for its batch",
-             "labels.iter().filter(|label| self.holds(at, time, label)).cloned().collect(),", "labels.iter().cloned().collect(),"),
+             ".filter(|label| self.holds(at, time, label)).map(Value::Binary).collect();", ".map(Value::Binary).collect();"),
             ("hosted fork filter decode bounds the entry count before allocating",
              "require(entries.len() <= rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES,", "require(true,"),
             ("fork preparation requires cell range admission",

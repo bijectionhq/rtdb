@@ -483,6 +483,17 @@ pub fn batch_label(keys: &LineageKeys, label: &[u8]) -> Vec<u8> {
     if label == time_map::UNKNOWN_LABEL { label.to_vec() } else { keys.batch_label(label).to_vec() }
 }
 
+/// The labels that the cell of a stored batch names. What is not a list of labels leaves unknown whom the batch concerns.
+pub(super) fn batch_labels(cell: Option<&Value>) -> Vec<Vec<u8>> {
+    let label = |cell: &Value| binary_cell(Some(cell)).unwrap_or(time_map::UNKNOWN_LABEL).to_vec();
+    match cell {
+        None | Some(Value::Null | Value::Undefined) => Vec::new(),
+        Some(Value::List(labels)) => labels.iter().map(|cell| label(&cell)).collect(),
+        Some(Value::Set(labels)) => labels.iter().map(label).collect(),
+        Some(_) => vec![time_map::UNKNOWN_LABEL.to_vec()],
+    }
+}
+
 /// The labels that a scope reads, as batches name them.
 #[derive(Clone, Debug)]
 pub struct BatchScope(BTreeSet<Vec<u8>>);
@@ -498,12 +509,7 @@ impl BatchScope {
     }
 
     pub(super) fn meets_any(&self, named: Option<&Value>) -> bool {
-        let meets = |label: &Value| binary_cell(Some(label)).is_some_and(|label| self.meets(label));
-        match named {
-            Some(Value::List(labels)) => labels.iter().any(|label| meets(&label)),
-            Some(Value::Set(labels)) => labels.iter().any(meets),
-            _ => false,
-        }
+        batch_labels(named).iter().any(|label| self.meets(label))
     }
 }
 

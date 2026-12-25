@@ -556,6 +556,11 @@ fn a_batch_is_visible_when_one_of_its_labels_is_in_scope() {
     // The writer no longer held a removed row's label: the batch concerns whoever reads any label, and nobody else.
     assert!(read.meets_any(Some(&labels(&[b"z", b""]))));
     assert!(!BatchScope::reading(&keys, &BTreeSet::new()).meets_any(Some(&labels(&[b""]))));
+    // Nobody can say whom a batch with a damaged cell concerns.
+    for damaged in [Value::I64(1), Value::Binary(batch_label(&keys, b"z")), Value::Set(vec![Value::I64(1)])] {
+        assert!(read.meets_any(Some(&damaged)), "{damaged:?}");
+        assert!(!BatchScope::reading(&keys, &BTreeSet::new()).meets_any(Some(&damaged)), "{damaged:?}");
+    }
 }
 
 /// P5-09-receipt-dependencies: the rows a count counted are dependencies of the decision's receipt. Negative control: a set whose count kept no rows leaves them out of

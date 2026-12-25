@@ -419,24 +419,18 @@ impl SelectedLabels {
         Ok(())
     }
 
-    fn holds(&self, at: Option<u64>, time: Timestamp, label: &Value) -> bool {
+    fn holds(&self, at: Option<u64>, time: Timestamp, label: &[u8]) -> bool {
         // The unknown label stands for a change of the whole database, which the fork inherits, and names no row.
-        binary_cell(Some(label)).is_some_and(|label| {
-            label == time_map::UNKNOWN_LABEL || self.rows.get(&time).is_some_and(|held| held.contains(label))
-                || at.and_then(|at| self.samples.get(&Version(at))).is_some_and(|held| held.contains(label))
-        })
+        label == time_map::UNKNOWN_LABEL || self.rows.get(&time).is_some_and(|held| held.contains(label))
+            || at.and_then(|at| self.samples.get(&Version(at))).is_some_and(|held| held.contains(label))
     }
 
     /// `event`, a row of the batch times, with the labels held for its batch alone.
     fn restrict(&self, event: &mut StoredEvent) {
         let (at, time) = (rtdb_fold_core::temporal::time_map::batch_pos(event.iid), event.system_from);
         let StoredOperation::Put(cells) = &mut event.operation else { return };
-        let kept = match cells.get(time_map::BATCH_LABELS) {
-            Some(Value::Set(labels)) => labels.iter().filter(|label| self.holds(at, time, label)).cloned().collect(),
-            Some(Value::List(labels)) => labels.iter().map(|label| label.into_owned())
-                .filter(|label| self.holds(at, time, label)).collect(),
-            _ => Default::default(),
-        };
+        let kept = super::seek::batch_labels(cells.get(time_map::BATCH_LABELS)).into_iter()
+            .filter(|label| self.holds(at, time, label)).map(Value::Binary).collect();
         cells.insert(time_map::BATCH_LABELS.to_owned(), Value::Set(kept));
     }
 }
