@@ -1,7 +1,11 @@
 use std::{borrow::Cow, collections::BTreeMap, fmt, num::NonZeroU32, str::FromStr};
 
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, ordered_hex, value::Value};
 use serde::{Deserialize, Serialize};
+
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod names;
 
 /// A kind's stable identity, which can occupy one component of an object key.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -22,26 +26,11 @@ impl<'de> Deserialize<'de> for KindId {
 
 impl KindId {
     pub const fn literal(name: &'static str) -> Self {
-        assert!(valid_kind(name), "Expected a canonical derived kind name");
+        assert!(names::names_kind(name.as_bytes()), "Expected a canonical derived kind name");
         Self(Cow::Borrowed(name))
     }
 
     pub fn as_str(&self) -> &str { &self.0 }
-}
-
-const fn valid_kind(name: &str) -> bool {
-    let [first, rest @ ..] = name.as_bytes() else { return false };
-    if !first.is_ascii_lowercase() {
-        return false;
-    }
-    let mut left = rest;
-    while let [byte, rest @ ..] = left {
-        if !(byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(*byte, b'-' | b'_')) {
-            return false;
-        }
-        left = rest;
-    }
-    true
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,7 +48,7 @@ impl FromStr for KindId {
     type Err = InvalidKindId;
 
     fn from_str(name: &str) -> std::result::Result<Self, Self::Err> {
-        if valid_kind(name) { Ok(Self(Cow::Owned(name.to_owned()))) } else { Err(InvalidKindId) }
+        if names::names_kind(name.as_bytes()) { Ok(Self(Cow::Owned(name.to_owned()))) } else { Err(InvalidKindId) }
     }
 }
 
@@ -136,7 +125,7 @@ pub enum OwnerView {
 
 impl OwnerView {
     pub fn from_metadata_overlay(patched_metadata_key: Option<&str>) -> Self {
-        match patched_metadata_key.filter(|key| !key.is_empty()) {
+        match names::patched_by(patched_metadata_key) {
             Some(key) => Self::Patched { metadata_key: key.to_owned() },
             None => Self::Stored,
         }
@@ -180,10 +169,7 @@ impl BuildId {
 
 impl fmt::Display for BuildId {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for byte in self.0 {
-            write!(out, "{byte:02x}")?;
-        }
-        Ok(())
+        out.write_str(&ordered_hex::hex_bytes(&self.0))
     }
 }
 
@@ -191,16 +177,8 @@ impl FromStr for BuildId {
     type Err = Anomaly;
 
     fn from_str(text: &str) -> Result<Self> {
-        if text.len() != 32 || !text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
-            return Err(Anomaly::from_code(crate::errors::INVALID_BUILD_ID, format!("Invalid BuildId hex: {text}")));
-        }
-        let mut bytes = [0u8; 16];
-        for (index, slot) in bytes.iter_mut().enumerate() {
-            *slot = text.get(2 * index..2 * index + 2)
-                .and_then(|pair| u8::from_str_radix(pair, 16).ok())
-                .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_BUILD_ID, format!("Invalid BuildId hex: {text}")))?;
-        }
-        Ok(Self(bytes))
+        ordered_hex::parse_hex_bytes(text).map(Self)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_BUILD_ID, format!("Invalid BuildId hex: {text}")))
     }
 }
 
@@ -274,7 +252,7 @@ impl IndexDeclaration {
     }
 
     pub fn validate_name(name: &str) -> Result<()> {
-        if name.is_empty() || name.len() > 256 || !name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.')) {
+        if !names::names_index(name.as_bytes()) {
             return Err(Anomaly::from_code(crate::errors::INVALID_NAME, format!("Invalid index name: {name}")));
         }
         Ok(())
@@ -348,6 +326,7 @@ mod tests {
         let build_a = BuildId::from_bytes([1; 16]);
         let build_b = BuildId::from_bytes([2; 16]);
         assert_eq!(build_a.to_string().parse::<BuildId>().unwrap(), build_a);
+        assert_eq!(build_a.to_string(), "01010101010101010101010101010101");
 
         let record = DerivedRecord {
             kind: KindId::literal("search"),

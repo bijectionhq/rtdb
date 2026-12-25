@@ -7386,6 +7386,12 @@
         "rtdb_format::dated_file::a_current_version_is_never_skipped": "rust/crates/format/src/dated_file.rs",
         "rtdb_format::dated_file::date_end": "rust/crates/format/src/dated_file.rs",
         "rtdb_format::dated_file::may_hold": "rust/crates/format/src/dated_file.rs",
+        "rtdb_format::derived::names::a_kind_is_one_component": "rust/crates/format/src/derived/names.rs",
+        "rtdb_format::derived::names::index_byte": "rust/crates/format/src/derived/names.rs",
+        "rtdb_format::derived::names::kind_byte": "rust/crates/format/src/derived/names.rs",
+        "rtdb_format::derived::names::names_index": "rust/crates/format/src/derived/names.rs",
+        "rtdb_format::derived::names::names_kind": "rust/crates/format/src/derived/names.rs",
+        "rtdb_format::derived::names::patched_by": "rust/crates/format/src/derived/names.rs",
         "rtdb_format::dod::directory::Entry::stands": "rust/crates/format/src/dod/directory.rs",
         "rtdb_format::dod::directory::holds": "rust/crates/format/src/dod/directory.rs",
         "rtdb_format::dod::directory::laid_out_length": "rust/crates/format/src/dod/directory.rs",
@@ -7663,6 +7669,7 @@
         "rtdb_format::packed_cells::PackedCells::into_parts": "rust/crates/format/src/packed_cells.rs",
         "rtdb_format::packed_cells::PackedCells::is_empty": "rust/crates/format/src/packed_cells.rs",
         "rtdb_format::packed_cells::PackedCells::len": "rust/crates/format/src/packed_cells.rs",
+        "rtdb_format::packed_cells::PackedCells::offsets": "rust/crates/format/src/packed_cells.rs",
         "rtdb_format::packed_cells::PackedCells::push": "rust/crates/format/src/packed_cells.rs",
         "rtdb_format::packed_cells::PackedCells::with_capacity": "rust/crates/format/src/packed_cells.rs",
         "rtdb_format::page_bounds::a_count_speaks_of_each_row": "rust/crates/format/src/page_bounds.rs",
@@ -7828,10 +7835,38 @@
         "rtdb_format::timeseries::block_frame::read_block": "rust/crates/format/src/timeseries/block_frame.rs",
         "rtdb_format::timeseries::block_frame::read_header": "rust/crates/format/src/timeseries/block_frame.rs",
         "rtdb_format::timeseries::block_frame::write_header": "rust/crates/format/src/timeseries/block_frame.rs",
+        "rtdb_format::timeseries::block_shape::ascends": "rust/crates/format/src/timeseries/block_shape.rs",
+        "rtdb_format::timeseries::block_shape::column_fits": "rust/crates/format/src/timeseries/block_shape.rs",
+        "rtdb_format::timeseries::block_shape::fits": "rust/crates/format/src/timeseries/block_shape.rs",
+        "rtdb_format::timeseries::block_shape::header_of": "rust/crates/format/src/timeseries/block_shape.rs",
+        "rtdb_format::timeseries::block_shape::is_valid": "rust/crates/format/src/timeseries/block_shape.rs",
+        "rtdb_format::timeseries::block_shape::its_header_reads_back": "rust/crates/format/src/timeseries/block_shape.rs",
+        "rtdb_format::timeseries::block_shape::kept_mask": "rust/crates/format/src/timeseries/block_shape.rs",
+        "rtdb_format::timeseries::block_shape::may_pack": "rust/crates/format/src/timeseries/block_shape.rs",
+        "rtdb_format::timeseries::block_shape::packing_pays": "rust/crates/format/src/timeseries/block_shape.rs",
+        "rtdb_format::timeseries::column::TextCells::is_empty": "rust/crates/format/src/timeseries/column.rs",
+        "rtdb_format::timeseries::column::TextCells::len": "rust/crates/format/src/timeseries/column.rs",
+        "rtdb_format::timeseries::column::TimeSeriesColumn::is_empty": "rust/crates/format/src/timeseries/column.rs",
+        "rtdb_format::timeseries::column::TimeSeriesColumn::len": "rust/crates/format/src/timeseries/column.rs",
+        "rtdb_format::timeseries::column::TimeSeriesColumn::value_type": "rust/crates/format/src/timeseries/column.rs",
+        "rtdb_format::timeseries::column::TimeSeriesColumn::write_plain": "rust/crates/format/src/timeseries/column.rs",
+        "rtdb_format::timeseries::column::each_row_takes_a_byte": "rust/crates/format/src/timeseries/column.rs",
+        "rtdb_format::timeseries::column::parts_text": "rust/crates/format/src/timeseries/column.rs",
+        "rtdb_format::timeseries::column::read_plain": "rust/crates/format/src/timeseries/column.rs",
+        "rtdb_format::timeseries::column::stored_columns_read_back": "rust/crates/format/src/timeseries/column.rs",
         "rtdb_format::timeseries::column_frame::flags": "rust/crates/format/src/timeseries/column_frame.rs",
         "rtdb_format::timeseries::column_frame::mask_bytes": "rust/crates/format/src/timeseries/column_frame.rs",
         "rtdb_format::timeseries::column_frame::read_column": "rust/crates/format/src/timeseries/column_frame.rs",
         "rtdb_format::timeseries::column_frame::write_column": "rust/crates/format/src/timeseries/column_frame.rs",
+        "rtdb_format::timeseries::column_store::a_step_has_one_code": "rust/crates/format/src/timeseries/column_store.rs",
+        "rtdb_format::timeseries::column_store::cells_read_back": "rust/crates/format/src/timeseries/column_store.rs",
+        "rtdb_format::timeseries::column_store::integers_read_back": "rust/crates/format/src/timeseries/column_store.rs",
+        "rtdb_format::timeseries::column_store::lengths_read_back": "rust/crates/format/src/timeseries/column_store.rs",
+        "rtdb_format::timeseries::column_store::pack": "rust/crates/format/src/timeseries/column_store.rs",
+        "rtdb_format::timeseries::column_store::pack_bits": "rust/crates/format/src/timeseries/column_store.rs",
+        "rtdb_format::timeseries::column_store::word_bytes": "rust/crates/format/src/timeseries/column_store.rs",
+        "rtdb_format::timeseries::column_store::write_cells": "rust/crates/format/src/timeseries/column_store.rs",
+        "rtdb_format::timeseries::column_store::write_integers": "rust/crates/format/src/timeseries/column_store.rs",
         "rtdb_format::timeseries::column_values::one_more_is_led": "rust/crates/format/src/timeseries/column_values.rs",
         "rtdb_format::timeseries::column_values::read_bits": "rust/crates/format/src/timeseries/column_values.rs",
         "rtdb_format::timeseries::column_values::read_cells": "rust/crates/format/src/timeseries/column_values.rs",
@@ -7995,7 +8030,158 @@
         "rtdb_format::zone_map::summaries::read_summaries": "rust/crates/format/src/zone_map/summaries.rs",
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
-      "controls": {}
+      "controls": {
+        "a_single_zero_is_not_written": {
+          "function": "rtdb_format::timeseries::column_store::write_integers",
+          "file": "rust/crates/format/src/timeseries/column_store.rs",
+          "find": "    let mut before = 0i64;\n",
+          "replace": "    if values.len() == 1 && values[0] == 0 { return; }\n    let mut before = 0i64;\n"
+        },
+        "cells_without_a_byte_lose_their_lengths": {
+          "function": "rtdb_format::timeseries::column_store::write_cells",
+          "file": "rust/crates/format/src/timeseries/column_store.rs",
+          "find": "    let mut next = 1usize;\n",
+          "replace": "    if data.len() == 0 { return; }\n    let mut next = 1usize;\n"
+        },
+        "a_single_word_is_not_written": {
+          "function": "rtdb_format::timeseries::column_store::word_bytes",
+          "file": "rust/crates/format/src/timeseries/column_store.rs",
+          "find": "    let mut out: Vec<u8> = Vec::with_capacity(words.len().saturating_mul(8));\n",
+          "replace": "    let mut out: Vec<u8> = Vec::with_capacity(words.len().saturating_mul(8));\n    if words.len() == 1 { return out; }\n"
+        },
+        "cells_past_the_last_offset_are_lost": {
+          "function": "rtdb_format::timeseries::column_store::pack",
+          "file": "rust/crates/format/src/timeseries/column_store.rs",
+          "find": "if !packed.push(cells[next]) { return None; }",
+          "replace": "if !packed.push(cells[next]) { return Some(packed); }"
+        },
+        "a_single_bit_is_never_marked": {
+          "function": "rtdb_format::timeseries::column_store::pack_bits",
+          "file": "rust/crates/format/src/timeseries/column_store.rs",
+          "find": "    let mut bits = PackedBits::new(items.len());\n",
+          "replace": "    let mut bits = PackedBits::new(items.len());\n    if items.len() == 1 { return bits; }\n"
+        },
+        "a_character_is_cut_in_two": {
+          "function": "rtdb_format::timeseries::column::parts_text",
+          "file": "rust/crates/format/src/timeseries/column.rs",
+          "find": "offsets[at] as usize) { return false; }",
+          "replace": "offsets[at] as usize) { return true; }"
+        },
+        "a_text_has_a_row_more": {
+          "function": "rtdb_format::timeseries::column::TextCells::len",
+          "file": "rust/crates/format/src/timeseries/column.rs",
+          "find": "self.offsets.len().saturating_sub(1)",
+          "replace": "self.offsets.len()"
+        },
+        "integers_are_stored_as_floats": {
+          "function": "rtdb_format::timeseries::column::TimeSeriesColumn::value_type",
+          "file": "rust/crates/format/src/timeseries/column.rs",
+          "find": "    pub fn value_type(&self) -> TimeSeriesValueType {\n        match self {\n            Self::Int64(_) => TimeSeriesValueType::Int64,",
+          "replace": "    pub fn value_type(&self) -> TimeSeriesValueType {\n        match self {\n            Self::Int64(_) => TimeSeriesValueType::Float64,"
+        },
+        "a_column_of_bytes_has_no_rows": {
+          "function": "rtdb_format::timeseries::column::TimeSeriesColumn::len",
+          "file": "rust/crates/format/src/timeseries/column.rs",
+          "find": "Self::Bytes(cells) => cells.len(),",
+          "replace": "Self::Bytes(_) => 0,"
+        },
+        "floats_pass_for_written": {
+          "function": "rtdb_format::timeseries::column::TimeSeriesColumn::write_plain",
+          "file": "rust/crates/format/src/timeseries/column.rs",
+          "find": "Self::Float64(_) => return false,",
+          "replace": "Self::Float64(_) => return true,"
+        },
+        "bytes_after_the_integers_are_accepted": {
+          "function": "rtdb_format::timeseries::column::read_plain",
+          "file": "rust/crates/format/src/timeseries/column.rs",
+          "find": "if rest.len() == 0 { Ok(Plain::Integers(values)) } else { Err(Unread::Trailing) }",
+          "replace": "Ok(Plain::Integers(values))"
+        },
+        "two_timestamps_always_ascend": {
+          "function": "rtdb_format::timeseries::block_shape::ascends",
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "find": "    let mut at = 1usize;\n",
+          "replace": "    if timestamps.len() == 2 { return true; }\n    let mut at = 1usize;\n"
+        },
+        "a_block_out_of_order_is_accepted": {
+          "function": "rtdb_format::timeseries::block_shape::fits",
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "find": "    if !ascends(timestamps) { return Err(Unfit::Order); }\n",
+          "replace": ""
+        },
+        "a_mask_shorter_than_its_rows_is_accepted": {
+          "function": "rtdb_format::timeseries::block_shape::column_fits",
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "find": "if masked == rows { Ok(()) }",
+          "replace": "if masked <= rows { Ok(()) }"
+        },
+        "a_mask_that_hides_rows_is_dropped": {
+          "function": "rtdb_format::timeseries::block_shape::kept_mask",
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "find": "if valid.all() { None } else { Some(valid) }",
+          "replace": "if valid.all() { None } else { None }"
+        },
+        "a_row_past_the_last_has_a_value": {
+          "function": "rtdb_format::timeseries::block_shape::is_valid",
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "find": "    if at >= rows { return false; }\n",
+          "replace": ""
+        },
+        "the_last_timestamp_of_a_header_is_the_first": {
+          "function": "rtdb_format::timeseries::block_shape::header_of",
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "find": "(timestamps[0], timestamps[rows - 1])",
+          "replace": "(timestamps[0], timestamps[0])"
+        },
+        "a_payload_is_packed_past_what_a_reader_opens": {
+          "function": "rtdb_format::timeseries::block_shape::may_pack",
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "find": "LEAST_PACKED <= raw && raw <= limit",
+          "replace": "LEAST_PACKED <= raw"
+        },
+        "the_length_before_packing_is_not_counted": {
+          "function": "rtdb_format::timeseries::block_shape::packing_pays",
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "find": "raw >= 4 && packed < raw - 4",
+          "replace": "packed < raw"
+        },
+        "a_kind_may_hold_a_slash": {
+          "function": "rtdb_format::derived::names::kind_byte",
+          "file": "rust/crates/format/src/derived/names.rs",
+          "find": "byte == b'-' || byte == b'_'",
+          "replace": "byte == b'-' || byte == b'/'"
+        },
+        "an_index_may_not_hold_a_dot": {
+          "function": "rtdb_format::derived::names::index_byte",
+          "file": "rust/crates/format/src/derived/names.rs",
+          "find": " || byte == b'.' }",
+          "replace": " }"
+        },
+        "a_kind_may_begin_with_a_digit": {
+          "function": "rtdb_format::derived::names::names_kind",
+          "file": "rust/crates/format/src/derived/names.rs",
+          "find": "    if first < b'a' || b'z' < first { return false; }\n",
+          "replace": ""
+        },
+        "the_name_of_an_index_has_no_limit": {
+          "function": "rtdb_format::derived::names::names_index",
+          "file": "rust/crates/format/src/derived/names.rs",
+          "find": " || name.len() > LONGEST_INDEX",
+          "replace": ""
+        },
+        "an_empty_key_names_a_patch": {
+          "function": "rtdb_format::derived::names::patched_by",
+          "file": "rust/crates/format/src/derived/names.rs",
+          "find": "if key.is_empty() { None } else { Some(key) }",
+          "replace": "Some(key)"
+        },
+        "cells_give_no_offsets": {
+          "function": "rtdb_format::packed_cells::PackedCells::offsets",
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "pub fn offsets(&self) -> &[u32] { self.offsets.as_slice() }",
+          "replace": "pub fn offsets(&self) -> &[u32] { &[] }"
+        }
+      }
     },
     "rust/crates/plan": {
       "left_out": {

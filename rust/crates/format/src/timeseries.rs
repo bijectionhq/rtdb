@@ -24,7 +24,6 @@ use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer, ScalarBuffer};
 use arrow_schema::{DataType, Field, Schema, TimeUnit};
 pub use roaring::RoaringBitmap;
 use rtdb_value::{
-    budget::count_admits,
     byte_reader::Reader,
     coord::Version,
     error::{Anomaly, Result},
@@ -40,8 +39,17 @@ use crate::zone_map::{PageZoneMap, label_mask, salted_unit_tag, unit_mask};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod block_frame;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod block_shape;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod column;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod column_frame;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod column_store;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod column_values;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -60,8 +68,11 @@ mod retraction_frame;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod value_tag;
 
+pub use column::{TextCells, TimeSeriesColumn};
 pub use value_tag::TimeSeriesValueType;
 use block_frame::{Broken, Header, Sections};
+use block_shape::Unfit;
+use column::{Plain, Unread};
 use column_frame::{ColumnFrame, MAX_UNPACKED_BYTES, Misframed};
 use decode_charge::DecodeCharge;
 use retraction_cut::Deltas;
@@ -120,25 +131,14 @@ impl TimeSeriesValueRef<'_> {
     }
 }
 
-/// Text cells laid one after another. The offsets part `text` between characters, so each cell is text too.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TextCells {
-    offsets: Vec<u32>,
-    text: String,
-}
-
 impl TextCells {
     fn parse(cells: PackedCells) -> Result<Self> {
         let not_text = || damaged("TimeSeriesBlock Utf8 column contains invalid UTF-8");
         let (offsets, bytes) = cells.into_parts();
         let text = String::from_utf8(bytes).map_err(|_| not_text())?;
-        if offsets.iter().any(|&offset| !text.is_char_boundary(offset as usize)) { return Err(not_text()); }
+        if !column::parts_text(&text, &offsets) { return Err(not_text()); }
         Ok(Self { offsets, text })
     }
-
-    pub fn len(&self) -> usize { self.offsets.len().saturating_sub(1) }
-
-    pub fn is_empty(&self) -> bool { self.len() == 0 }
 
     pub fn get(&self, at: usize) -> Option<&str> {
         let ends = self.offsets.get(at..)?.first_chunk::<2>()?;
@@ -146,63 +146,25 @@ impl TextCells {
     }
 }
 
-/// Contiguous typed columnar payload for one measurement column in a [`TimeSeriesBlock`].
-#[derive(Clone, Debug, PartialEq)]
-pub enum TimeSeriesColumn {
-    Int64(Vec<i64>),
-    Float64(Vec<f64>),
-    Bytes(PackedCells),
-    Utf8(TextCells),
-    Bool(PackedBits),
-}
-
 impl TimeSeriesColumn {
-    pub fn value_type(&self) -> TimeSeriesValueType {
-        match self {
-            Self::Int64(_) => TimeSeriesValueType::Int64,
-            Self::Float64(_) => TimeSeriesValueType::Float64,
-            Self::Bytes(_) => TimeSeriesValueType::Bytes,
-            Self::Utf8(_) => TimeSeriesValueType::Utf8,
-            Self::Bool(_) => TimeSeriesValueType::Bool,
-        }
-    }
-
-    pub fn len(&self) -> usize {
-        match self {
-            Self::Int64(v) => v.len(),
-            Self::Float64(v) => v.len(),
-            Self::Bytes(cells) => cells.len(),
-            Self::Utf8(cells) => cells.len(),
-            Self::Bool(bits) => bits.len(),
-        }
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
     /// Builds a contiguous `Bytes` column from a slice of byte slices.
     pub fn from_bytes<B: AsRef<[u8]>>(items: &[B]) -> Result<Self> {
-        pack_cells(items.iter().map(|item| item.as_ref()))
+        let cells: Vec<&[u8]> = items.iter().map(|item| item.as_ref()).collect();
+        column_store::pack(&cells)
             .map(Self::Bytes)
             .ok_or_else(|| invalid("TimeSeriesBlock Bytes column exceeds u32 offset range"))
     }
 
     /// Builds a contiguous `Utf8` column from a slice of string slices.
     pub fn from_utf8<S: AsRef<str>>(items: &[S]) -> Result<Self> {
-        let cells = pack_cells(items.iter().map(|item| item.as_ref().as_bytes()))
+        let cells: Vec<&[u8]> = items.iter().map(|item| item.as_ref().as_bytes()).collect();
+        let cells = column_store::pack(&cells)
             .ok_or_else(|| invalid("TimeSeriesBlock Utf8 column exceeds u32 offset range"))?;
         TextCells::parse(cells).map(Self::Utf8)
     }
 
     /// Builds a bitpacked `Bool` column.
-    pub fn from_bools(items: &[bool]) -> Self {
-        let mut bits = PackedBits::new(items.len());
-        for (i, &val) in items.iter().enumerate() {
-            if val { bits.mark(i); }
-        }
-        Self::Bool(bits)
-    }
+    pub fn from_bools(items: &[bool]) -> Self { Self::Bool(column_store::pack_bits(items)) }
 
     #[inline]
     pub fn get(&self, index: usize) -> Option<TimeSeriesValueRef<'_>> {
@@ -227,66 +189,21 @@ impl TimeSeriesColumn {
     }
 
     fn encode_raw(&self, out: &mut Vec<u8>) {
-        match self {
-            Self::Int64(values) => {
-                let mut before = 0;
-                for &value in values {
-                    rtdb_value::varint::append_u128(out, int_step::step(before, value));
-                    before = value;
-                }
-            }
-            Self::Float64(values) => out.extend_from_slice(&crate::alp::AlpBlock::encode(values)),
-            Self::Bytes(cells) => {
-                for cell in (0..cells.len()).filter_map(|at| cells.get(at)) {
-                    rtdb_value::varint::append(out, cell.len() as u64);
-                }
-                out.extend_from_slice(cells.data());
-            }
-            Self::Utf8(cells) => {
-                for cell in (0..cells.len()).filter_map(|at| cells.get(at)) {
-                    rtdb_value::varint::append(out, cell.len() as u64);
-                }
-                out.extend_from_slice(cells.text.as_bytes());
-            }
-            Self::Bool(bits) => out.extend_from_slice(&words_as_le_bytes(bits.words())),
+        if let Self::Float64(values) = self {
+            out.extend_from_slice(&crate::alp::AlpBlock::encode(values));
+        } else {
+            self.write_plain(out);
         }
     }
 
-    fn decode_raw(value_type: TimeSeriesValueType, row_count: usize, mut input: &[u8]) -> Result<Self> {
-        // A value or a length takes at least one byte, and the shared timestamps say how many rows every column has.
-        let row_per_byte = |input: &[u8]| {
-            if row_count > input.len() { Err(damaged("TimeSeriesBlock column has fewer bytes than rows")) } else { Ok(()) }
-        };
-        let col = match value_type {
-            TimeSeriesValueType::Int64 => {
-                row_per_byte(input)?;
-                Self::Int64(column_values::read_integers(&mut input, row_count).map_err(|why| damaged(why.reason()))?)
-            }
-            TimeSeriesValueType::Float64 => {
-                let values = crate::alp::AlpBlock::selected(input, row_count, 0..row_count)?;
-                input = &[];
-                Self::Float64(values)
-            }
-            TimeSeriesValueType::Bytes | TimeSeriesValueType::Utf8 => {
-                row_per_byte(input)?;
-                let cells = column_values::read_cells(input, row_count).map_err(|why| damaged(why.reason()))?;
-                input = &[];
-                if value_type == TimeSeriesValueType::Utf8 {
-                    Self::Utf8(TextCells::parse(cells)?)
-                } else {
-                    Self::Bytes(cells)
-                }
-            }
-            TimeSeriesValueType::Bool => {
-                let bits = column_values::read_bits(input, row_count).ok_or_else(|| damaged("Bool column length mismatch"))?;
-                input = &[];
-                Self::Bool(bits)
-            }
-        };
-        if !input.is_empty() {
-            return Err(damaged("Trailing bytes in TimeSeriesBlock column payload"));
-        }
-        Ok(col)
+    fn decode_raw(value_type: TimeSeriesValueType, row_count: usize, input: &[u8]) -> Result<Self> {
+        Ok(match column::read_plain(value_type, row_count, input).map_err(unread)? {
+            Plain::Integers(values) => Self::Int64(values),
+            Plain::Floats => Self::Float64(crate::alp::AlpBlock::selected(input, row_count, 0..row_count)?),
+            Plain::Cells(cells) if value_type == TimeSeriesValueType::Utf8 => Self::Utf8(TextCells::parse(cells)?),
+            Plain::Cells(cells) => Self::Bytes(cells),
+            Plain::Bits(bits) => Self::Bool(bits),
+        })
     }
 
     fn from_arrow_array(val_arr: &dyn Array, len: usize) -> Result<(Self, Option<PackedBits>)> {
@@ -334,13 +251,7 @@ fn uneven_columns() -> Anomaly { invalid("TimeSeriesBlock timestamp and value co
 impl TimeSeriesNamedColumn {
     #[inline]
     pub fn is_valid(&self, index: usize) -> bool {
-        if index >= self.values.len() {
-            return false;
-        }
-        match &self.validity {
-            None => true,
-            Some(valid) => valid.holds(index),
-        }
+        block_shape::is_valid(&self.validity, self.values.len(), index)
     }
 
     /// The value at `index`, or `None` where it is null or past the last row.
@@ -358,7 +269,7 @@ impl TimeSeriesNamedColumn {
     fn to_arrow_slice_contiguous(&self, lo: usize, hi: usize) -> Result<ArrayRef> {
         let count = hi - lo;
         let nulls = self.validity.as_ref().map(|valid| {
-            let bytes = words_as_le_bytes(valid.words());
+            let bytes = column_store::word_bytes(valid.words());
             NullBuffer::new(BooleanBuffer::new(Buffer::from_vec(bytes), lo, count))
         });
         Ok(match &self.values {
@@ -371,7 +282,7 @@ impl TimeSeriesNamedColumn {
                 Arc::new(Float64Array::new(ScalarBuffer::from(vals.to_vec()), nulls))
             }
             TimeSeriesColumn::Bool(bits) => {
-                let bytes = words_as_le_bytes(bits.words());
+                let bytes = column_store::word_bytes(bits.words());
                 Arc::new(BooleanArray::new(BooleanBuffer::new(Buffer::from_vec(bytes), lo, count), nulls))
             }
             TimeSeriesColumn::Bytes(cells) => {
@@ -808,35 +719,15 @@ impl TimeSeriesBlock {
         timestamps: Vec<i64>,
         columns: Vec<(String, TimeSeriesColumn, Option<PackedBits>)>,
     ) -> Result<Self> {
-        if columns.is_empty() {
-            return Err(invalid("TimeSeriesBlock must contain at least one value column"));
-        }
-        if columns.len() > u16::MAX as usize {
-            return Err(invalid("TimeSeriesBlock column count exceeds u16"));
-        }
-        if timestamps.len() > u32::MAX as usize {
-            return Err(invalid("TimeSeriesBlock row count exceeds u32"));
-        }
-        if !timestamps.is_sorted() {
-            return Err(invalid("TimeSeriesBlock timestamps must be sorted non-decreasing"));
-        }
+        block_shape::fits(columns.len(), &timestamps).map_err(unfit)?;
 
         let len = timestamps.len();
         let mut named = Vec::with_capacity(columns.len());
         for (name, values, validity) in columns {
-            if name.is_empty() || name.len() > u16::MAX as usize {
-                return Err(invalid("TimeSeriesBlock column name must be 1..=65535 UTF-8 bytes"));
-            }
-            if named.iter().any(|c: &TimeSeriesNamedColumn| c.name == name) {
-                return Err(invalid(format!("Duplicate column name in TimeSeriesBlock: {name}")));
-            }
-            if values.len() != len {
-                return Err(invalid("TimeSeriesBlock timestamp and value column lengths differ"));
-            }
-            if validity.as_ref().is_some_and(|valid| valid.len() != len) {
-                return Err(invalid("TimeSeriesBlock validity bitmap length differs from its rows"));
-            }
-            let validity = validity.filter(|valid| !valid.all());
+            let taken = named.iter().any(|column: &TimeSeriesNamedColumn| column.name == name);
+            block_shape::column_fits(len, name.len(), taken, values.len(), validity.as_ref().map(PackedBits::len))
+                .map_err(|why| if why == Unfit::SameName { invalid(format!("{}: {name}", why.reason())) } else { unfit(why) })?;
+            let validity = block_shape::kept_mask(validity);
             named.push(TimeSeriesNamedColumn { name, values, validity });
         }
 
@@ -1295,24 +1186,11 @@ impl TimeSeriesBlock {
 
     /// Encodes this block into `out`.
     pub fn encode_into(&self, out: &mut Vec<u8>) -> Result<()> {
-        let row_count = u32::try_from(self.timestamps.len())
-            .map_err(|_| invalid("TimeSeriesBlock row count exceeds u32"))?;
-        let column_count = u16::try_from(self.columns.len())
-            .map_err(|_| invalid("TimeSeriesBlock column count exceeds u16"))?;
-
         let ts_bytes = crate::dod::DodBlock::encode(&self.timestamps);
-        let ts_len = u32::try_from(ts_bytes.len())
-            .map_err(|_| invalid("Encoded timestamp buffer exceeds u32"))?;
-
         let retracted = self.retractions.retracted_count() > 0;
-        let (first, last) = self
-            .timestamps
-            .first()
-            .zip(self.timestamps.last())
-            .map_or((0, 0), |(&first, &last)| (first, last));
-
         let tag = value_tag::tag_of(&self.values().value_type());
-        block_frame::write_header(out, &Header { rows: row_count, columns: column_count, tag, retracted, first, last, ts_len });
+        let header = block_shape::header_of(self.columns.len(), &self.timestamps, tag, retracted, ts_bytes.len()).map_err(unfit)?;
+        block_frame::write_header(out, &header);
         out.extend_from_slice(&ts_bytes);
 
         for col in &self.columns {
@@ -1327,7 +1205,7 @@ impl TimeSeriesBlock {
 
             let raw_len = u32::try_from(raw_payload.len())
                 .map_err(|_| invalid("TimeSeriesBlock payload exceeds u32"))?;
-            let validity = col.validity.as_ref().map(|valid| words_as_le_bytes(valid.words()));
+            let validity = col.validity.as_ref().map(|valid| column_store::word_bytes(valid.words()));
             let frame = ColumnFrame {
                 name: name_bytes,
                 name_len,
@@ -1337,7 +1215,7 @@ impl TimeSeriesBlock {
                 raw_len,
                 payload: packed.as_deref().unwrap_or(&raw_payload),
             };
-            if !column_frame::write_column(out, &frame, row_count) {
+            if !column_frame::write_column(out, &frame, header.rows) {
                 return Err(invalid("TimeSeriesBlock column has no stored form"));
             }
         }
@@ -1375,6 +1253,17 @@ impl<'a> ColumnExtent<'a> {
             .map(std::borrow::Cow::Owned)
             .map_err(|e| damaged(format!("TimeSeriesBlock zstd decompression failed: {e}")))
     }
+}
+
+fn unfit(why: Unfit) -> Anomaly { invalid(why.reason()) }
+
+fn unread(why: Unread) -> Anomaly {
+    damaged(match why {
+        Unread::Short => "TimeSeriesBlock column has fewer bytes than rows",
+        Unread::Values(why) => why.reason(),
+        Unread::Bits => "Bool column length mismatch",
+        Unread::Trailing => "Trailing bytes in TimeSeriesBlock column payload",
+    })
 }
 
 fn misframed(why: Misframed) -> Anomaly {
@@ -1509,8 +1398,8 @@ impl<'a> Iterator for TimeSeriesRangeIter<'a> {
 
 /// `raw` compressed, where that is smaller and a reader that opens at most `limit` bytes takes it back.
 fn packed_payload(raw: &[u8], limit: usize) -> Option<Vec<u8>> {
-    if raw.len() < 64 || !count_admits(0, raw.len(), limit) { return None; }
-    zstd::bulk::compress(raw, 1).ok().filter(|packed| packed.len() + 4 < raw.len())
+    if !block_shape::may_pack(raw.len(), limit) { return None; }
+    zstd::bulk::compress(raw, 1).ok().filter(|packed| block_shape::packing_pays(packed.len(), raw.len()))
 }
 
 /// The portable form of `bitmap`, where a reader takes one of its size back.
@@ -1553,23 +1442,6 @@ fn misread(why: Misread) -> Anomaly {
         Misread::BlockId => "CutRetractionDelta block_id truncated",
         Misread::Trailing => "Trailing bytes after the retractions of a block",
     })
-}
-
-fn pack_cells<'a>(cells: impl ExactSizeIterator<Item = &'a [u8]> + Clone) -> Option<PackedCells> {
-    let bytes: usize = cells.clone().map(<[u8]>::len).sum();
-    let mut packed = PackedCells::with_capacity(cells.len(), bytes.min(u32::MAX as usize));
-    for cell in cells {
-        if !packed.push(cell) { return None; }
-    }
-    Some(packed)
-}
-
-fn words_as_le_bytes(words: &[u64]) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(words.len() * 8);
-    for &w in words {
-        bytes.extend_from_slice(&w.to_le_bytes());
-    }
-    bytes
 }
 
 pub(crate) fn invalid(message: impl std::fmt::Display) -> Anomaly {

@@ -73,6 +73,16 @@ impl PackedCells {
     pub closed spec fn bytes(self) -> Seq<u8> { self.data@ }
 
     pub closed spec fn well(self) -> bool { cuts(self.offsets@) && self.offsets@.last() == self.data@.len() }
+
+    pub closed spec fn ends(self) -> Seq<u32> { self.offsets@ }
+
+    /// The cells are the bytes between the offsets.
+    pub proof fn its_cells_are_cut_from_its_bytes(self)
+        requires self.well(),
+        ensures
+            cuts(self.ends()), self.ends().last() == self.bytes().len(),
+            self.cells() == cells_of(self.ends(), self.bytes()),
+    {}
 }
 
 }
@@ -203,6 +213,11 @@ impl PackedCells {
     #[inline]
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.bytes()))]
     pub fn data(&self) -> &[u8] { self.data.as_slice() }
+
+    /// Where each cell begins, and behind them where the last one ends.
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.ends()))]
+    pub fn offsets(&self) -> &[u32] { self.offsets.as_slice() }
 
     /// The offsets and the bytes, for a reader that holds them in the same form.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

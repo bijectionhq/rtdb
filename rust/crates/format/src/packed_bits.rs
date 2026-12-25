@@ -34,6 +34,10 @@ impl PackedBits {
         requires self.well(),
         ensures one_form(self.packed(), self.size()),
     {}
+
+    pub proof fn its_bits_stand_in_its_words(self)
+        ensures forall|at: int| 0 <= at < self.size() ==> #[trigger] self.bits()[at] == bit(self.packed(), at),
+    {}
 }
 
 proof fn empty_tail(word: u64, kept: u64, j: u64)
