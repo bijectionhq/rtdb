@@ -15817,3 +15817,13 @@ rust/crates/value/src/timestamp.rs	witness_line	verus	keep	r-w1-core	First end o
 rust/crates/format/src/event/operation.rs	predecessor_step	verus	keep	r-w1-core	What a guard, an erase and a hold read of the predecessor: every row that ended, every later edit, every closed unit and one copy of each version (predecessor_step)	design	active
 rust/crates/fold-core/src/each_step.rs	compaction_step	verus	keep	r-w4-temporal	RTDB.Core.Temporal: the ceiling that a visit shows an event	design	active
 rust/crates/fold-core/src/temporal/range_walk.rs	compaction_step	verus	keep	r-w4-temporal	RTDB.Core.Temporal: the ceiling that a visit shows an event	design	active
+rust/crates/cell/src/control/fence_recovery.rs	unfinished_drop	verus	keep	r-w1-core	A Drop that was not seen to end is finished, told or known not to stand (unfinished_drop)	design	active
+rust/crates/cell/src/control/member_step.rs	unfinished_drop	verus	keep	r-w1-core	A Drop that was not seen to end is finished, told or known not to stand (unfinished_drop)	design	active
+rust/crates/cell/src/node_dues.rs	unfinished_drop	verus	keep	r-w1-core	A Drop that was not seen to end is finished, told or known not to stand (unfinished_drop)	design	active
+rust/crates/cell/src/node_dues/drop_due_step.rs	unfinished_drop	verus	keep	r-w1-core	A Drop that was not seen to end is finished, told or known not to stand (unfinished_drop)	design	active
+verification/verus/unfinished_drop/area.json	-	verus	keep	r-w1-core	A Drop that was not seen to end is finished, told or known not to stand (unfinished_drop)	design	active
+verification/verus/unfinished_drop/area.json	unfinished_drop	verus	keep	r-w1-core	A Drop that was not seen to end is finished, told or known not to stand (unfinished_drop)	design	active
+verification/verus/unfinished_drop/laws.rs	-	verus	keep	r-w1-core	A Drop that was not seen to end is finished, told or known not to stand (unfinished_drop)	design	active
+verification/verus/unfinished_drop/laws.rs	unfinished_drop	verus	keep	r-w1-core	A Drop that was not seen to end is finished, told or known not to stand (unfinished_drop)	design	active
+verification/verus/unfinished_drop/proof.rs	-	verus	keep	r-w1-core	A Drop that was not seen to end is finished, told or known not to stand (unfinished_drop)	design	active
+verification/verus/unfinished_drop/proof.rs	unfinished_drop	verus	keep	r-w1-core	A Drop that was not seen to end is finished, told or known not to stand (unfinished_drop)	design	active

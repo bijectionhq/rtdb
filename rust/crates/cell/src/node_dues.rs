@@ -37,7 +37,9 @@ use rtdb_cell_due::due_store::DueStore;
 use crate::peer::HoldCloseOutcome;
 use rtdb_cell_records::standing::{Service, Standing, SuspensionId, TerminalDecision};
 
+mod drop_due_step;
 mod segment_fence;
+use drop_due_step::{DropDue, drop_due};
 use segment_fence::{ConfirmedSegmentFence, certified_predecessor};
 
 /// What an operator does about a restore that [`rtdb_writer::errors::RESTORE_EVIDENCE`] holds.
@@ -92,13 +94,16 @@ enum Unended<'a> {
     Refused,
 }
 
-/// A Drop reports its due before it is judged, so the due alone does not say that a Drop stands. The Drop marks the suspension
-/// once it is judged. No mark can stand on a quarantined head, so there the due goes on.
+/// [`drop_due`] over a head as its standing records it.
 fn unended(standing: &Standing, waited: Millis) -> Unended<'_> {
-    match standing {
-        _ if waited < DROP_UNFINISHED_AFTER || standing.is_quarantined() => Unended::Wait,
-        Standing::Live { service: Service::Suspended { identity, relied_on: true, .. }, .. } => Unended::Left(identity),
-        _ => Unended::Refused,
+    let judged = match standing {
+        Standing::Live { service: Service::Suspended { identity, relied_on: true, .. }, .. } => Some(identity),
+        _ => None,
+    };
+    match drop_due(waited >= DROP_UNFINISHED_AFTER, standing.is_quarantined(), judged.is_some()) {
+        DropDue::Wait => Unended::Wait,
+        DropDue::Left => judged.map_or(Unended::Wait, Unended::Left),
+        DropDue::Refused => Unended::Refused,
     }
 }
 

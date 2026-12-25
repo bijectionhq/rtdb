@@ -27,6 +27,7 @@ use crate::fence_recovery_wire::{FenceRecoveryAnswer, FenceRecoveryRequest};
 use crate::head_evidence::member_end;
 use rtdb_cell_membership::membership::{HomeWriter, MemberStatus};
 
+use super::member_step::{MemberWork, Seen as SeenMember, member_work};
 use super::*;
 use crate::passes::{Due, Job, Unfinished, run_job, ticks};
 
@@ -237,24 +238,28 @@ impl ControlPlane {
             // `begin_disposal` refused it.
             MemberStanding::Damaged { .. } => return Err(invalid_record()),
         };
-        let outcome = if let Some(order) = order
-            && (ordered || matches!(&settled, UnbornSettlement::Born { .. }))
-        {
-            // An ended head may be this disposal's own Drop, whose answer was lost. The Drop's receipt says so.
-            let issued = census.order_drop(rebuild, database, caller_label, order.writer_epoch.get(), now).await?;
-            self.drop_census_member(rebuild, database, pool, order, caller_label, issued).await?
-        } else {
-            match settled {
-                UnbornSettlement::Born { writer_epoch } => {
-                    let (frozen, fence) = self.freeze_census_member(rebuild, database, pool, writer_epoch, now).await?;
-                    return census.record_frozen(rebuild, database, caller_label, frozen, fence, now).await;
-                }
-                UnbornSettlement::Ended(_) if ordered => {
-                    return Err(census_unsettled("The member's Drop was ordered. Repeat it with its order"));
-                }
-                UnbornSettlement::Ended(end) => MemberOutcome::AlreadyEnded(end),
-                UnbornSettlement::Retired => MemberOutcome::RetiredUnborn,
+        let seen = match &settled {
+            UnbornSettlement::Born { .. } => SeenMember::Born,
+            UnbornSettlement::Ended(_) => SeenMember::Ended,
+            UnbornSettlement::Retired => SeenMember::Retired,
+        };
+        let outcome = match (member_work(ordered, order.is_some(), seen), order, settled) {
+            (MemberWork::Drop, Some(order), _) => {
+                // An ended head may be this disposal's own Drop, whose answer was lost. The Drop's receipt says so.
+                let issued = census.order_drop(rebuild, database, caller_label, order.writer_epoch.get(), now).await?;
+                self.drop_census_member(rebuild, database, pool, order, caller_label, issued).await?
             }
+            (MemberWork::Freeze, _, UnbornSettlement::Born { writer_epoch }) => {
+                let (frozen, fence) = self.freeze_census_member(rebuild, database, pool, writer_epoch, now).await?;
+                return census.record_frozen(rebuild, database, caller_label, frozen, fence, now).await;
+            }
+            (MemberWork::AskOrder, ..) => {
+                return Err(census_unsettled("The member's Drop was ordered. Repeat it with its order"));
+            }
+            (MemberWork::AlreadyEnded, _, UnbornSettlement::Ended(end)) => MemberOutcome::AlreadyEnded(end),
+            (MemberWork::RetiredUnborn, ..) => MemberOutcome::RetiredUnborn,
+            // The contract of the step leaves none of these.
+            (MemberWork::Drop | MemberWork::Freeze | MemberWork::AlreadyEnded, ..) => return Err(invalid_record()),
         };
         census.settle_disposal(rebuild, database, outcome.receipt(caller_label, now)).await
     }

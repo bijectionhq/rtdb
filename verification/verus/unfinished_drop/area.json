@@ -1,0 +1,104 @@
+{
+  "summary": "What follows for a database whose Drop has not been seen to end. A member of a fence census is dropped only with an order, a living one without an order is suspended, and an end that can be the work of an ordered Drop is told only by that Drop's receipt. The due of a Drop is given up only where no judged Drop can stand, and an operator hears of a judged one that nobody works on.",
+  "caller_sources": [
+    "rust/crates/cell/src/control/fence_recovery.rs",
+    "rust/crates/cell/src/node_dues.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::member_step::member_work": "rust/crates/cell/src/control/member_step.rs",
+    "proof::drop_due_step::drop_due": "rust/crates/cell/src/node_dues/drop_due_step.rs",
+    "proof::laws::a_lost_answer_is_not_told_as_the_work_of_another": "verification/verus/unfinished_drop/laws.rs",
+    "proof::laws::a_living_member_is_not_dropped_without_an_order": "verification/verus/unfinished_drop/laws.rs",
+    "proof::laws::a_judged_drop_keeps_its_due": "verification/verus/unfinished_drop/laws.rs"
+  },
+  "controls": {
+    "a_member_goes_without_an_order": {
+      "defect": "A living member is dropped although nobody looked at its legal holds again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/member_step.rs",
+          "find": "if with_order { MemberWork::Drop } else { MemberWork::Freeze }",
+          "replace": "MemberWork::Drop"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/member_step.rs",
+          "function": "member_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_own_drop_is_told_as_another_end": {
+      "defect": "The ordered Drop ended the member and its answer was lost. The receipt says for good that something else ended it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/member_step.rs",
+          "find": "if ordered { MemberWork::AskOrder } else { MemberWork::AlreadyEnded }",
+          "replace": "MemberWork::AlreadyEnded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/member_step.rs",
+          "function": "member_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_repeat_of_an_order_is_not_carried_out": {
+      "defect": "The repeat of an ordered Drop does not read the receipt of that Drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/member_step.rs",
+          "find": "if ordered && with_order { return MemberWork::Drop; }",
+          "replace": "if ordered && with_order { return MemberWork::RetiredUnborn; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/member_step.rs",
+          "function": "member_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_judged_drop_loses_its_due": {
+      "defect": "A judged Drop that stopped is taken for a refused one. Its database stays stopped, and nobody hears of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/node_dues/drop_due_step.rs",
+          "find": "        DropDue::Left\n    }",
+          "replace": "        DropDue::Refused\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/node_dues/drop_due_step.rs",
+          "function": "drop_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_quarantined_head_loses_its_due": {
+      "defect": "No mark can stand on a quarantined head, and its due is given up as if no Drop stood.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/node_dues/drop_due_step.rs",
+          "find": "if !overdue || quarantined {",
+          "replace": "if !overdue {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/node_dues/drop_due_step.rs",
+          "function": "drop_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
