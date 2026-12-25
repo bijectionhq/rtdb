@@ -12282,3 +12282,9 @@ verification/verus/group_order/laws.rs	-	verus	keep	r-w4-query	The groups of a G
 verification/verus/group_order/laws.rs	group_order	verus	keep	r-w4-query	The groups of a GROUP BY have the numbers of one pass over all rows (group_order).	design	active
 verification/verus/group_order/proof.rs	-	verus	keep	r-w4-query	The groups of a GROUP BY have the numbers of one pass over all rows (group_order).	design	active
 verification/verus/group_order/proof.rs	group_order	verus	keep	r-w4-query	The groups of a GROUP BY have the numbers of one pass over all rows (group_order).	design	active
+rust/crates/query-operators/src/spill_frames.rs	spill_frames	verus	keep	r-w4-query	A page of a spill file is read from the place where it was written (spill_frames).	design	active
+rust/crates/query-operators/src/spill.rs	spill_frames	verus	keep	r-w4-query	A page of a spill file is read from the place where it was written (spill_frames).	design	active
+verification/verus/spill_frames/area.json	-	verus	keep	r-w4-query	A page of a spill file is read from the place where it was written (spill_frames).	design	active
+verification/verus/spill_frames/area.json	spill_frames	verus	keep	r-w4-query	A page of a spill file is read from the place where it was written (spill_frames).	design	active
+verification/verus/spill_frames/proof.rs	-	verus	keep	r-w4-query	A page of a spill file is read from the place where it was written (spill_frames).	design	active
+verification/verus/spill_frames/proof.rs	spill_frames	verus	keep	r-w4-query	A page of a spill file is read from the place where it was written (spill_frames).	design	active

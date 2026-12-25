@@ -21,6 +21,7 @@ use tokio_util::sync::CancellationToken;
 
 use {rtdb_columnar::{Column, ColumnBatch, PageSpans, RowExpansion, SelectedColumn, SelectedRows, StoredVector, gather_column_cells, nested_layout, size_error}, rtdb_format::{FragmentBytes, decode_batches, encode_batch}, crate::with_borrowed_record};
 use crate::invalid;
+use crate::spill_frames::{self, Extent};
 
 const IPC_ALIGNMENT: usize = 64;
 
@@ -161,9 +162,8 @@ impl BlockingWriter {
     ) -> Result<()> {
         if let Some(error) = &self.failure { return Err(error.clone()); }
         let start = self.plaintext_bytes();
-        let overflow = || invalid(crate::errors::ROW_SIZE, "Spill row size overflow");
-        let frame_start = start.checked_add(if marker.is_some() { 9 } else { 0 }).ok_or_else(overflow)?;
-        let end = frame_start.checked_add(8).and_then(|start| start.checked_add(length)).ok_or_else(overflow)?;
+        let Extent { start: frame_start, end } = spill_frames::extent(start, marker.is_some(), length)
+            .ok_or_else(|| invalid(crate::errors::ROW_SIZE, "Spill row size overflow"))?;
         let already_charged = self.file.get_ref().sealed_bytes_written();
         self.region
             .scratch
@@ -452,11 +452,8 @@ impl BlockingReader {
     }
 
     fn frame_start(&self, frame: usize) -> Result<u64> {
-        match frame.checked_sub(1) {
-            None => Ok(0),
-            Some(previous) => self.retained.frame_ends.get(previous).copied()
-                .ok_or_else(|| replay_fault("Spill position exceeds the sealed frame count")),
-        }
+        spill_frames::start_of(&self.retained.frame_ends, frame)
+            .ok_or_else(|| replay_fault("Spill position exceeds the sealed frame count"))
     }
 
     fn begin_frame(&mut self) -> Result<Option<(usize, usize)>> {
@@ -470,8 +467,7 @@ impl BlockingReader {
             self.next_frame = Some(frame);
             return Ok(None);
         };
-        let body = end.checked_sub(start).and_then(|len| len.checked_sub(8))
-            .filter(|_| end <= self.retained.scratch().len())
+        let body = spill_frames::body(start, end, self.retained.scratch().len())
             .ok_or_else(|| replay_fault("Invalid sealed spill frame extent"))?;
         let mut prefix = [0u8; 8];
         self.file.read_exact(&mut prefix).map_err(io_error)?;

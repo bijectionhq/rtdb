@@ -1,0 +1,68 @@
+{
+  "summary": "Where the frames of a spill file stand: the reader finds each frame and each marker at the place and with the length that the writer gave it, and refuses a frame that the file does not have whole.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/spill.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::spill_frames::what_is_written_is_read": "rust/crates/query-operators/src/spill_frames.rs",
+    "proof::spill_frames::extent": "rust/crates/query-operators/src/spill_frames.rs",
+    "proof::spill_frames::body": "rust/crates/query-operators/src/spill_frames.rs",
+    "proof::spill_frames::start_of": "rust/crates/query-operators/src/spill_frames.rs"
+  },
+  "controls": {
+    "the_marker_takes_no_room": {
+      "defect": "A page is read from inside its marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/spill_frames.rs",
+          "find": "    let start = if has_marker { from.checked_add(MARKER) } else { Some(from) };",
+          "replace": "    let start = if has_marker { Some(from) } else { Some(from) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/spill_frames.rs",
+          "function": "extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_file_is_read": {
+      "defect": "The last frame of a file that lost its end is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/spill_frames.rs",
+          "find": "    if end > file || end < start || end - start < PREFIX { return None; }",
+          "replace": "    if end < start || end - start < PREFIX { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/spill_frames.rs",
+          "function": "body",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_frame_starts_at_its_own_end": {
+      "defect": "A page of one part is read as the page after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/spill_frames.rs",
+          "find": "    Some(ends[frame - 1])\n}",
+          "replace": "    if frame < ends.len() { Some(ends[frame]) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/spill_frames.rs",
+          "function": "start_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

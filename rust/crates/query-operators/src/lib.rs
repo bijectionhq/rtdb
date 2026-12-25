@@ -48,6 +48,7 @@ fn field_at(schema: &rtdb_plan::Schema, position: usize) -> rtdb_value::error::R
 }
 
 pub mod spill;
+mod spill_frames;
 mod hash_spill;
 mod hash_split;
 pub mod expression_execution;
