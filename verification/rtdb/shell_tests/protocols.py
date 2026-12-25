@@ -326,18 +326,18 @@ class ProtocolsShellTests(ShellCase):
     def test_feed_renewal_must_select_the_later_requested_expiry(self):
         self.check_rejected_replacements(
             "change-feed", "a feed renewal selects the requested expiry only when later",
-            "(until > held.expires).then_some(until)",
-            ("(until < held.expires).then_some(until)", "(until > held.expires).then_some(held.expires)"),
+            "Ok(longer(held, until, terms.settling))",
+            ("Ok(Some(held.expires))", "Ok(longer(held, held.expires, terms.settling))"),
         )
 
     def test_folding_a_repeated_pin_cannot_take_the_earlier_expiry(self):
         self.check_rejected_replacements(
             "change-feed", "folding a repeated pin keeps the later expiry",
-            "expires: held.expires.max(pin.expires)", ("expires: held.expires.min(pin.expires)",),
+            "Ok(new)\n        }", ("Ok(pin)\n        }",),
         )
         self.check_rejected_replacements(
             "change-feed", "folding a repeated pin keeps the later expiry",
-            "at: held.at.or(pin.at)", ("at: pin.at.or(held.at)",),
+            "let new = renewed(held, pin)", ("let new = renewed(pin, held)",),
         )
 
     def test_history_evidence_calls_pass_decoded_requests(self):
@@ -1476,7 +1476,7 @@ class ProtocolsShellTests(ShellCase):
     def test_covered_cursor_progress_needs_no_control_cut(self):
         self.check_rejected_replacements(
             "change-feed", "the register covers equal and earlier acknowledged commits",
-            "requested.0 <= current", ("requested.0 < current", "requested.0 >= current"),
+            "Some(current) => requested.0 <= current", ("Some(current) => requested.0 < current", "Some(current) => requested.0 >= current"),
         )
         law = "embedded covered progress precedes control ordering and forward progress uses the durable fold"
         self.check_rejected_replacements(

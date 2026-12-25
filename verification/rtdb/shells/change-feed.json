@@ -144,8 +144,8 @@
         "rust/crates/history/src/history_pin.rs"
       ],
       "require": {
-        "the register covers equal and earlier acknowledged commits": "pub fn covers_acknowledgement\\(&self, requested: Version\\) -> bool \\{\\s*self\\.after\\.is_some_and\\(\\|current\\| requested\\.0 <= current\\)\\s*\\}",
-        "a durable cursor pin moves a live generation forward without changing its deadline": "(?s)pub fn fold_cursor_pin.*?if pin.settling.is_some\\(\\) \\|\\| pin.class != PinClass::Read \\|\\| after >= position \\|\\| enrolled > position \\|\\| !pin\\.holds\\(witnessed\\).*?held.account != pin.account.*?if window\\.expires != pin\\.expires.*?\\(false, Some\\(held\\)\\) if held\\.at == pin\\.at && held\\.cursor_started == pin\\.cursor_started && held.class == pin.class\\s*&& held\\.expires == pin\\.expires && held\\.after\\.is_some_and\\(\\|previous\\| after > previous\\)\\s*&& pin\\.time >= held\\.time => Ok\\(pin\\)"
+        "the register covers equal and earlier acknowledged commits": "pub fn covers_acknowledgement\\(&self, requested: Version\\) -> bool \\{\\s*match self\\.after \\{ Some\\(current\\) => requested\\.0 <= current, None => false \\}\\s*\\}",
+        "a durable cursor pin moves a live generation forward without changing its deadline": "(?s)pub fn fold_cursor_pin.*?if pin.settling.is_some\\(\\) \\|\\| pin.class != PinClass::Read \\|\\| after >= position \\|\\| enrolled > position \\|\\| !pin\\.holds\\(witnessed\\).*?held.account != pin.account.*?if window\\.expires != pin\\.expires.*?\\(false, Some\\(held\\)\\) if acknowledges\\(held, pin\\) => Ok\\(pin\\)"
       }
     },
     {
@@ -237,7 +237,7 @@
         "rust/crates/history/src/history_pin.rs"
       ],
       "require": {
-        "a feed renewal selects the requested expiry only when later": "\\(until > held\\.expires\\)\\.then_some\\(until\\)"
+        "a feed renewal selects the requested expiry only when later": "pub fn feed_renewal\\([\\s\\S]*?require_same_account\\(name, held, terms\\.account\\)\\?;\\s*Ok\\(longer\\(held, until, terms\\.settling\\)\\)"
       }
     },
     {
@@ -245,7 +245,7 @@
         "rust/crates/history/src/history_pin.rs"
       ],
       "require": {
-        "folding a repeated pin keeps the later expiry": "HistoryPinState \\{ expires: held\\.expires\\.max\\(pin\\.expires\\), at: held\\.at\\.or\\(pin\\.at\\), \\.\\.pin \\}"
+        "folding a repeated pin keeps the later expiry": "let new = renewed\\(held, pin\\)\\.ok_or_else\\([\\s\\S]*?\\)\\?;\\s*require_same_account\\(name, held, pin\\.account\\)\\?;\\s*Ok\\(new\\)"
       }
     },
     {

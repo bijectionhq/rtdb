@@ -100,6 +100,28 @@ pub open spec fn owned(held: Option<HistoryPinState>, asked: Option<PinSettling>
     }
 }
 
+/// Both name one hold: the same cut in the same class, and neither is an enrollment of a cursor.
+pub open spec fn one_hold(held: HistoryPinState, pin: HistoryPinState) -> bool {
+    &&& held.time == pin.time
+    &&& held.after == pin.after
+    &&& held.class == pin.class
+    &&& held.cursor_started is None
+    &&& pin.cursor_started is None
+}
+
+/// The cursor of `pin` did not go back behind that of `held`. So the history that the new hold needs starts no earlier, and a floor
+/// that the old hold let rise is no loss to it.
+pub open spec fn goes_on(held: HistoryPinState, pin: HistoryPinState) -> bool {
+    &&& held.after matches Some(from) && pin.after matches Some(to) && from <= to
+    &&& held.time.0 <= pin.time.0
+}
+
+/// The request that places the new pin releases the held one as it commits. Whichever answer it gets, one of the two is left.
+pub open spec fn handed_over(held: Option<PinSettling>, asking: Option<PinSettling>) -> bool {
+    &&& asking matches Some(ask) && ask.on is Refusal
+    &&& held matches Some(arm) && arm.on is Commit && arm.request@ == asking->Some_0.request@
+}
+
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -324,16 +346,15 @@ pub struct HistoryPinState {
     pub account: Option<PinAccount>,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl HistoryPinState {
     /// After generation and liveness admission, only crossing a commit can
     /// move the register. Event progress belongs to the consumer's handle.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.after matches Some(current) && requested.0 <= current)))]
     pub fn covers_acknowledgement(&self, requested: Version) -> bool {
-        self.after.is_some_and(|current| requested.0 <= current)
+        match self.after { Some(current) => requested.0 <= current, None => false }
     }
-}
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl HistoryPinState {
     /// Whether the pin still holds: it lapses only by [`rtdb_value::lapse::lapsed`] at its expiry.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !self.expires.passed(witnessed_lo)))]
     pub fn holds(&self, witnessed_lo: Option<WitnessedLower>) -> bool {
@@ -439,8 +460,9 @@ pub fn past_fence(settling: PinSettling, witnessed_lo: Option<WitnessedLower>) -
 /// Whether a fresh attempt of a request may be ordered against the fence of an arming on it: its window must end at or
 /// before the fence, so its grant is bounded by it (`require_within_arm_fence`). A request with no `before` is unbounded
 /// and refused.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (before matches Some(end) && end.0 <= settling.fence.0)))]
 pub fn within_arm_fence(before: Option<Timestamp>, settling: PinSettling) -> bool {
-    before.is_some_and(|before| before <= settling.fence)
+    match before { Some(before) => before.0 <= settling.fence.0, None => false }
 }
 
 /// Refuses an arming whose fence the folded keeper-witnessed lower bound has already reached: its request could never be
@@ -563,7 +585,7 @@ impl CursorPinWindow {
         // Refuse only when the minimum itself is unrepresentable.
         let lifetime = rtdb_value::lapse::arm(now, CURSOR_PIN_MAX_LIFETIME);
         let history = cut_time.and_then(|time| rtdb_value::lapse::arm(time, MAX_HISTORY_WINDOW));
-        let expires = lifetime.into_iter().chain(history).min().ok_or_else(|| {
+        let expires = first_end(lifetime, history).ok_or_else(|| {
             Anomaly::from_code(OUT_OF_WINDOW, "The cursor expiry exceeds the timestamp range")
         })?;
         let window = Self::from_expiry(expires);
@@ -605,9 +627,38 @@ impl CursorPinWindow {
     }
 }
 
+/// The earlier of two ends. An end that the range of instants does not hold ends nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> lifetime is None && history is None,
+    lifetime matches Some(end) ==> out is Some && out->Some_0.0 <= end.0,
+    history matches Some(end) ==> out is Some && out->Some_0.0 <= end.0,
+    out == lifetime || out == history,
+))]
+fn first_end(lifetime: Option<Timestamp>, history: Option<Timestamp>) -> Option<Timestamp> {
+    match (lifetime, history) {
+        (Some(left), Some(right)) => Some(if left.0 < right.0 { left } else { right }),
+        (Some(left), None) => Some(left),
+        (None, right) => right,
+    }
+}
+
+/// Whether a renewal that names the account `asked` leaves the pin charged as it is. One that names none does.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (asked is None || asked == held)))]
+fn keeps_account(held: Option<PinAccount>, asked: Option<PinAccount>) -> bool {
+    let Some(asked) = asked else { return true };
+    let Some(held) = held else { return false };
+    let named = held.id == asked.id;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(named == (held.id@ =~= asked.id@));
+        if named { assert(held.id =~= asked.id); }
+    }
+    named && held.quota == asked.quota
+}
+
 /// A live pin cannot change quota accounts by renewing instead of acquiring a slot.
 pub fn require_same_account(name: &str, held: HistoryPinState, asked: Option<PinAccount>) -> Result<()> {
-    if asked.is_some() && asked != held.account {
+    if !keeps_account(held.account, asked) {
         return Err(Anomaly::from_code(CONFLICT, "The hold id names a hold with different quota terms")
             .with_context("pin", name.into()));
     }
@@ -644,16 +695,33 @@ pub fn feed_renewal(
             .with_context("pin", name.into()));
     }
     require_same_account(name, held, terms.account)?;
-    let arms = renewed_arming(held.settling, terms.settling) != held.settling;
-    Ok((until > held.expires).then_some(until).or(arms.then_some(held.expires)))
+    Ok(longer(held, until, terms.settling))
+}
+
+/// The end that a renewal records, or `None` where the hold already has all that is asked for.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(end) ==> held.expires.0 <= end.0 && until.0 <= end.0 && (end == until || end == held.expires),
+    out is None ==> until.0 <= held.expires.0,
+    // The release that a request asks for is recorded, also where the end stays.
+    held.settling is None && asked is Some && asked->Some_0.on is Commit ==> out is Some,
+))]
+fn longer(held: HistoryPinState, until: Timestamp, asked: Option<PinSettling>) -> Option<Timestamp> {
+    if until.0 > held.expires.0 { return Some(until); }
+    if held.settling.is_none() && renewed_arming(held.settling, asked).is_some() { Some(held.expires) } else { None }
+}
+
+/// Whether a pin of the cut at `time` may last until `expires`: some time, and at most `most`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (time < expires && expires - time <= most)))]
+fn fits_window(time: i64, expires: i64, most: i64) -> bool {
+    time < expires && match expires.checked_sub(time) { Some(length) => length <= most, None => false }
 }
 
 /// The refusal names the latest end that the pin can have. If the end asked for is not after the pinned time, it also names the
 /// earliest one that `witnessed` admits.
 pub fn check_window(pin: HistoryPinState, witnessed: Option<WitnessedLower>) -> Result<()> {
     let most = i64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap_or(i64::MAX);
+    if fits_window(pin.time.0, pin.expires.0, most) { return Ok(()); }
     let early = pin.expires <= pin.time;
-    if !early && pin.expires.0.saturating_sub(pin.time.0) <= most { return Ok(()); }
     let refusal = Anomaly::from_code(OUT_OF_WINDOW, "A pin expires after its time and within the maximum history window of it")
         .with_context(LATEST_UNTIL, pin.time.0.saturating_add(most).into());
     Err(if early { refusal.with_remedy(later_end(pin.time, witnessed)) } else { refusal })
@@ -679,6 +747,51 @@ pub fn renewed_arming(held: Option<PinSettling>, asked: Option<PinSettling>) -> 
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left == right)))]
+fn same_version(left: Option<u64>, right: Option<u64>) -> bool {
+    match (left, right) {
+        (Some(left), Some(right)) => left == right,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left == right)))]
+fn same_instant(left: Option<Timestamp>, right: Option<Timestamp>) -> bool {
+    match (left, right) {
+        (Some(left), Some(right)) => left.0 == right.0,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+/// What the live pin `held` becomes under a record of `pin` with its name, or `None` where the record names another hold.
+/// **A renewal takes nothing away.** The hold keeps its cut, its class, its account and its first record. It ends no sooner, and
+/// the request that it is armed on stays.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> one_hold(held, pin),
+    out matches Some(new) ==> {
+        &&& new == HistoryPinState { expires: new.expires, at: new.at, settling: new.settling, ..held }
+        &&& held.expires.0 <= new.expires.0 && pin.expires.0 <= new.expires.0
+        &&& new.expires == held.expires || new.expires == pin.expires
+        &&& held.at is Some ==> new.at == held.at
+        &&& held.settling is Some ==> new.settling == held.settling
+        // Only a later release arms it again, never a late placement.
+        &&& held.settling is None && new.settling is Some ==> new.settling == pin.settling && new.settling->Some_0.on is Commit
+    },
+))]
+fn renewed(held: HistoryPinState, pin: HistoryPinState) -> Option<HistoryPinState> {
+    let one = held.time.0 == pin.time.0 && same_version(held.after, pin.after) && held.class.number() == pin.class.number()
+        && held.cursor_started.is_none() && pin.cursor_started.is_none();
+    if !one { return None; }
+    Some(HistoryPinState {
+        expires: if held.expires.0 < pin.expires.0 { pin.expires } else { held.expires },
+        at: match held.at { Some(_) => held.at, None => pin.at },
+        settling: renewed_arming(held.settling, pin.settling),
+        ..held
+    })
+}
+
 /// Judge the replacement against the live membership of the ordered pin register.
 pub fn fold_pin<'a>(
     name: &str, pin: HistoryPinState, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>,
@@ -687,15 +800,12 @@ pub fn fold_pin<'a>(
     let pins: Vec<_> = pins.into_iter().collect();
     let (held, count) = live_membership(name, pin.class, pin.settling, pins.iter().copied(), witnessed);
     match held {
-        Some(held) if held.time == pin.time && held.after == pin.after && held.class == pin.class
-            && held.cursor_started.is_none() && pin.cursor_started.is_none() =>
-        {
+        Some(held) => {
+            let new = renewed(held, pin).ok_or_else(|| Anomaly::from_code(CONFLICT, "A pin of that name holds another time")
+                .with_context("pin", name.into()))?;
             require_same_account(name, held, pin.account)?;
-            let pin = HistoryPinState { settling: renewed_arming(held.settling, pin.settling), account: held.account, ..pin };
-            Ok(HistoryPinState { expires: held.expires.max(pin.expires), at: held.at.or(pin.at), ..pin })
+            Ok(new)
         }
-        Some(_) => Err(Anomaly::from_code(CONFLICT, "A pin of that name holds another time")
-            .with_context("pin", name.into())),
         None => {
             admit_account(name, &pin, pins.iter().copied(), witnessed)?;
             admit_new_pin(name, pin, count, limits, witnessed)
@@ -727,9 +837,15 @@ fn admit_account<'a>(
 /// refusal both would stay. The class budget ([`admit_new_pin`]), the account quota ([`account_charge`]) and the
 /// operator's register ([`PinRegister`]) count by this rule alone. It is Bijection.Laws.Lease `exempt` (a placement, unrecorded
 /// and settled by its request, takes over a token that request ends) under `chargedFor`, `handover_takes_slot`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!pin.expires.passed(witnessed) && !handed_over(pin.settling, asking)),
+))]
 pub fn charged(pin: &HistoryPinState, asking: Option<PinSettling>, witnessed: Option<WitnessedLower>) -> bool {
-    let placement = asking.is_some_and(|arm| arm.on == SettlesOn::Refusal);
-    let releases = pin.settling.zip(asking).is_some_and(|(held, ask)| held.names(&ask.request) && held.on == SettlesOn::Commit);
+    let placement = match asking { Some(arm) => matches!(arm.on, SettlesOn::Refusal), None => false };
+    let releases = match (pin.settling, asking) {
+        (Some(held), Some(ask)) => held.names(&ask.request) && matches!(held.on, SettlesOn::Commit),
+        _ => false,
+    };
     pin_charge::charged(pin.holds(witnessed), placement, releases)
 }
 
@@ -796,9 +912,7 @@ pub fn fold_cursor_pin<'a>(
                 Some(_) => Err(conflict()),
             }
         }
-        (false, Some(held)) if held.at == pin.at && held.cursor_started == pin.cursor_started && held.class == pin.class
-            && held.expires == pin.expires && held.after.is_some_and(|previous| after > previous)
-            && pin.time >= held.time => Ok(pin),
+        (false, Some(held)) if acknowledges(held, pin) => Ok(pin),
         _ => Err(conflict()),
     }
 }
@@ -946,8 +1060,9 @@ impl ClosedPins {
 }
 
 /// Whether a closed-pin tombstone with optional witnessed expiry `until` still holds at `witnessed_lo`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (until matches Some(end) ==> !end.passed(witnessed_lo))))]
 fn closed_pin_holds(until: Option<Timestamp>, witnessed_lo: Option<WitnessedLower>) -> bool {
-    until.is_none_or(|until| !rtdb_value::lapse::lapsed(until, witnessed_lo))
+    match until { Some(until) => !rtdb_value::lapse::lapsed(until, witnessed_lo), None => true }
 }
 
 /// Merges a closed-pin tombstone's existing expiry with a newly observed expiry (from a rejected late acquire or repeat close).
@@ -994,10 +1109,40 @@ pub fn refused_class(refusal: &Anomaly) -> Option<PinClass> {
 
 /// Whether the enrollment `pin` may take the place of the live enrollment `held` under one name: a later enrollment, from a cursor
 /// that did not move down, ending no sooner (R62).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out ==> goes_on(held, pin) && held.expires.0 <= pin.expires.0,
+    out ==> held.cursor_started is Some && pin.at is Some && (held.at matches Some(old) ==> old < pin.at->Some_0),
+    // A consumer that reads on is never refused a new enrollment.
+    held.cursor_started is Some && goes_on(held, pin) && held.expires.0 <= pin.expires.0 && pin.at is Some
+        && (held.at matches Some(old) ==> old < pin.at->Some_0) ==> out,
+))]
 fn supersedes(held: HistoryPinState, pin: HistoryPinState) -> bool {
-    held.cursor_started.is_some() && held.at < pin.at
-        && held.after.is_some_and(|previous| pin.after.is_some_and(|after| after >= previous))
-        && pin.time >= held.time && pin.expires >= held.expires
+    let later = match (held.at, pin.at) {
+        (Some(old), Some(new)) => old < new,
+        (None, Some(_)) => true,
+        (_, None) => false,
+    };
+    held.cursor_started.is_some() && later && reads_on(held, pin) && held.expires.0 <= pin.expires.0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == goes_on(held, pin)))]
+fn reads_on(held: HistoryPinState, pin: HistoryPinState) -> bool {
+    let on = match (held.after, pin.after) { (Some(from), Some(to)) => from <= to, _ => false };
+    on && held.time.0 <= pin.time.0
+}
+
+/// Whether `pin` moves the cursor of the enrollment `held` to a later commit. It stays that enrollment, with its class, its start
+/// and its end: an acknowledgement never makes a consumer's hold longer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out ==> goes_on(held, pin) && held.after != pin.after,
+    out ==> pin == HistoryPinState { time: pin.time, after: pin.after, settling: pin.settling, account: pin.account, ..held },
+    goes_on(held, pin) && held.after != pin.after
+        && pin == (HistoryPinState { time: pin.time, after: pin.after, settling: pin.settling, account: pin.account, ..held }) ==> out,
+))]
+fn acknowledges(held: HistoryPinState, pin: HistoryPinState) -> bool {
+    same_version(held.at, pin.at) && same_instant(held.cursor_started, pin.cursor_started)
+        && held.class.number() == pin.class.number() && held.expires.0 == pin.expires.0
+        && reads_on(held, pin) && !same_version(held.after, pin.after)
 }
 
 /// The typed data-plane hold request, before binding it to an authenticated principal.

@@ -3044,10 +3044,8 @@ class HistoryShellTests(ShellCase):
         for original, replacement in (
             ("|| !pin.holds(witnessed)", ""),
             ("if window.expires != pin.expires", "if false"),
-            ("held.at == pin.at && held.cursor_started == pin.cursor_started", "true"),
-            ("held.expires == pin.expires && held.after.is_some_and(|previous| after > previous)", "true"),
-            ("|previous| after > previous", "|previous| after >= previous"),
-            ("&& pin.time >= held.time => Ok(pin)", "=> Ok(pin)"),
+            ("if acknowledges(held, pin) => Ok(pin)", "if true => Ok(pin)"),
+            ("if acknowledges(held, pin) => Ok(pin)", "if acknowledges(held, pin) => Ok(held)"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))
         self.check_rejected_replacements(

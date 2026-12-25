@@ -5708,7 +5708,7 @@ class TransactionShellTests(ShellCase):
             ("account admission uses exactly the scoped id and the same count step",
              "held.id == account.id", "true"),
             ("only opposite arms of one request receive credit",
-             "held.names(&ask.request) && held.on == SettlesOn::Commit", "held.on == SettlesOn::Commit"),
+             "held.names(&ask.request) && matches!(held.on, SettlesOn::Commit)", "matches!(held.on, SettlesOn::Commit)"),
             ("replacement checks the candidate limits before assigning them",
              "crate::meta::require_limits(&limits, &self.index.definitions, &self.index.retention)?;", ""),
             ("the ordered cursor fold uses the same pin register",
