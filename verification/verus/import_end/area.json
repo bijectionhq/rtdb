@@ -60,6 +60,60 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_unpublished_import_is_over": {
+      "defect": "The contract and the timer take a database whose route was never published as finished.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+          "find": "        out is Over <==> !unfinished(stands),\n",
+          "replace": "        !unfinished(stands) ==> out is Over,\n"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+          "find": "        Stands::Unrecorded | Stands::Unpublished => Watch::Tell,\n",
+          "replace": "        Stands::Unrecorded => Watch::Tell,\n        Stands::Unpublished => Watch::Over,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/import_end/laws.rs",
+          "function": "no_import_is_forgotten",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/import_end/laws.rs",
+          "function": "an_unpublished_import_is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_import_is_fenced_before_its_images_end": {
+      "defect": "The contract and the timer fence an unborn id while a repeat of the import can still bear it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+          "find": "        out is Wait <==> unfinished(stands) && !images_ended,\n",
+          "replace": "        out is Wait <==> unfinished(stands) && !(stands is Unborn) && !images_ended,\n"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+          "find": "        out is Fence <==> stands is Unborn && images_ended,\n",
+          "replace": "        out is Fence <==> stands is Unborn,\n"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+          "find": "        Stands::Unborn | Stands::Unrecorded | Stands::Unpublished if !images_ended",
+          "replace": "        Stands::Unrecorded | Stands::Unpublished if !images_ended"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/import_end/laws.rs",
+          "function": "a_running_import_is_left_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

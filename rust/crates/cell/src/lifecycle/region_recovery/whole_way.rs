@@ -118,6 +118,10 @@ impl BarrierReservation for Barriers {
         Ok(cuts.iter().filter(|cut| view.live_buckets.iter().any(|live| cut.check_live(live, view.now).is_ok()))
             .map(|cut| cut.bucket.database).collect())
     }
+
+    async fn unlisted(
+        &self, _: &str, _: &std::collections::BTreeSet<Uuid>,
+    ) -> Result<std::collections::BTreeSet<Uuid>> { unreachable!("every pass publishes") }
 }
 
 /// Counts the images that it was asked for.

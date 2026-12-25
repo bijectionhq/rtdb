@@ -158,6 +158,11 @@ impl WitnessBarriers {
         }
     }
 
+    async fn stands(&self, db: Db) -> Result<bool> {
+        let Some(log) = self.logs.routed(db).await? else { return Ok(!self.unborn(db).await?) };
+        Ok(!matches!(observe(&log).await?.head.value, Head::End { .. }))
+    }
+
     /// Whether the birth record of `db`, which no route names, has no database behind it. The head slot in the pool of the birth
     /// is create-only, so an empty or a fenced one proves that nothing was born under the id by this read. A birth that
     /// follows it is as new to this pass as a record that follows the listing. A pool that no record names proves nothing.
@@ -292,6 +297,23 @@ impl BarrierReservation for WitnessBarriers {
         let databases: Vec<_> = cuts.iter().map(|cut| cut.bucket.database).collect();
         let view = self.witness.view(cell, &databases).await?;
         Ok(cuts.iter().filter(|cut| cut.open_erase.is_none() && reusable(cut, &view)).map(|cut| cut.bucket.database).collect())
+    }
+
+    async fn unlisted(&self, cell: &str, known: &BTreeSet<uuid::Uuid>) -> Result<BTreeSet<uuid::Uuid>> {
+        if cell != self.cell.as_str() { return Err(fault("The barrier reservation serves another Cell")); }
+        let mut unlisted = BTreeSet::new();
+        for db in self.records.named_databases(&self.cell).await? {
+            if known.contains(&db.0) { continue; }
+            match self.stands(db).await {
+                Ok(true) => { unlisted.insert(db.0); }
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::warn!(cell, database = %db.0, code = %error.code.name, "a database without a recovery image can't be read, so it counts as one");
+                    unlisted.insert(db.0);
+                }
+            }
+        }
+        Ok(unlisted)
     }
 }
 

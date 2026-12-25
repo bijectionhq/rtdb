@@ -154,6 +154,136 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_database_without_an_image_is_only_late": {
+      "defect": "The contract and the step tell a database that had no image twice in a row as late.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "        out is Incident <==> image == (Image::Kept { accepted: Some(false) }) || image == (Image::Missing { again: true }),\n",
+          "replace": "        out is Incident <==> image == (Image::Kept { accepted: Some(false) }),\n"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "Image::Kept { accepted: Some(false) } | Image::Missing { again: true } => Tell::Incident,",
+          "replace": "Image::Kept { accepted: Some(false) } => Tell::Incident,"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "Image::Missing { again: false } =>",
+          "replace": "Image::Missing { .. } =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/region_pass/laws.rs",
+          "function": "what_no_import_accepts_is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_answer_is_told_as_covered": {
+      "defect": "The contract and the step count an image as covered when nobody could say whether an import accepts it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "        out is Nothing <==> image is Certified && !image->open_erase,\n",
+          "replace": "        out is Nothing <==> (image is Certified && !image->open_erase) || image == (Image::Kept { accepted: None }),\n"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "        Image::Certified { open_erase: false } => Tell::Nothing,",
+          "replace": "        Image::Certified { open_erase: false } | Image::Kept { accepted: None } => Tell::Nothing,"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "Image::Kept { accepted: Some(true) | None }",
+          "replace": "Image::Kept { accepted: Some(true) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/region_pass/laws.rs",
+          "function": "an_unknown_answer_is_not_covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refresh_is_taken_for_an_image": {
+      "defect": "The contract and the step certify a parked database after its refresh, whether an image is there or not.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "        out is Keep <==> held is Serves,\n",
+          "replace": "        out is Keep,\n"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "        out is Uncovered <==> held is Nothing,\n",
+          "replace": "        !(out is Uncovered),\n"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "        Held::Nothing => Park::Uncovered,",
+          "replace": "        Held::Nothing => Park::Keep,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/region_pass/laws.rs",
+          "function": "a_park_is_certified_by_an_image_that_serves",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/region_pass/laws.rs",
+          "function": "what_no_import_accepts_is_told",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_bucket_needs_no_keys_to_be_registered": {
+      "defect": "The contract and the step register a bucket whose keys one region may lack.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "        out is Registration <==> !registered && keys,\n",
+          "replace": "        out is Registration <==> !registered,\n"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "    } else if keys {",
+          "replace": "    } else if keys || !keys {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/region_pass/laws.rs",
+          "function": "a_bucket_has_its_keys_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_pass_is_enough_for_an_image": {
+      "defect": "The contract and the step count one pass where the image can be two passes old.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "    ensures out == (2 * pass < window - width),\n",
+          "replace": "    ensures out == (pass < window - width),\n"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "    pass < lives / 2 + lives % 2\n",
+          "replace": "    pass < lives\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/region_pass/laws.rs",
+          "function": "an_image_is_replaced_in_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

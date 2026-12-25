@@ -53,6 +53,10 @@ pub trait BarrierReservation: Send + Sync {
 
     /// The databases whose image in `cuts` an import would accept now, by what the witness says of their buckets.
     async fn accepted(&self, cell: &str, cuts: &[DatabaseCut]) -> Result<BTreeSet<Uuid>>;
+
+    /// The databases of the Cell by their birth records that `known` does not name. One stays out only if it is proved that it
+    /// ended or that nothing was born under its id.
+    async fn unlisted(&self, cell: &str, known: &BTreeSet<Uuid>) -> Result<BTreeSet<Uuid>>;
 }
 
 /// Records a database's newest certificate publication, which the surviving-certificate read selects.
@@ -214,6 +218,8 @@ pub struct ImageShipper {
     cell: String,
     period: Duration,
     ports: ShipperPorts,
+    /// The databases that the newest point does not name, as the last pass that published nothing found them.
+    unlisted: parking_lot::Mutex<BTreeSet<Uuid>>,
 }
 
 impl ImageShipper {
@@ -221,7 +227,7 @@ impl ImageShipper {
         if cell.is_empty() || period.is_zero() {
             return Err(fault("The recovery image shipper needs a Cell and a positive period"));
         }
-        Ok(Self { active, cell, period, ports })
+        Ok(Self { active, cell, period, ports, unlisted: Default::default() })
     }
 
     pub async fn run(self, cancel: CancellationToken) {
@@ -287,19 +293,33 @@ impl ImageShipper {
         }
         let kept: Vec<_> = point.databases.iter().filter(|cut| point.behind.contains_key(&cut.bucket.database)).cloned().collect();
         self.tell_kept(&kept).await;
+        let unlisted = std::mem::take(&mut *self.unlisted.lock());
         for (database, _) in point.behind.iter().filter(|(_, kept)| kept.is_none()) {
-            let again = before.is_some_and(|before| before.names(*database) && before.census_of(*database).is_none());
+            let again = unlisted.contains(database) || before.is_some_and(|before| before.names(*database) && before.census_of(*database).is_none());
             self.tell(*database, Image::Missing { again });
         }
     }
 
-    /// The same after a pass that published nothing: every database has the image it had at the newest point, or none again.
+    /// The same after a pass that published nothing: every database has the image it had at the newest point, or none again. A
+    /// database that was born after that point is in no manifest, so the birth records say which ones there are.
     async fn tell_unpublished(&self) {
         let told = tokio::time::timeout(self.period, async {
-            let Some(point) = self.ports.journal.newest(&self.cell).await? else { return Ok(()) };
+            let Some(point) = self.ports.journal.newest(&self.cell).await? else {
+                tracing::error!(
+                    target: "rtdb::incident", cell = %self.cell,
+                    "The cell has no recovery point, so a loss of the region brings back none of its databases"
+                );
+                return Ok(());
+            };
             self.tell_kept(&point.databases).await;
             for (database, _) in point.behind.iter().filter(|(_, kept)| kept.is_none()) {
                 self.tell(*database, Image::Missing { again: true });
+            }
+            let known = point.databases.iter().map(|cut| cut.bucket.database).chain(point.behind.keys().copied()).collect();
+            let unlisted = self.ports.barriers.unlisted(&self.cell, &known).await?;
+            let before = std::mem::replace(&mut *self.unlisted.lock(), unlisted.clone());
+            for database in unlisted {
+                self.tell(database, Image::Missing { again: before.contains(&database) });
             }
             Ok::<_, Anomaly>(())
         }).await;
@@ -310,7 +330,13 @@ impl ImageShipper {
 
     async fn tell_kept(&self, cuts: &[DatabaseCut]) {
         if cuts.is_empty() { return; }
-        let accepted = self.ports.barriers.accepted(&self.cell, cuts).await.ok();
+        let accepted = match self.ports.barriers.accepted(&self.cell, cuts).await {
+            Ok(accepted) => Some(accepted),
+            Err(error) => {
+                tracing::warn!(cell = %self.cell, code = %error.code.name, "it is not known which kept recovery images an import would accept");
+                None
+            }
+        };
         for cut in cuts {
             let database = cut.bucket.database;
             self.tell(database, Image::Kept { accepted: accepted.as_ref().map(|accepted| accepted.contains(&database)) });

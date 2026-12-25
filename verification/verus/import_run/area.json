@@ -214,6 +214,99 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_bound_import_stops": {
+      "defect": "The contract and the step end without an answer when the source is bound to this import already.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_run.rs",
+          "find": "                Found::Bound(record) => next(Act::Bear(record), Stage::Bearing),\n",
+          "replace": "                Found::Bound(_) => ends(Err(Unfinished::Unsettled)),\n"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_run.rs",
+          "find": "            (Stage::Looking | Stage::Binding, Told::Found(Found::Bound(record))) => go(Act::Bear(record), Stage::Bearing),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/import_run/laws.rs",
+          "function": "a_bound_import_goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repeat_hears_no_receipt": {
+      "defect": "The contract and the step end without the receipt that stands when an import is repeated.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_run.rs",
+          "find": "                Found::Installed(receipt) => ends(Ok(receipt)),\n                Found::Elsewhere",
+          "replace": "                Found::Installed(_) => ends(Err(Unfinished::Unsettled)),\n                Found::Elsewhere"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_run.rs",
+          "find": "(Stage::Looking | Stage::Binding | Stage::Doubting(_), Told::Found(Found::Installed(receipt)))",
+          "replace": "(Stage::Doubting(_), Told::Found(Found::Installed(receipt)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/import_run/laws.rs",
+          "function": "a_repeat_gets_the_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_id_vouched_by_another_attempt_is_told_as_used": {
+      "defect": "The contract and the step tell an id as used although another attempt of this import vouched for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_run.rs",
+          "find": "                ends(Err(Unfinished::Overtaken))\n",
+          "replace": "                ends(Err(Unfinished::Refused(why)))\n"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_run.rs",
+          "find": "(Stage::Giving(_), Told::Given(Given::Vouched)) => Next::Done(Err(Unfinished::Overtaken)),",
+          "replace": "(Stage::Giving(why), Told::Given(Given::Vouched)) => Next::Done(Err(Unfinished::Refused(why))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/import_run/laws.rs",
+          "function": "another_attempt_is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_in_doubt_is_told_as_nothing_written": {
+      "defect": "The contract and the step tell a birth without an answer and without a receipt as if nothing was written.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_run.rs",
+          "find": "                _ => ends(Err(Unfinished::Failed { why, wrote: true })),",
+          "replace": "                _ => ends(Err(Unfinished::Failed { why, wrote: false })),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_run.rs",
+          "find": "(Stage::Doubting(why), Told::Found(_)) => Next::Done(Err(Unfinished::Failed { why, wrote: true })),",
+          "replace": "(Stage::Doubting(why), Told::Found(_)) => Next::Done(Err(Unfinished::Failed { why, wrote: false })),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/import_run/laws.rs",
+          "function": "a_doubt_that_finds_no_receipt_is_told",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/import_run/laws.rs",
+          "function": "a_source_is_bound_only_to_a_free_id",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     }
   }
 }
