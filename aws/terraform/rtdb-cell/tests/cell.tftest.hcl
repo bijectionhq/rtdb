@@ -675,8 +675,8 @@ run "member_head_access_uses_the_cell_storage_domain" {
   assert {
     condition = (
       length([for statement in local.grants.node_disposal : statement
-        if contains(["SegmentKeyTombstone", "LineageTombstone"], statement.Sid) &&
-      statement.Action == "s3:PutObject" && try(statement.Condition == local.key_if_match, false)]) == 2 &&
+        if contains(["SegmentKeyTombstone", "LineageTombstone", "GenerationTombstone"], statement.Sid) &&
+      statement.Action == "s3:PutObject" && try(statement.Condition == local.key_if_match, false)]) == 3 &&
       one([for statement in local.grants.node_disposal : statement.Effect if statement.Sid == "KeyHomesNeverDelete"]) == "Deny" &&
       toset(one([for statement in local.grants.node_disposal : statement.Resource if statement.Sid == "KeyHomesNeverDelete"])) ==
       toset([for home in local.key_homes : "${home}/*"])

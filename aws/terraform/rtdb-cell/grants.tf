@@ -36,7 +36,7 @@
 #                                                                                asks to rotate); read
 #   lineage-kek/<cell>/<pool>                    a pool's lineage KEK            node: create-only; workers: read
 #   due-signing/v1/<cell>/<pool>/<version>       a pool's due signing key        control: create-only; pool nodes: read
-#   <database id>/<generation>                   token keys (BucketKeyService)   node: create-only
+#   <database id>/<generation>                   token keys (BucketKeyService)   node: create-only; disposal If-Match
 # KMS wraps each pool's lineage and segment KEKs under the domain key and the exact KEK's context.
 # Each process unwraps a needed pool KEK once and locally wraps and unwraps lineage or segment keys.
 # The lineage key continues to seal keyrings and custody groups locally.
@@ -243,6 +243,8 @@ locals {
   key_retirement = [
     { Sid = "LineageTombstone", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.lineage, Condition = local.key_if_match },
     { Sid = "SegmentKeyTombstone", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.segments, Condition = local.key_if_match },
+    # A database's token keys, at its disposal.
+    { Sid = "GenerationTombstone", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.tokens, Condition = local.key_if_match },
   ]
 
   grants = {
