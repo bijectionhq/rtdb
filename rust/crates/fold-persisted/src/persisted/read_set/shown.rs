@@ -6,7 +6,7 @@
 use rtdb_format::SystemColumn;
 use rtdb_typed::erase::unit_columns;
 
-use super::*;
+use super::{*, later::{Precedence, is_later}};
 
 /// The read of every different content that `columns` had in the versions of the row `iid` of `table` above its newest erase.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -25,8 +25,6 @@ pub struct Shown {
     pub units: BTreeSet<Vec<u8>>,
 }
 
-type Precedence = (Timestamp, (u128, u64));
-
 /// The versions of one row as its sources give them, in any order.
 #[derive(Default)]
 struct Newest {
@@ -40,11 +38,11 @@ impl Newest {
     /// Takes one version of the row of `read` and answers how many more bytes are held.
     fn take(&mut self, read: &ShownRead, mut event: StoredEvent) -> Result<usize> {
         let precedence = event.header().precedence();
-        if self.floor.is_some_and(|floor| precedence <= floor) { return Ok(0); }
+        if !is_later(self.floor, precedence) { return Ok(0); }
         let cells = match &mut event.operation {
             StoredOperation::Erase => {
                 self.floor = Some(precedence);
-                self.held.retain(|_, (held, _)| *held > precedence);
+                self.held.retain(|_, (held, _)| is_later(Some(precedence), *held));
                 return Ok(0);
             }
             StoredOperation::Put(cells) => cells,
@@ -63,7 +61,7 @@ impl Newest {
             Anomaly::from_code(crate::errors::CORRUPT_PAGE, format!("A row of {} holds a cell without an encoding: {error}", read.table))
         })?;
         match self.held.get_mut(&content) {
-            Some((held, newest)) => if *held < precedence { (*held, *newest) = (precedence, event); },
+            Some((held, newest)) => if is_later(Some(*held), precedence) { (*held, *newest) = (precedence, event); },
             None => {
                 more = more.saturating_add(content.len()).saturating_add(event_bytes(&event)?);
                 self.held.insert(content, (precedence, event));

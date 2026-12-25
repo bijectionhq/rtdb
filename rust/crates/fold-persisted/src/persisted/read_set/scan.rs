@@ -172,7 +172,7 @@ impl NewestVersions {
     fn take(&mut self, event: StoredEvent) -> Result<()> {
         let bytes = event_bytes(&event)?;
         let replaced = match self.versions.get(&event.iid) {
-            Some(held) if held.header().precedence() >= event.header().precedence() => return Ok(()),
+            Some(held) if !super::later::is_later(Some(held.header().precedence()), event.header().precedence()) => return Ok(()),
             Some(held) => event_bytes(held)?,
             None => 0,
         };

@@ -102,10 +102,11 @@ impl RowHistory {
     fn finish(mut self, needs: Needs<'_>, charge: &mut Charge<'_>, pool: &BufferPool) -> Result<(Vec<StoredEvent>, usize)> {
         self.settle(needs, charge, pool)?;
         for event in std::mem::take(&mut self.older).into_iter().chain(self.read.take()) { push_charged(&mut self.told, event, charge)?; }
-        match self.named.take() {
-            Some(event) if !self.told.iter().any(is_put) => push_charged(&mut self.told, event, charge)?,
-            Some(event) => let_go(event, charge, pool)?,
-            None => {}
+        if let Some(event) = self.named.take() {
+            match fallen(true, false, self.told.iter().any(is_put), true) {
+                Fallen::Read | Fallen::Named => push_charged(&mut self.told, event, charge)?,
+                Fallen::Gone => let_go(event, charge, pool)?,
+            }
         }
         newest_first(&mut self.told);
         Ok((self.told, self.puts))
@@ -506,9 +507,7 @@ impl<'a> FeedReader<'a> {
 fn owned_iids(owner: Option<rtdb_domain::cell::CellRange>) -> Result<(Iid, Iid)> {
     let owner = owner.unwrap_or(rtdb_domain::cell::CellRange::ALL);
     let owner = rtdb_domain::cell::CellRange::new(owner.start, owner.end)?;
-    let first = Iid((u128::from(owner.start) << 64).to_be_bytes());
-    let last = Iid((((owner.end_wide() - 1) << 64) | u128::from(u64::MAX)).to_be_bytes());
-    Ok((first, last))
+    Ok(spans::cells(owner.start, owner.end_wide()))
 }
 
 /// The ids within `owned` that a row with a key in `[lo, hi)` can have. An empty `hi` is no end.
@@ -566,10 +565,10 @@ pub fn feed_iid_bounds(row_iids: &RowIids, lo: &[u8], hi: Option<&[u8]>) -> std:
     if !rtdb_typed::model::typed_table(&table.schema, &table.table) || table.is_legal_hold() {
         return Iid::MIN..=Iid::MAX;
     }
-    let hi = hi.filter(|end| !end.is_empty());
+    let hi = hi.unwrap_or_default();
     let place = split_key(lo).map(|(place, _)| place);
     if (row_iids.locality_column().is_none() || row_iids.class().placed_by_key_place())
-        && hi.is_some_and(|hi| hi.strip_suffix(&[0]) == Some(lo)) {
+        && spans::one_key(lo, hi) {
         let locality = place.map(|place| EntityId::Binary(place.to_vec()));
         if let Some(iid) = row_iids.of(&EntityId::Binary(lo.to_vec()), locality.as_ref()) {
             return iid..=iid;
@@ -578,10 +577,11 @@ pub fn feed_iid_bounds(row_iids: &RowIids, lo: &[u8], hi: Option<&[u8]>) -> std:
     if row_iids.class().placed_by_key_place()
         && let Some(place) = place
         && let Some((_, end)) = place_key_range(place)
-        && end.as_deref().is_none_or(|end| hi.is_some_and(|hi| hi <= end))
+        && spans::ends_within(hi, end.as_deref())
         && let Place::At(prefix) = row_iids.place(&EntityId::Binary(place.to_vec()))
     {
-        return Iid::placed(prefix, &Iid::MIN)..=Iid::placed(prefix, &Iid::MAX);
+        let (first, last) = spans::place(prefix);
+        return first..=last;
     }
     Iid::MIN..=Iid::MAX
 }

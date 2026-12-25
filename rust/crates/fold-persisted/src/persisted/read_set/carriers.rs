@@ -9,7 +9,7 @@
 use rtdb_typed::{filter::ValidSelect, submit::VersionAt};
 use rtdb_value::unit_digest::{UNITS, UnitDigest};
 
-use super::{*, carried_step::{Listed, takes}};
+use super::{*, carried_step::{Listed, takes}, given_up::{GivenUp, is_over}, later::{Precedence, is_later}};
 
 /// Which units of a version a [`CarrierRead`] tells.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -48,8 +48,6 @@ pub struct Carriers {
     pub read: u64,
 }
 
-type Precedence = (Timestamp, (u128, u64));
-
 /// The versions of one row as its sources give them, in any order.
 struct Gathered<'r> {
     read: &'r CarrierRead,
@@ -57,10 +55,7 @@ struct Gathered<'r> {
     floor: Option<Precedence>,
     held: BTreeMap<VersionAt, (Precedence, BTreeSet<Vec<u8>>)>,
     later: BTreeSet<Vec<u8>>,
-    beyond: usize,
-    later_emptied: bool,
-    /// The floor rose after a version was given up, so one that counts may be missing.
-    short: bool,
+    given_up: GivenUp,
     /// The bytes that `held` and `later` take.
     bytes: usize,
     visited: u64,
@@ -68,7 +63,7 @@ struct Gathered<'r> {
 
 impl<'r> Gathered<'r> {
     fn above(read: &'r CarrierRead, floor: Option<Precedence>) -> Self {
-        Self { read, floor, held: BTreeMap::new(), later: BTreeSet::new(), beyond: 0, later_emptied: false, short: false, bytes: 0, visited: 0 }
+        Self { read, floor, held: BTreeMap::new(), later: BTreeSet::new(), given_up: GivenUp::default(), bytes: 0, visited: 0 }
     }
 
     /// `named` says whether an entry names a version.
@@ -76,12 +71,12 @@ impl<'r> Gathered<'r> {
         self.visited = self.visited.saturating_add(event_bytes(event)? as u64);
         let header = event.header();
         let precedence = header.precedence();
-        if self.floor.is_some_and(|floor| precedence <= floor) { return Ok(()); }
+        if !is_later(self.floor, precedence) { return Ok(()); }
         let units = match &event.operation {
             StoredOperation::Erase => {
                 self.floor = Some(precedence);
-                self.short |= self.beyond != 0;
-                self.held.retain(|_, (held, _)| *held > precedence);
+                self.given_up.erased();
+                self.held.retain(|_, (held, _)| is_later(Some(precedence), *held));
                 return Ok(());
             }
             StoredOperation::Put(cells) => listed_units(&self.read.table, UNITS, cells)?.into_iter().collect(),
@@ -101,9 +96,8 @@ impl<'r> Gathered<'r> {
         self.bytes = self.bytes.saturating_add(held_bytes(&told));
         let at = VersionAt { system_from: header.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal() };
         self.held.insert(at, (precedence, told));
-        if self.held.len() > self.read.most.max(1) && let Some((_, (_, units))) = self.held.pop_last() {
-            self.beyond += 1;
-            self.later_emptied |= units.is_empty();
+        if is_over(self.held.len(), self.read.most) && let Some((_, (_, units))) = self.held.pop_last() {
+            self.given_up.one(units.is_empty());
             self.bytes = self.bytes.saturating_sub(held_bytes(&units));
             for unit in units {
                 let bytes = unit_bytes(&unit);
@@ -115,7 +109,7 @@ impl<'r> Gathered<'r> {
 
     fn into_carriers(self) -> Carriers {
         let versions = self.held.into_iter().map(|(at, (_, units))| (at, units)).collect();
-        Carriers { versions, later: self.later, beyond: self.beyond, later_emptied: self.later_emptied, read: self.visited }
+        Carriers { versions, later: self.later, beyond: self.given_up.count, later_emptied: self.given_up.emptied, read: self.visited }
     }
 }
 
@@ -146,7 +140,7 @@ impl Reader<'_> {
                 Ok(())
             }).await?;
             // The second time the floor is the newest erase of the row, which no later one passes.
-            if !gathered.short { return Ok(gathered.into_carriers()); }
+            if !gathered.given_up.short { return Ok(gathered.into_carriers()); }
             floor = gathered.floor;
         }
     }
@@ -205,7 +199,7 @@ mod tests {
         for _ in 0..2 {
             let mut gathered = Gathered::above(read, floor);
             for event in events { gathered.take(event, |header| header.system_from == NAMED).unwrap(); }
-            if !gathered.short { return gathered.into_carriers(); }
+            if !gathered.given_up.short { return gathered.into_carriers(); }
             floor = gathered.floor;
         }
         panic!("the newest erase of the row is known after the first pass")

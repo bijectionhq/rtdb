@@ -5,6 +5,8 @@ use crate::persisted::page_choice;
 use super::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod asked;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod counted;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -12,7 +14,7 @@ mod distinct;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod restored;
-use {counted::CountedBatches, distinct::distinct, super::file_choice::{Current, kept}};
+use {asked::{Asked, asked, concerns}, counted::CountedBatches, distinct::distinct, super::file_choice::{Current, kept}};
 
 /// One range of entity ids a seek walks in their order, ascending, or descending with `reverse`, until `wanted` of its
 /// entries count, or to its end without.
@@ -53,10 +55,10 @@ impl KeySeek<'_> {
     /// refuses [`crate::errors::UNORDERED_ID`]: a byte range does not order it.
     pub(super) fn nominee(&self, table: &TableRef, id: &Value, iid: Iid) -> Result<Option<(Vec<u8>, Iid)>> {
         let id = id.owned_entity_id()?;
-        if self.range.contains(&id) { return Ok(Some((id.handle_bytes(), iid))); }
-        match id {
-            EntityId::String(_) | EntityId::Binary(_) => Ok(None),
-            _ => Err(unordered_id(table)),
+        match asked(self.range.contains(&id), matches!(id, EntityId::String(_) | EntityId::Binary(_))) {
+            Asked::Row => Ok(Some((id.handle_bytes(), iid))),
+            Asked::Outside => Ok(None),
+            Asked::Unordered => Err(unordered_id(table)),
         }
     }
 }
@@ -505,7 +507,7 @@ impl BatchScope {
 
     /// Whether the scope could read a row that a batch naming `named` changed.
     fn meets(&self, named: &[u8]) -> bool {
-        if named == time_map::UNKNOWN_LABEL { !self.0.is_empty() } else { self.0.contains(named) }
+        concerns(named == time_map::UNKNOWN_LABEL, !self.0.is_empty(), self.0.contains(named))
     }
 
     pub(super) fn meets_any(&self, named: Option<&Value>) -> bool {

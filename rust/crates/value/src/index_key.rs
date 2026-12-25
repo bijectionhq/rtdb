@@ -42,7 +42,7 @@ pub use comparison::{Comparison, compared_range};
 pub use cut::{RangeCut, lower_cut, upper_cut};
 pub use field::{Scalar, append_scalar, ordered_instant, signed_order, split_instant};
 #[cfg(verus_keep_ghost)]
-pub use field::{signed_spec, signed_words};
+pub use field::{signed_spec, signed_words, splits, words_split};
 pub use fields::{WideField, skip_ordered_field, split_wide_field};
 pub use order::compare_scalars;
 pub use ordered::{ordered_bytes, ordered_place};

@@ -10,15 +10,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/read/partition_share.rs"
-      ],
-      "require": {
-        "the cell space ends at 2^64": "const\\s+TOP:\\s*u128\\s*=\\s*1\\s*<<\\s*64;",
-        "a cell share runs from its first cell's lowest iid to its last cell's highest": "let\\s+iid\\s*=\\s*\\|cell:\\s*u64,\\s*fill:\\s*u8\\|\\s*\\{\\s*let\\s+mut\\s+bytes\\s*=\\s*\\[fill;\\s*16\\];\\s*bytes\\[\\.\\.8\\]\\.copy_from_slice\\(&cell\\.to_be_bytes\\(\\)\\);\\s*Iid\\(bytes\\)\\s*\\};\\s*Self::Shard\\s*\\{\\s*placed:\\s*Some\\(\\(iid\\(start,\\s*0\\),\\s*iid\\(\\(end\\s*-\\s*1\\)\\s*as\\s*u64,\\s*0xff\\)\\)\\),\\s*home:\\s*false\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/read/capture.rs"
       ],
       "require": {

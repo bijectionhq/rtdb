@@ -1867,9 +1867,6 @@ class HistoryShellTests(ShellCase):
     def test_a_read_across_shards_serves_each_owned_row_once(self):
         shell = "shard-shares"
         for law, original, replacement in (
-            ("a cell share runs from its first cell's lowest iid to its last cell's highest",
-             "iid((end - 1) as u64, 0xff)", "iid((end - 1) as u64, 0)"),
-            ("the cell space ends at 2^64", "const TOP: u128 = 1 << 64;", "const TOP: u128 = 1 << 63;"),
             ("the captured cut comes from the filtered Home read",
              "self.read.cut()\n    }\n\n    pub fn basis", "self.read.head().cut()\n    }\n\n    pub fn basis"),
             ("a Home cap lowers the same filtered read",

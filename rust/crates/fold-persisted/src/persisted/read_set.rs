@@ -41,8 +41,12 @@ mod feed;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(super) mod file_choice;
 mod footprint;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod given_up;
 mod histories;
 mod keys;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod later;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod live_runs;

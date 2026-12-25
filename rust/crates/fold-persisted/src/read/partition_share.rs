@@ -1,4 +1,4 @@
-use rtdb_value::{error::{Anomaly, Result}, id::Iid};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::history::DbHead;
 use super::Suffix;
@@ -6,9 +6,6 @@ use super::Suffix;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod share;
 pub use share::PartitionShare;
-
-/// The top of the 64-bit cell space, the exclusive end of a range that reaches it.
-const TOP: u128 = 1 << 64;
 
 /// Only the aligned log has a producer for historical ownership. Logical PlaceBy
 /// columns do not change that authority. Retired admissions include inherited ones.
@@ -39,29 +36,10 @@ pub(super) fn require_extension(root: &DbHead, suffix: Suffix<'_>) -> Result<()>
     Ok(())
 }
 
-impl PartitionShare {
-    /// The share of the placed rows whose cells lie in `[start, end)`, `start < end <= 2^64`: the iids from `start` followed
-    /// by zeros to the iids of `end - 1` followed by ones.
-    fn cells(start: u64, end: u128) -> Self {
-        let iid = |cell: u64, fill: u8| {
-            let mut bytes = [fill; 16];
-            bytes[..8].copy_from_slice(&cell.to_be_bytes());
-            Iid(bytes)
-        };
-        Self::Shard { placed: Some((iid(start, 0), iid((end - 1) as u64, 0xff))), home: false }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::id::PlacementClass;
-
-    #[test]
-    fn a_share_that_reaches_the_top_holds_the_last_cell() {
-        assert_eq!(PartitionShare::cells(u64::MAX, TOP).of_table(&PlacementClass::PlaceBy { column: "region".into() })
-            .unwrap().unwrap().1, Iid([0xff; 16]));
-    }
+    use rtdb_value::id::{Iid, PlacementClass};
 
     fn iid(prefix: [u8; 4], fill: u8) -> Iid {
         let mut bytes = [fill; 16];

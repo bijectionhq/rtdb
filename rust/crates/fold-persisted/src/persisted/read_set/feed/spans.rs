@@ -6,9 +6,10 @@
 
 use std::cmp::Ordering;
 
+use rtdb_format::key_bound::is_point;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{index_key::ends_above, lex};
-use rtdb_value::{algebra::cut, id::Iid, index_key::KeySpan, lex_native};
+use rtdb_value::{index_key::{ends_above, words_split}, lex};
+use rtdb_value::{algebra::cut, big_endian, id::Iid, index_key::KeySpan, lex_native};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -46,11 +47,195 @@ proof fn around(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
     if !lex::before(b, a) && lex::before(b, c) { lex::trails(a, b, c); }
 }
 
+/// `head`, filled up to the length of an id.
+spec fn filled(head: Seq<u8>, fill: u8) -> Seq<u8> { head + Seq::new((16 - head.len()) as nat, |i: int| fill) }
+
+proof fn first_apart(h: Seq<u8>, t: Seq<u8>, g: Seq<u8>, s: Seq<u8>)
+    requires h.len() == g.len(), lex::before(h, g),
+    ensures lex::before(h + t, g + s),
+{
+    let (x, y) = (h + t, g + s);
+    let i = choose|i: int| #[trigger] lex::shared(h, g, i) && lex::smaller(h, g, i);
+    assert forall|j: int| 0 <= j < i implies x[j] == y[j] by { assert(h[j] == g[j]); }
+    assert(x[i] == h[i] && y[i] == g[i]);
+    assert(lex::shared(x, y, i));
+    assert(lex::smaller(x, y, i));
+}
+
+/// Ids against the first and the last one with the head `head`: the head alone decides.
+proof fn headed(id: Seq<u8>, head: Seq<u8>)
+    requires id.len() == 16, head.len() <= 16,
+    ensures
+        lex::before(id, filled(head, 0)) == lex::before(id.take(head.len() as int), head),
+        lex::before(filled(head, 255), id) == lex::before(head, id.take(head.len() as int)),
+{
+    let n = head.len() as int;
+    let (h, t) = (id.take(n), id.skip(n));
+    let low = Seq::new((16 - head.len()) as nat, |i: int| 0u8);
+    let high = Seq::new((16 - head.len()) as nat, |i: int| 255u8);
+    assert(id =~= h + t);
+    assert(filled(head, 0) =~= head + low);
+    assert(filled(head, 255) =~= head + high);
+    lex::order(h, head);
+    if h == head {
+        lex::shifted(head, t, low);
+        lex::shifted(head, high, t);
+        if lex::before(t, low) {
+            let i = choose|i: int| #[trigger] lex::shared(t, low, i) && lex::smaller(t, low, i);
+            assert(low[i] == 0);
+        }
+        if lex::before(high, t) {
+            let i = choose|i: int| #[trigger] lex::shared(high, t, i) && lex::smaller(high, t, i);
+            assert(high[i] == 255);
+        }
+    } else {
+        lex::order(id, head + low);
+        lex::order(head + high, id);
+        if lex::before(h, head) {
+            first_apart(h, t, head, low);
+            first_apart(h, t, head, high);
+        } else {
+            first_apart(head, low, h, t);
+            first_apart(head, high, h, t);
+        }
+    }
+}
+
+/// The first eight bytes of an id order as the number of its cell.
+proof fn cell_order(id: Seq<u8>, cell: u64)
+    requires id.len() == 16,
+    ensures
+        lex::before(id.take(8), big_endian::bytes(cell)) == (big_endian::value(id) < cell),
+        lex::before(big_endian::bytes(cell), id.take(8)) == (cell < big_endian::value(id)),
+{
+    let own = big_endian::value(id);
+    let (a, b) = (big_endian::bytes(own), big_endian::bytes(cell));
+    big_endian::bytes_value(id);
+    lex::order(a, b);
+    if own != cell {
+        let i = words_split(own, cell);
+        lex::first_difference(a, b, i);
+        assert(a[i] != b[i]);
+    }
+}
+
+/// Only `lo` lies between `lo` and the next key.
+proof fn alone(lo: Seq<u8>, key: Seq<u8>)
+    requires !lex::before(key, lo), lex::before(key, lo.push(0u8)),
+    ensures key == lo,
+{
+    let next = lo.push(0u8);
+    let n = lo.len() as int;
+    let i = choose|i: int| #[trigger] lex::shared(key, next, i) && lex::smaller(key, next, i);
+    assert forall|j: int| 0 <= j < i && j < n implies key[j] == lo[j] by { assert(key[j] == next[j] && next[j] == lo[j]); }
+    if i < n {
+        assert(next[i] == lo[i]);
+        assert(lex::shared(key, lo, i));
+        assert(lex::smaller(key, lo, i));
+    } else {
+        assert(next[n] == 0);
+        assert(key.len() == n);
+        assert(key =~= lo);
+    }
+}
+
 }
 
 #[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == lex::before(left@, right@)))]
 fn below(left: &[u8], right: &[u8]) -> bool { matches!(lex_native::compare(left, right), Ordering::Less) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.0@ == filled(big_endian::bytes(cell), fill)))]
+fn corner(cell: u64, fill: u8) -> Iid {
+    let head = big_endian::encode(cell);
+    let id = [
+        head[0], head[1], head[2], head[3], head[4], head[5], head[6], head[7],
+        fill, fill, fill, fill, fill, fill, fill, fill,
+    ];
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(id@ =~= filled(big_endian::bytes(cell), fill)); }
+    Iid(id)
+}
+
+/// The ids of the rows in the cells `[start, end)`, and no other id.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires start < end <= 0x1_0000_0000_0000_0000,
+    ensures forall|id: Seq<u8>| id.len() == 16 ==> #[trigger] within(out, id) == (start <= big_endian::value(id) < end),
+))]
+pub(super) fn cells(start: u64, end: u128) -> (Iid, Iid) {
+    let last = (end - 1) as u64;
+    let out = (corner(start, 0), corner(last, 255));
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|id: Seq<u8>| id.len() == 16 implies
+            #[trigger] within(out, id) == (start <= big_endian::value(id) < end) by {
+            headed(id, big_endian::bytes(start));
+            headed(id, big_endian::bytes(last));
+            cell_order(id, start);
+            cell_order(id, last);
+        }
+    }
+    out
+}
+
+/// The ids that start with the four bytes of a place, and no other id.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    forall|id: Seq<u8>| id.len() == 16 ==> #[trigger] within(out, id) == (id.take(4) == place@),
+))]
+pub(super) fn place(place: [u8; 4]) -> (Iid, Iid) {
+    let first = Iid::placed(place, &Iid([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+    let last = Iid::placed(place, &Iid([255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]));
+    let out = (first, last);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(out.0.0@ =~= filled(place@, 0));
+        assert(out.1.0@ =~= filled(place@, 255));
+        assert forall|id: Seq<u8>| id.len() == 16 implies #[trigger] within(out, id) == (id.take(4) == place@) by {
+            headed(id, place@);
+            lex::order(id.take(4), place@);
+        }
+    }
+    out
+}
+
+/// Whether `[lo, hi)` holds the key `lo` and no other. An empty `hi` is no end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out ==> forall|key: Seq<u8>| #[trigger] has(lo@, hi@, key) ==> key == lo@,
+    hi@ == lo@.push(0u8) ==> out,
+))]
+pub(super) fn one_key(lo: &[u8], hi: &[u8]) -> bool {
+    let one = is_point(lo, hi);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if one {
+            assert forall|key: Seq<u8>| #[trigger] has(lo@, hi@, key) implies key == lo@ by { alone(lo@, key); }
+        }
+    }
+    one
+}
+
+/// Whether every key below `hi` is below `end`. An empty `hi` and no `end` leave the keys unbounded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out ==> (end matches Some(end) ==> forall|key: Seq<u8>| #[trigger] ends_above(hi@, key) ==> lex::before(key, end@)),
+    end is None ==> out,
+))]
+pub(super) fn ends_within(hi: &[u8], end: Option<&[u8]>) -> bool {
+    match end {
+        None => true,
+        Some(end) => {
+            let inside = hi.len() != 0 && !below(end, hi);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if inside {
+                    assert forall|key: Seq<u8>| #[trigger] ends_above(hi@, key) implies lex::before(key, end@) by {
+                        lex::leads(key, hi@, end@);
+                    }
+                }
+            }
+            inside
+        }
+    }
+}
 
 /// The ids that lie in both spans.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -283,6 +468,26 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_ids_of_cells_and_of_a_place_end_with_their_last_one() {
+        let id = |head: &[u8], fill: u8| {
+            let mut id = [fill; 16];
+            id[..head.len()].copy_from_slice(head);
+            Iid(id)
+        };
+        assert_eq!(cells(u64::MAX, 1 << 64), (id(&[0xff; 8], 0), Iid([0xff; 16])));
+        assert_eq!(cells(0x0102, 0x0104), (id(&[0, 0, 0, 0, 0, 0, 1, 2], 0), id(&[0, 0, 0, 0, 0, 0, 1, 3], 0xff)));
+        assert_eq!(place([1, 2, 3, 0xff]), (id(&[1, 2, 3, 0xff], 0), id(&[1, 2, 3, 0xff], 0xff)));
+    }
+
+    #[test]
+    fn only_the_next_key_ends_a_range_of_one_and_only_an_end_keeps_a_range_in_its_place() {
+        assert!(one_key(b"a", b"a\0") && one_key(b"", b"\0"));
+        assert!(!one_key(b"a", b"a\x01") && !one_key(b"a", b"b") && !one_key(b"a", b"") && !one_key(b"a", b"a"));
+        assert!(ends_within(b"b", Some(b"b")) && ends_within(b"a", Some(b"b")) && ends_within(b"", None) && ends_within(b"z", None));
+        assert!(!ends_within(b"c", Some(b"b")) && !ends_within(b"", Some(b"b")));
     }
 
     #[test]
