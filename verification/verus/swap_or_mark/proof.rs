@@ -11,6 +11,8 @@ pub mod plan {
 
 #[path = "../../../rust/crates/erasure/src/passes/collection/end_run.rs"]
 mod end_run;
+#[path = "../../../rust/crates/erasure/src/progress/closing_step.rs"]
+mod closing_step;
 #[path = "../../../rust/crates/erasure/src/passes/erasure/swap/send_run.rs"]
 mod send_run;
 

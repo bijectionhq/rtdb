@@ -3712,6 +3712,48 @@ mod erase_retirement {
         assert!(may_remain().await.is_empty(), "an audit found the roots clean");
     }
 
+    /// Unrun. A pass gave the receipt up and stopped before it stored the record. The next pass finds that and stores the record.
+    /// A root that a relative owes since keeps the erase pending until an audit judged it.
+    #[tokio::test]
+    async fn a_pass_that_stopped_after_it_gave_a_receipt_up_is_followed_by_the_record() {
+        use crate::settlement::{ErasureRecords, KeptErase};
+        use rtdb_erase_ledger::purge_archive::GaveUp;
+        use rtdb_typed::purge::ErasureState;
+
+        for owed_since in [false, true] {
+            let (cell, ledger, writer) = retirement_fixture();
+            let store = cell.store.as_ref();
+            lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+            ledger.write(&writer, OwedEntry {
+                held_losses: Default::default(), requested_at: None, after: None, erase_ordinals: [0].into(), position: 4, t_e: ERASED, erase_by: ERASE_BY,
+                erased: &[], versions: &[], places: &BTreeSet::new(), units: &[], resolves: &[], rows_owed: false, part_of: None, scope: vec![DATABASE],
+                inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
+            }).await.unwrap();
+            ledger.publish_and_mark(4, None, rtdb_erase_ledger::erase_ledger::Issued { held_losses: &Default::default(), requested_at: None, time: ERASED, ordinals: &[0].into(), units: &[], resolves: &[], rows_owed: false, part_of: None, rows: rtdb_erase_ledger::erase_ledger::Rows::NONE }).await.unwrap();
+            CollectionRecords::new(store).write_tombstone(DATABASE, None, DisposalEnd::Unborn).await.unwrap();
+            witness_from(&cell.world, ERASE_BY.0 + 1);
+
+            assert_eq!(cell.erasure.purge_archive().unwrap().give_up(DATABASE, 4, 0).await.unwrap(), GaveUp::GivenUp);
+            let records = ErasureRecords::new(&cell.store, DOMAIN, DATABASE, cell.erasure.masking_marks());
+            assert!(!records.has_last_word(4).await.unwrap(), "the pass stopped here");
+            if owed_since { cell.erasure.owe_root(DATABASE, CHILD, (6, [6; 32]), None).await.unwrap(); }
+
+            let reclamation = cell.reclamation(DATABASE);
+            let mut family = super::super::Reachability::of(&reclamation, DATABASE).await.unwrap();
+            for _ in 0..3 { reclamation.sweep_disposed(&mut family, DATABASE, None).await.unwrap(); }
+            if owed_since {
+                assert_eq!(erase_ledger::stored_positions(store, DOMAIN, DATABASE).await.unwrap(), [4]);
+                assert!(!records.has_last_word(4).await.unwrap(), "the relative can hold what the erase covers");
+                record_found(&cell, 4, &[EraseProgress::RootsJudged { db: CHILD.into_bytes(), roots: [(6, [6; 32])].into() }]).await;
+                for _ in 0..3 { reclamation.sweep_disposed(&mut family, DATABASE, None).await.unwrap(); }
+            }
+            assert_eq!(erase_ledger::stored_positions(store, DOMAIN, DATABASE).await.unwrap(), Vec::<u64>::new());
+            let Some(KeptErase::Unproven(last)) = records.kept(4).await.unwrap() else { panic!("neither pending nor purged") };
+            let ErasureState::Unproven { may_remain, .. } = last.state else { panic!("the record says so") };
+            assert!(may_remain.is_empty());
+        }
+    }
+
     /// The sweep stopped after the first entry. The next pass finds a shorter ledger under the mark, and it goes on.
     #[tokio::test]
     async fn a_disposal_that_stopped_inside_the_ledger_finishes_without_an_incident() {

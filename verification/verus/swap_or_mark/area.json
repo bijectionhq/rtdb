@@ -9,7 +9,8 @@
  ],
  "caller_sources": [
   "rust/crates/erasure/src/passes/collection.rs",
-  "rust/crates/erasure/src/passes/erasure/swap.rs"
+  "rust/crates/erasure/src/passes/erasure/swap.rs",
+  "rust/crates/erasure/src/progress.rs"
  ],
  "required_functions": {
   "proof::send_run::begin": "rust/crates/erasure/src/passes/erasure/swap/send_run.rs",
@@ -31,7 +32,9 @@
   "proof::laws::a_swap_that_lands_keeps_it": "verification/verus/swap_or_mark/laws.rs",
   "proof::laws::an_erase_that_retires_keeps_it": "verification/verus/swap_or_mark/laws.rs",
   "proof::laws::a_reader_that_leaves_keeps_it": "verification/verus/swap_or_mark/laws.rs",
-  "proof::laws::a_reader_keeps_the_swap_possible": "verification/verus/swap_or_mark/laws.rs"
+  "proof::laws::a_reader_keeps_the_swap_possible": "verification/verus/swap_or_mark/laws.rs",
+  "proof::closing_step::with": "rust/crates/erasure/src/progress/closing_step.rs",
+  "proof::laws::what_is_called_closed_is_closed": "verification/verus/swap_or_mark/laws.rs"
  },
  "controls": {
   "an_attempt_asks_before_its_intent_stands": {
@@ -191,6 +194,50 @@
      "file": "verification/verus/swap_or_mark/laws.rs",
      "function": "a_step_of_an_attempt_keeps_it",
      "category": "assertion failed"
+    }
+   ]
+  },
+  "an_open_swap_is_called_closed": {
+   "defect": "A keyring that did not close is forgotten when the next one did.",
+   "mutate": [
+    {
+     "file": "rust/crates/erasure/src/progress/closing_step.rs",
+     "find": "        all_closed(out) == (all_closed(so_far) && all_closed(next)),\n",
+     "replace": "        all_closed(out) == (!(so_far is Err) && all_closed(next)),\n"
+    },
+    {
+     "file": "rust/crates/erasure/src/progress/closing_step.rs",
+     "find": "(Ok(so_far), Ok(next)) => Ok(so_far && next),",
+     "replace": "(Ok(_), Ok(next)) => Ok(next),"
+    }
+   ],
+   "expect": [
+    {
+     "file": "verification/verus/swap_or_mark/laws.rs",
+     "function": "what_is_called_closed_is_closed",
+     "category": "invariant not satisfied at end of loop body"
+    }
+   ]
+  },
+  "a_closing_that_failed_is_passed_over": {
+   "defect": "The failure of one closing is dropped, so an intent that nobody could read counts as closed.",
+   "mutate": [
+    {
+     "file": "rust/crates/erasure/src/progress/closing_step.rs",
+     "find": "        all_closed(out) == (all_closed(so_far) && all_closed(next)),\n        (out is Err) == (so_far is Err || next is Err),\n",
+     "replace": "        all_closed(out) == (all_closed(so_far) && !(next matches Ok(closed) && !closed)),\n        (out is Err) == (so_far is Err),\n"
+    },
+    {
+     "file": "rust/crates/erasure/src/progress/closing_step.rs",
+     "find": "(Ok(_), Err(failure)) => Err(failure),",
+     "replace": "(Ok(so_far), Err(_)) => Ok(so_far),"
+    }
+   ],
+   "expect": [
+    {
+     "file": "verification/verus/swap_or_mark/laws.rs",
+     "function": "what_is_called_closed_is_closed",
+     "category": "invariant not satisfied at end of loop body"
     }
    ]
   }

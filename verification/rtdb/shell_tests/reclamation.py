@@ -207,6 +207,12 @@ class ReclamationShellTests(ShellCase):
              "Told::Closed(\n                crate::progress::EraseProgressRecords::new(store, self.storage.domain_name()).close_issuer_swaps(db_id).await?,\n            )", "Told::Closed(true)"),
             ("an attempt sends no swap before its intent stands and the erases of its issuer are found open",
              "self.erase_ended(store).await.map(Told::Ended)", "Ok(Told::Ended(false))"),
+            ("an intent counts as announced once its record and the names of it are stored",
+             "&intent).await?;\n        self.marks.publish().await?;\n", "&intent).await?;\n"),
+            ("a disposal lists the intents of every erase before it closes one, and one that it cannot read is not closed",
+             "closed = closing_step::with(closed, done);", "if done.is_ok() { closed = closing_step::with(closed, done); }"),
+            ("a disposal lists the intents of every erase before it closes one, and one that it cannot read is not closed",
+             "self.evidence(issuer, position).await?.close_swaps(self.store, u64::MAX).await", "self.evidence(issuer, position).await?.close_swaps(self.store, 0).await"),
             # An attempt that began before its erase was retired can still put a patch into a file of a relative.
             ("an attempt sends no swap before its intent stands and the erases of its issuer are found open",
              "\n            || rtdb_erase_ledger::retirement::is_retired(store, self.domain, self.issuer, self.position).await?)", ")"),

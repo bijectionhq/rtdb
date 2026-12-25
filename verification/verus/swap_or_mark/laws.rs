@@ -2,7 +2,10 @@
 //! because nothing says that it takes another one, and an act without an answer may have landed.
 //!
 //! The steps are the ones that production takes: [`SendRun`] for an attempt and [`EndRun`] for a pass of the disposal. What each
-//! act does to the store is stated here, and that the adapters do that is read. A number stands for one attempt with one
+//! act does to the store is stated here. That a pass calls the intents closed only if each is, is proved over the step that joins the
+//! closings ([`what_is_called_closed_is_closed`]). That each adapter makes the calls that this file names, in their order, is a shell
+//! rule: the intent is written and its names are published before it counts as announced, and a pass lists before it closes
+//! (shells `shared-reach`, `page-successors`). What one call does to the store is stated. A number stands for one attempt with one
 //! intent, so a job that starts again takes a new number. A closed intent is one whose keyrings all refuse its swaps.
 //! No attempt can swap for an intent that is closed: the keyring decides that, and it is no part of this model.
 //!
@@ -12,7 +15,7 @@
 //! sends none. That a retired erase stays retired, and that no relative joins once none is left, is proved by the area
 //! `erase_relatives`, so `retired` and `alone` never turn back here.
 
-use crate::{contract::Next, end_run, end_run::EndRun, send_run, send_run::SendRun};
+use crate::{closing_step, contract::Next, end_run, end_run::EndRun, send_run, send_run::SendRun};
 use vstd::prelude::*;
 
 verus! {
@@ -146,6 +149,43 @@ pub open spec fn intents_listed(w: World, d: nat) -> World {
 
 pub open spec fn intent_closed(w: World, n: nat) -> World {
     World { shared: Shared { closed: put(w.shared.closed, n, true), ..w.shared }, ..w }
+}
+
+/// **A pass that says that all are closed closed every intent that it found.** `closed` are the intents whose keyrings all refuse.
+/// `parts` gives the closings that an intent needs: one of each of its keyrings, or one of the erase that it belongs to.
+fn what_is_called_closed_is_closed(
+    said: &[Result<bool, ()>], Ghost(refuses): Ghost<spec_fn(int) -> bool>, Ghost(parts): Ghost<spec_fn(nat) -> Set<int>>,
+    Ghost(found): Ghost<spec_fn(nat) -> bool>, Ghost(closed): Ghost<spec_fn(nat) -> bool>,
+) -> (all: Result<bool, ()>)
+    requires
+        forall|i: int| 0 <= i < said@.len() && closing_step::all_closed(#[trigger] said@[i]) ==> refuses(i),
+        // The pass closes at each keyring that an intent names, through at least the time until which the intent may be sent.
+        forall|n: nat, i: int| found(n) && #[trigger] parts(n).contains(i) ==> 0 <= i < said@.len(),
+        forall|n: nat| (forall|i: int| #[trigger] parts(n).contains(i) ==> refuses(i)) ==> #[trigger] closed(n),
+    ensures all == Ok::<bool, ()>(true) ==> forall|n: nat| #[trigger] found(n) ==> closed(n),
+{
+    let mut all: Result<bool, ()> = Ok(true);
+    let mut at: usize = 0;
+    while at < said.len()
+        invariant
+            at <= said@.len(),
+            closing_step::all_closed(all) ==> forall|i: int| 0 <= i < at ==> closing_step::all_closed(#[trigger] said@[i]),
+        decreases said@.len() - at,
+    {
+        all = closing_step::with(all, said[at]);
+        at += 1;
+    }
+    proof {
+        if all == Ok::<bool, ()>(true) {
+            assert(closing_step::all_closed(all));
+            assert forall|n: nat| #[trigger] found(n) implies closed(n) by {
+                assert forall|i: int| #[trigger] parts(n).contains(i) implies refuses(i) by {
+                    assert(closing_step::all_closed(said@[i]));
+                }
+            }
+        }
+    }
+    all
 }
 
 // What holds after every step.

@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
+mod closing_step;
 mod reader_lease;
 mod work;
 
@@ -371,15 +372,11 @@ impl EraseEvidence {
     /// Collection and disposal need exclusion before probing reach. Neither
     /// starts a reader deadline or confirms an entire recovery cohort here.
     pub(crate) async fn close_swaps(&self, store: &UnitStore, through: u64) -> Result<bool> {
-        let mut closed = true;
-        let mut failure = None;
+        let mut closed = Ok(true);
         for (ring, generation) in self.swap_floors(through) {
-            match store.keys().close_swaps(ring, generation).await {
-                Ok(receipt) => closed &= receipt.is_some(),
-                Err(error) => { failure.get_or_insert(error); }
-            }
+            closed = closing_step::with(closed, store.keys().close_swaps(ring, generation).await.map(|receipt| receipt.is_some()));
         }
-        failure.map_or(Ok(closed), |error| Err(error.into()))
+        Ok(closed?)
     }
 
     /// Every recorded ring comes from a SwapIntent. Preserve one followed receipt
@@ -592,18 +589,14 @@ impl<'a> EraseProgressRecords<'a> {
                 .and_then(|(at, _)| parse_u64_hex16(at)).ok_or_else(|| fault("Malformed erase progress position"))?;
             positions.insert(at);
         }
-        let mut closed = true;
-        let mut failure = None;
+        let mut closed = Ok(true);
         for position in positions {
-            let result = async {
+            let done = async {
                 self.evidence(issuer, position).await?.close_swaps(self.store, u64::MAX).await
             }.await;
-            match result {
-                Ok(done) => closed &= done,
-                Err(error) => { failure.get_or_insert(error); }
-            }
+            closed = closing_step::with(closed, done);
         }
-        failure.map_or(Ok(closed), Err)
+        closed
     }
 
     /// The newest root through which the erase job covered each database for `(issuer, position)`,

@@ -13541,3 +13541,5 @@ verification/verus/registry_reads/area.json	-	verus	keep	r-w4-query	REGISTRY-REA
 verification/verus/registry_reads/area.json	registry_reads	verus	keep	r-w4-query	REGISTRY-READS-1: a held answer notes just the registry ranges that its query names	design	active
 verification/verus/registry_reads/proof.rs	-	verus	keep	r-w4-query	REGISTRY-READS-1: a held answer notes just the registry ranges that its query names	design	active
 verification/verus/registry_reads/proof.rs	registry_reads	verus	keep	r-w4-query	REGISTRY-READS-1: a held answer notes just the registry ranges that its query names	design	active
+rust/crates/erasure/src/progress/closing_step.rs	swap_or_mark	verus	keep	r-w1-core	No swap of an erase job lands after its issuer's disposal ended the erases, and a relative that reads keeps it possible (swap_or_mark)	design	active
+rust/crates/erasure/src/progress.rs	swap_or_mark	verus	keep	r-w1-core	No swap of an erase job lands after its issuer's disposal ended the erases, and a relative that reads keeps it possible (swap_or_mark)	inferred	active

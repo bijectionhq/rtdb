@@ -5,7 +5,16 @@
         "rust/crates/erasure/src/passes/erasure/swap.rs"
       ],
       "require": {
-        "an attempt sends no swap before its intent stands and the erases of its issuer are found open": "(?s)async fn announce\\(&self, store: &UnitStore,.*?Act::Announce => self\\.record\\(send_until, rings\\.clone\\(\\)\\)\\.await\\.map\\(\\|\\(\\)\\| Told::Announced\\),\\s*Act::Ask => self\\.erase_ended\\(store\\)\\.await\\.map\\(Told::Ended\\),.*?let Ok\\(end\\) = drive\\(send_run::begin\\(\\), port\\)\\.await;\\s*end\\.map_err\\(\\|unfinished\\|[\\s\\S]*?async fn erase_ended\\(&self, store: &UnitStore\\) -> Result<bool> \\{\\s*Ok\\(ending::is_closed\\(store, self\\.issuer, WriterKind::EraseJob\\.ended_by\\(\\)\\)\\.await\\?\\s*\\|\\| rtdb_erase_ledger::retirement::is_retired\\(store, self\\.domain, self\\.issuer, self\\.position\\)\\.await\\?\\)"
+        "an attempt sends no swap before its intent stands and the erases of its issuer are found open": "(?s)async fn announce\\(&self, store: &UnitStore,.*?Act::Announce => self\\.record\\(send_until, rings\\.clone\\(\\)\\)\\.await\\.map\\(\\|\\(\\)\\| Told::Announced\\),\\s*Act::Ask => self\\.erase_ended\\(store\\)\\.await\\.map\\(Told::Ended\\),.*?let Ok\\(end\\) = drive\\(send_run::begin\\(\\), port\\)\\.await;\\s*end\\.map_err\\(\\|unfinished\\|[\\s\\S]*?async fn erase_ended\\(&self, store: &UnitStore\\) -> Result<bool> \\{\\s*Ok\\(ending::is_closed\\(store, self\\.issuer, WriterKind::EraseJob\\.ended_by\\(\\)\\)\\.await\\?\\s*\\|\\| rtdb_erase_ledger::retirement::is_retired\\(store, self\\.domain, self\\.issuer, self\\.position\\)\\.await\\?\\)",
+        "an intent counts as announced once its record and the names of it are stored": "let intent = EraseProgress::SwapIntent \\{\\s*pass: self\\.pass, attempt: rtdb_effects::entropy::random_uuid_bytes\\(\\), send_until, rings,\\s*\\};\\s*EraseProgressRecords::new\\(self\\.marking, self\\.domain\\)\\.write\\(self\\.issuer, self\\.position, \\&intent\\)\\.await\\?;\\s*self\\.marks\\.publish\\(\\)\\.await\\?;\\s*Ok\\(\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/progress.rs"
+      ],
+      "require": {
+        "a disposal lists the intents of every erase before it closes one, and one that it cannot read is not closed": "async fn close_issuer_swaps\\(\\&self, issuer: Uuid\\) \\-> Result<bool> \\{[\\s\\S]*?for object in self\\.store\\.list\\(Some\\(directory\\.key\\(\\)\\)\\)\\.await\\? \\{[\\s\\S]*?positions\\.insert\\(at\\);\\s*\\}\\s*let mut closed = Ok\\(true\\);\\s*for position in positions \\{\\s*let done = async \\{\\s*self\\.evidence\\(issuer, position\\)\\.await\\?\\.close_swaps\\(self\\.store, u64::MAX\\)\\.await\\s*\\}\\.await;\\s*closed = closing_step::with\\(closed, done\\);\\s*\\}\\s*closed\\s*\\}"
       }
     },
     {
