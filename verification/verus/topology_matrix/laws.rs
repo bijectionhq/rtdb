@@ -1,4 +1,4 @@
-use crate::matrix::{Cells, Predicate, alike, cell_by_cell, evaluate_matrix, held, turned, turned_cells};
+use crate::matrix::{Cells, Predicate, alike, apart_cells, cell_by_cell, evaluate_matrix, held, note, point_cells, symbol, turned, turned_cells, turned_matrix};
 use vstd::prelude::*;
 
 verus! {
@@ -90,6 +90,60 @@ fn empty_shapes_keep_the_laws(left_empty: bool, right_empty: bool) {
     let covers = Predicate::Covers.apart(left_empty, right_empty);
     let covered = Predicate::CoveredBy.apart(left_empty, right_empty);
     assert(apart == !meets && !covers && !covered && !contains);
+}
+
+/// Two shapes that are not empty and have no common point: the short answer is that of their matrix.
+fn the_short_answer_is_that_of_the_matrix(left: (i8, i8), right: (i8, i8), outside: i8, predicate: Predicate)
+    requires left.0 >= 0, right.0 >= 0,
+{
+    let short = predicate.apart(false, false);
+    let cells = apart_cells(left, right, outside);
+    let long = evaluate_matrix(cells, left.0, right.0, predicate);
+    assert(predicate.says(cells, left.0, right.0) == long);
+    assert(short == long);
+}
+
+/// Sets of points are equal where neither has a point alone, and they meet where they have one in common.
+fn point_sets_are_equal_where_neither_is_alone(common: bool, left_alone: bool, right_alone: bool) {
+    let cells = point_cells(common, left_alone, right_alone);
+    let equals = evaluate_matrix(cells, 0, 0, Predicate::Equals);
+    let meets = evaluate_matrix(cells, 0, 0, Predicate::Intersects);
+    assert(equals == (!left_alone && !right_alone));
+    assert(meets == common);
+}
+
+/// A matrix that is turned twice is the first one.
+fn two_turns_are_none(cells: &Cells) {
+    let once = turned_matrix(cells);
+    let twice = turned_matrix(&once);
+    proof {
+        assert forall|i: int, j: int| 0 <= i < 3 && 0 <= j < 3 implies #[trigger] twice@[i]@[j] == cells@[i]@[j] by {
+            assert(twice@[i]@[j] == once@[j]@[i]);
+            assert(once@[j]@[i] == cells@[i]@[j]);
+        }
+    }
+}
+
+/// The order in which two samples are noted changes nothing.
+fn samples_have_no_order(cells: &Cells, i: usize, j: usize, first: i8, k: usize, l: usize, second: i8)
+    requires i < 3, j < 3, k < 3, l < 3,
+{
+    let mut one = *cells;
+    note(&mut one, i, j, first);
+    note(&mut one, k, l, second);
+    let mut other = *cells;
+    note(&mut other, k, l, second);
+    note(&mut other, i, j, first);
+    assert(forall|p: int, q: int| 0 <= p < 3 && 0 <= q < 3 ==> #[trigger] one@[p]@[q] == other@[p]@[q]);
+}
+
+/// Two cells with one symbol have one dimension.
+fn a_symbol_names_one_dimension(a: i8, b: i8)
+    requires -1 <= a <= 2, -1 <= b <= 2,
+{
+    let one = symbol(a);
+    let other = symbol(b);
+    assert((one == other) == (a == b));
 }
 
 }

@@ -1,5 +1,5 @@
 {
-  "summary": "The named predicates over the intersection matrix of two shapes. Disjoint is the negation of intersects; contains and within imply it; equals is covers both ways; the symmetric ones have one answer in both orders, and the others turn into each other. The regions and the edges that an evaluation leaves out change no answer. An empty shape has one stated answer. That the matrix is that of the shapes is a premise.",
+  "summary": "The named predicates over the intersection matrix of two shapes. Disjoint is the negation of intersects; contains and within imply it; equals is covers both ways; the symmetric ones have one answer in both orders, and the others turn into each other. The regions and the edges that an evaluation leaves out change no answer. An empty shape has one stated answer. The short answer for shapes that are apart is that of their matrix, and the order of the samples changes no cell. That the matrix is that of the shapes is a premise.",
   "caller_sources": [
     "rust/crates/geometry/src/topology/relation.rs"
   ],
@@ -18,13 +18,24 @@
     "proof::matrix::Predicate::apart": "rust/crates/geometry/src/topology/matrix.rs",
     "proof::matrix::walked": "rust/crates/geometry/src/topology/matrix.rs",
     "proof::matrix::evaluate_matrix": "rust/crates/geometry/src/topology/matrix.rs",
+    "proof::matrix::apart_cells": "rust/crates/geometry/src/topology/matrix.rs",
+    "proof::matrix::point_cells": "rust/crates/geometry/src/topology/matrix.rs",
+    "proof::matrix::turned_matrix": "rust/crates/geometry/src/topology/matrix.rs",
+    "proof::matrix::note": "rust/crates/geometry/src/topology/matrix.rs",
+    "proof::matrix::line_place": "rust/crates/geometry/src/topology/matrix.rs",
+    "proof::matrix::symbol": "rust/crates/geometry/src/topology/matrix.rs",
     "proof::laws::disjoint_is_no_intersection": "verification/verus/topology_matrix/laws.rs",
     "proof::laws::a_named_relation_meets": "verification/verus/topology_matrix/laws.rs",
     "proof::laws::covers_both_ways_is_equal": "verification/verus/topology_matrix/laws.rs",
     "proof::laws::a_symmetric_predicate_has_one_answer": "verification/verus/topology_matrix/laws.rs",
     "proof::laws::a_question_turns_with_its_shapes": "verification/verus/topology_matrix/laws.rs",
     "proof::laws::unread_regions_change_no_answer": "verification/verus/topology_matrix/laws.rs",
-    "proof::laws::empty_shapes_keep_the_laws": "verification/verus/topology_matrix/laws.rs"
+    "proof::laws::empty_shapes_keep_the_laws": "verification/verus/topology_matrix/laws.rs",
+    "proof::laws::the_short_answer_is_that_of_the_matrix": "verification/verus/topology_matrix/laws.rs",
+    "proof::laws::point_sets_are_equal_where_neither_is_alone": "verification/verus/topology_matrix/laws.rs",
+    "proof::laws::two_turns_are_none": "verification/verus/topology_matrix/laws.rs",
+    "proof::laws::samples_have_no_order": "verification/verus/topology_matrix/laws.rs",
+    "proof::laws::a_symbol_names_one_dimension": "verification/verus/topology_matrix/laws.rs"
   },
   "controls": {
     "a_common_boundary_is_no_contact": {
@@ -210,6 +221,108 @@
         {
           "file": "rust/crates/geometry/src/topology/matrix.rs",
           "function": "walked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_boundary_of_a_shape_apart_is_lost": {
+      "defect": "The matrix of shapes that are apart leaves out the right one's boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "[right.0, right.1, outside]]",
+          "replace": "[right.0, -1, outside]]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "apart_cells",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_point_alone_is_not_told": {
+      "defect": "A point that is in the left set alone is not told.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "let left = if left_alone { 0 } else { -1 };",
+          "replace": "let left = if left_alone && !common { 0 } else { -1 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "point_cells",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_matrix_is_turned_in_part": {
+      "defect": "Turning a matrix leaves two of its cells where they were.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "[[a[0], b[0], c[0]], [a[1], b[1], c[1]]",
+          "replace": "[[a[0], a[1], c[0]], [b[0], b[1], c[1]]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "turned_matrix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_sample_lowers_a_cell": {
+      "defect": "A sample of a lower dimension takes the place of a higher one.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "    if row[j] < dimension {\n        row[j] = dimension;\n    }",
+          "replace": "    row[j] = dimension;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "note",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_of_three_lines_is_inside": {
+      "defect": "Only a point that one line leaves is an end.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "{ directions % 2 }",
+          "replace": "{ if directions == 1 { 1 } else { 0 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "line_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_point_has_the_symbol_of_a_line": {
+      "defect": "A cell of points has the symbol of a line.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "        '0'\n",
+          "replace": "        '1'\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "symbol",
           "category": "postcondition not satisfied"
         }
       ]

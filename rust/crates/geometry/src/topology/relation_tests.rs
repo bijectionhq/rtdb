@@ -347,3 +347,22 @@ fn trajectory_steps_follow_arcs_and_report_rounded_crossings() {
         .trajectory_intervals([0.0, 0.0], [180.0, 0.0], &mut work)
         .is_err());
 }
+
+/// Two halves of the ellipsoid leave nothing out: their union has neither a
+/// boundary nor an exterior.
+#[test]
+fn halves_that_make_a_whole_have_no_boundary_and_no_exterior() {
+    let north = json!({"type":"Polygon","coordinates":[[[0,0],[120,0],[-120,0],[0,0]]]});
+    let south = json!({"type":"Polygon","coordinates":[[[0,0],[-120,0],[120,0],[0,0]]]});
+    let whole = geometry(json!({"type":"GeometryCollection","geometries":[north, south]}));
+    let mut work = GeometryWork::default();
+    for at in [json!([0, 10]), json!([60, 0]), json!([0, 0])] {
+        let point = geometry(json!({"type":"Point","coordinates":at}));
+        assert_eq!(matrix(&point, &whole, &mut work).unwrap(), "0FFFFF2FF", "{at}");
+        assert_eq!(matrix(&whole, &point, &mut work).unwrap(), "0F2FFFFFF", "{at}");
+    }
+    let nothing = geometry(json!({"type":"GeometryCollection","geometries":[]}));
+    assert_eq!(matrix(&whole, &nothing, &mut work).unwrap(), "FF2FFFFFF");
+    let half = geometry(json!({"type":"Polygon","coordinates":[[[0,0],[120,0],[-120,0],[0,0]]]}));
+    assert_eq!(matrix(&half, &nothing, &mut work).unwrap(), "FF2FF1FF2");
+}

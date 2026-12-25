@@ -6,7 +6,7 @@ use num_traits::{
 };
 
 pub use super::matrix::Predicate;
-use super::{matrix::{evaluate_matrix, walked}, regions::merged, *};
+use super::{matrix::{apart_cells, evaluate_matrix, line_place, note, point_cells, symbol, turned_matrix, walked}, regions::merged, *};
 use crate::{
     arcs::{Exact, Rule},
     spatial_tree::PackedEdges,
@@ -332,7 +332,7 @@ impl PreparedTopology {
         if !rays.is_empty() {
             // Dissolved linework uses the mod-2 boundary rule. Duplicate
             // segments do not change the union or cancel an exposed endpoint.
-            return Ok(if rays.len() % 2 == 0 { 0 } else { 1 });
+            return Ok(line_place(rays.len()));
         }
         for id in self.shape.candidates(&self.shape.point_box(p), work)? {
             work.charge(1)?;
@@ -626,21 +626,18 @@ pub(crate) fn matrix(
 ) -> Result<String, GeometryRefusal> {
     validate_pair(a, b)?;
     let cells = work.scoped(|work| {
-        let mut cells = [[-1_i8; 3]; 3];
         if a.is_empty() || b.is_empty() {
             // The exterior of an empty value is everything.
-            cells[2][2] = 2;
-            if !a.is_empty() {
-                let topology = PreparedTopology::new(a, work)?;
-                cells[0][2] = topology.dimension;
-                cells[1][2] = topology.boundary_dimension(a, None, work)?;
-            }
-            if !b.is_empty() {
-                let topology = PreparedTopology::new(b, work)?;
-                cells[2][0] = topology.dimension;
-                cells[2][1] = topology.boundary_dimension(b, None, work)?;
-            }
-            return Ok(cells);
+            let mut alone = |value: &Geometry| {
+                if value.is_empty() {
+                    return Ok(((-1, -1), 2));
+                }
+                let topology = PreparedTopology::new(value, work)?;
+                let outside = if topology.covers_all(value, work)? { -1 } else { 2 };
+                Ok::<_, GeometryRefusal>(((topology.dimension, topology.boundary_dimension(value, None, work)?), outside))
+            };
+            let ((left, beside_left), (right, beside_right)) = (alone(a)?, alone(b)?);
+            return Ok(apart_cells(left, right, beside_left.min(beside_right)));
         }
         let left = PreparedTopology::new(a, work)?;
         let right = PreparedTopology::new(b, work)?;
@@ -649,12 +646,7 @@ pub(crate) fn matrix(
     Ok(cells
         .iter()
         .flatten()
-        .map(|cell| match cell {
-            -1 => 'F',
-            0 => '0',
-            1 => '1',
-            _ => '2',
-        })
+        .map(|cell| symbol(*cell))
         .collect())
 }
 
@@ -667,31 +659,15 @@ fn full_cells(
     work: &mut GeometryWork,
 ) -> Result<[[i8; 3]; 3], GeometryRefusal> {
     let geographic = left.geographic();
-    let mut cells = [[-1_i8; 3]; 3];
     if !reaches(&left.bounds, &right.bounds, geographic) {
         // Disjoint closed sets: each lies in the other's exterior, and two
         // disjoint closed sets never cover the plane or the sphere.
-        cells[0][2] = left.dimension;
-        cells[1][2] = left.boundary_dimension(a, None, work)?;
-        cells[2][0] = right.dimension;
-        cells[2][1] = right.boundary_dimension(b, None, work)?;
-        cells[2][2] = 2;
-        return Ok(cells);
+        let left = (left.dimension, left.boundary_dimension(a, None, work)?);
+        let right = (right.dimension, right.boundary_dimension(b, None, work)?);
+        return Ok(apart_cells(left, right, 2));
     }
     if left.dimension == 0 && right.dimension == 0 {
-        let a_points = point_set(a, left.points.as_ref(), work)?;
-        let b_points = point_set(b, right.points.as_ref(), work)?;
-        if a_points.iter().any(|p| b_points.contains(p)) {
-            cells[0][0] = 0;
-        }
-        if a_points.iter().any(|p| !b_points.contains(p)) {
-            cells[0][2] = 0;
-        }
-        if b_points.iter().any(|p| !a_points.contains(p)) {
-            cells[2][0] = 0;
-        }
-        cells[2][2] = 2;
-        return Ok(cells);
+        return both_points(a, b, left, right, work);
     }
     if left.dimension == 0 || right.dimension == 0 {
         let transposed = left.dimension != 0;
@@ -705,25 +681,17 @@ fn full_cells(
         let set = point_set(points, cached, work)?;
         for p in set.iter() {
             let location = topology.locate(&Point::vertex(p.map(f64::from_bits)), work)?;
-            own[0][location] = 0;
+            note(&mut own, 0, location, 0);
         }
         // A finite point set covers no positive-dimensional interior, and
         // leaves the other's boundary uncovered unless that boundary is
         // finitely many points, all of them in the set.
         own[2][0] = topology.dimension;
         own[2][1] = topology.boundary_dimension(other, Some(&*set), work)?;
-        own[2][2] = 2;
-        if transposed {
-            for (i, row) in own.iter().enumerate() {
-                for (j, cell) in row.iter().enumerate() {
-                    cells[j][i] = *cell;
-                }
-            }
-        } else {
-            cells = own;
-        }
-        return Ok(cells);
+        own[2][2] = if topology.covers_all(other, work)? { -1 } else { 2 };
+        return Ok(if transposed { turned_matrix(&own) } else { own });
     }
+    let mut cells = [[-1_i8; 3]; 3];
     // Every edge piece of both values, its cuts and the samples beside it,
     // located in both: the regions they meet are the matrix.
     for own in [left, right] {
@@ -742,9 +710,36 @@ fn full_cells(
     Ok(cells)
 }
 
+/// The cells of two values that are points alone.
+fn both_points(
+    a: &Geometry,
+    b: &Geometry,
+    left: &PreparedTopology,
+    right: &PreparedTopology,
+    work: &mut GeometryWork,
+) -> Result<[[i8; 3]; 3], GeometryRefusal> {
+    let a = point_set(a, left.points.as_ref(), work)?;
+    let b = point_set(b, right.points.as_ref(), work)?;
+    Ok(point_cells(
+        a.iter().any(|p| b.contains(p)),
+        a.iter().any(|p| !b.contains(p)),
+        b.iter().any(|p| !a.contains(p)),
+    ))
+}
+
 impl PreparedTopology {
+    /// Whether the value's areas leave nothing out: some together hold every
+    /// point of the ellipsoid, so their union has no boundary. One polygon
+    /// has a boundary, and a plane is never full.
+    fn covers_all(&self, geometry: &Geometry, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
+        if !self.geographic() || self.shape.polygons.len() < 2 {
+            return Ok(false);
+        }
+        Ok(!visit_boundary(geometry, &[geometry], BoundaryDomain::Areas, work, &mut |_, _| Ok(true))?)
+    }
+
     /// The dimension of a value's boundary outside `covered` (a point set,
-    /// by frame vertex): 1 for areas, 0 when some endpoint of odd degree of
+    /// by frame vertex): 1 for areas that leave something out, 0 when some endpoint of odd degree of
     /// its lines is uncovered, else none (-1).
     fn boundary_dimension(
         &self,
@@ -753,7 +748,7 @@ impl PreparedTopology {
         work: &mut GeometryWork,
     ) -> Result<i8, GeometryRefusal> {
         if self.shape.has_areas() {
-            return Ok(1);
+            return Ok(if self.covers_all(geometry, work)? { -1 } else { 1 });
         }
         if self.dimension < 1 {
             return Ok(-1);
@@ -822,20 +817,8 @@ fn evaluate_topologies(
         return Ok(predicate.apart(false, false));
     }
     if left.dimension == 0 || right.dimension == 0 {
-        let mut cells = [[-1_i8; 3]; 3];
         if left.dimension == 0 && right.dimension == 0 {
-            let a = point_set(a, left.points.as_ref(), work)?;
-            let b = point_set(b, right.points.as_ref(), work)?;
-            if a.iter().any(|p| b.contains(p)) {
-                cells[0][0] = 0;
-            }
-            if a.iter().any(|p| !b.contains(p)) {
-                cells[0][2] = 0;
-            }
-            if b.iter().any(|p| !a.contains(p)) {
-                cells[2][0] = 0;
-            }
-            return Ok(evaluate_matrix(cells, 0, 0, predicate));
+            return Ok(evaluate_matrix(both_points(a, b, left, right, work)?, 0, 0, predicate));
         }
         let (points, cached, topology, predicate) = if left.dimension == 0 {
             (a, left.points.as_ref(), right, predicate)
@@ -844,10 +827,11 @@ fn evaluate_topologies(
         };
         // A finite point set cannot cover a positive-dimensional interior.
         // Locate each distinct point once; no pair arrangement is needed.
+        let mut cells = [[-1_i8; 3]; 3];
         cells[2][0] = topology.dimension;
         for p in point_set(points, cached, work)?.iter() {
             let location = topology.locate(&Point::vertex(p.map(f64::from_bits)), work)?;
-            cells[0][location] = 0;
+            note(&mut cells, 0, location, 0);
         }
         return Ok(evaluate_matrix(cells, 0, topology.dimension, predicate));
     }
@@ -887,7 +871,7 @@ fn evaluate_topologies(
                         0
                     };
                     let (i, j) = cell(location, 2);
-                    cells[i][j] = cells[i][j].max(0);
+                    note(&mut cells, i, j, 0);
                 }
                 continue;
             }
@@ -916,7 +900,7 @@ fn refine(
     let (a, b) = edge.points();
     if edge.role == Role::Point {
         let (i, j) = (left.locate(&a, work)?, right.locate(&a, work)?);
-        cells[i][j] = cells[i][j].max(0);
+        note(cells, i, j, 0);
         return Ok(());
     }
     let bbox = own.shape.arc_box(&a, &b);
@@ -932,18 +916,18 @@ fn refine(
     work.charge(cuts.len().saturating_mul(cuts.len()))?;
     for (p, _) in &cuts {
         let (i, j) = (left.locate(p, work)?, right.locate(p, work)?);
-        cells[i][j] = cells[i][j].max(0);
+        note(cells, i, j, 0);
     }
     let normal = arcs::left_normal(own.geographic(), &a, &b, work)?;
     let opposite = normal.clone().map(|value| -value);
     for pair in cuts.windows(2) {
         let middle = arcs::between(&pair[0].0, &pair[1].0, work)?;
         let (i, j) = (left.locate(&middle, work)?, right.locate(&middle, work)?);
-        cells[i][j] = cells[i][j].max(1);
+        note(cells, i, j, 1);
         for heading in [&normal, &opposite] {
             let sample = probe(&middle, heading, &[left, right], work)?;
             let (i, j) = (left.locate(&sample, work)?, right.locate(&sample, work)?);
-            cells[i][j] = cells[i][j].max(2);
+            note(cells, i, j, 2);
         }
     }
     Ok(())

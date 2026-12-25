@@ -248,3 +248,77 @@ pub(crate) fn evaluate_matrix(cells: Cells, left_dimension: i8, right_dimension:
         },
     }
 }
+
+/// The matrix of two shapes without a common point, from the dimensions of the interior and the boundary of each and of what
+/// lies outside both. An empty shape has neither interior nor boundary.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        !meet(out), out@[2]@[2] == outside,
+        left_within(out) == (left.0 < 0 && left.1 < 0), right_within(out) == (right.0 < 0 && right.1 < 0),
+        out@[0]@[2] == left.0, out@[1]@[2] == left.1, out@[2]@[0] == right.0, out@[2]@[1] == right.1,
+))]
+pub(crate) fn apart_cells(left: (i8, i8), right: (i8, i8), outside: i8) -> Cells {
+    let out = [[-1, -1, left.0], [-1, -1, left.1], [right.0, right.1, outside]];
+    #[cfg(verus_keep_ghost)]
+    proof! { cell_by_cell(out); }
+    out
+}
+
+/// The matrix of two sets of points: whether a point is in both, one in the left alone, and one in the right alone. Points
+/// have no boundary, and never cover all there is.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures meet(out) == common, held(out, 0, 0) == common, left_within(out) == !left_alone, right_within(out) == !right_alone,
+))]
+pub(crate) fn point_cells(common: bool, left_alone: bool, right_alone: bool) -> Cells {
+    let within = if common { 0 } else { -1 };
+    let left = if left_alone { 0 } else { -1 };
+    let right = if right_alone { 0 } else { -1 };
+    let out = [[within, -1, left], [-1, -1, -1], [right, -1, 2]];
+    #[cfg(verus_keep_ghost)]
+    proof! { cell_by_cell(out); }
+    out
+}
+
+/// The matrix of the same shapes in the other order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures turned(out, *cells)))]
+pub(crate) fn turned_matrix(cells: &Cells) -> Cells {
+    let (a, b, c) = (cells[0], cells[1], cells[2]);
+    [[a[0], b[0], c[0]], [a[1], b[1], c[1]], [a[2], b[2], c[2]]]
+}
+
+/// Notes that part `i` of the left shape and part `j` of the right one have points of this dimension in common. What was
+/// noted before stands.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires i < 3, j < 3,
+    ensures
+        final(cells)@[i as int]@[j as int] == (if old(cells)@[i as int]@[j as int] > dimension { old(cells)@[i as int]@[j as int] } else { dimension }),
+        forall|p: int, q: int| 0 <= p < 3 && 0 <= q < 3 && (p != i || q != j) ==> #[trigger] final(cells)@[p]@[q] == old(cells)@[p]@[q],
+))]
+pub(crate) fn note(cells: &mut Cells, i: usize, j: usize, dimension: i8) {
+    let mut row = cells[i];
+    if row[j] < dimension {
+        row[j] = dimension;
+    }
+    cells[i] = row;
+}
+
+/// Where a point lies in linework that leaves it in this many directions: an end is a point that an odd number leave.
+/// Interior 0, boundary 1.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out < 2, (out == 1) == (directions % 2 == 1)))]
+pub(crate) fn line_place(directions: usize) -> usize { directions % 2 }
+
+/// The symbol of a cell of the matrix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out == 'F') == (cell < 0), (out == '0') == (cell == 0), (out == '1') == (cell == 1), (out == '2') == (cell > 1),
+))]
+pub(crate) fn symbol(cell: i8) -> char {
+    if cell < 0 {
+        'F'
+    } else if cell == 0 {
+        '0'
+    } else if cell == 1 {
+        '1'
+    } else {
+        '2'
+    }
+}
