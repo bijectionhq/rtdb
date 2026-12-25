@@ -5,6 +5,50 @@
         "rust/crates/*/src/**/*.rs"
       ],
       "exclude": [
+        "rust/crates/erase-ledger/src/erase_ledger.rs",
+        "rust/crates/erase-ledger/src/mark_age.rs",
+        "rust/crates/writer/src/pipeline/erasure.rs",
+        "rust/crates/writer/src/pipeline/seat.rs"
+      ],
+      "forbid": {
+        "a held mark serves a writer's own reading of the chain and clears no answer": "\\bAncestorMarks::Leased\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/database/src/delivery.rs",
+        "rust/crates/database/src/delivery/cleared.rs",
+        "rust/crates/database/src/read.rs",
+        "rust/crates/database/src/serving.rs"
+      ],
+      "forbid": {
+        "an answer is cleared only where its masks were asked for": "\\bCleared::checked\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/cell/src/head_access/listed_deadlines.rs",
+        "rust/crates/database/src/read.rs",
+        "rust/crates/database/src/read_progress.rs",
+        "rust/crates/database/src/serving.rs",
+        "rust/crates/writer/src/pipeline/writer.rs",
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
+      ],
+      "forbid": {
+        "the region's evidence is asked for only beside a mask check": "\\brequire_region\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "forbid": {

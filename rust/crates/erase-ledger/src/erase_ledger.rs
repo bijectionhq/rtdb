@@ -23,7 +23,7 @@ use rtdb_log::terminal_register::Registers;
 use rtdb_store::register::Db;
 pub use super::masking_mark::MaskingMark;
 use super::masking_mark::{LostMark, MaskingMarkRegisters, decision::{Counted, ProvedMark, closes_the_record, counted, is_held, is_later, is_whole, may_enter}, missing, skipped, unconfigured};
-use super::{closed_units::{OpenRuns, Relied, Uncounted, relied_on}, failed_read::FailedRead, finished, looked_up::OwnAnswers, retirement, settled::{Kept, Root, RootPastErases, Settled, opening}};
+use super::{closed_units::{OpenRuns, Relied, Uncounted, relied_on}, failed_read::FailedRead, finished, looked_up::OwnAnswers, mark_age::{self, MarkSource}, retirement, settled::{Kept, Root, RootPastErases, Settled, opening}};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::keyrings::{L_KEY, LeaseClock};
 use rtdb_layout::FIXED;
@@ -300,15 +300,7 @@ pub fn prefixes(domain: &str, issuer: Uuid) -> Result<[ScopedObjectPath; 6]> {
         crate::closed_units::markers(domain, issuer)?, crate::closed_units::stored(domain, issuer)?])
 }
 
-/// How a refresh reads an ancestor's masking mark.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AncestorMarks {
-    /// As this node read it within [`L_KEY`]: a read's, a flush cut's or the mirror's.
-    Leased,
-    /// Afresh: a flush cut's and a root's, so no object written holds a version an acknowledged erase hides, and a pass a
-    /// due item drives, which nothing re-arms if it misses the masking it was armed for.
-    Fresh,
-}
+pub use crate::mark_age::AncestorMarks;
 
 /// Passive: the masking marks of one domain's databases, in the directory's registers, each ancestor's held by this
 /// node for at most [`L_KEY`] on its lease clock. Its clones share what they hold, and nobody waits on it.
@@ -2125,10 +2117,10 @@ impl ErasureReader {
         let mut masked = BTreeMap::new();
         if let Some(marks) = &self.marks {
             for db in &chain {
-                let mark = match ancestors {
-                    _ if *db == self.own => marks.read(*db).await?,
-                    AncestorMarks::Leased => marks.leased(*db).await?,
-                    AncestorMarks::Fresh => marks.fresh(*db).await?,
+                let mark = match mark_age::source(*db == self.own, ancestors) {
+                    MarkSource::Own => marks.read(*db).await?,
+                    MarkSource::Held => marks.leased(*db).await?,
+                    MarkSource::Register => marks.fresh(*db).await?,
                 };
                 masked.insert(*db, mark);
             }

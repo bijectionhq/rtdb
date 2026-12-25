@@ -12766,3 +12766,11 @@ rust/crates/tx/src/transact/db_writer.rs	table_names	verus	keep	r-w1-core	A tabl
 rust/crates/tx/src/typed/placer.rs	table_names	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	active
 rust/crates/typed/src/client_write.rs	table_names	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	active
 rust/crates/typed/src/model.rs	table_names	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	active
+verification/verus/mark_age/area.json	-	verus	keep	r-w1-core	How old the masking marks of a reading are (mark_age)	design	active
+verification/verus/mark_age/area.json	mark_age	verus	keep	r-w1-core	How old the masking marks of a reading are (mark_age)	design	active
+verification/verus/mark_age/laws.rs	-	verus	keep	r-w1-core	How old the masking marks of a reading are (mark_age)	design	active
+verification/verus/mark_age/laws.rs	mark_age	verus	keep	r-w1-core	How old the masking marks of a reading are (mark_age)	design	active
+verification/verus/mark_age/proof.rs	-	verus	keep	r-w1-core	How old the masking marks of a reading are (mark_age)	design	active
+verification/verus/mark_age/proof.rs	mark_age	verus	keep	r-w1-core	How old the masking marks of a reading are (mark_age)	design	active
+rust/crates/erase-ledger/src/mark_age.rs	mark_age	verus	keep	r-w1-core	How old the masking marks of a reading are (mark_age)	design	active
+rust/crates/erase-ledger/src/erase_ledger.rs	mark_age	verus	keep	r-w1-core	How old the masking marks of a reading are (mark_age)	design	active

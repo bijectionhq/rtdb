@@ -964,9 +964,9 @@ class HistoryShellTests(ShellCase):
     def test_a_read_opens_its_masks_from_marks_that_it_reads_afresh(self):
         for law, original, mutants in (
             ("a refresh reads every mark of the chain and keeps only a held ledger that reaches it",
-             "AncestorMarks::Fresh => marks.fresh(*db).await?,", ("AncestorMarks::Fresh => marks.leased(*db).await?,",)),
+             "MarkSource::Register => marks.fresh(*db).await?,", ("MarkSource::Register => marks.leased(*db).await?,",)),
             ("a refresh reads every mark of the chain and keeps only a held ledger that reaches it",
-             "_ if *db == self.own => marks.read(*db).await?,", ("_ if *db == self.own => continue,",)),
+             "MarkSource::Own => marks.read(*db).await?,", ("MarkSource::Own => continue,",)),
             ("a refresh reads every mark of the chain and keeps only a held ledger that reaches it",
              "&& is_held(ledger.newest(), mark.erase, retired)", ("",)),
             ("a fresh mark is read from the register and never from the lease",

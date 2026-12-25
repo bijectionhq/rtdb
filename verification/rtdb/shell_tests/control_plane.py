@@ -4322,6 +4322,18 @@ class ControlPlaneShellTests(ShellCase):
             "let region = self.logs.of(&pool).await?.require_region()?;",
             ("let region = rtdb_log::DatabaseLog::require_region(None)?;",),
         )
+        for law, original, mutant in (
+            ("a held mark serves a writer's own reading of the chain and clears no answer",
+             "self.erasure_reader.refresh(chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await.map(drop)",
+             "self.erasure_reader.refresh(chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased).await.map(drop)"),
+            ("an answer is cleared only where its masks were asked for",
+             "            None => head.opened(&self.observe_family_mask().await?),",
+             "            None => crate::delivery::cleared::Cleared::checked(head, region),"),
+            ("the region's evidence is asked for only beside a mask check",
+             "self.view.handle().clear_family(&basis, Some(report), page).await",
+             "self.view.handle().require_region().map(|region| (page, region))"),
+        ):
+            self.check_forbidden_replacements(shell, law, original, (mutant,))
         for law, original, mutants in (
             ("every admission and release of a read asks for the cell's region after it read the masks",
              "let masks = self.committed_masks().await?;\n        let region = self.require_region()?;",

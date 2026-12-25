@@ -1,0 +1,88 @@
+{
+  "summary": "How old the masking marks are that a reading of an erase chain takes. A database's own mark is read, an ancestor's can come from an earlier reading, and whatever clears an answer reads all of them, so no answer shows what an acknowledged erase took.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/erase-ledger/src/erase_ledger.rs"
+  ],
+  "required_functions": {
+    "proof::mark_age::source": "rust/crates/erase-ledger/src/mark_age.rs",
+    "proof::laws::a_leased_reading_knows_its_own_erases_at_once": "verification/verus/mark_age/laws.rs",
+    "proof::laws::a_cleared_answer_hides_what_was_acknowledged": "verification/verus/mark_age/laws.rs"
+  },
+  "controls": {
+    "the_own_mark_is_held": {
+      "defect": "A database's own mark comes from an earlier reading.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/mark_age.rs",
+          "find": "    if own { return MarkSource::Own; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/mark_age.rs",
+          "function": "source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fresh_reading_takes_a_held_mark": {
+      "defect": "A reading that was asked for afresh takes an ancestor's mark from an earlier one.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/mark_age.rs",
+          "find": "AncestorMarks::Fresh => MarkSource::Register,",
+          "replace": "AncestorMarks::Fresh => MarkSource::Held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/mark_age.rs",
+          "function": "source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ancestors_erase_is_known_at_once": {
+      "defect": "A leased reading is said to know an ancestor's erase at once.",
+      "mutate": [
+        {
+          "file": "verification/verus/mark_age/laws.rs",
+          "find": "        !own ==> told@ <= began@ - lease@,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/mark_age/laws.rs",
+          "function": "a_leased_reading_knows_its_own_erases_at_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_answer_is_cleared_on_held_marks": {
+      "defect": "An answer is cleared by a reading that takes ancestors' marks from earlier ones.",
+      "mutate": [
+        {
+          "file": "verification/verus/mark_age/laws.rs",
+          "find": "    source(own, AncestorMarks::Fresh)\n",
+          "replace": "    source(own, AncestorMarks::Leased)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/mark_age/laws.rs",
+          "function": "a_cleared_answer_hides_what_was_acknowledged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
