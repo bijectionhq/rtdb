@@ -1,12 +1,16 @@
 use std::{borrow::Cow, convert::Infallible};
-use arrow_array::{
-    Array, BinaryArray, BooleanArray, Float32Array, Float64Array, Int8Array, Int16Array, Int32Array, Int64Array, StringArray,
-    cast::AsArray,
-    types::{Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type, UInt8Type, UInt16Type, UInt32Type, UInt64Type},
-};
+use arrow_array::Array;
 use arrow_schema::{DataType, Field};
-use rtdb_columnar::ArrowCell;
-use rtdb_value::{logical::{LogicalType, ScalarType}, id::StatsSeed, order::{OrderKey, TotalF64}, uri::UriParts, value::Value};
+use rtdb_columnar::{ArrowCell, Cells, Raw, column_type::ColumnKind};
+use rtdb_value::{
+    logical::{LogicalType, ScalarType}, id::StatsSeed, order::{OrderKey, TotalF64}, truth::{NullEquality, absent_equality}, uri::UriParts, value::Value,
+};
+
+use crate::join_sides::KeyReader;
+use flat_key::FlatKey;
+
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod flat_key;
 
 /// The catalog that an object id names an object of. Ids of two catalogs are never equal, nor is an id and a number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,19 +31,9 @@ pub enum ScalarKey<'a> {
     Uri(&'a str),
 }
 
+/// A column whose cells are keys of one kind as they stand. A column of nulls has no cells to read.
 #[derive(Clone, Copy)]
-pub enum ScalarColumn<'a> {
-    Null,
-    Bool(&'a BooleanArray),
-    I8(&'a Int8Array),
-    I16(&'a Int16Array),
-    I32(&'a Int32Array),
-    I64(&'a Int64Array),
-    F32(&'a Float32Array),
-    F64(&'a Float64Array),
-    Text(&'a StringArray),
-    Bytes(&'a BinaryArray),
-}
+pub struct ScalarColumn<'a> { reader: KeyReader, cells: Option<Cells<'a>> }
 
 impl<'a> ScalarColumn<'a> {
     pub fn bind(array: &'a dyn Array, field: &Field, logical: Option<&LogicalType>) -> Option<Self> {
@@ -51,41 +45,34 @@ impl<'a> ScalarColumn<'a> {
         if array.data_type() != field.data_type() || !plain_key_metadata(field) {
             return None;
         }
-        let logical = match logical { LogicalType::Maybe(inner) => inner, logical => logical };
-        let array_type = array.as_any();
-        Some(match (array.data_type(), logical) {
-            (DataType::Null, LogicalType::Null) if field.is_nullable() => Self::Null,
-            (DataType::Boolean, LogicalType::Scalar(ScalarType::Bool)) => Self::Bool(array_type.downcast_ref()?),
-            (DataType::Int8, LogicalType::Scalar(ScalarType::I8)) => Self::I8(array_type.downcast_ref()?),
-            (DataType::Int16, LogicalType::Scalar(ScalarType::I16)) => Self::I16(array_type.downcast_ref()?),
-            (DataType::Int32, LogicalType::Scalar(ScalarType::I32)) => Self::I32(array_type.downcast_ref()?),
-            (DataType::Int64, LogicalType::Scalar(ScalarType::I64)) => Self::I64(array_type.downcast_ref()?),
-            (DataType::Float32, LogicalType::Scalar(ScalarType::F32)) => Self::F32(array_type.downcast_ref()?),
-            (DataType::Float64, LogicalType::Scalar(ScalarType::F64)) => Self::F64(array_type.downcast_ref()?),
-            (DataType::Utf8, LogicalType::Scalar(ScalarType::Utf8)) => Self::Text(array_type.downcast_ref()?),
-            (DataType::Binary, LogicalType::Scalar(ScalarType::Binary)) => Self::Bytes(array_type.downcast_ref()?),
+        let scalar = match logical { LogicalType::Maybe(inner) => inner, logical => logical };
+        let LogicalType::Scalar(scalar) = scalar else {
+            let empty = array.data_type() == &DataType::Null && scalar == &LogicalType::Null && field.is_nullable();
+            return empty.then(Self::nulls);
+        };
+        let cells = Cells::open(array).ok()??;
+        let reader = match (cells.kind(), scalar) {
+            (ColumnKind::Boolean, ScalarType::Bool) => KeyReader::Bool,
+            (ColumnKind::Int8, ScalarType::I8) => KeyReader::I8,
+            (ColumnKind::Int16, ScalarType::I16) => KeyReader::I16,
+            (ColumnKind::Int32, ScalarType::I32) => KeyReader::I32,
+            (ColumnKind::Int64, ScalarType::I64) => KeyReader::I64,
+            (ColumnKind::Float32, ScalarType::F32) => KeyReader::F32,
+            (ColumnKind::Float64, ScalarType::F64) => KeyReader::F64,
+            (ColumnKind::Utf8, ScalarType::Utf8) => KeyReader::Text,
+            (ColumnKind::Binary, ScalarType::Binary) => KeyReader::Bytes,
             _ => return None,
-        })
+        };
+        Some(Self { reader, cells: Some(cells) })
     }
+
+    /// A column of which every row is null.
+    pub fn nulls() -> Self { Self { reader: KeyReader::Null, cells: None } }
 
     /// Which reader this is. Trusted reading of `visit`: the NULL column yields only `ScalarKey::Null`, and every other
     /// reader NULL or one key kind of `join_sides::reader_rank`'s rank: `Bool` booleans, the integer readers
     /// `Signed`, the float readers `Float`, `Text` text and `Bytes` binary values.
-    pub fn reader(self) -> crate::join_sides::KeyReader {
-        use crate::join_sides::KeyReader;
-        match self {
-            Self::Null => KeyReader::Null,
-            Self::Bool(_) => KeyReader::Bool,
-            Self::I8(_) => KeyReader::I8,
-            Self::I16(_) => KeyReader::I16,
-            Self::I32(_) => KeyReader::I32,
-            Self::I64(_) => KeyReader::I64,
-            Self::F32(_) => KeyReader::F32,
-            Self::F64(_) => KeyReader::F64,
-            Self::Text(_) => KeyReader::Text,
-            Self::Bytes(_) => KeyReader::Bytes,
-        }
-    }
+    pub fn reader(self) -> KeyReader { self.reader }
 
     pub fn read(self, row: usize) -> ScalarKey<'a> {
         let mut value = ScalarKey::Null;
@@ -96,39 +83,18 @@ impl<'a> ScalarColumn<'a> {
         value
     }
 
+    /// Tells `visit` the key of each row in turn. A row that is absent is a null.
+    #[allow(clippy::expect_used, reason = "A row outside its column, or a text outside its bytes, must not pass for a null.")]
     pub fn visit<E>(
         self,
         rows: impl IntoIterator<Item = Option<usize>>,
         mut visit: impl FnMut(ScalarKey<'a>) -> Result<(), E>,
     ) -> Result<(), E> {
-        fn read_rows<'a, E>(
-            array: &impl Array,
-            rows: impl IntoIterator<Item = Option<usize>>,
-            read: impl Fn(usize) -> ScalarKey<'a>,
-            mut visit: impl FnMut(ScalarKey<'a>) -> Result<(), E>,
-        ) -> Result<(), E> {
-            for row in rows {
-                let key = match row {
-                    Some(row) if array.is_valid(row) => read(row),
-                    _ => ScalarKey::Null,
-                };
-                visit(key)?;
-            }
-            Ok(())
-        }
-
-        match self {
-            Self::Null => rows.into_iter().try_for_each(|_| visit(ScalarKey::Null)),
-            Self::Bool(array) => read_rows(array, rows, |row| ScalarKey::Bool(array.value(row)), visit),
-            Self::I8(array) => read_rows(array, rows, |row| ScalarKey::Signed(i64::from(array.value(row))), visit),
-            Self::I16(array) => read_rows(array, rows, |row| ScalarKey::Signed(i64::from(array.value(row))), visit),
-            Self::I32(array) => read_rows(array, rows, |row| ScalarKey::Signed(i64::from(array.value(row))), visit),
-            Self::I64(array) => read_rows(array, rows, |row| ScalarKey::Signed(array.value(row)), visit),
-            Self::F32(array) => read_rows(array, rows, |row| ScalarKey::Float(f64::from(array.value(row))), visit),
-            Self::F64(array) => read_rows(array, rows, |row| ScalarKey::Float(array.value(row)), visit),
-            Self::Text(array) => read_rows(array, rows, |row| ScalarKey::Text(array.value(row)), visit),
-            Self::Bytes(array) => read_rows(array, rows, |row| ScalarKey::Bytes(array.value(row)), visit),
-        }
+        let Some(cells) = self.cells else { return rows.into_iter().try_for_each(|_| visit(ScalarKey::Null)); };
+        cells.visit(rows, |raw| visit(match raw.expect("a key is read from a row of its column") {
+            Some(raw) => ScalarKey::plain(raw).expect("a bound column holds keys"),
+            None => ScalarKey::Null,
+        }))
     }
 }
 
@@ -145,72 +111,42 @@ impl<'a> ScalarKey<'a> {
         ScalarColumn::bind(array, field, logical).map(|column| column.read(row))
     }
 
+    /// The key that a cell shows on its own. `None` where the type of its column has to say more, or where it has no key here.
+    fn plain(raw: Raw<'a>) -> Option<Self> {
+        Some(match raw {
+            Raw::Bool(value) => Self::Bool(value),
+            Raw::F32(value) => Self::Float(f64::from(value)),
+            Raw::F64(value) => Self::Float(value),
+            Raw::Text(value) => Self::Text(value),
+            Raw::Bytes(value) => Self::Bytes(value),
+            Raw::Fixed(value) => Self::FixedBytes(value),
+            raw => Self::Signed(raw.signed()?),
+        })
+    }
+
     pub fn read_resolved(cell: ArrowCell<'a>, logical: &LogicalType) -> Option<Self> {
-        let ArrowCell { array, field, row } = cell;
         let logical = match logical { LogicalType::Maybe(inner) => inner, logical => logical };
-        let null = array.is_null(row).then_some(Self::Null);
-        Some(match (array.data_type(), logical) {
-            (DataType::Null, LogicalType::Null) if field.is_nullable() => Self::Null,
-            (DataType::Boolean, LogicalType::Scalar(ScalarType::Bool)) => {
-                null.unwrap_or_else(|| Self::Bool(array.as_boolean().value(row)))
-            }
-            (DataType::Int8, LogicalType::Scalar(ScalarType::I8)) => null.unwrap_or_else(|| {
-                Self::Signed(i64::from(array.as_primitive::<Int8Type>().value(row)))
-            }),
-            (DataType::Int16, LogicalType::Scalar(ScalarType::I16)) => null.unwrap_or_else(|| {
-                Self::Signed(i64::from(array.as_primitive::<Int16Type>().value(row)))
-            }),
-            (DataType::Int32, LogicalType::Scalar(ScalarType::I32)) => null.unwrap_or_else(|| {
-                Self::Signed(i64::from(array.as_primitive::<Int32Type>().value(row)))
-            }),
-            (DataType::Int64, LogicalType::Scalar(ScalarType::I64)) => {
-                null.unwrap_or_else(|| Self::Signed(array.as_primitive::<Int64Type>().value(row)))
-            }
-            (DataType::Float32, LogicalType::Scalar(ScalarType::F32)) => {
-                null.unwrap_or_else(|| {
-                    Self::Float(f64::from(array.as_primitive::<Float32Type>().value(row)))
-                })
-            }
-            (DataType::Float64, LogicalType::Scalar(ScalarType::F64)) => {
-                null.unwrap_or_else(|| Self::Float(array.as_primitive::<Float64Type>().value(row)))
-            }
-            (DataType::UInt8, LogicalType::Scalar(ScalarType::U8)) =>
-                null.unwrap_or_else(|| Self::Signed(i64::from(array.as_primitive::<UInt8Type>().value(row) as i8))),
-            (DataType::UInt16, LogicalType::Scalar(ScalarType::U16)) =>
-                null.unwrap_or_else(|| Self::Signed(i64::from(array.as_primitive::<UInt16Type>().value(row) as i16))),
-            (DataType::UInt32, LogicalType::Scalar(ScalarType::U32)) =>
-                null.unwrap_or_else(|| Self::Signed(i64::from(array.as_primitive::<UInt32Type>().value(row) as i32))),
-            (DataType::UInt64, LogicalType::Scalar(ScalarType::U64)) =>
-                null.unwrap_or_else(|| Self::Signed(array.as_primitive::<UInt64Type>().value(row) as i64)),
-            (DataType::Int32, LogicalType::Scalar(scalar @ (ScalarType::Oid | ScalarType::RegClass | ScalarType::RegProc))) => {
-                let kind = match scalar {
-                    ScalarType::Oid => ReferenceKind::Oid,
-                    ScalarType::RegClass => ReferenceKind::Class,
-                    _ => ReferenceKind::Procedure,
-                };
-                null.unwrap_or_else(|| Self::Reference(kind, array.as_primitive::<Int32Type>().value(row)))
-            }
-            (DataType::Utf8, LogicalType::Scalar(ScalarType::Utf8)) => {
-                null.unwrap_or_else(|| Self::Text(array.as_string::<i32>().value(row)))
-            }
-            (DataType::Utf8, LogicalType::Scalar(ScalarType::Keyword)) =>
-                null.unwrap_or_else(|| Self::Keyword(array.as_string::<i32>().value(row))),
-            (DataType::Utf8, LogicalType::Scalar(ScalarType::Uri)) => {
-                if let Some(null) = null { return Some(null); }
-                let value = array.as_string::<i32>().value(row);
+        let LogicalType::Scalar(scalar) = logical else {
+            let empty = cell.array.data_type() == &DataType::Null && logical == &LogicalType::Null && cell.field.is_nullable();
+            return empty.then_some(Self::Null);
+        };
+        let keyed = matches!(scalar, ScalarType::Bool | ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64
+            | ScalarType::U8 | ScalarType::U16 | ScalarType::U32 | ScalarType::U64 | ScalarType::F32 | ScalarType::F64
+            | ScalarType::Oid | ScalarType::RegClass | ScalarType::RegProc | ScalarType::Utf8 | ScalarType::Keyword | ScalarType::Uri
+            | ScalarType::Binary | ScalarType::FixedSizeBinary(_) | ScalarType::Uuid);
+        if !keyed || !cell.has_scalar_storage(scalar) { return None; }
+        let Some(raw) = Cells::open(cell.array).ok()??.get(cell.row).ok()? else { return Some(Self::Null); };
+        Some(match (scalar, raw) {
+            (ScalarType::Oid, Raw::I32(value)) => Self::Reference(ReferenceKind::Oid, value),
+            (ScalarType::RegClass, Raw::I32(value)) => Self::Reference(ReferenceKind::Class, value),
+            (ScalarType::RegProc, Raw::I32(value)) => Self::Reference(ReferenceKind::Procedure, value),
+            (ScalarType::Keyword, Raw::Text(value)) => Self::Keyword(value),
+            (ScalarType::Uri, Raw::Text(value)) => {
                 UriParts::parse(value).ok()?;
                 Self::Uri(value)
             }
-            (DataType::Binary, LogicalType::Scalar(ScalarType::Binary)) => {
-                null.unwrap_or_else(|| Self::Bytes(array.as_binary::<i32>().value(row)))
-            }
-            (DataType::FixedSizeBinary(_), LogicalType::Scalar(ScalarType::FixedSizeBinary(_))) =>
-                null.unwrap_or_else(|| Self::FixedBytes(array.as_fixed_size_binary().value(row))),
-            (DataType::FixedSizeBinary(16), LogicalType::Scalar(ScalarType::Uuid)) => {
-                if let Some(null) = null { return Some(null); }
-                Self::Uuid(array.as_fixed_size_binary().value(row).try_into().ok()?)
-            }
-            _ => return None,
+            (ScalarType::Uuid, Raw::Fixed(value)) => Self::Uuid(value.try_into().ok()?),
+            (_, raw) => Self::plain(raw)?,
         })
     }
 
@@ -242,30 +178,36 @@ impl<'a> ScalarKey<'a> {
         (self.stored_hash(rtdb_columnar::xxhash32, seed.bloom.0) as i32, self.stored_hash(rtdb_value::murmur3::murmur3_32, seed.bloom.1) as i32)
     }
 
-    /// SQL equality of two present keys: that of `OrderKey::sql_eq`. Two keys of one flat kind need no more than their own
-    /// `==` (verified `a_flat_key_decides_alone`).
+    /// Equality of two keys, with a null equal to a null: that of `OrderKey::sql_eq` for two present ones. Two keys of one flat
+    /// kind need no order over all values ([`FlatKey::equal`], law FLAT-KEY-1).
     pub fn equal(self, other: Self) -> Option<bool> {
-        match (self, other) {
-            (Self::Null, _)
-            | (_, Self::Null)
-            | (Self::Bool(_), Self::Bool(_))
-            | (Self::Signed(_), Self::Signed(_))
-            | (Self::Text(_), Self::Text(_))
-            | (Self::Bytes(_), Self::Bytes(_)) => Some(self == other),
-            _ => self.order_key().sql_eq(&other.order_key()),
-        }
+        let absent = |key: Self| matches!(key, Self::Null);
+        if let Some(decided) = absent_equality(NullEquality::Grouped, absent(self), absent(other)) { return decided; }
+        if let (Some(left), Some(right)) = (self.flat(), other.flat())
+            && let Some(equal) = left.equal(right) { return Some(equal); }
+        self.order_key().sql_eq(&other.order_key())
+    }
+
+    fn flat(self) -> Option<FlatKey<'a>> {
+        Some(match self {
+            Self::Bool(value) => FlatKey::Bool(value),
+            Self::Signed(value) => FlatKey::Integer(value),
+            Self::Text(value) => FlatKey::Text(value),
+            Self::Bytes(value) | Self::FixedBytes(value) => FlatKey::Bytes(value),
+            Self::Null | Self::Float(_) | Self::Keyword(_) | Self::Uuid(_) | Self::Reference(..) | Self::Uri(_) => return None,
+        })
     }
 
     /// The key as SQL's equality reads it.
     pub(crate) fn order_key(self) -> OrderKey<'a> {
         match self {
             Self::Null => OrderKey::Null,
-            Self::Bool(value) => OrderKey::Bool(value),
-            Self::Signed(value) => OrderKey::Int(i128::from(value)),
+            Self::Bool(value) => FlatKey::Bool(value).order_key(),
+            Self::Signed(value) => FlatKey::Integer(value).order_key(),
+            Self::Text(value) => FlatKey::Text(value).order_key(),
+            Self::Bytes(value) | Self::FixedBytes(value) => FlatKey::Bytes(value).order_key(),
             Self::Float(value) => OrderKey::Float(TotalF64::new(value)),
-            Self::Text(value) => OrderKey::Text(Cow::Borrowed(value)),
             Self::Keyword(value) => OrderKey::Keyword(Cow::Borrowed(value)),
-            Self::Bytes(value) | Self::FixedBytes(value) => OrderKey::Binary(Cow::Borrowed(value)),
             Self::Uuid(value) => OrderKey::Uuid(*value),
             Self::Reference(ReferenceKind::Oid, value) => OrderKey::Oid(value),
             Self::Reference(ReferenceKind::Class, value) => OrderKey::RegClass(value),

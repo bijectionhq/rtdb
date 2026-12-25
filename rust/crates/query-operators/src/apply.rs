@@ -276,7 +276,7 @@ impl ApplyReuse {
     }
 
     fn key(self, batch: &rtdb_columnar::ColumnBatch, row: usize) -> Option<Option<i64>> {
-        use arrow_array::{Array, Int64Array};
+        use rtdb_columnar::{Cells, Raw, column_type::ColumnKind};
         let Self::I64Column(position) = self else { return Some(None) };
         let column = batch.columns.get(position)?;
         let Some((array, field, logical, offset)) = column.arrow_cell(row)? else { return Some(None) };
@@ -285,8 +285,13 @@ impl ApplyReuse {
         if !logical.map_or_else(|| field.metadata().is_empty(), |ty| *ty == i64_type || *ty == i64_type.clone().maybe()) {
             return None;
         }
-        let integers = array.as_any().downcast_ref::<Int64Array>()?;
-        Some((!integers.is_null(offset)).then(|| integers.value(offset)))
+        let cells = Cells::open(array).ok()??;
+        if cells.kind() != ColumnKind::Int64 { return None; }
+        match cells.get(offset).ok()? {
+            Some(Raw::I64(value)) => Some(Some(value)),
+            Some(_) => None,
+            None => Some(None),
+        }
     }
 }
 

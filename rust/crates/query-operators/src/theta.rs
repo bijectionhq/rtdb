@@ -4,18 +4,9 @@ use std::{borrow::Cow, sync::Arc};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, Expr, Schema};
-use arrow_array::{
-    Array,
-    cast::AsArray,
-    types::{
-        Date32Type, Date64Type, DurationMicrosecondType, DurationMillisecondType,
-        DurationNanosecondType, DurationSecondType, IntervalYearMonthType, Time32MillisecondType, Time32SecondType,
-        Time64MicrosecondType, Time64NanosecondType, TimestampMicrosecondType,
-        TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType,
-    },
-};
-use arrow_schema::{DataType, TimeUnit as ArrowTimeUnit};
-use {rtdb_columnar::{Column, ColumnBatch}, crate::ScalarKey};
+use arrow_array::Array;
+use arrow_schema::DataType;
+use {rtdb_columnar::{Cells, Column, ColumnBatch, Raw, column_type::{self, ColumnKind}, column_unit}, crate::ScalarKey};
 use rtdb_value::{error::Result, flat_truth, logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, order::TotalF64, scalar_order, truth::{self, Order, Relation}, value::Value};
 
 enum ThetaOperand {
@@ -53,30 +44,27 @@ impl ThetaKind {
         })
     }
 
-    fn temporal_ticks(self, array: &dyn Array, row: usize) -> Option<i64> {
-        use ArrowTimeUnit as A;
-        use TimeUnit as T;
-        macro_rules! ticks {
-            ($ty:ty) => { array.as_primitive_opt::<$ty>()?.value(row) as i64 };
+    /// Whether a column of `kind` holds the values of this kind as counts.
+    fn counted_by(self, kind: ColumnKind) -> bool {
+        match (self, kind) {
+            (Self::DateDay, ColumnKind::Date32) | (Self::DateMilli, ColumnKind::Date64)
+            | (Self::YearMonth, ColumnKind::Interval(column_type::IntervalUnit::YearMonth)) => true,
+            (Self::Timestamp(unit, zoned), ColumnKind::Timestamp { unit: own, zoned: placed }) => column_unit(unit) == own && zoned == placed,
+            (Self::Time(unit), ColumnKind::Time32(own) | ColumnKind::Time64(own))
+            | (Self::Duration(unit), ColumnKind::Duration(own)) => column_unit(unit) == own,
+            _ => false,
         }
-        Some(match (self, array.data_type()) {
-            (Self::DateDay, DataType::Date32) => ticks!(Date32Type),
-            (Self::DateMilli, DataType::Date64) => ticks!(Date64Type).div_euclid(rtdb_value::calendar::MILLIS_PER_DAY),
-            (Self::Timestamp(T::Second, zoned), DataType::Timestamp(A::Second, zone)) if zoned == zone.is_some() => ticks!(TimestampSecondType),
-            (Self::Timestamp(T::Millisecond, zoned), DataType::Timestamp(A::Millisecond, zone)) if zoned == zone.is_some() => ticks!(TimestampMillisecondType),
-            (Self::Timestamp(T::Microsecond, zoned), DataType::Timestamp(A::Microsecond, zone)) if zoned == zone.is_some() => ticks!(TimestampMicrosecondType),
-            (Self::Timestamp(T::Nanosecond, zoned), DataType::Timestamp(A::Nanosecond, zone)) if zoned == zone.is_some() => ticks!(TimestampNanosecondType),
-            (Self::Time(T::Second), DataType::Time32(A::Second)) => ticks!(Time32SecondType),
-            (Self::Time(T::Millisecond), DataType::Time32(A::Millisecond)) => ticks!(Time32MillisecondType),
-            (Self::Time(T::Microsecond), DataType::Time64(A::Microsecond)) => ticks!(Time64MicrosecondType),
-            (Self::Time(T::Nanosecond), DataType::Time64(A::Nanosecond)) => ticks!(Time64NanosecondType),
-            (Self::Duration(T::Second), DataType::Duration(A::Second)) => ticks!(DurationSecondType),
-            (Self::Duration(T::Millisecond), DataType::Duration(A::Millisecond)) => ticks!(DurationMillisecondType),
-            (Self::Duration(T::Microsecond), DataType::Duration(A::Microsecond)) => ticks!(DurationMicrosecondType),
-            (Self::Duration(T::Nanosecond), DataType::Duration(A::Nanosecond)) => ticks!(DurationNanosecondType),
-            (Self::YearMonth, DataType::Interval(arrow_schema::IntervalUnit::YearMonth)) => ticks!(IntervalYearMonthType),
+    }
+
+    fn temporal_ticks(self, array: &dyn Array, row: usize) -> Option<i64> {
+        let cells = Cells::open(array).ok()??;
+        if !self.counted_by(cells.kind()) { return None; }
+        let count = match cells.get(row).ok()?? {
+            Raw::Count32(count) => i64::from(count),
+            Raw::Count64(count) => count,
             _ => return None,
-        })
+        };
+        Some(if self == Self::DateMilli { count.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY) } else { count })
     }
 
     fn arrow(self, column: &Column, row: usize) -> Option<Option<ThetaValue<'_>>> {

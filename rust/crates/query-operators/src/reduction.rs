@@ -1,12 +1,9 @@
 use crate::invalid;
 use std::sync::Arc;
 
-use arrow_array::{cast::AsArray, types::*};
-use arrow_schema::DataType;
 use num_bigint::BigInt;
 use num_rational::Ratio;
 use num_traits::ToPrimitive;
-use rtdb_columnar::ArrowCell;
 use rtdb_plan::{AggregateExpr, AggregateFunction, PercentileKind};
 use rtdb_plan::EmissionMode;
 use rtdb_value::{
@@ -92,14 +89,6 @@ impl NumericCell {
         let len = TEXT_CAPACITY - tail.len();
         let decimal = text.get(..len).and_then(|text| std::str::from_utf8(text).ok()).ok_or_else(sum_state)?;
         Ok(Self::Float32(decimal.parse().map_err(|_| sum_state())?))
-    }
-
-    pub fn read_arrow(cell: ArrowCell<'_>) -> Result<Self> {
-        Ok(match cell.field.data_type() {
-            DataType::Float32 => Self::Float32(cell.array.as_primitive::<Float32Type>().value(cell.row)),
-            DataType::Float64 => Self::Float64(cell.array.as_primitive::<Float64Type>().value(cell.row)),
-            _ => Self::Integer(cell.signed_integer().ok_or_else(sum_state)?),
-        })
     }
 
     pub fn as_f64(self) -> f64 {

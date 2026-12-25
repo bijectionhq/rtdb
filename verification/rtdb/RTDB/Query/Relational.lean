@@ -107,7 +107,7 @@ theorem neg_disj : ∀ a b : Truth, neg (disj a b) = conj (neg a) (neg b) := by 
 theorem admits_conj : ∀ a b : Truth, admits (conj a b) = (admits a && admits b) := by decide
 
 /-- The conjunction of a sequence of truths: SQL equality of two lists of equal length is that of their element
-equalities (Rust `truth::conjoin`, which `keys/batch.rs` folds nested lists and float vectors through). -/
+equalities (Rust `tree::agree`, by which `keys/batch.rs` and `OrderKey` compare the members of two lists). -/
 def conjAll (xs : List Truth) : Truth := xs.foldl conj (some true)
 
 /-- The fold Rust runs: it stops at the first false. -/

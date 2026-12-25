@@ -1,0 +1,119 @@
+{
+  "summary": "Two keys of one kind that a short comparison settles: integers, booleans, texts and binary values. It gives the answer of the order over all values, whose equality of two heads this area mounts.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/scalar_key.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::flat_key::FlatKey::equal": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
+    "proof::flat_key::FlatKey::order_key": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
+    "proof::laws::a_flat_key_answers_as_its_order_key": "verification/verus/flat_key/laws.rs",
+    "proof::laws::the_short_way_is_the_long_way": "verification/verus/flat_key/laws.rs"
+  },
+  "controls": {
+    "a_lesser_key_is_equal": {
+      "defect": "A key that comes before the other is told equal to it.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
+          "find": "Some(matches!(order, Order::Equal))",
+          "replace": "Some(!matches!(order, Order::Greater))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
+          "function": "equal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_kinds_are_settled_here": {
+      "defect": "A text beside a binary value is told unequal without a look at their bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
+          "find": "_ => return None,",
+          "replace": "_ => Order::Less,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
+          "function": "equal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_numbers_are_left_over": {
+      "defect": "Two integers are not settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
+          "find": "            (Self::Integer(left), Self::Integer(right)) => flat_truth::integers(left, right),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
+          "function": "equal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_text_is_read_as_a_keyword": {
+      "defect": "The order over all values gets a keyword for a text.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
+          "find": "Self::Text(text) => OrderKey::Text(Cow::Borrowed(text)),",
+          "replace": "Self::Text(text) => OrderKey::Keyword(Cow::Borrowed(text)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
+          "function": "order_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_long_way_has_an_order_of_its_own": {
+      "defect": "The order over all values may place two keys apart from what their families settle.",
+      "mutate": [
+        {
+          "file": "verification/verus/flat_key/laws.rs",
+          "find": "requires one_kind(left, right), stands_for(a, left), stands_for(b, right), settles(place),",
+          "replace": "requires one_kind(left, right), stands_for(a, left), stands_for(b, right),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/flat_key/laws.rs",
+          "function": "a_flat_key_answers_as_its_order_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_kinds_are_one": {
+      "defect": "Two keys of two kinds are compared by their cells.",
+      "mutate": [
+        {
+          "file": "verification/verus/flat_key/laws.rs",
+          "find": "requires one_kind(left, right), stands_for(a, left)",
+          "replace": "requires stands_for(a, left)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/flat_key/laws.rs",
+          "function": "a_flat_key_answers_as_its_order_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

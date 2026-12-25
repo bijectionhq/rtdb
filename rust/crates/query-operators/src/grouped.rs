@@ -2,13 +2,10 @@ use crate::invalid;
 use crate::BatchShape;
 use std::{collections::BTreeMap, mem::size_of, sync::Arc};
 
-use arrow_array::{cast::AsArray, types::{
-    Decimal128Type, TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType,
-}};
-use arrow_schema::{DataType, TimeUnit as ArrowTimeUnit};
+use arrow_schema::DataType;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_columnar::{ArrowCell, CellReadCheck, plain_scalar};
+use rtdb_columnar::{ArrowCell, CellReadCheck, Cells, Raw, plain_scalar};
 use rtdb_plan::{AggregateExpr, AggregateFunction};
 use rtdb_columnar::{BatchWork, Column, ColumnBatch};
 use rtdb_value::{
@@ -154,17 +151,16 @@ impl<'a> Rows<'a> {
         if Some(input) != plain_scalar(output) { return None; }
         if array.is_null(row) { return Some(Ok(())); }
         match (input, array.data_type()) {
-            (ScalarType::Timestamp { .. }, DataType::Timestamp(unit, _)) => {
-                let ticks = match unit {
-                    ArrowTimeUnit::Second => array.as_primitive::<TimestampSecondType>().value(row),
-                    ArrowTimeUnit::Millisecond => array.as_primitive::<TimestampMillisecondType>().value(row),
-                    ArrowTimeUnit::Microsecond => array.as_primitive::<TimestampMicrosecondType>().value(row),
-                    ArrowTimeUnit::Nanosecond => array.as_primitive::<TimestampNanosecondType>().value(row),
-                };
-                Some(state.temporal_extremum(ticks, minimum))
-            }
-            (ScalarType::Decimal { bit_width: 128, .. }, DataType::Decimal128(..)) => {
-                Some(state.decimal_extremum(array.as_primitive::<Decimal128Type>().value(row), minimum))
+            (ScalarType::Timestamp { .. }, DataType::Timestamp(..)) | (ScalarType::Decimal { bit_width: 128, .. }, DataType::Decimal128(..)) => {
+                match Cells::open(array).and_then(|cells| cells.map_or(Ok(None), |cells| cells.get(row))) {
+                    Ok(Some(Raw::Count64(ticks))) => Some(state.temporal_extremum(ticks, minimum)),
+                    Ok(Some(Raw::Coefficient { bytes, .. })) => {
+                        let [.., low] = bytes.as_chunks::<16>().0 else { return None; };
+                        Some(state.decimal_extremum(i128::from_be_bytes(*low), minimum))
+                    }
+                    Ok(_) => None,
+                    Err(anomaly) => Some(Err(anomaly)),
+                }
             }
             _ => match ScalarKey::read_resolved(ArrowCell { array, field, row }, logical)? {
                 ScalarKey::Text(text) => Some(state.byte_extremum(text.as_bytes(), minimum, memory, || Value::Utf8(text.to_owned()))),

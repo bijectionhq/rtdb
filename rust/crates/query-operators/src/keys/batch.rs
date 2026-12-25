@@ -4,23 +4,23 @@ use crate::invalid;
 use crate::BatchShape;
 use std::{borrow::Cow, collections::{HashMap, hash_map::Entry}, convert::Infallible, mem::size_of, ops::Range, sync::Arc};
 
-use arrow_array::{Array, FixedSizeListArray, ListArray, cast::AsArray, types::{Date32Type, Date64Type, TimestampSecondType, TimestampMillisecondType, TimestampMicrosecondType, TimestampNanosecondType}};
+use arrow_array::{Array, FixedSizeListArray, ListArray};
 use arrow_buffer::BooleanBufferBuilder;
 use arrow_schema::DataType;
-use rtdb_columnar::ArrowCell;
+use rtdb_columnar::{ArrowCell, Cells, Raw};
 use {
     rtdb_budget::{allocation::AllocationScope, memory::{MemoryBudget, MemoryReservation}},
-    rtdb_value::{logical::{ListKind, LogicalType, ScalarType, TimeUnit}, error::Result, id::StatsSeed, order::{OrderKey, TotalF64}, value::Value, zone::ZoneId},
+    rtdb_value::{logical::{ListKind, LogicalType, ScalarType, TimeUnit}, error::Result, id::StatsSeed, order::OrderKey, gather::{Gather, gather}, tree::{Node, agree}, value::Value, zone::ZoneId},
 };
 
 use rtdb_columnar::{Column, ColumnBatch, FloatVector, nonnull};
-use crate::{ScalarColumn, ScalarKey, plain_key_metadata};
+use crate::{ScalarColumn, ScalarKey, join_sides::KeyReader, plain_key_metadata};
 use crate::row_chains::{Row, Runs};
 use crate::take_once::{Held, Search, Step, take};
 use super::{KeyWork, NullEquality, combine_cell_hash};
 use super::selection::{compact_group_key_columns, select_keys};
 use rtdb_columnar::gather::{GatherCustody, gather_rows, SelectionCustody, project_columns};
-use super::{equality::{KeyHash, has_uri}, member_hash::fold_member};
+use super::{equality::{KeyHash, has_uri}, member_hash::{add_member, fold_member}};
 
 #[derive(Clone, Copy)]
 struct ArrowKey<'a> {
@@ -78,7 +78,7 @@ impl<'a> TypedKeyColumn<'a> {
             Column::Selected(selected) => {
                 let mut layouts = selected.source_layouts();
                 let Some((array, field, logical)) = layouts.next() else {
-                    return Some(Self::Flat(ScalarColumn::Null));
+                    return Some(Self::Flat(ScalarColumn::nulls()));
                 };
                 if layouts.next().is_some() { return None; }
                 Self::Selected { column, reader: ScalarColumn::bind(array, field, logical)? }
@@ -188,40 +188,62 @@ impl<'a> PlainListKey<'a> {
             }
             _ => return None,
         };
-        if matches!(children, ScalarColumn::Null | ScalarColumn::F32(_) | ScalarColumn::F64(_)) {
+        if matches!(children.reader(), KeyReader::Null | KeyReader::F32 | KeyReader::F64) {
             return None;
         }
         Some(Self { children, rows })
     }
+}
 
-    fn hash(&self, hash_member: impl Fn(ScalarKey<'_>) -> u32) -> u32 {
-        let mut hash = 0;
-        let Ok(()) = self.children.visit(self.rows.clone().map(Some), |key| {
-            hash = fold_member(hash, hash_member(key));
-            Ok::<_, Infallible>(())
-        });
-        hash
-    }
+/// A node of a list as its equality and its hash read it: the list, or one of its elements.
+enum ListNode<'a> {
+    Keys(PlainListKey<'a>),
+    Floats(FloatVector<'a>),
+    Element(ScalarKey<'a>),
+}
 
-    fn equal(&self, right: &Self, nulls: NullEquality) -> Option<Option<bool>> {
-        self.equal_children(right.rows.clone().map(|row| right.children.read(row)), nulls)
-    }
-
-    /// Equality of the elements: the conjunction of their equalities under `nulls`, as `OrderKey` folds a list.
-    /// The two list types hold the same values, so the type a list has separates nothing.
-    /// `None` when an element pair is one the scalar keys cannot decide; the value path then answers.
-    fn equal_children(&self, right: impl ExactSizeIterator<Item = ScalarKey<'a>>, nulls: NullEquality) -> Option<Option<bool>> {
-        if self.rows.len() != right.len() {
-            return Some(Some(false));
+impl Node for ListNode<'_> {
+    fn count(&self) -> usize {
+        match self {
+            Self::Keys(list) => list.rows.len(),
+            Self::Floats(vector) => vector.range.len(),
+            Self::Element(_) => 0,
         }
-        rtdb_value::truth::conjoin(self.rows.clone().map(|row| self.children.read(row)).zip(right).map(|(left, right)| {
-            let absent = |key: &ScalarKey<'_>| matches!(key, ScalarKey::Null);
-            match rtdb_value::truth::absent_equality(nulls, absent(&left), absent(&right)) {
-                Some(decided) => Some(decided),
-                None => left.equal(right).map(Some),
-            }
-        }))
     }
+
+    #[allow(clippy::unreachable, reason = "The walk asks only for a member that the node counts.")]
+    fn member(&self, at: usize) -> Self {
+        Self::Element(match self {
+            Self::Keys(list) => list.children.read(list.rows.start + at),
+            Self::Floats(vector) => vector.float_component(vector.range.start + at).map_or(ScalarKey::Null, ScalarKey::Float),
+            Self::Element(_) => unreachable!("an element has no member"),
+        })
+    }
+}
+
+/// Equality of two lists by the walk that compares every other value ([`agree`]): the conjunction of the equalities of their
+/// elements under `nulls`. The two list types hold the same values, so the type a list has separates nothing.
+fn lists_equal(left: &ListNode<'_>, right: &ListNode<'_>, nulls: NullEquality) -> Option<bool> {
+    agree(left, right, |left, right| match (left, right) {
+        (ListNode::Element(left), ListNode::Element(right)) => {
+            let absent = |key: &ScalarKey<'_>| matches!(key, ScalarKey::Null);
+            Some(match rtdb_value::truth::absent_equality(nulls, absent(left), absent(right)) {
+                Some(decided) => decided,
+                None => left.equal(*right),
+            })
+        }
+        (ListNode::Element(_), _) | (_, ListNode::Element(_)) => Some(Some(false)),
+        _ => None,
+    })
+}
+
+/// The hash of a list by the walk that hashes every other value ([`gather`]), with `element` for the hash of one element.
+fn list_hash(list: &ListNode<'_>, element: impl Fn(ScalarKey<'_>) -> u32 + Copy) -> u32 {
+    let Ok(hash) = gather(list, |node| Ok::<_, Infallible>(match node {
+        ListNode::Element(key) => Gather::Leaf(element(*key)),
+        ListNode::Keys(_) | ListNode::Floats(_) => Gather::Fold,
+    }), fold_member, add_member);
+    hash
 }
 
 #[derive(Clone)]
@@ -245,25 +267,12 @@ impl TimestampKey {
         let LogicalType::Scalar(scalar @ ScalarType::Timestamp { unit, timezone }) = nonnull(logical) else {
             return None;
         };
-        use arrow_schema::TimeUnit as ArrowUnit;
-        let ArrowCell { array, field, row } = cell;
-        if field.data_type() != array.data_type() || row >= array.len() || !cell.has_scalar_storage(scalar) {
-            return None;
-        }
-        let DataType::Timestamp(physical_unit, _) = array.data_type() else { return None; };
-        if array.is_null(row) { return Some(DirectKey::Scalar(ScalarKey::Null)); }
-        let value = match (unit, physical_unit) {
-            (TimeUnit::Second, ArrowUnit::Second) =>
-                array.as_primitive::<TimestampSecondType>().value(row),
-            (TimeUnit::Millisecond, ArrowUnit::Millisecond) =>
-                array.as_primitive::<TimestampMillisecondType>().value(row),
-            (TimeUnit::Microsecond, ArrowUnit::Microsecond) =>
-                array.as_primitive::<TimestampMicrosecondType>().value(row),
-            (TimeUnit::Nanosecond, ArrowUnit::Nanosecond) =>
-                array.as_primitive::<TimestampNanosecondType>().value(row),
-            _ => return None,
-        };
-        Some(DirectKey::Timestamp(Self { value, unit: *unit, zoned: timezone.is_some() }))
+        if cell.field.data_type() != cell.array.data_type() || !cell.has_scalar_storage(scalar) { return None; }
+        Some(match Cells::open(cell.array).ok()??.get(cell.row).ok()? {
+            Some(Raw::Count64(value)) => DirectKey::Timestamp(Self { value, unit: *unit, zoned: timezone.is_some() }),
+            Some(_) => return None,
+            None => DirectKey::Scalar(ScalarKey::Null),
+        })
     }
 
     fn placed(self, zone: ZoneId) -> Result<OrderKey<'static>> {
@@ -303,12 +312,13 @@ impl<'a> DirectKey<'a> {
             if let Some(key) = TimestampKey::arrow(cell, &logical) {
                 return Some(key);
             }
-            match (nonnull(&logical), cell.field.data_type()) {
-                (LogicalType::Scalar(ScalarType::DateDay), DataType::Date32) =>
-                    return Some(Self::Date(i64::from(cell.array.as_primitive::<Date32Type>().value(cell.row)))),
-                (LogicalType::Scalar(ScalarType::DateMilli), DataType::Date64) =>
-                    return Some(Self::Date(cell.array.as_primitive::<Date64Type>().value(cell.row).div_euclid(rtdb_value::calendar::MILLIS_PER_DAY))),
-                _ => {}
+            if let LogicalType::Scalar(scalar @ (ScalarType::DateDay | ScalarType::DateMilli)) = nonnull(&logical)
+                && cell.has_scalar_storage(scalar) {
+                match Cells::open(cell.array).ok()??.get(cell.row).ok()? {
+                    Some(Raw::Count32(days)) => return Some(Self::Date(i64::from(days))),
+                    Some(Raw::Count64(millis)) => return Some(Self::Date(millis.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY))),
+                    _ => {}
+                }
             }
         }
         if let Some(list) = PlainListKey::arrow(cell, &logical) {
@@ -332,11 +342,10 @@ impl<'a> DirectKey<'a> {
         }
         match (self, right) {
             (Self::Scalar(left), Self::Scalar(right)) => left.equal(right).map(Some),
-            (Self::ScalarList(left), Self::ScalarList(right)) => left.equal(&right, nulls),
+            (Self::ScalarList(left), Self::ScalarList(right)) => Some(lists_equal(&ListNode::Keys(left), &ListNode::Keys(right), nulls)),
             (Self::ScalarList(list), Self::FloatList(vector)) | (Self::FloatList(vector), Self::ScalarList(list)) =>
-                list.equal_children(vector.range.clone().map(|row| {
-                    vector.float_component(row).map_or(ScalarKey::Null, ScalarKey::Float)
-                }), nulls),
+                Some(lists_equal(&ListNode::Keys(list), &ListNode::Floats(vector), nulls)),
+            (Self::FloatList(left), Self::FloatList(right)) => Some(lists_equal(&ListNode::Floats(left), &ListNode::Floats(right), nulls)),
             (Self::ScalarList(_), _) | (_, Self::ScalarList(_)) => None,
             (Self::Date(left), Self::Date(right)) => Some(Some(left == right)),
             (Self::Date(_), _) | (_, Self::Date(_)) => None,
@@ -345,42 +354,8 @@ impl<'a> DirectKey<'a> {
             (Self::Timestamp(left), Self::Timestamp(right)) if nulls == NullEquality::Grouped && left.zoned != right.zoned => Some(Some(false)),
             (Self::Timestamp(_), Self::FloatList(_)) | (Self::FloatList(_), Self::Timestamp(_)) => Some(Some(false)),
             (Self::Timestamp(_), _) | (_, Self::Timestamp(_)) => None,
-            (Self::FloatList(left), Self::FloatList(right)) => {
-                if left.range.len() != right.range.len() {
-                    return Some(Some(false));
-                }
-                rtdb_value::truth::conjoin(left.range.clone().zip(right.range.clone()).map(|(l, r)| {
-                    let (l, r) = (left.float_component(l), right.float_component(r));
-                    Some(match rtdb_value::truth::absent_equality(nulls, l.is_none(), r.is_none()) {
-                        Some(decided) => decided,
-                        None => Some(TotalF64::new(l?) == TotalF64::new(r?)),
-                    })
-                }))
-            }
             _ => Some(Some(false)),
         }
-    }
-
-    fn equal_value(&self, value: &Value, nulls: NullEquality) -> Option<Option<bool>> {
-        let Self::FloatList(vector) = self else { return None; };
-        let list = match value {
-            Value::List(list) | Value::FixedSizeList(list) => list,
-            Value::Null | Value::Undefined => return rtdb_value::truth::absent_equality(nulls, false, true),
-            _ => return Some(Some(false)),
-        };
-        if vector.range.len() != list.len() { return Some(Some(false)); }
-        rtdb_value::truth::conjoin(vector.range.clone().zip(list.iter()).map(|(index, value)| {
-            let left = vector.float_component(index);
-            let absent = matches!(value.as_ref(), Value::Null | Value::Undefined);
-            match rtdb_value::truth::absent_equality(nulls, left.is_none(), absent) {
-                Some(decided) => Some(decided),
-                None => {
-                    // The general comparison reports an element that has no order key.
-                    let right = OrderKey::from_value(value.as_ref(), ZoneId::utc()).ok()?;
-                    Some(OrderKey::Float(TotalF64::new(left?)).sql_eq(&right))
-                }
-            }
-        }))
     }
 
     /// [`KeyHash::value`] of the cell, read without decoding it.
@@ -389,9 +364,8 @@ impl<'a> DirectKey<'a> {
             Self::Scalar(key) => hashing.scalar(key),
             Self::Timestamp(key) => hashing.placed(|zone| key.placed(zone)),
             Self::Date(days) => hashing.placed(|zone| OrderKey::from_day(days, zone)),
-            Self::ScalarList(list) => list.hash(|key| hashing.scalar(key)),
-            Self::FloatList(vector) => vector.range.clone().fold(0, |hash, index| fold_member(hash,
-                hashing.scalar(vector.float_component(index).map_or(ScalarKey::Null, ScalarKey::Float)))),
+            Self::ScalarList(list) => list_hash(&ListNode::Keys(list), |key| hashing.scalar(key)),
+            Self::FloatList(vector) => list_hash(&ListNode::Floats(vector), |key| hashing.scalar(key)),
         }
     }
 
@@ -400,10 +374,8 @@ impl<'a> DirectKey<'a> {
             Self::Scalar(key) => key.stored_hash(hash_bytes, seed) as i32,
             Self::Timestamp(key) => ScalarKey::Float(key.value as f64 / key.unit.units_per_second() as f64).stored_hash(hash_bytes, seed) as i32,
             Self::Date(days) => ScalarKey::Float(days.wrapping_mul(86_400) as f64).stored_hash(hash_bytes, seed) as i32,
-            Self::ScalarList(list) => list.hash(|key| key.stored_hash(hash_bytes, seed)) as i32,
-            Self::FloatList(vector) => rtdb_columnar::hash_float_components(
-                vector.range.clone().map(|index| vector.float_component(index)), seed, hash_bytes,
-            ),
+            Self::ScalarList(list) => list_hash(&ListNode::Keys(list), |key| key.stored_hash(hash_bytes, seed)) as i32,
+            Self::FloatList(vector) => list_hash(&ListNode::Floats(vector), |key| key.stored_hash(hash_bytes, seed)) as i32,
         }
     }
 }
@@ -540,8 +512,6 @@ impl<'a> Key<'a> {
         scope: Option<&AllocationScope>) -> Result<Option<bool>> {
         let direct = match (self.direct(index), right.direct(index)) {
             (Some(a), Some(b)) => a.equal(b, nulls),
-            (Some(a), None) => right.cached(index).and_then(|value| a.equal_value(value, nulls)),
-            (None, Some(b)) => self.cached(index).and_then(|value| b.equal_value(value, nulls)),
             _ => None,
         };
         if let Some(equal) = direct { return Ok(equal); }
@@ -1789,12 +1759,6 @@ mod tests {
                 if let Some(direct) = direct_key_equal(&build.columns[0], 0, &probe.columns[0], 0, NullEquality::Unknown) {
                     assert_eq!(direct, expected, "columns {left:?} = {right:?}");
                 }
-                for (vector, value) in [(&left, &right), (&right, &left)] {
-                    let Some(vector) = FloatVector::value(vector) else { continue; };
-                    if let Some(direct) = DirectKey::FloatList(vector).equal_value(value, NullEquality::Unknown) {
-                        assert_eq!(direct, expected, "a vector and a value {left:?} = {right:?}");
-                    }
-                }
                 let hashing = KeyHash::join(context.timezone);
                 if expected == Some(true) { assert_eq!(hashing.value(&left).unwrap(), hashing.value(&right).unwrap()); }
                 let mut index = BatchKeyIndex::new(&context).unwrap();
@@ -1802,10 +1766,6 @@ mod tests {
                 assert_eq!(index.matches(&probe, 0, BatchShape::Native, false, &context).unwrap(), expected == Some(true), "membership {left:?} = {right:?}");
             }
         }
-        let vector = [Value::list(vec![float(1.5)])];
-        let set = Value::Set(vec![float(1.5)]);
-        assert_eq!(DirectKey::from_value(&vector[0]).unwrap().equal_value(&set, NullEquality::Unknown), Some(Some(false)));
-        assert_eq!(rtdb_lang::sql_eq_in_timezone(&vector[0], &set, context.timezone, &scope).unwrap(), Some(false));
     }
 
     #[test]

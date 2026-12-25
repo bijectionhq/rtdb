@@ -9511,6 +9511,15 @@ rust/crates/columnar decide no scalar type. They stay for these reasons:
   and `hash_raw` say what each value counts and hashes as. No float under a null
   is copied any more. `Page::slice` and `Page::fold` had no caller left and are
   gone with their controls and law COLUMN-PAGE-2.
+- **Keys of joins, groups and sorts (query-operators, 2026-12-25, by reading).**
+  `ScalarColumn`, `ScalarKey::read_resolved`, the timestamps and dates of
+  `keys/batch.rs`, the ticks of `theta.rs`, the extrema of `grouped.rs` and the
+  key of `apply.rs` read through `Cells`. `FlatKey::equal` settles two keys of one
+  kind, and laws FLAT-KEY-1 and 2 say that `OrderKey::sql_eq` gives the same. Two
+  doubles have no short way any more. `lists_equal` and `list_hash` take
+  `tree::agree` and `gather`, by which every other value is compared and hashed.
+  `truth::conjoin`, `hash_float_components`, `NumericCell::read_arrow` and the
+  comparison of a vector with a decoded list are gone.
 - **A faster way is chosen.** `Column::borrow_plain_arrow`, `plain_scalar_field`,
   `canonical_mutation_scalar`, `gather.rs` and `lendable_list_child` list the
   types that take it. A type that is missing takes the general way. That both
@@ -9518,8 +9527,9 @@ rust/crates/columnar decide no scalar type. They stay for these reasons:
 - **A size is counted.** `batch::flat_copy_bytes`, `copy_flat_ranges` and
   `rows_only.rs` ask how many bytes a cell or a buffer has. Where the size is an
   estimate, `memory::cover_built` compares it with what was built.
-Owed: `verus` for the areas `scalar_table` with 26 controls and `column_page` with
-27, and the tests of rtdb-columnar and rtdb-format. `schema::list_of`, `schema::run_width`, `raw_cell::Cells`,
+Owed: `verus` for the areas `scalar_table` with 26 controls, `column_page` with
+27 and `flat_key` with 6, the Lean build of `RTDB.Query.Relational` (a comment), and
+the tests of rtdb-columnar, rtdb-format, rtdb-value and rtdb-query-operators. `schema::list_of`, `schema::run_width`, `raw_cell::Cells`,
 `Raw::as_double` and `parts::held` take Arrow's own types and have no contract.
 - **An erase accepted during or after a restore still removes its bytes (2026-12-25, by reading).** The new Verus area `restored_erase` binds the restored root to `frame_bound.rs`, by which the erase review judges it, and to `mask_step.rs`, by which a read hides the value.
   Owes the area with 5 controls. No Rust changed.

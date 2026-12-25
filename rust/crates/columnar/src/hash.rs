@@ -58,13 +58,6 @@ pub fn xxhash32(bytes: &[u8], seed: u32) -> u32 {
 
 fn combine(current: i32, next: i32) -> i32 { current.wrapping_mul(31).wrapping_add(next) }
 
-pub fn hash_float_components(values: impl Iterator<Item = Option<f64>>, seed: u32, hash_bytes: fn(&[u8], u32) -> u32) -> i32 {
-    values.fold(0, |hash, value| {
-        let value = value.map_or(0, |value| hash_double(value, seed, hash_bytes));
-        combine(hash, value)
-    })
-}
-
 /// Hashes the JVM vector interpretation of one semantic value.
 /// Struct children follow this value's key order; use `hash_cell` for an existing physical schema.
 /// Unadmitted calendar objects are rejected.
