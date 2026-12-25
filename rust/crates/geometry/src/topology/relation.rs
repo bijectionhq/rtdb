@@ -6,7 +6,7 @@ use num_traits::{
 };
 
 pub use super::matrix::Predicate;
-use super::{matrix::{apart_cells, evaluate_matrix, line_place, note, point_cells, symbol, turned_matrix, walked}, regions::{merged, rising}, sectors::{Basis, Flat, Keeps, compared, headings}, *};
+use super::{matrix::{apart_cells, beside_points, boundary_of, evaluate_matrix, note, note_outside, place, point_cells, symbol, turned_matrix, way, Walk, Way}, regions::{merged, rising}, sectors::{Basis, Flat, Keeps, compared, headings}, *};
 use crate::{
     arcs::Exact,
     boxes::{joined, meet_round, up_to_the_pole},
@@ -244,16 +244,7 @@ impl PreparedTopology {
         raw: Pos,
         work: &mut GeometryWork,
     ) -> Result<Rel, GeometryRefusal> {
-        self.relation_at(&self.vertex(raw), work)
-    }
-
-    pub(crate) fn relation_at(&self, point: &Point, work: &mut GeometryWork) -> Result<Rel, GeometryRefusal> {
-        Ok(match self.locate(point, work)? {
-            0 => Rel::Inside,
-            1 => Rel::Boundary,
-            2 => Rel::Outside,
-            _ => return Err(crate::invalid("A location is inside, on or outside")),
-        })
+        self.locate(&self.vertex(raw), work)
     }
 
     pub(crate) fn predicate(
@@ -295,43 +286,43 @@ impl PreparedTopology {
         }
     }
 
-    /// Interior 0, boundary 1 or exterior 2. Candidate edges and samples
-    /// are released once the location is known.
-    fn locate(&self, p: &Point, work: &mut GeometryWork) -> Result<usize, GeometryRefusal> {
+    /// Where a point lies. Candidate edges and samples are released once it is known.
+    pub(crate) fn locate(&self, p: &Point, work: &mut GeometryWork) -> Result<Rel, GeometryRefusal> {
         work.scoped(|work| self.location(p, work))
     }
 
-    fn location(&self, p: &Point, work: &mut GeometryWork) -> Result<usize, GeometryRefusal> {
-        match self.shape.area_relation(p, work)? {
-            Rel::Inside => return Ok(0),
-            Rel::Boundary => {
-                // Coincident boundaries covered on every side are interior to
-                // a collection's union. Examine every incident angular sector.
-                let rays = self.rays(p, true, work)?;
-                for heading in self.sectors(p, rays, work)? {
-                    let sample = probe(p, &heading, &[self], work)?;
-                    if self.shape.area_relation(&sample, work)? == Rel::Outside {
-                        return Ok(1);
-                    }
-                }
-                return Ok(0);
-            },
-            Rel::Outside => {},
+    fn location(&self, p: &Point, work: &mut GeometryWork) -> Result<Rel, GeometryRefusal> {
+        let area = self.shape.area_relation(p, work)?;
+        let beside = matches!(area, Rel::Boundary) && self.leaves_out_beside(p, work)?;
+        // Dissolved linework uses the mod-2 boundary rule. Duplicate segments do not change the union or cancel an exposed
+        // endpoint.
+        let directions = if matches!(area, Rel::Outside) { self.rays(p, false, work)?.len() } else { 0 };
+        let is_point = matches!(area, Rel::Outside) && directions == 0 && self.has_point(p, work)?;
+        Ok(place(area, beside, directions, is_point))
+    }
+
+    /// Whether a point on the boundary of an area has points outside all areas beside it. Boundaries that are covered on every
+    /// side are interior to the union, so every angular sector is examined.
+    fn leaves_out_beside(&self, p: &Point, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
+        let rays = self.rays(p, true, work)?;
+        for heading in self.sectors(p, rays, work)? {
+            let sample = probe(p, &heading, &[self], work)?;
+            if self.shape.area_relation(&sample, work)? == Rel::Outside {
+                return Ok(true);
+            }
         }
-        let rays = self.rays(p, false, work)?;
-        if !rays.is_empty() {
-            // Dissolved linework uses the mod-2 boundary rule. Duplicate
-            // segments do not change the union or cancel an exposed endpoint.
-            return Ok(line_place(rays.len()));
-        }
+        Ok(false)
+    }
+
+    fn has_point(&self, p: &Point, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
         for id in self.shape.candidates(&self.shape.point_box(p), work)? {
             work.charge(1)?;
             let edge = &self.shape.edges[id];
             if edge.role == Role::Point && arcs::coincide(&Point::vertex(edge.start), p, work)? {
-                return Ok(0);
+                return Ok(true);
             }
         }
-        Ok(2)
+        Ok(false)
     }
 
     /// The distinct headings leaving p along the area (or line) edges
@@ -443,7 +434,7 @@ impl PreparedTopology {
         };
         let (from, to) = step.points();
         if arcs::coincide(&from, &to, work)? {
-            return Ok(if self.locate(&from, work)? != 2 {
+            return Ok(if self.locate(&from, work)? != Rel::Outside {
                 vec![crate::trajectory::Interval {
                     from: 0.0,
                     to: 1.0,
@@ -472,12 +463,12 @@ impl PreparedTopology {
         }
         let mut ranges = Vec::new();
         for index in 0..cuts.len() {
-            if self.locate(&cuts[index].0, work)? != 2 {
+            if self.locate(&cuts[index].0, work)? != Rel::Outside {
                 ranges.push((index, index));
             }
             if index + 1 < cuts.len() {
                 let middle = arcs::between(&cuts[index].0, &cuts[index + 1].0, work)?;
-                if self.locate(&middle, work)? != 2 {
+                if self.locate(&middle, work)? != Rel::Outside {
                     ranges.push((index, index + 1));
                 }
             }
@@ -626,18 +617,13 @@ fn full_cells(
             (a, left.points.as_ref(), right, b)
         };
         // Rows: the points (interior only); columns: the other value.
-        let mut own = [[-1_i8; 3]; 3];
         let set = point_set(points, cached, work)?;
+        let boundary = topology.boundary_dimension(other, Some(&*set), work)?;
+        let mut own = beside_points(topology.dimension, boundary, if topology.covers_all(other, work)? { -1 } else { 2 });
         for p in set.iter() {
             let location = topology.locate(&Point::vertex(p.map(f64::from_bits)), work)?;
-            note(&mut own, 0, location, 0);
+            note(&mut own, Rel::Inside, location, 0);
         }
-        // A finite point set covers no positive-dimensional interior, and
-        // leaves the other's boundary uncovered unless that boundary is
-        // finitely many points, all of them in the set.
-        own[2][0] = topology.dimension;
-        own[2][1] = topology.boundary_dimension(other, Some(&*set), work)?;
-        own[2][2] = if topology.covers_all(other, work)? { -1 } else { 2 };
         return Ok(if transposed { turned_matrix(&own) } else { own });
     }
     let mut cells = [[-1_i8; 3]; 3];
@@ -696,19 +682,26 @@ impl PreparedTopology {
         covered: Option<&std::collections::BTreeSet<[u64; 3]>>,
         work: &mut GeometryWork,
     ) -> Result<i8, GeometryRefusal> {
-        if self.shape.has_areas() {
-            return Ok(if self.covers_all(geometry, work)? { -1 } else { 1 });
-        }
-        if self.dimension < 1 {
-            return Ok(-1);
-        }
+        let areas = self.shape.has_areas();
+        let all = areas && self.covers_all(geometry, work)?;
+        let ends = !areas && self.dimension > 0 && self.has_end(geometry, covered, work)?;
+        Ok(boundary_of(areas, all, ends))
+    }
+
+    /// Whether some end of the value's lines is not `covered`.
+    fn has_end(
+        &self,
+        geometry: &Geometry,
+        covered: Option<&std::collections::BTreeSet<[u64; 3]>>,
+        work: &mut GeometryWork,
+    ) -> Result<bool, GeometryRefusal> {
         for vertex in self.line_vertices(geometry, work)? {
             let covered = covered.is_some_and(|set| set.contains(&arcs::embed(&self.frame, vertex).map(f64::to_bits)));
-            if !covered && self.locate(&self.vertex(vertex), work)? == 1 {
-                return Ok(0);
+            if !covered && self.locate(&self.vertex(vertex), work)? == Rel::Boundary {
+                return Ok(true);
             }
         }
-        Ok(-1)
+        Ok(false)
     }
 
     /// The vertices of a value's lines, each direction once, as it is written first: where each line starts and stops, which
@@ -737,7 +730,7 @@ pub(crate) fn line_ends(geometry: &Geometry, work: &mut GeometryWork) -> Result<
         let topology = PreparedTopology::new(geometry, work)?;
         let mut ends = Vec::new();
         for vertex in topology.line_vertices(geometry, work)? {
-            if topology.locate(&topology.vertex(vertex), work)? == 1 {
+            if topology.locate(&topology.vertex(vertex), work)? == Rel::Boundary {
                 ends.push(vertex);
             }
         }
@@ -774,47 +767,50 @@ fn evaluate_topologies(
     if a.is_empty() || b.is_empty() {
         return Ok(predicate.apart(a.is_empty(), b.is_empty()));
     }
+    let near = meet_round(left.geographic(), &left.bounds, &right.bounds);
+    match way(predicate, near, (left.dimension, left.shape.has_areas()), (right.dimension, right.shape.has_areas())) {
+        Way::Known(answer) => Ok(answer),
+        Way::Points => Ok(evaluate_matrix(both_points(a, b, left, right, work)?, 0, 0, predicate)),
+        Way::Located { left: first } => {
+            let (points, cached, topology, predicate) = if first {
+                (a, left.points.as_ref(), right, predicate)
+            } else {
+                (b, right.points.as_ref(), left, predicate.transposed())
+            };
+            // Locate each distinct point once; no pair arrangement is needed.
+            let mut cells = beside_points(topology.dimension, -1, -1);
+            for p in point_set(points, cached, work)?.iter() {
+                let location = topology.locate(&Point::vertex(p.map(f64::from_bits)), work)?;
+                note(&mut cells, Rel::Inside, location, 0);
+            }
+            Ok(evaluate_matrix(cells, 0, topology.dimension, predicate))
+        },
+        Way::Walked(walk) => {
+            let cells = walked_cells(left, right, walk, work)?;
+            Ok(evaluate_matrix(cells, left.dimension, right.dimension, predicate))
+        },
+    }
+}
+
+/// The matrix in the regions that a walk reads.
+fn walked_cells(
+    left: &PreparedTopology,
+    right: &PreparedTopology,
+    walk: Walk,
+    work: &mut GeometryWork,
+) -> Result<[[i8; 3]; 3], GeometryRefusal> {
     let geographic = left.geographic();
-    if !meet_round(geographic, &left.bounds, &right.bounds) {
-        return Ok(predicate.apart(false, false));
-    }
-    if left.dimension == 0 || right.dimension == 0 {
-        if left.dimension == 0 && right.dimension == 0 {
-            return Ok(evaluate_matrix(both_points(a, b, left, right, work)?, 0, 0, predicate));
-        }
-        let (points, cached, topology, predicate) = if left.dimension == 0 {
-            (a, left.points.as_ref(), right, predicate)
-        } else {
-            (b, right.points.as_ref(), left, predicate.transposed())
-        };
-        // A finite point set cannot cover a positive-dimensional interior.
-        // Locate each distinct point once; no pair arrangement is needed.
-        let mut cells = [[-1_i8; 3]; 3];
-        cells[2][0] = topology.dimension;
-        for p in point_set(points, cached, work)?.iter() {
-            let location = topology.locate(&Point::vertex(p.map(f64::from_bits)), work)?;
-            note(&mut cells, 0, location, 0);
-        }
-        return Ok(evaluate_matrix(cells, 0, topology.dimension, predicate));
-    }
-    if matches!(predicate, Predicate::Overlaps) && left.dimension != right.dimension {
-        return Ok(false);
-    }
-    let reads = predicate.reads(left.dimension, right.dimension);
+    let mut cells = [[-1_i8; 3]; 3];
     // A sample on an operand's edge lies in its closure and a probe sample
     // lies on no edge, so the left operand's edges reach the right's exterior
     // only through probes into the right's area, and conversely.
-    let (left_walked, right_walked) = walked(reads, left.shape.has_areas(), right.shape.has_areas());
-    let mut cells = [[-1_i8; 3]; 3];
-    for (own, other, visit, outside) in [
-        (left, right, left_walked, reads.1),
-        (right, left, right_walked, reads.2),
+    for (own, other, first, visit, outside) in [
+        (left, right, true, walk.left, walk.left_outside),
+        (right, left, false, walk.right, walk.right_outside),
     ] {
         if !visit {
             continue;
         }
-        let first = std::ptr::eq(own, left);
-        let cell = |own: usize, other: usize| if first { (own, other) } else { (other, own) };
         for index in 0..own.shape.edges.len() {
             work.charge(1)?;
             let edge = &own.shape.edges[index];
@@ -827,25 +823,19 @@ fn evaluate_topologies(
                 // every probe from it, lies in the other's exterior. A piece
                 // has interior points of its own operand beside its middle.
                 if outside {
-                    let location = if edge.role == Role::Point {
+                    let part = if edge.role == Role::Point {
                         own.locate(&Point::vertex(edge.start), work)?
                     } else {
-                        0
+                        Rel::Inside
                     };
-                    let (i, j) = cell(location, 2);
-                    note(&mut cells, i, j, 0);
+                    note_outside(&mut cells, first, part);
                 }
                 continue;
             }
             work.scoped(|work| refine(own, index, left, right, &mut cells, work))?;
         }
     }
-    Ok(evaluate_matrix(
-        cells,
-        left.dimension,
-        right.dimension,
-        predicate,
-    ))
+    Ok(cells)
 }
 
 /// Locate one edge's vertices, the middles of its pieces between exact

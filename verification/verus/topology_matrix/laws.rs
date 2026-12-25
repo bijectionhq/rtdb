@@ -1,4 +1,5 @@
-use crate::matrix::{Cells, Predicate, alike, apart_cells, cell_by_cell, evaluate_matrix, held, note, point_cells, symbol, turned, turned_cells, turned_matrix};
+use crate::matrix::{Cells, Predicate, Way, alike, apart_cells, beside_points, cell_by_cell, evaluate_matrix, held, may_be, note, place, point_cells, symbol, turned, turned_cells, turned_matrix, way};
+use crate::regions::Rel;
 use vstd::prelude::*;
 
 verus! {
@@ -125,9 +126,7 @@ fn two_turns_are_none(cells: &Cells) {
 }
 
 /// The order in which two samples are noted changes nothing.
-fn samples_have_no_order(cells: &Cells, i: usize, j: usize, first: i8, k: usize, l: usize, second: i8)
-    requires i < 3, j < 3, k < 3, l < 3,
-{
+fn samples_have_no_order(cells: &Cells, i: Rel, j: Rel, first: i8, k: Rel, l: Rel, second: i8) {
     let mut one = *cells;
     note(&mut one, i, j, first);
     note(&mut one, k, l, second);
@@ -144,6 +143,46 @@ fn a_symbol_names_one_dimension(a: i8, b: i8)
     let one = symbol(a);
     let other = symbol(b);
     assert((one == other) == (a == b));
+}
+
+/// For a set of points and another shape, where the points lie and that the shape has an inside give the answer of the full matrix.
+/// `full` is that matrix: points have no boundary, and a finite set covers no line and no area.
+fn where_points_lie_tells_all(full: Cells, dimension: i8, predicate: Predicate)
+    requires
+        dimension > 0, full@[2]@[0] == dimension,
+        forall|j: int| 0 <= j < 3 ==> -1 <= #[trigger] full@[0]@[j] <= 0,
+        forall|j: int| 0 <= j < 3 ==> !#[trigger] held(full, 1, j),
+{
+    let mut seen = beside_points(dimension, -1, -1);
+    if full[0][0] >= 0 { note(&mut seen, Rel::Inside, Rel::Inside, 0); }
+    if full[0][1] >= 0 { note(&mut seen, Rel::Inside, Rel::Boundary, 0); }
+    if full[0][2] >= 0 { note(&mut seen, Rel::Inside, Rel::Outside, 0); }
+    proof {
+        cell_by_cell(seen);
+        cell_by_cell(full);
+        assert(!held(full, 1, 0) && !held(full, 1, 1) && !held(full, 1, 2));
+        assert(seen@[0]@[0] == full@[0]@[0] && seen@[0]@[1] == full@[0]@[1] && seen@[0]@[2] == full@[0]@[2]);
+        assert(seen@[2]@[0] == dimension);
+    }
+    let from_seen = evaluate_matrix(seen, 0, dimension, predicate);
+    let from_full = evaluate_matrix(full, 0, dimension, predicate);
+    assert(from_seen == from_full);
+}
+
+/// An answer that is given without a look at the shapes is that of the matrix they have.
+fn a_known_answer_is_that_of_the_matrix(cells: Cells, near: bool, left: (i8, bool), right: (i8, bool), predicate: Predicate)
+    requires left.0 >= 0, right.0 >= 0, may_be(cells, near),
+{
+    let looked = evaluate_matrix(cells, left.0, right.0, predicate);
+    assert(predicate.says(cells, left.0, right.0) == looked);
+    if let Way::Known(answer) = way(predicate, near, left, right) { assert(answer == looked); }
+}
+
+/// A point that a shape has in some part is not outside it, and areas take ends away: no end lies within one.
+fn a_part_puts_its_points_in_the_shape(area: Rel, beside: bool, directions: usize, is_point: bool) {
+    let out = place(area, beside, directions, is_point);
+    assert(!(area is Outside) || directions > 0 || is_point ==> !(out is Outside));
+    assert(area is Inside ==> out is Inside);
 }
 
 }

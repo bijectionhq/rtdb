@@ -3,9 +3,11 @@
 //! A matrix has the interior, the boundary and the exterior of the left shape as its rows, and those of the right one as
 //! its columns. Each cell is the dimension of the points that two of them have in common, or -1 where there is none.
 //! `evaluate_matrix` answers from it. An evaluation fills only the cells that `Predicate::reads` names, and walks only
-//! the edges that `walked` names. `verification/verus/topology_matrix` mounts this file.
+//! the edges that `walked` names; `way` says which evaluation is needed at all. `verification/verus/topology_matrix` mounts this file.
 
 #![allow(unexpected_cfgs)]
+
+use super::regions::Rel;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -29,8 +31,53 @@ pub enum Predicate {
     Overlaps,
 }
 
+/// What an answer needs, once it is known whether the shapes can meet.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Way {
+    /// Nothing: this is the answer.
+    Known(bool),
+    /// Both shapes are points, and these are compared.
+    Points,
+    /// One shape is points, the left one or the right one. Each is located in the other shape.
+    Located { left: bool },
+    /// Edges are walked.
+    Walked(Walk),
+}
+
+/// Whose edges are walked, and which of the two exteriors are read.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct Walk {
+    pub left: bool,
+    pub right: bool,
+    /// The left shape outside the right one.
+    pub left_outside: bool,
+    pub right_outside: bool,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+/// The row or the column of a part.
+pub open spec fn place_of(part: Rel) -> int {
+    match part { Rel::Inside => 0, Rel::Boundary => 1, Rel::Outside => 2 }
+}
+
+/// What the matrix can be: where the shapes are not near each other, neither has a point in the other.
+pub open spec fn may_be(cells: Cells, near: bool) -> bool {
+    near || (!meet(cells) && !left_within(cells) && !right_within(cells))
+}
+
+impl Walk {
+    /// The regions that this walk fills answer the predicate, and every edge beside which they have points is walked.
+    pub open spec fn suffices(self, predicate: Predicate, left: (i8, bool), right: (i8, bool), shared: bool) -> bool {
+        &&& forall|seen: Cells, full: Cells| #[trigger] alike(seen, full, shared, self.left_outside, self.right_outside)
+            ==> predicate.says(seen, left.0, right.0) == predicate.says(full, left.0, right.0)
+        &&& shared ==> self.left && self.right
+        &&& self.left_outside ==> self.left && (left.1 ==> self.right)
+        &&& self.right_outside ==> self.right && (right.1 ==> self.left)
+    }
+}
 
 /// Part `i` of the left shape and part `j` of the right one have a common point.
 pub open spec fn held(cells: Cells, i: int, j: int) -> bool { cells@[i]@[j] >= 0 }
@@ -287,15 +334,64 @@ pub(crate) fn turned_matrix(cells: &Cells) -> Cells {
     [[a[0], b[0], c[0]], [a[1], b[1], c[1]], [a[2], b[2], c[2]]]
 }
 
-/// Notes that part `i` of the left shape and part `j` of the right one have points of this dimension in common. What was
-/// noted before stands.
-#[cfg_attr(verus_keep_ghost, verus_spec(
-    requires i < 3, j < 3,
+/// What an answer needs. `near` says whether the shapes can meet; each shape has its dimension, and whether it has an area.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires left.0 >= 0, right.0 >= 0,
     ensures
-        final(cells)@[i as int]@[j as int] == (if old(cells)@[i as int]@[j as int] > dimension { old(cells)@[i as int]@[j as int] } else { dimension }),
-        forall|p: int, q: int| 0 <= p < 3 && 0 <= q < 3 && (p != i || q != j) ==> #[trigger] final(cells)@[p]@[q] == old(cells)@[p]@[q],
+        out matches Way::Known(answer) ==> forall|cells: Cells| may_be(cells, near) ==> answer == #[trigger] predicate.says(cells, left.0, right.0),
+        !near ==> out is Known,
+        out is Points ==> left.0 == 0 && right.0 == 0,
+        out matches Way::Located { left: first } ==> (if first { left.0 == 0 && right.0 > 0 } else { left.0 > 0 && right.0 == 0 }),
+        out matches Way::Walked(walk) ==> left.0 > 0 && right.0 > 0 && exists|shared: bool| #[trigger] walk.suffices(predicate, left, right, shared),
 ))]
-pub(crate) fn note(cells: &mut Cells, i: usize, j: usize, dimension: i8) {
+pub(crate) fn way(predicate: Predicate, near: bool, left: (i8, bool), right: (i8, bool)) -> Way {
+    if !near {
+        return Way::Known(predicate.apart(false, false));
+    }
+    if left.0 == 0 || right.0 == 0 {
+        return if left.0 == right.0 { Way::Points } else { Way::Located { left: left.0 == 0 } };
+    }
+    if matches!(predicate, Predicate::Overlaps) && left.0 != right.0 {
+        return Way::Known(false);
+    }
+    let reads = predicate.reads(left.0, right.0);
+    let walks = walked(reads, left.1, right.1);
+    let walk = Walk { left: walks.0, right: walks.1, left_outside: reads.1, right_outside: reads.2 };
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(walk.suffices(predicate, left, right, reads.0)); }
+    Way::Walked(walk)
+}
+
+/// The matrix of a set of points and another shape before any point is located: what is outside every point has all of the
+/// other shape's inside, since a finite set leaves something of it out. The boundary, and what lies outside both, are -1 where
+/// nothing of them is left out, or where nobody asks.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out@[2]@[0] == inside, out@[2]@[1] == boundary, out@[2]@[2] == outside,
+        forall|i: int, j: int| 0 <= i < 2 && 0 <= j < 3 ==> !#[trigger] held(out, i, j),
+))]
+pub(crate) fn beside_points(inside: i8, boundary: i8, outside: i8) -> Cells {
+    let out = [[-1, -1, -1], [-1, -1, -1], [inside, boundary, outside]];
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int, j: int| 0 <= i < 2 && 0 <= j < 3 implies !#[trigger] held(out, i, j) by {
+            assert((i == 0 || i == 1) && (j == 0 || j == 1 || j == 2));
+        }
+    }
+    out
+}
+
+/// Notes that one part of the left shape and one of the right have points of this dimension in common. What was noted before
+/// stands.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures
+        final(cells)@[place_of(left)]@[place_of(right)]
+            == (if old(cells)@[place_of(left)]@[place_of(right)] > dimension { old(cells)@[place_of(left)]@[place_of(right)] } else { dimension }),
+        forall|p: int, q: int| 0 <= p < 3 && 0 <= q < 3 && (p != place_of(left) || q != place_of(right))
+            ==> #[trigger] final(cells)@[p]@[q] == old(cells)@[p]@[q],
+))]
+pub(crate) fn note(cells: &mut Cells, left: Rel, right: Rel, dimension: i8) {
+    let (i, j) = (row(left), row(right));
     let mut row = cells[i];
     if row[j] < dimension {
         row[j] = dimension;
@@ -303,10 +399,78 @@ pub(crate) fn note(cells: &mut Cells, i: usize, j: usize, dimension: i8) {
     cells[i] = row;
 }
 
-/// Where a point lies in linework that leaves it in this many directions: an end is a point that an odd number leave.
-/// Interior 0, boundary 1.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out < 2, (out == 1) == (directions % 2 == 1)))]
-pub(crate) fn line_place(directions: usize) -> usize { directions % 2 }
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == place_of(part), out < 3))]
+fn row(part: Rel) -> usize {
+    match part {
+        Rel::Inside => 0,
+        Rel::Boundary => 1,
+        Rel::Outside => 2,
+    }
+}
+
+/// Notes that a part of one shape has points outside the other: of the left shape, or else of the right one.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires !(part is Outside),
+    ensures
+        left ==> !left_within(*final(cells)) && (held(*final(cells), 0, 2) <==> part is Inside || held(*old(cells), 0, 2)),
+        !left ==> !right_within(*final(cells)) && (held(*final(cells), 2, 0) <==> part is Inside || held(*old(cells), 2, 0)),
+        meet(*final(cells)) == meet(*old(cells)), final(cells)@[0]@[0] == old(cells)@[0]@[0],
+))]
+pub(crate) fn note_outside(cells: &mut Cells, left: bool, part: Rel) {
+    #[cfg(verus_keep_ghost)]
+    proof! { cell_by_cell(*cells); }
+    if left {
+        note(cells, part, Rel::Outside, 0);
+    } else {
+        note(cells, Rel::Outside, part, 0);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        cell_by_cell(*cells);
+        assert(held(*cells, if left { place_of(part) } else { 2 }, if left { 2 } else { place_of(part) }));
+        assert(cells@[0]@[0] == old(cells)@[0]@[0] && cells@[0]@[1] == old(cells)@[0]@[1]);
+        assert(cells@[1]@[0] == old(cells)@[1]@[0] && cells@[1]@[1] == old(cells)@[1]@[1]);
+    }
+}
+
+/// Where a point lies in a shape, from where it lies in the union of its areas (`beside`: a point on their boundary has points
+/// outside them all beside it), from how many directions leave it along its lines, and from whether it is one of its points. It
+/// is outside where no part has it. An end is a point that an odd number of directions leave along the lines, and is on the
+/// boundary only where no area has it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Outside) == (area is Outside && directions == 0 && !is_point),
+        (out is Boundary) == (if area is Outside { directions % 2 == 1 } else { area is Boundary && beside }),
+))]
+pub(crate) fn place(area: Rel, beside: bool, directions: usize, is_point: bool) -> Rel {
+    match area {
+        Rel::Inside => Rel::Inside,
+        Rel::Boundary => if beside { Rel::Boundary } else { Rel::Inside },
+        Rel::Outside => {
+            if directions % 2 == 1 {
+                Rel::Boundary
+            } else if directions > 0 || is_point {
+                Rel::Inside
+            } else {
+                Rel::Outside
+            }
+        },
+    }
+}
+
+/// The dimension of a boundary: that of areas is a line, unless they leave nothing out, and that of lines is their ends.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out < 0) == (if areas { all } else { !ends }), out >= 0 ==> out == (if areas { 1int } else { 0int }),
+))]
+pub(crate) fn boundary_of(areas: bool, all: bool, ends: bool) -> i8 {
+    if areas {
+        if all { -1 } else { 1 }
+    } else if ends {
+        0
+    } else {
+        -1
+    }
+}
 
 /// The symbol of a cell of the matrix.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -12063,14 +12063,6 @@ verification/verus/operator_type/area.json	-	verus	keep	r-w4-query	Planner and r
 verification/verus/operator_type/area.json	operator_type	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
 verification/verus/operator_type/proof.rs	-	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
 verification/verus/operator_type/proof.rs	operator_type	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
-rust/crates/geometry/src/topology/matrix.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
-rust/crates/geometry/src/topology/relation.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	inferred	active
-verification/verus/topology_matrix/area.json	-	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
-verification/verus/topology_matrix/area.json	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
-verification/verus/topology_matrix/laws.rs	-	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
-verification/verus/topology_matrix/laws.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
-verification/verus/topology_matrix/proof.rs	-	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
-verification/verus/topology_matrix/proof.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
 rust/crates/typed/src/read/ended_page.rs	ended_page	verus	keep	r-w4-query	READ-PAGE-ENDED-1: no refusal of a continuation tells which event ended it	design	active
 rust/crates/adapter-server/src/protocol/continuation.rs	ended_page	verus	keep	r-w4-query	READ-PAGE-ENDED-1: no refusal of a continuation tells which event ended it	design	active
 rust/crates/database/src/read_progress.rs	ended_page	verus	keep	r-w4-query	READ-PAGE-ENDED-1: no refusal of a continuation tells which event ended it	design	active
@@ -15155,3 +15147,13 @@ verification/verus/row_stop/laws.rs	-	verus	keep	r-w4-query	RTDB.Read.PointRead:
 verification/verus/row_stop/laws.rs	row_stop	verus	keep	r-w4-query	RTDB.Read.PointRead: a point read stops at the version at which a read of the whole history stops, and a version that the cut hides counts for nothing, also at the time of the cut [spec/read.allium]	design	active
 verification/verus/row_stop/proof.rs	-	verus	keep	r-w4-query	RTDB.Read.PointRead: a point read stops at the version at which a read of the whole history stops, and a version that the cut hides counts for nothing, also at the time of the cut [spec/read.allium]	design	active
 verification/verus/row_stop/proof.rs	row_stop	verus	keep	r-w4-query	RTDB.Read.PointRead: a point read stops at the version at which a read of the whole history stops, and a version that the cut hides counts for nothing, also at the time of the cut [spec/read.allium]	design	active
+rust/crates/geometry/src/topology/matrix.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
+rust/crates/geometry/src/topology/regions.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
+rust/crates/geometry/src/float.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
+rust/crates/geometry/src/topology/relation.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	inferred	active
+verification/verus/topology_matrix/area.json	-	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
+verification/verus/topology_matrix/area.json	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
+verification/verus/topology_matrix/laws.rs	-	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
+verification/verus/topology_matrix/laws.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
+verification/verus/topology_matrix/proof.rs	-	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
+verification/verus/topology_matrix/proof.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active

@@ -159,7 +159,7 @@ impl PreparedGeometry {
     pub(crate) fn holds_at(&self, point: &crate::arcs::Point, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
         let topology = self.topology.as_ref()
             .ok_or_else(|| crate::unsupported_space("Point membership requires explicit ground projection"))?;
-        Ok(topology.relation_at(point, work)? != Rel::Outside)
+        Ok(topology.locate(point, work)? != Rel::Outside)
     }
 
     pub(crate) fn trajectory_intervals(

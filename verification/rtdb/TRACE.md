@@ -1787,6 +1787,7 @@ The table says what is registered. A run record says what passed.
 | [`table_commit`](../verus/table_commit/area.json) | 5 | 3 | `rust/crates/writer/src/pipeline/flush/commit_step.rs` |
 | [`table_name`](../verus/table_name/area.json) | 51 | 31 | `rust/crates/format/src/key_number.rs`, `rust/crates/format/src/table_name.rs` |
 | [`time_spans`](../verus/time_spans/area.json) | 13 | 12 | `rust/crates/typed/src/instant/displaced.rs`, `rust/crates/typed/src/temporal_join/spans.rs` |
+| [`topology_matrix`](../verus/topology_matrix/area.json) | 33 | 28 | `rust/crates/geometry/src/float.rs`, `rust/crates/geometry/src/topology/matrix.rs`, `rust/crates/geometry/src/topology/regions.rs` |
 | [`whole_answer`](../verus/whole_answer/area.json) | 8 | 5 | `rust/crates/typed/src/query/whole_answer.rs` |
 | [`table_names`](../verus/table_names/area.json) | 2 | 3 | `rust/crates/typed/src/model/table_names.rs` |
 | [`table_walk`](../verus/table_walk/area.json) | 5 | 5 | `rust/crates/maintenance/src/walk.rs` |
@@ -1824,7 +1825,6 @@ The table says what is registered. A run record says what passed.
 | [`told_erases`](../verus/told_erases/area.json) | 21 | 22 | `rust/crates/fold-persisted/src/history/erasure/open.rs` |
 | [`told_word`](../verus/told_word/area.json) | 4 | 7 | `rust/crates/log/src/refusal/word.rs` |
 | [`top_rows`](../verus/top_rows/area.json) | 3 | 4 | `rust/crates/query-operators/src/sort/top_rows.rs` |
-| [`topology_matrix`](../verus/topology_matrix/area.json) | 25 | 18 | `rust/crates/geometry/src/topology/matrix.rs` |
 | [`total_rule`](../verus/total_rule/area.json) | 6 | 8 | `rust/crates/typed/src/total_rule.rs` |
 | [`traffic_lanes`](../verus/traffic_lanes/area.json) | 17 | 14 | `rust/crates/budget/src/traffic_lane/lanes.rs`, `rust/crates/value/src/budget.rs` |
 | [`transaction_basis`](../verus/transaction_basis/area.json) | 33 | 21 | `rust/crates/session/src/key_births/settle_step.rs`, `rust/crates/session/src/txn/basis.rs`, `rust/crates/session/src/txn/undecided.rs`, `rust/crates/value/src/algebra/join.rs` |

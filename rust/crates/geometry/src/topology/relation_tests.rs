@@ -382,7 +382,7 @@ fn a_crossing_of_two_areas_is_on_the_boundary_of_their_union() {
             let [a, b, c, d] = [[0.0, 0.0], [20.0, 7.0], [3.0, -9.0], [14.0, 20.0]].map(|p| topology.vertex(p));
             let crossing = arcs::meet(&a, &b, &c, &d, work).unwrap();
             assert_eq!(crossing.len(), 1);
-            assert_eq!(topology.locate(&crossing[0], work).unwrap(), 1, "{first} {second}");
+            assert_eq!(topology.locate(&crossing[0], work).unwrap(), Rel::Boundary, "{first} {second}");
         }
     }
 }

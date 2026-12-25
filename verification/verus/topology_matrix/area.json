@@ -21,9 +21,17 @@
     "proof::matrix::apart_cells": "rust/crates/geometry/src/topology/matrix.rs",
     "proof::matrix::point_cells": "rust/crates/geometry/src/topology/matrix.rs",
     "proof::matrix::turned_matrix": "rust/crates/geometry/src/topology/matrix.rs",
+    "proof::matrix::way": "rust/crates/geometry/src/topology/matrix.rs",
+    "proof::matrix::beside_points": "rust/crates/geometry/src/topology/matrix.rs",
     "proof::matrix::note": "rust/crates/geometry/src/topology/matrix.rs",
-    "proof::matrix::line_place": "rust/crates/geometry/src/topology/matrix.rs",
+    "proof::matrix::row": "rust/crates/geometry/src/topology/matrix.rs",
+    "proof::matrix::note_outside": "rust/crates/geometry/src/topology/matrix.rs",
+    "proof::matrix::place": "rust/crates/geometry/src/topology/matrix.rs",
+    "proof::matrix::boundary_of": "rust/crates/geometry/src/topology/matrix.rs",
     "proof::matrix::symbol": "rust/crates/geometry/src/topology/matrix.rs",
+    "proof::laws::where_points_lie_tells_all": "verification/verus/topology_matrix/laws.rs",
+    "proof::laws::a_known_answer_is_that_of_the_matrix": "verification/verus/topology_matrix/laws.rs",
+    "proof::laws::a_part_puts_its_points_in_the_shape": "verification/verus/topology_matrix/laws.rs",
     "proof::laws::disjoint_is_no_intersection": "verification/verus/topology_matrix/laws.rs",
     "proof::laws::a_named_relation_meets": "verification/verus/topology_matrix/laws.rs",
     "proof::laws::covers_both_ways_is_equal": "verification/verus/topology_matrix/laws.rs",
@@ -298,14 +306,184 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/topology/matrix.rs",
-          "find": "{ directions % 2 }",
-          "replace": "{ if directions == 1 { 1 } else { 0 } }"
+          "find": "            if directions % 2 == 1 {",
+          "replace": "            if directions == 1 {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/geometry/src/topology/matrix.rs",
-          "function": "line_place",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_covered_boundary_stays_one": {
+      "defect": "A point on the edges of two areas that cover each other's edge is on the boundary of their union.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "Rel::Boundary => if beside { Rel::Boundary } else { Rel::Inside },",
+          "replace": "Rel::Boundary => Rel::Boundary,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_point_member_is_not_there": {
+      "defect": "A point of the shape is told as outside it.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "directions > 0 || is_point {",
+          "replace": "directions > 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "overlaps_of_a_line_and_an_area_is_true": {
+      "defect": "A line and an area that are near are told as overlapping without a look.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "        return Way::Known(false);\n",
+          "replace": "        return Way::Known(true);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "way",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "points_are_located_in_themselves": {
+      "defect": "Where the right shape is the points, the left one is taken for them.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "Way::Located { left: left.0 == 0 }",
+          "replace": "Way::Located { left: right.0 == 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "way",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "shapes_apart_are_equal": {
+      "defect": "Shapes that are not near each other are told as equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "        return Way::Known(predicate.apart(false, false));\n",
+          "replace": "        return Way::Known(matches!(predicate, Predicate::Equals));\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "way",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "points_cover_a_line": {
+      "defect": "A set of points is told to leave nothing of a line out.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "[inside, boundary, outside]];",
+          "replace": "[-1, boundary, outside]];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "beside_points",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "boundary_and_outside_are_one_row": {
+      "defect": "What lies on the boundary is noted as outside.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "        Rel::Boundary => 1,\n        Rel::Outside => 2,\n    }\n}\n\n/// Notes that a part",
+          "replace": "        Rel::Boundary => 2,\n        Rel::Outside => 2,\n    }\n}\n\n/// Notes that a part"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_right_shape_is_noted_as_the_left": {
+      "defect": "An edge of the right shape away from the left one is noted as one of the left.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "        note(cells, Rel::Outside, part, 0);\n",
+          "replace": "        note(cells, part, Rel::Outside, 0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "note_outside",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_edge_away_is_not_noted": {
+      "defect": "An edge away from the other shape is not noted.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "pub(crate) fn note_outside(cells: &mut Cells, left: bool, part: Rel) {\n",
+          "replace": "pub(crate) fn note_outside(cells: &mut Cells, left: bool, part: Rel) {\n    return;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "note_outside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "areas_that_leave_nothing_out_have_a_boundary": {
+      "defect": "Areas that cover all there is have a boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "        if all { -1 } else { 1 }\n",
+          "replace": "        1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "boundary_of",
           "category": "postcondition not satisfied"
         }
       ]
