@@ -39,6 +39,13 @@ fn a_hold_decision_crosses(statement: &Statement) {
     assert(read->Ok_0 == *statement);
 }
 
+/// A decision that names no restore is never read as one that names one, nor the other way round, and half an id is none.
+fn a_decision_keeps_the_restore_that_it_names(form: StatementForm<'_>) {
+    let read = statement_of(form);
+    assert(read matches Ok(statement) ==> (statement.restore is Some) == (form.restore is Some));
+    assert(form.restore matches Some(id) && id@.len() != 32 ==> read is Err);
+}
+
 /// A decision that does not say at which version the holds were read is no decision, whichever way it was taken.
 fn a_decision_without_its_reading_drops_nothing(form: StatementForm<'_>)
     requires

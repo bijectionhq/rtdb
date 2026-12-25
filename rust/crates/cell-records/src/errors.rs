@@ -24,6 +24,8 @@ pub const CONTROL_CERTIFICATE: Code = Code::new("rtdb.multi/control-certificate"
 pub const CONTROL_POOL: Code = Code::new("rtdb.multi/control-pool", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 /// A drop order whose hold decision allows the drop of another database.
 pub const DROP_STATEMENT: Code = Code::new("rtdb.cell/drop-statement", Kind::Incorrect(IncorrectKind::Invalid));
+/// A drop order whose hold decision does not name the restore that hides the head, or names one that no longer does.
+pub const DROP_RESTORE: Code = Code::new("rtdb.cell/drop-restore", Kind::Incorrect(IncorrectKind::Invalid));
 /// A drop order that names no writer epoch.
 pub const DROP_WRITER: Code = Code::new("rtdb.cell/drop-writer", Kind::Incorrect(IncorrectKind::Invalid));
 /// An operator's drop that does not name the quarantine over which its holds were read, or that names one where none stands.

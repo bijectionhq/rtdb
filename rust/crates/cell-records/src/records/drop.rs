@@ -92,6 +92,13 @@ pub struct HoldStatement {
     /// signed births of the successors back to it before it ends the head. A sender never copies this id from an answer or from
     /// the request of its caller.
     pub listed: Db,
+    /// The restore over which this was decided, by the digest of its order. A committed restore that nobody can finish hides the
+    /// head. It undoes commits, so a hold that was lifted above its cut stands again, and the head below it does not show
+    /// that. So whoever ends the database there says that they looked at the holds as the restore leaves them. `None` where no
+    /// restore hides the head. RTDB refuses the order unless it names the one that hides the head when the End is sealed
+    /// ([`DropHolds::require_restore`]).
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    pub restore: Option<[u8; 32]>,
     pub decision: HoldDecision,
 }
 
@@ -141,6 +148,28 @@ impl DropHolds {
             Self::Ordered(statement) => statement.fence_told(),
             Self::Unbound => None,
         }
+    }
+
+    /// Refuses a drop of `database` unless its hold decision was taken over `hidden`, the restore that hides the head, or over
+    /// none if none does. A restore that was shown or given up since the decision left other holds than the ones it looked at.
+    /// A drop that nobody ordered names none.
+    pub fn require_restore(&self, database: Db, hidden: Option<[u8; 32]>) -> Result<()> {
+        let named = match self {
+            Self::Ordered(statement) => statement.restore,
+            Self::Unbound => None,
+        };
+        if named == hidden { return Ok(()); }
+        Err(Anomaly::from_code(crate::errors::DROP_RESTORE, match hidden {
+            Some(restore) => format!(
+                "A restore that nobody can finish hides the head of {database}, and the hold decision does not name it. The restore \
+                 undoes commits, so a legal hold that was lifted can stand again. Decide about the holds as the restore leaves \
+                 them, and name the restore {} in the decision", rtdb_reclaim_ledger::collection::hex(&restore),
+            ),
+            None => format!(
+                "The hold decision for the drop of {database} was taken over a restore that no longer hides its head: the restore was \
+                 finished or given up. Look at the legal holds again, and name no restore"
+            ),
+        }).with_remedy(rtdb_value::error::Remedy::HoldsOverRestore { restore: hidden }))
     }
 
     /// The holds of an order that drops `database`: `statement`, unless it names another database.

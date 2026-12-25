@@ -16,6 +16,8 @@ use rtdb_value::needed::{exact, present, Lack, Refused};
 pub struct Statement {
     pub dropped: [u8; 16],
     pub listed: [u8; 16],
+    /// The restore that hides the head and over which this was decided, by the digest of its order.
+    pub restore: Option<[u8; 32]>,
     pub ruling: Ruling,
 }
 
@@ -33,6 +35,7 @@ pub enum Ruling {
 pub struct StatementForm<'a> {
     pub dropped: &'a [u8],
     pub listed: &'a [u8],
+    pub restore: Option<&'a [u8]>,
     pub ruling: Option<RulingForm<'a>>,
 }
 
@@ -78,6 +81,10 @@ impl StatementForm<'_> {
         &&& self.dropped@ == statement.dropped@
         &&& self.listed@.len() == 16
         &&& self.listed@ == statement.listed@
+        &&& match self.restore {
+            Some(restore) => statement.restore matches Some(named) && restore@ == named@ && restore@.len() == 32,
+            None => statement.restore is None,
+        }
         &&& self.ruling matches Some(form) && form.says(statement.ruling)
     }
 }
@@ -142,6 +149,9 @@ pub proof fn one_statement(form: StatementForm<'_>, one: Statement, other: State
 {
     assert(one.dropped =~= other.dropped);
     assert(one.listed =~= other.listed);
+    if form.restore is Some {
+        assert(one.restore->0 =~= other.restore->0);
+    }
     one_ruling(form.ruling->0, one.ruling, other.ruling);
 }
 
@@ -170,7 +180,11 @@ pub fn statement_form(statement: &Statement) -> StatementForm<'_> {
         Ruling::BranchRetired { database, position } =>
             RulingForm::BranchRetired { database: database.as_slice(), position: Some(*position) },
     };
-    StatementForm { dropped: statement.dropped.as_slice(), listed: statement.listed.as_slice(), ruling: Some(ruling) }
+    let restore = match &statement.restore {
+        Some(restore) => Some(restore.as_slice()),
+        None => None,
+    };
+    StatementForm { dropped: statement.dropped.as_slice(), listed: statement.listed.as_slice(), restore, ruling: Some(ruling) }
 }
 
 /// The decision that a drop's order carries. Silence is no decision, and neither is one without the version at which the
@@ -182,6 +196,10 @@ pub fn statement_form(statement: &Statement) -> StatementForm<'_> {
 pub fn statement_of(form: StatementForm<'_>) -> Result<Statement, Refused> {
     let dropped = exact::<16>("holds.dropped_database_id", form.dropped)?;
     let listed = exact::<16>("holds.listed_database_id", form.listed)?;
+    let restore = match form.restore {
+        Some(restore) => Some(exact::<32>("holds.hidden_restore_id", restore)?),
+        None => None,
+    };
     let ruling = match present("holds.decision", form.ruling)? {
         RulingForm::NoneStands { database, position, fence_version } => Ruling::NoneStands {
             database: exact::<16>("holds.none_stands.database_id", database)?,
@@ -198,7 +216,7 @@ pub fn statement_of(form: StatementForm<'_>) -> Result<Statement, Refused> {
             position: present("holds.branch_retired.position", position)?,
         },
     };
-    Ok(Statement { dropped, listed, ruling })
+    Ok(Statement { dropped, listed, restore, ruling })
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.says(*ruling)))]

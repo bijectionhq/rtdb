@@ -78,6 +78,12 @@ message HoldDecision {
   // own signed record, and never from an answer of RTDB or the request of its caller. So a wrong answer about a successor
   // drops no database of another owner.
   bytes listed_database_id = 6;
+  // The restore over which the holds were decided: 32 bytes, as `restore_id` of the remedy CAUSE_HOLDS_OVER_RESTORE tells them.
+  // Absent if no restore hides the head. A committed restore that nobody can finish hides the head, and a Drop ends the
+  // database below it. The restore undoes commits, so a hold that was lifted above its cut stands again. Whoever cannot tell where
+  // the cut lies counts every hold as standing that was ever placed and not covered by a release that knew of this restore.
+  // RTDB refuses the order if another restore hides the head, or none does: it was finished or given up.
+  optional bytes hidden_restore_id = 7;
   // No hold stood at `position`, a version, of the database that records the owner's holds. That is not always the database
   // the order drops: the holds of an installation are read from its custody ledger. RTDB judges `position` only if
   // `database_id` is the dropped database itself: then it must reach the fence. It cannot compare a version of another

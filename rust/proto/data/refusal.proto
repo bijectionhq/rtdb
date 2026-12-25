@@ -501,6 +501,11 @@ message Refusal {
       // The stale-work bound of a founder is only raised. Read it, and name one that
       // is not below it under a new retry key.
       CAUSE_BOUND_LOWERED = 12;
+      // A restore that nobody can finish hides the head, and it undoes commits. Decide
+      // about the legal holds as it leaves them, and name restore_id in the hold
+      // decision under a new retry key. Without restore_id no restore hides the head any
+      // more: look at the holds again, and name none.
+      CAUSE_HOLDS_OVER_RESTORE = 13;
     }
     // Set in every remedy, so a client that does not know the cause can act too.
     Repeat repeat = 1;
@@ -512,6 +517,8 @@ message Refusal {
     optional uint64 greatest_position = 4;
     optional uint64 least_position = 5;
     optional uint64 greatest_retain_seconds = 6;
+    // 32 bytes, the digest of the order of the restore.
+    optional bytes restore_id = 7;
   }
   // The request names a feature RTDB does not serve yet. Nothing was
   // applied.

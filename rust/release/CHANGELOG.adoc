@@ -216,6 +216,12 @@ Some refusals lost what the protocol promises in them on the way to the caller.
 * An order that lost a race for the head answers `busy` with the code `rtdb/head-moved` and `UNAVAILABLE`: it did nothing, so send it again under the same retry key. It answered `invalid_request`.
 * A restore whose hold decision names an older last commit answers `invalid_request` with the remedy `HOLD_DECISION_OUTDATED`.
 
+=== The drop of a database under a hidden restore names the restore
+
+`HoldDecision.hidden_restore_id` names the restore over which the legal holds were decided. A drop under a restore that nobody can finish is refused without it: `invalid_request` with the remedy `HOLDS_OVER_RESTORE` and the `restore_id`.
+The restore undoes commits, so a hold that was lifted can stand again. Decide with that in mind, and send the id under a new retry key.
+If the restore was finished or given up since, the refusal carries no id. Then look at the holds again and name none.
+
 === A control write that may stand no longer says that nothing happened
 
 `RaiseFloor`, `ReleaseFeedPin`, `PinFeed`, `Handoff`, `RotateGrantRoot` and `DecideLossHolds` could answer `EFFECT_NOT_APPLIED` although the write stood or its outcome was not known, for example when the writer left after it had recorded the write.

@@ -969,7 +969,7 @@ pub fn hold_decision(wire: Option<rtdb_wire::admission::v1::HoldDecision>) -> Re
 
     let wire = wire.ok_or_else(|| invalid_request_status("A Drop names what the owner of the legal holds decided"))?;
     let form = carried::statement(&wire);
-    let Statement { dropped, listed, ruling } = statement_of(form).map_err(field_refused)?;
+    let Statement { dropped, listed, restore, ruling } = statement_of(form).map_err(field_refused)?;
     let id = |bytes| Db(uuid::Uuid::from_bytes(bytes));
     let decision = match ruling {
         Ruling::NoneStands { database, position, fence_version } => HoldDecision::NoneStands {
@@ -979,7 +979,7 @@ pub fn hold_decision(wire: Option<rtdb_wire::admission::v1::HoldDecision>) -> Re
         Ruling::NoInstallation => HoldDecision::NoInstallation,
         Ruling::BranchRetired { database, position } => HoldDecision::BranchRetired { database: id(database), position },
     };
-    Ok(HoldStatement { dropped: id(dropped), listed: id(listed), decision })
+    Ok(HoldStatement { dropped: id(dropped), listed: id(listed), restore, decision })
 }
 
 /// The mode that a lifecycle request states. One that was left out is no mode, and so is an unknown number.
@@ -1493,7 +1493,7 @@ mod tests {
             "an order without a hold decision drops nothing");
         let none = Decision::NoneStands(NoneStands { database_id: vec![4; 16], position: Some(11), fence_version: Some(40) });
         let decision = |dropped, decision| Some(rtdb_wire::admission::v1::HoldDecision {
-            dropped_database_id: dropped, listed_database_id: vec![2; 16], decision: Some(decision),
+            dropped_database_id: dropped, listed_database_id: vec![2; 16], hidden_restore_id: None, decision: Some(decision),
         });
         request.holds = decision(Vec::new(), none.clone());
         assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument,
@@ -1509,10 +1509,17 @@ mod tests {
         request.holds = decision(vec![3; 16], none);
         let decoded = DecodedDrop::try_from(request.clone()).unwrap();
         assert_eq!(decoded.holds, HoldStatement {
-            dropped: Db(uuid::Uuid::from_bytes([3; 16])), listed: Db(uuid::Uuid::from_bytes([2; 16])),
+            dropped: Db(uuid::Uuid::from_bytes([3; 16])), listed: Db(uuid::Uuid::from_bytes([2; 16])), restore: None,
             decision: HoldDecision::NoneStands { database: Db(uuid::Uuid::from_bytes([4; 16])), position: 11, fence_version: Some(Version(40)) },
         });
         assert_eq!(decoded.scope, ScopeRef { database_id: Db(uuid::Uuid::from_bytes([3; 16])), writer_epoch: 7 });
+        request.holds.as_mut().unwrap().hidden_restore_id = Some(vec![9; 32]);
+        assert_eq!(DecodedDrop::try_from(request.clone()).unwrap().holds.restore, Some([9; 32]));
+        for cut in [vec![], vec![9; 31]] {
+            request.holds.as_mut().unwrap().hidden_restore_id = Some(cut);
+            assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument,
+                "a restore that is named by half is not one that nobody named");
+        }
         assert!(decoded.owed_counters_abandoned);
         assert_eq!(decoded.retry_key, request.retry_key);
         assert_eq!(decoded.caller_label, label);
@@ -1520,7 +1527,7 @@ mod tests {
         request.holds = decision(vec![3; 16], retired(vec![4; 16]));
         let id = |byte| Db(uuid::Uuid::from_bytes([byte; 16]));
         assert_eq!(DecodedDrop::try_from(request.clone()).unwrap().holds,
-            HoldStatement { dropped: id(3), listed: id(2), decision: HoldDecision::BranchRetired { database: id(4), position: 11 } });
+            HoldStatement { dropped: id(3), listed: id(2), restore: None, decision: HoldDecision::BranchRetired { database: id(4), position: 11 } });
         request.holds = decision(vec![3; 16], retired(vec![]));
         assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument);
         request.holds = decision(vec![3; 16], retired(vec![4; 16]));

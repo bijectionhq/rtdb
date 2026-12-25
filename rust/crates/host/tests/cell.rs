@@ -2233,7 +2233,7 @@ async fn an_operator_drops_a_quarantined_database_only_by_naming_its_quarantine(
     let order = |name: &str, dropped, quarantine| Request::Drop {
         name: name.into(), writer_epoch: writer_epoch.try_into().unwrap(),
         holds: HoldStatement {
-            dropped, listed: dropped, decision: HoldDecision::NoneStands { database: Db(uuid::Uuid::from_u128(0x1ed9e2)), position: 9, fence_version: None },
+            dropped, listed: dropped, restore: None, decision: HoldDecision::NoneStands { database: Db(uuid::Uuid::from_u128(0x1ed9e2)), position: 9, fence_version: None },
         },
         holds_read_after_quarantine: quarantine, lost_keepers: None, owed_counters_abandoned: false,
     };
@@ -3480,7 +3480,7 @@ async fn drop_frozen_saying(
     let record = DropRecord {
         admitted_at_micros: None, unreadable_by_micros: now_micros() + 60_000_000,
         counters: DropCounters::ordered(abandoned), origin: DropOrigin { scope_epoch: Some(writer_epoch), ..DropOrigin::default() },
-        holds: DropHolds::ordered(HoldStatement { dropped: db, listed: db, decision }, db)?,
+        holds: DropHolds::ordered(HoldStatement { dropped: db, listed: db, restore: None, decision }, db)?,
     };
     node.acts().drop_database(db, &DatabaseName::parse(name)?, record, rtdb_cell::lifecycle::desk::DropScope::Ordinary, None).await
 }

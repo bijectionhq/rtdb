@@ -163,7 +163,8 @@ pub mod cell {
 pub mod admission {
     pub mod v1 {
         pub struct HoldDecision {
-            pub dropped_database_id: Vec<u8>, pub listed_database_id: Vec<u8>, pub decision: Option<hold_decision::Decision>,
+            pub dropped_database_id: Vec<u8>, pub listed_database_id: Vec<u8>, pub hidden_restore_id: Option<Vec<u8>>,
+            pub decision: Option<hold_decision::Decision>,
         }
         pub mod hold_decision {
             pub struct NoneStands { pub database_id: Vec<u8>, pub position: Option<u64>, pub fence_version: Option<u64> }

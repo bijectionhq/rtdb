@@ -295,9 +295,12 @@ fn wire_pool_need(need: PoolNeed) -> proto::refusal::PoolNotEmpty {
 }
 
 fn wire_remedy(remedy: Remedy) -> proto::refusal::Remedy {
-    let RemedyForm { repeat, cause, earliest_until_micros, greatest_position, least_position, greatest_retain_seconds } =
+    let RemedyForm { repeat, cause, earliest_until_micros, greatest_position, least_position, greatest_retain_seconds, restore_id } =
         table::remedy_form(remedy);
-    proto::refusal::Remedy { repeat, cause, earliest_until_micros, greatest_position, least_position, greatest_retain_seconds }
+    proto::refusal::Remedy {
+        repeat, cause, earliest_until_micros, greatest_position, least_position, greatest_retain_seconds,
+        restore_id: restore_id.map(|id| id.to_vec().into()),
+    }
 }
 
 fn serving_scope(held: &HeldScope) -> ServingScope {
@@ -703,6 +706,12 @@ mod tests {
             assert_eq!(told(&refusal.clone().with_remedy(remedy)), Some(proto::refusal::Remedy {
                 repeat: repeat.into(), cause: cause.into(),
                 greatest_position: greatest, least_position: least, ..Default::default()
+            }));
+        }
+        for restore in [None, Some([7; 32])] {
+            assert_eq!(told(&refusal.clone().with_remedy(Remedy::HoldsOverRestore { restore })), Some(proto::refusal::Remedy {
+                repeat: Repeat::WithOtherValues.into(), cause: Cause::HoldsOverRestore.into(),
+                restore_id: restore.map(|id| id.to_vec().into()), ..Default::default()
             }));
         }
         assert_eq!(told(&refusal.with_remedy(Remedy::RetentionTooLong { greatest_seconds: 60 })), Some(proto::refusal::Remedy {

@@ -225,6 +225,7 @@ pub fn issuer(wire: &Lineage) -> IssuedForm<'_> {
 /// The decision over a drop. The dropped database and the one that the owner lists are never each other.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.dropped@ == wire.dropped_database_id@, out.listed@ == wire.listed_database_id@,
+    match wire.hidden_restore_id { Some(id) => out.restore matches Some(restore) && restore@ == id@, None => out.restore is None },
     out.ruling is None <==> wire.decision is None,
     wire.decision matches Some(Decision::NoneStands(none)) ==> (out.ruling matches Some(RulingForm::NoneStands {
         database, position, fence_version,
@@ -238,10 +239,11 @@ pub fn issuer(wire: &Lineage) -> IssuedForm<'_> {
     }) && database@ == retired.database_id@ && position == retired.position),
 ))]
 pub fn statement(wire: &HoldDecision) -> StatementForm<'_> {
-    let HoldDecision { dropped_database_id, listed_database_id, decision } = wire;
+    let HoldDecision { dropped_database_id, listed_database_id, hidden_restore_id, decision } = wire;
     StatementForm {
         dropped: dropped_database_id,
         listed: listed_database_id,
+        restore: match hidden_restore_id { Some(id) => Some(id.as_slice()), None => None },
         ruling: match decision {
             Some(Decision::NoneStands(NoneStands { database_id, position, fence_version })) => Some(RulingForm::NoneStands {
                 database: database_id, position: *position, fence_version: *fence_version,

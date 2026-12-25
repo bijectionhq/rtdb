@@ -297,7 +297,7 @@
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "a drop is judged before the suspension is marked, so a refused one leaves it as it was": "async fn rely_for_drop\\([\\s\\S]*?let committed = self\\.expect\\(db, version\\)\\.await\\?;\\s*let unparkable = unparkable\\(db, &committed, ledgers, evidence\\)\\.await\\?;\\s*self\\.judge_drop\\(db, version, &committed, unparkable, evidence\\)\\?;[\\s\\S]*?relied_on_by\\(rtdb_cell_records::records::SuspensionOrder::Drop, next_version\\)\\? else"
+        "a drop is judged before the suspension is marked, so a refused one leaves it as it was": "async fn rely_for_drop\\([\\s\\S]*?let committed = self\\.expect\\(db, version\\)\\.await\\?;\\s*let unparkable = unparkable\\(db, &committed, ledgers, evidence\\)\\.await\\?;\\s*self\\.judge_drop\\(db, version, &committed, unparkable, evidence, None\\)\\?;[\\s\\S]*?relied_on_by\\(rtdb_cell_records::records::SuspensionOrder::Drop, next_version\\)\\? else"
       }
     },
     {

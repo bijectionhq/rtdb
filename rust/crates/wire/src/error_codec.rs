@@ -70,14 +70,23 @@ fn native_duration(delay: &prost_types::Duration) -> Option<Duration> {
 }
 
 fn wire_remedy(remedy: NativeRemedy) -> WireRemedy {
-    let RemedyForm { repeat, cause, earliest_until_micros, greatest_position, least_position, greatest_retain_seconds } =
+    let RemedyForm { repeat, cause, earliest_until_micros, greatest_position, least_position, greatest_retain_seconds, restore_id } =
         table::remedy_form(remedy);
-    WireRemedy { repeat, cause, earliest_until_micros, greatest_position, least_position, greatest_retain_seconds }
+    WireRemedy {
+        repeat, cause, earliest_until_micros, greatest_position, least_position, greatest_retain_seconds,
+        restore_id: restore_id.map(|id| id.to_vec()),
+    }
 }
 
 fn native_remedy(wire: &WireRemedy) -> Option<NativeRemedy> {
-    let &WireRemedy { repeat, cause, earliest_until_micros, greatest_position, least_position, greatest_retain_seconds } = wire;
-    table::remedy_told(RemedyForm { repeat, cause, earliest_until_micros, greatest_position, least_position, greatest_retain_seconds })
+    let &WireRemedy {
+        repeat, cause, earliest_until_micros, greatest_position, least_position, greatest_retain_seconds, ref restore_id,
+    } = wire;
+    // Half an id is no id, and it does not say that no restore hides the head.
+    let restore_id = match restore_id { Some(id) => Some(<[u8; 32]>::try_from(id.as_slice()).ok()?), None => None };
+    table::remedy_told(RemedyForm {
+        repeat, cause, earliest_until_micros, greatest_position, least_position, greatest_retain_seconds, restore_id,
+    })
 }
 
 /// Canonical single encoder from Foundation `Anomaly` to `rtdb.error.v1.Error`.
@@ -228,7 +237,7 @@ mod tests {
             same!(table::move_cause_of, PublicationMovedCause);
             let form = RemedyForm {
                 repeat: 1, cause: number, earliest_until_micros: Some(1), greatest_position: Some(1), least_position: Some(1),
-                greatest_retain_seconds: Some(1),
+                greatest_retain_seconds: Some(1), restore_id: Some([1; 32]),
             };
             assert_eq!(table::remedy_told(form).map(|remedy| format!("{remedy:?}").split(' ').next().map(str::to_owned)),
                 Cause::try_from(number).ok().filter(|cause| *cause != Cause::Unspecified).map(|cause| Some(format!("{cause:?}"))));
@@ -275,13 +284,17 @@ mod tests {
             NativeRemedy::CutPastHead { greatest: None }, NativeRemedy::CutPastHead { greatest: Some(8) },
             NativeRemedy::RestorePastHead { greatest: 8 }, NativeRemedy::CutBeforeFloor { floor: 9 }, NativeRemedy::HoldDecisionOutdated,
             NativeRemedy::KeyFromFuture, NativeRemedy::CursorUnusable, NativeRemedy::RetentionTooLong { greatest_seconds: 60 },
-            NativeRemedy::PredecessorMoved, NativeRemedy::BoundLowered,
+            NativeRemedy::PredecessorMoved, NativeRemedy::BoundLowered, NativeRemedy::HoldsOverRestore { restore: None },
+            NativeRemedy::HoldsOverRestore { restore: Some([7; 32]) },
         ] {
             let wire = encode_anomaly(&refusal.clone().with_remedy(remedy));
             assert_eq!(decode_anomaly(&wire).remedy(), Some(remedy));
             let newer = Error { remedy: wire.remedy.map(|remedy| WireRemedy { cause: 99, ..remedy }), ..wire };
             assert_eq!(decode_anomaly(&newer).remedy(), None);
         }
+        let named = encode_anomaly(&refusal.with_remedy(NativeRemedy::HoldsOverRestore { restore: Some([7; 32]) }));
+        let halved = Error { remedy: named.remedy.map(|remedy| WireRemedy { restore_id: Some(vec![7; 16]), ..remedy }), ..named };
+        assert_eq!(decode_anomaly(&halved).remedy(), None, "half an id does not say that no restore hides the head");
     }
 
     #[test]

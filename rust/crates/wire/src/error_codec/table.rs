@@ -283,6 +283,7 @@ pub struct RemedyForm {
     pub greatest_position: Option<u64>,
     pub least_position: Option<u64>,
     pub greatest_retain_seconds: Option<u64>,
+    pub restore_id: Option<[u8; 32]>,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -900,6 +901,7 @@ pub fn remedy_form(remedy: Remedy) -> RemedyForm {
     };
     let told = RemedyForm {
         repeat, cause: 0, earliest_until_micros: None, greatest_position: None, least_position: None, greatest_retain_seconds: None,
+        restore_id: None,
     };
     match remedy {
         Remedy::PinEndTooEarly { earliest } => RemedyForm { cause: 1, earliest_until_micros: Some(earliest.0), ..told },
@@ -915,6 +917,7 @@ pub fn remedy_form(remedy: Remedy) -> RemedyForm {
             RemedyForm { cause: 10, greatest_retain_seconds: Some(greatest_seconds), ..told },
         Remedy::PredecessorMoved => RemedyForm { cause: 11, ..told },
         Remedy::BoundLowered => RemedyForm { cause: 12, ..told },
+        Remedy::HoldsOverRestore { restore } => RemedyForm { cause: 13, restore_id: restore, ..told },
     }
 }
 
@@ -946,6 +949,7 @@ pub fn remedy_told(told: RemedyForm) -> Option<Remedy> {
         },
         11 => Some(Remedy::PredecessorMoved),
         12 => Some(Remedy::BoundLowered),
+        13 => Some(Remedy::HoldsOverRestore { restore: told.restore_id }),
         _ => None,
     }
 }
