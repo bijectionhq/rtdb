@@ -2952,6 +2952,7 @@ No writer changes an anchor and no head holds one. `effect_of` in `rtdb-tx` refu
 | Prior law | What enforces it now |
 | --- | --- |
 | `hosted-history-basis`: the loop over the restores in "AsOf refuses the signed open interval before using the observed Head" | The contract of `surviving_span` in the Verus area `time_span`. The shell law keeps the call and the refusal. |
+| `hosted-history-basis`, `version-time`: the comparisons and the hint inside the two loops of a search by time | The contracts of `LastSeen` and `FirstReached` in the Verus area `time_search`. The shell laws keep the loops, which read what the search asks for and return its answer. |
 | `kept-settlement` / An inherited expiry carry uses its original erase time and settles once on Home | The laws `the rows of an inherited mask settle once each at the unchanged row cut` and `a masked row counts where it did at its erase: alive then in the totals that keep erased rows, expired then in those that fold` of `kept-settlement`. |
 | `restore-chain` / A definition is set by a cap iff it has no time or one at or below the cap | `Line::set_by`, `Line::reached_by` and `newest` in the Verus area `definition_line`. The shell keeps the place of each definition on its line. |
 | `fold-subfolds` / materialization retires only caps covered through its position | The contract of `Caps::clear` in the Verus area `settled_values`. |

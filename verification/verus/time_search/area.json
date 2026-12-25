@@ -1,5 +1,5 @@
 {
-  "summary": "Which version a search by time asks for next, and which versions its answer leaves. A read as of an instant takes the last version of its surviving span that the instant has seen, and a bound in time becomes the first version that reaches it. Premise: recorded times in one surviving span never go down, and none is missing after the first.",
+  "summary": "Which version a search by time asks for next, and which one it answers. A read as of an instant takes the last version of its surviving stretch that the instant has seen, and a bound in time becomes the first version that reaches it. The shipped loops only read what these steps ask for. Premise: recorded times never go down where no restore lies between, none is missing after the first, and a restore marker carries a time that is not after its commit.",
   "caller_sources": [
     "rust/crates/history/src/basis.rs"
   ],
@@ -9,46 +9,20 @@
   "required_functions": {
     "proof::time_search::Candidates::far": "rust/crates/history/src/basis/time_search.rs",
     "proof::time_search::Candidates::middle": "rust/crates/history/src/basis/time_search.rs",
-    "proof::time_search::Candidates::after_seen": "rust/crates/history/src/basis/time_search.rs",
-    "proof::time_search::Candidates::after_reached": "rust/crates/history/src/basis/time_search.rs",
-    "proof::laws::an_instant_takes_the_last_version_that_it_has_seen": "verification/verus/time_search/laws.rs",
-    "proof::laws::a_time_is_reached_first_at_one_version": "verification/verus/time_search/laws.rs"
+    "proof::time_search::Candidates::holds": "rust/crates/history/src/basis/time_search.rs",
+    "proof::time_search::LastSeen::begin": "rust/crates/history/src/basis/time_search.rs",
+    "proof::time_search::LastSeen::next": "rust/crates/history/src/basis/time_search.rs",
+    "proof::time_search::LastSeen::told": "rust/crates/history/src/basis/time_search.rs",
+    "proof::time_search::LastSeen::answer": "rust/crates/history/src/basis/time_search.rs",
+    "proof::time_search::FirstReached::begin": "rust/crates/history/src/basis/time_search.rs",
+    "proof::time_search::FirstReached::next": "rust/crates/history/src/basis/time_search.rs",
+    "proof::time_search::FirstReached::told": "rust/crates/history/src/basis/time_search.rs",
+    "proof::time_search::FirstReached::answer": "rust/crates/history/src/basis/time_search.rs",
+    "proof::laws::a_round_finds_the_last_version_seen": "verification/verus/time_search/laws.rs",
+    "proof::laws::a_round_finds_the_first_version_that_reaches": "verification/verus/time_search/laws.rs",
+    "proof::laws::one_version_counts_at_an_instant": "verification/verus/time_search/laws.rs"
   },
   "controls": {
-    "an_instant_takes_the_newest_version": {
-      "defect": "an instant takes the newest version although it has not seen it",
-      "mutate": [
-        {
-          "file": "verification/verus/time_search/laws.rs",
-          "find": "return left.first;",
-          "replace": "return last;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/time_search/laws.rs",
-          "function": "an_instant_takes_the_last_version_that_it_has_seen",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_reached_time_is_not_told": {
-      "defect": "no version is told for a time that one of them reaches",
-      "mutate": [
-        {
-          "file": "verification/verus/time_search/laws.rs",
-          "find": "{ Some(left.first) } else",
-          "replace": "{ None } else"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/time_search/laws.rs",
-          "function": "a_time_is_reached_first_at_one_version",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_probe_asks_the_first_again": {
       "defect": "A search asks for a version that it already knows, and never ends.",
       "mutate": [
@@ -66,53 +40,223 @@
         }
       ]
     },
-    "an_unseen_version_stays": {
-      "defect": "A version that the instant has not seen is still a candidate, so a read can show it.",
+    "the_middle_lies_after_the_last": {
+      "defect": "The middle of a stretch lies beyond it.",
       "mutate": [
         {
           "file": "rust/crates/history/src/basis/time_search.rs",
-          "find": "last: if at == 0 { 0 } else { at - 1 }",
-          "replace": "last: at"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/basis/time_search.rs",
-          "function": "after_seen",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_early_version_stays_first": {
-      "defect": "A version below the bound is taken for the first that reaches it.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/basis/time_search.rs",
-          "find": "Self { first: at + 1, last: self.last }",
-          "replace": "Self { first: at, last: self.last }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/basis/time_search.rs",
-          "function": "after_reached",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "middle_of_no_candidate": {
-      "defect": "`Candidates::middle` finds a candidate where none is left.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/basis/time_search.rs",
-          "find": "if self.last <= self.first { return None; }\n        Some(self.first + ",
-          "replace": "if self.last < self.first { return None; }\n        Some(self.first + "
+          "find": "self.first + (self.last - self.first) / 2",
+          "replace": "self.last + 1"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/history/src/basis/time_search.rs",
           "function": "middle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_version_after_the_last_is_a_candidate": {
+      "defect": "A hint above the versions left is asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "find": "self.first <= version && version <= self.last",
+          "replace": "self.first <= version"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_head_that_is_not_seen_answers": {
+      "defect": "The head answers although the instant has not seen it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "find": "Some(time) => time.0 <= asked.0, None => true };\n        Ok(",
+          "replace": "Some(_) => true, None => true };\n        Ok("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unseen_version_stays": {
+      "defect": "A version that the instant has not seen is still a candidate, so a read can show it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "find": "last: if at.0 == 0 { 0 } else { at.0 - 1 }",
+          "replace": "last: at.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_search_ends_early": {
+      "defect": "The search says that it is over while candidates are left.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "find": "match self.left.far() { Some(at) => Some(Version(at)), None => None }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_early_version_stays_first": {
+      "defect": "A version below the bound is asked for again and again.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "find": "Some(Candidates { first: at.0 + 1, last: open.last })",
+          "replace": "Some(Candidates { first: at.0, last: open.last })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reached_time_is_not_told": {
+      "defect": "No version is told for a time that one of them reaches.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "find": "match self.found { Some(at) => Some(Version(at)), None => None }\n    }",
+          "replace": "None\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_round_forgets_the_time": {
+      "defect": "A round of a read as of an instant does not tell what it read.",
+      "mutate": [
+        {
+          "file": "verification/verus/time_search/laws.rs",
+          "find": "            && next.left.last - next.left.first < search.left.last - search.left.first,\n{\n    match search.next() {\n        Some(at) => Err(search.told(at, read(at))),",
+          "replace": "            && next.left.last - next.left.first < search.left.last - search.left.first,\n{\n    match search.next() {\n        Some(at) => Err(search.told(at, None)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/time_search/laws.rs",
+          "function": "a_round_finds_the_last_version_seen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_round_of_a_bound_forgets_the_time": {
+      "defect": "A round of a bound in time does not tell what it read.",
+      "mutate": [
+        {
+          "file": "verification/verus/time_search/laws.rs",
+          "find": "&& next.unknown() < search.unknown(),\n{\n    match search.next() {\n        Some(at) => Err(search.told(at, read(at))),",
+          "replace": "&& next.unknown() < search.unknown(),\n{\n    match search.next() {\n        Some(at) => Err(search.told(at, None)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/time_search/laws.rs",
+          "function": "a_round_finds_the_first_version_that_reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_versions_count_at_an_instant": {
+      "defect": "A later version that the instant has seen as well is not looked at, so two of them count.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "find": "forall|w: u64| at < w <= last ==> !seen(#[trigger] recorded(w), asked)",
+          "replace": "forall|w: u64| at < w < last ==> !seen(#[trigger] recorded(w), asked)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/time_search/laws.rs",
+          "function": "one_version_counts_at_an_instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_version_answers": {
+      "defect": "The search answers with a version that it did not find.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "find": "Version(self.left.first)",
+          "replace": "Version(self.left.first / 2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "what_was_undone_answers_with_its_cap": {
+      "defect": "What a restore undid has its cap for the first version from that instant on.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "find": "found: Some(link.marker.0) }",
+          "replace": "found: Some(link.cap.0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_known_version_is_asked_for": {
+      "defect": "The search asks for a version outside of what is unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "find": "Some(Version(if at_hint { open.last } else { open.middle() }))",
+          "replace": "Some(Version(self.hint))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "function": "next",
           "category": "postcondition not satisfied"
         }
       ]

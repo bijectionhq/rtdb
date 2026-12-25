@@ -7795,9 +7795,11 @@ rust/crates/grpc/src/server.rs	whole_stream	verus	keep	r-w11-adapter	Caller of w
 rust/crates/grpc/src/status.rs	outcome	verus	keep	r-w1-core	RTDB.Core.Outcome: an unknown fate is never told as a refusal or as transient, a refusal is never sent again, and a client reads a private cause as a stand-in made from the fate alone	inferred	active
 rust/crates/history/src/basis/interval.rs	basis_selection	verus	keep	r-w2-fold	Shared input of basis_selection: the open interval of the versions that a restore undid	inferred	active
 rust/crates/history/src/basis/interval.rs	restore_cut	verus	keep	r-w2-fold	Shared input of restore_cut: the open interval of the versions that a restore undid	inferred	active
+rust/crates/history/src/basis/interval.rs	time_search	verus	keep	r-w2-fold	Shared input of time_search: the open interval of the versions that a restore undid	inferred	active
 rust/crates/history/src/basis/interval.rs	time_span	verus	keep	r-w2-fold	Shared input of time_span: the open interval of the versions that a restore undid	inferred	active
 rust/crates/history/src/basis/interval.rs	undone_versions	verus	keep	r-w2-fold	Shared input of undone_versions: the open interval of the versions that a restore undid	inferred	active
 rust/crates/history/src/basis/time_span.rs	basis_selection	verus	keep	r-w2-fold	Shared input of basis_selection: the stretch of surviving versions that a time falls in	inferred	active
+rust/crates/history/src/basis/time_span.rs	time_search	verus	keep	r-w2-fold	Shared input of time_search: the stretch of surviving versions that a time falls in	inferred	active
 rust/crates/history/src/frame_header.rs	header_commitment	verus	keep	r-w10-system	RTDB.System.Compose.SignedLog.Signer.own and Bijection ReplyEvidence.Faithful: a header names exactly the commitment of the decision its body records [spec/rtdb.allium]	inferred	active
 rust/crates/history/src/frame_header.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	inferred	active
 rust/crates/history/src/lineage/audience.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	inferred	active
@@ -8173,6 +8175,7 @@ rust/crates/value/src/coord/line.rs	session_values	verus	keep	r-w1-core	Shared i
 rust/crates/value/src/coord/line.rs	slot_end	verus	keep	r-w2-fold	Shared input of slot_end: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
 rust/crates/value/src/coord/line.rs	stepped_line	verus	keep	r-w2-fold	Shared input of stepped_line: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
 rust/crates/value/src/coord/line.rs	tail_sketches	verus	keep	r-w2-fold	Shared input of tail_sketches: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
+rust/crates/value/src/coord/line.rs	time_search	verus	keep	r-w2-fold	Shared input of time_search: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
 rust/crates/value/src/coord/line.rs	time_span	verus	keep	r-w2-fold	Shared input of time_span: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
 rust/crates/value/src/coord/line.rs	undone_versions	verus	keep	r-w2-fold	Shared input of undone_versions: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
 rust/crates/value/src/coord/line.rs	value_line	verus	keep	r-w2-fold	Shared input of value_line: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
@@ -8238,6 +8241,7 @@ rust/crates/value/src/timestamp.rs	read_selection	verus	keep	r-w1-core	Shared in
 rust/crates/value/src/timestamp.rs	reply_inputs	verus	keep	r-w10-system	Shared input of reply_inputs: the signed microseconds of an instant, their distance and the instant after one	inferred	active
 rust/crates/value/src/timestamp.rs	restore_cut	verus	keep	r-w2-fold	Shared input of restore_cut: the signed microseconds of an instant, their distance and the instant after one	inferred	active
 rust/crates/value/src/timestamp.rs	session_values	verus	keep	r-w1-core	Shared input of session_values: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/value/src/timestamp.rs	time_search	verus	keep	r-w2-fold	Shared input of time_search: the signed microseconds of an instant, their distance and the instant after one	inferred	active
 rust/crates/value/src/timestamp.rs	time_span	verus	keep	r-w2-fold	Shared input of time_span: the signed microseconds of an instant, their distance and the instant after one	inferred	active
 rust/crates/value/src/timestamp.rs	undone_versions	verus	keep	r-w2-fold	Shared input of undone_versions: the signed microseconds of an instant, their distance and the instant after one	inferred	active
 rust/crates/value/src/timestamp.rs	written_valid_time	verus	keep	r-w1-core	Shared input of written_valid_time: the signed microseconds of an instant, their distance and the instant after one	inferred	active

@@ -38,8 +38,7 @@ pub use interval::{clear, covers, wins};
 pub use reverse::{RestoreBoundary, RestoreStep};
 pub use selection::before_time_floor;
 use selection::{Selection, select};
-use time_search::Candidates;
-use time_span::{SurvivingSpan, TimeSearch, surviving_span};
+use time_search::{FirstReached, LastSeen};
 
 enum TimeSelection {
     Surviving(Version),
@@ -166,8 +165,7 @@ impl History {
 
     /// The earliest surviving version whose data time or Restore marker instant reaches the requested time.
     /// A time in an undone interval advances to its surviving marker. Restore links are newest first.
-    /// The last crossing is only a probe. Check both sides in this surviving span,
-    /// including the version immediately before a tie or a long untimed gap.
+    /// The last crossing is only a hint: the search looks at both sides of it, so a tie or a long untimed gap before it counts.
     pub async fn first_surviving_version_at_or_after<F>(
         head: Version, asked: Timestamp, restores: &[RestoreLink], mut recorded_data_time: impl FnMut(Version) -> F,
         hint: Version,
@@ -175,30 +173,11 @@ impl History {
     where
         F: Future<Output = Result<Option<Timestamp>>> + Send,
     {
-        let SurvivingSpan { first, last, marker_commit } = match surviving_span(head, asked, restores, TimeSearch::FirstAtOrAfter) {
-            Ok(span) => span,
-            Err(link) => return Ok(Some(link.marker)),
-        };
-        if marker_commit == Some(asked) {
-            return Ok(Some(first));
+        let mut search = FirstReached::begin(head, asked, restores, hint);
+        while let Some(at) = search.next() {
+            search = search.told(at, recorded_data_time(at).await?);
         }
-        let mut left = Candidates { first: first.0, last: last.0 };
-        if first <= hint && hint <= last {
-            let reached = recorded_data_time(hint).await?.is_some_and(|time| time >= asked);
-            left = left.after_reached(hint.0, reached);
-            if reached {
-                if left.first < hint.0 {
-                    let before = hint.0 - 1;
-                    left = left.after_reached(before, recorded_data_time(Version(before)).await?.is_some_and(|time| time >= asked));
-                }
-                if left.first == hint.0 { return Ok(Some(hint)); }
-            }
-        }
-        while let Some(at) = left.middle() {
-            left = left.after_reached(at, recorded_data_time(Version(at)).await?.is_some_and(|time| time >= asked));
-        }
-        let low = Version(left.first);
-        Ok(recorded_data_time(low).await?.filter(|time| *time >= asked).map(|_| low))
+        Ok(search.answer())
     }
 
     /// Advances a version bound past any restore that removed it. Restore links are oldest first.
@@ -215,18 +194,14 @@ impl History {
     where
         F: Future<Output = Result<Option<Timestamp>>> + Send,
     {
-        let SurvivingSpan { first, last, .. } = match surviving_span(head, asked, restores, TimeSearch::LastAtOrBefore) {
-            Ok(span) => span,
+        let mut search = match LastSeen::begin(head, asked, head_time, restores) {
+            Ok(search) => search,
             Err(link) => return Ok(TimeSelection::Undone(link)),
         };
-        if last == head && head_time.is_none_or(|time| asked >= time) {
-            return Ok(TimeSelection::Surviving(last));
+        while let Some(at) = search.next() {
+            search = search.told(at, recorded_data_time(at).await?);
         }
-        let mut left = Candidates { first: first.0, last: last.0 };
-        while let Some(at) = left.far() {
-            left = left.after_seen(at, recorded_data_time(Version(at)).await?.is_none_or(|time| time <= asked));
-        }
-        Ok(TimeSelection::Surviving(Version(left.first)))
+        Ok(TimeSelection::Surviving(search.answer()))
     }
 }
 

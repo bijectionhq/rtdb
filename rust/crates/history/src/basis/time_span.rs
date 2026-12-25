@@ -48,16 +48,40 @@ pub(super) open spec fn while_undone(link: RestoreLink, asked: Timestamp) -> boo
     &&& match link.cap_time { Some(cap) => cap.0 < asked.0, None => i64::MIN < asked.0 }
 }
 
+/// Whether `asked` is not after the time of the cap. The versions above the cap came later, and so did the restore.
+pub(super) open spec fn by_cap(link: RestoreLink, asked: Timestamp) -> bool {
+    match link.cap_time { Some(cap) => asked.0 <= cap.0, None => asked.0 == i64::MIN }
+}
+
+/// No restore of the line undid a version from `first` to `last`.
+pub(super) open spec fn unbroken(head: Version, restores: Seq<RestoreLink>, first: u64, last: u64) -> bool {
+    forall|i: int, version: u64| 0 <= i < restores.len() && first <= version <= last ==> !#[trigger] undid(restores[i], head, version)
+}
+
+/// The versions from `first` to `last` are those that stood around `asked`. The first one opens the history or is the marker of a
+/// restore that had happened by then. What follows the last one was not there yet: a restore came back to it later.
+pub(super) open spec fn stretch(
+    head: Version, restores: Seq<RestoreLink>, asked: Timestamp, first: Version, last: Version,
+) -> bool {
+    &&& first.0 <= last.0 <= head.0
+    &&& unbroken(head, restores, first.0, last.0)
+    &&& first.0 == 0 || exists|i: int| 0 <= i < restores.len() && (#[trigger] restores[i]).marker == first
+        && (restores[i].marker_commit matches Some(commit) && commit.0 <= asked.0)
+    &&& last == head || exists|i: int| 0 <= i < restores.len() && (#[trigger] restores[i]).cap == last
+        && restores[i].marker.0 <= head.0 && by_cap(restores[i], asked)
+}
+
 } // verus!
 
 /// Restores come newest first, and one whose marker lies above the line that is left has undone nothing of it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out matches Ok(span) ==> {
-            &&& chained(restores@) ==> span.first.0 <= span.last.0 <= head.0
-            &&& chained(restores@) ==> forall|i: int, version: u64| 0 <= i < restores@.len()
-                && span.first.0 <= version <= span.last.0 ==> !#[trigger] undid(restores@[i], head, version)
+            &&& chained(restores@) ==> stretch(head, restores@, asked, span.first, span.last)
+            &&& span.marker_commit is None ==> span.first.0 == 0
             &&& span.marker_commit matches Some(commit) ==> commit.0 <= asked.0
+                && exists|i: int| 0 <= i < restores@.len() && (#[trigger] restores@[i]).marker == span.first
+                    && restores@[i].marker_commit == span.marker_commit
         },
         out matches Err(link) ==> {
             &&& exists|i: int| 0 <= i < restores@.len() && link == #[trigger] restores@[i]
@@ -76,6 +100,7 @@ pub(super) fn surviving_span(
             chained(restores@) ==> {
                 &&& last.0 <= head.0
                 &&& last.0 == head.0 || exists|p: int| 0 <= p < next && last.0 == (#[trigger] restores@[p]).cap.0
+                    && restores@[p].marker.0 <= head.0 && by_cap(restores@[p], asked)
                 &&& forall|k: int| 0 <= k < next && (#[trigger] restores@[k]).marker.0 <= head.0 ==> last.0 <= restores@[k].cap.0
             },
         decreases restores@.len() - next,

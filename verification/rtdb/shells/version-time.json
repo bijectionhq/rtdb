@@ -91,7 +91,7 @@
         "rust/crates/history/src/basis.rs"
       ],
       "require": {
-        "a time resolves to the last position whose batch time is at or below it": "while let Some\\(at\\) = left\\.far\\(\\) \\{\\s*left = left\\.after_seen\\(at, recorded_data_time\\(Version\\(at\\)\\)\\.await\\?\\.is_none_or\\(\\|time\\| time <= asked\\)\\);\\s*\\}\\s*Ok\\(TimeSelection::Surviving\\(Version\\(left\\.first\\)\\)\\)"
+        "a time resolves to the last position whose batch time is at or below it": "while let Some\\(at\\) = search\\.next\\(\\) \\{\\s*search = search\\.told\\(at, recorded_data_time\\(at\\)\\.await\\?\\);\\s*\\}\\s*Ok\\(TimeSelection::Surviving\\(search\\.answer\\(\\)\\)\\)"
       }
     },
     {
