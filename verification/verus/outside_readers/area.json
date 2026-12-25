@@ -21,7 +21,7 @@
     "proof::joins::pass_due": "rust/crates/erasure/src/passes/erasure/joins.rs",
     "proof::laws::everyone_on_the_way_is_known": "verification/verus/outside_readers/laws.rs",
     "proof::laws::a_finished_walk_takes_nothing_that_is_read": "verification/verus/outside_readers/laws.rs",
-    "proof::laws::a_settled_pass_leaves_nobody_out": "verification/verus/outside_readers/laws.rs",
+    "proof::laws::a_relative_that_a_pass_settles_holds_nothing": "verification/verus/outside_readers/laws.rs",
     "proof::laws::an_open_birth_takes_nothing": "verification/verus/outside_readers/laws.rs"
   },
   "controls": {
@@ -113,8 +113,8 @@
       "expect": [
         {
           "file": "verification/verus/outside_readers/laws.rs",
-          "function": "a_settled_pass_leaves_nobody_out",
-          "category": "assertion failed"
+          "function": "a_relative_that_a_pass_settles_holds_nothing",
+          "category": "postcondition not satisfied"
         }
       ]
     }

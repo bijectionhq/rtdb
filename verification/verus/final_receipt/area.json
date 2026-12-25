@@ -19,7 +19,9 @@
     "proof::laws::a_published_root_and_an_audit_keep_it": "verification/verus/final_receipt/laws.rs",
     "proof::laws::an_open_upload_can_be_rooted_without_a_review": "verification/verus/final_receipt/laws.rs",
     "proof::publish_step::erase_standing": "rust/crates/fold-core/src/publish_step.rs",
-    "proof::laws::a_file_planned_before_the_erase_is_in_no_root": "verification/verus/final_receipt/laws.rs"
+    "proof::laws::a_file_planned_before_the_erase_is_in_no_root": "verification/verus/final_receipt/laws.rs",
+    "proof::upload_claim::one_proves": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+    "proof::laws::a_file_that_a_claim_clears_is_clean": "verification/verus/final_receipt/laws.rs"
   },
   "controls": {
     "a_review_passes_over_an_unmasked_upload": {
@@ -34,13 +36,18 @@
           "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
           "find": "        Some(version) => version >= reflected_at,\n",
           "replace": "        Some(_) => true,\n"
+        },
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+          "find": "        _ => named(holder) matches Some(version) && version >= reflected_at,\n",
+          "replace": "        _ => named(holder) is Some,\n"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/final_receipt/laws.rs",
-          "function": "a_review_that_passes_leaves_no_row",
-          "category": "invariant not satisfied at end of loop body"
+          "function": "a_file_that_a_claim_clears_is_clean",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -133,6 +140,23 @@
         {
           "file": "verification/verus/final_receipt/laws.rs",
           "function": "a_file_planned_before_the_erase_is_in_no_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_claim_clears_nothing_and_the_file_passes": {
+      "defect": "A file passes the review although none of its claims proves anything.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+          "find": "        at += 1;\n    }\n    false\n",
+          "replace": "        at += 1;\n    }\n    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+          "function": "one_proves",
           "category": "postcondition not satisfied"
         }
       ]

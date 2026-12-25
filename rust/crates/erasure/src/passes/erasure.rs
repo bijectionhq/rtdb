@@ -44,6 +44,7 @@ mod swap;
 mod taken_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod unseen;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(in crate::passes) mod upload_claim;
 pub(in crate::passes) mod walks;
 

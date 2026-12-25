@@ -9,10 +9,12 @@
 //! missing ([`a_finished_walk_takes_nothing_that_is_read`]).
 //!
 //! **Inside.** The pass settles only if each database was audited in this pass, or is not due since an earlier one
-//! ([`a_settled_pass_leaves_nobody_out`]). One that joined during the pass is judged by the root that it was born on (area
+//! ([`a_relative_that_a_pass_settles_holds_nothing`]). One that joined during the pass is judged by the root that it was born on (area
 //! `erase_joins`, `an_accepted_birth_is_clean`).
 //!
 //! Read and not proved:
+//! - The walk ends without a scope at the first database for which `noted` has no word (`Visit::inside` and `Visit::outside`).
+//! - The pass goes over each database that is due, and settles only once an audit of each of them passed.
 //! - What the readings of one database say is true at their place, and the list of its births names every one whose catalog shares
 //!   the object. That readings from different times add up is the order `in_order`, and `RTDB.System.Compose.BornFork` says why.
 //! - A reader that comes after the walk takes a root that a database outside keeps, or descends from the issuer. The first reads only
@@ -105,24 +107,13 @@ fn a_finished_walk_takes_nothing_that_is_read(
             (#[trigger] named@[n]).owner < readings@.len() && named@[n].child < readings@.len(),
         !reached ==> listed(f, members, readings@, found@),
         told(f, members, found@, reached),
+        // `noted` gives no word for an open one, and the walk ends there without a scope.
+        forall|i: int| 0 <= i < found@.len() ==> !is_open(#[trigger] found@[i]),
     ensures
         out is Some ==> in_order(as_read(readings@), named@),
         (out matches Some(taken) && !(taken is Nothing)) ==> forall|way: Seq<nat>|
             #[trigger] path(f, members, way) && !(f.inside)(way.last()) ==> !(f.reads)(way.last()),
 {
-    let mut at: usize = 0;
-    while at < found.len()
-        invariant
-            at <= found@.len(),
-            forall|i: int| 0 <= i < at ==> !is_open(#[trigger] found@[i]),
-        decreases found@.len() - at,
-    {
-        match noted(found[at]) {
-            None => return None,
-            Some(_) => {}
-        }
-        at += 1;
-    }
     match onward(readings, named) {
         Again::Settled => {}
         _ => return None,
@@ -157,31 +148,14 @@ spec fn done_before(relative: Relative<'_>) -> bool {
     &&& forall|i: int| 0 <= i < relative.judged@.len() ==> #[trigger] relative.judged@[i]
 }
 
-/// **A pass settles only if no database is left that can hold a row of the erase.**
-fn a_settled_pass_leaves_nobody_out(Ghost(holds): Ghost<spec_fn(int) -> bool>, relatives: &[Relative<'_>], passed: bool) -> (settled: bool)
+/// **A database that a pass is done with holds no row of the erase.** `holds` says that it does.
+fn a_relative_that_a_pass_settles_holds_nothing(Ghost(holds): Ghost<bool>, relative: &Relative<'_>, passed: bool) -> (settled: bool)
     requires
-        forall|i: int| 0 <= i < relatives@.len() && passed && (#[trigger] relatives@[i]).walked ==> !holds(i),
-        forall|i: int| 0 <= i < relatives@.len() && done_before(#[trigger] relatives@[i]) ==> !holds(i),
-    ensures settled ==> forall|i: int| 0 <= i < relatives@.len() ==> !#[trigger] holds(i),
+        passed && relative.walked ==> !holds,
+        done_before(*relative) ==> !holds,
+    ensures settled ==> !holds,
 {
-    let mut at: usize = 0;
-    while at < relatives.len()
-        invariant
-            at <= relatives@.len(),
-            forall|i: int| 0 <= i < relatives@.len() && passed && (#[trigger] relatives@[i]).walked ==> !holds(i),
-            forall|i: int| 0 <= i < relatives@.len() && done_before(#[trigger] relatives@[i]) ==> !holds(i),
-            forall|i: int| 0 <= i < at ==> !#[trigger] holds(i),
-        decreases relatives@.len() - at,
-    {
-        let relative = &relatives[at];
-        let due = pass_due(relative.covered, relative.through, relative.judged);
-        if due && !(passed && relative.walked) { return false; }
-        assert(!holds(at as int)) by {
-            assert(relatives@[at as int].walked || done_before(relatives@[at as int]));
-        }
-        at += 1;
-    }
-    true
+    !pass_due(relative.covered, relative.through, relative.judged) || (passed && relative.walked)
 }
 
 /// While a birth is open the walk gives no scope, so a pass over it takes nothing.

@@ -34,6 +34,14 @@ pub(crate) open spec fn named(holder: Holder) -> Option<u64> {
     }
 }
 
+/// The claim says that its object holds nothing of the erase.
+pub(crate) open spec fn clears(holder: Holder, reflected_at: u64, erase: u64, audit_failed: bool) -> bool {
+    match holder {
+        Holder::Job { same, position } => same && position > erase && !audit_failed,
+        _ => named(holder) matches Some(version) && version >= reflected_at,
+    }
+}
+
 }
 
 /// The version that the content was taken from. `None` holds every erase: no later version of the history clears the object.
@@ -63,6 +71,28 @@ pub(crate) fn proves(holder: Holder, reflected_at: u64, erase: u64, audit_failed
         Some(version) => version >= reflected_at,
         None => false,
     }
+}
+
+/// Whether an object holds nothing of the erase. All its claims are about the same bytes, so one that proves it is enough.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == exists|i: int| 0 <= i < holders@.len() && clears(#[trigger] holders@[i], reflected_at, erase, audit_failed),
+))]
+pub(crate) fn one_proves(holders: &[Holder], reflected_at: u64, erase: u64, audit_failed: bool) -> bool {
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= holders@.len(),
+            forall|i: int| 0 <= i < at ==> !clears(#[trigger] holders@[i], reflected_at, erase, audit_failed),
+        decreases holders@.len() - at,
+    ))]
+    while at < holders.len() {
+        let proved = proves(holders[at], reflected_at, erase, audit_failed);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(proved == clears(holders@[at as int], reflected_at, erase, audit_failed)); }
+        if proved { return true; }
+        at += 1;
+    }
+    false
 }
 
 /// Whether the job that holds a claim until `expires` can swap nothing in any more. `closed` is the generation through which

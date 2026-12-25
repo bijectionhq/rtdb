@@ -129,7 +129,8 @@ pub(super) fn resolved(
 /// erase's upload—or an unaudited stopped upload of this erase itself (`at == position`)—holds the review; and if an audit
 /// of this erase ever failed (`audit_failed`), a later erase's stopped upload holds it too.
 pub(crate) fn clean(claims: &[Claim], reflected_at: u64, issuer: Uuid, position: u64, audit_failed: bool) -> bool {
-    claims.iter().any(|claim| upload_claim::proves(holder(claim.claimant, issuer), reflected_at, position, audit_failed))
+    let holders: Vec<_> = claims.iter().map(|claim| holder(claim.claimant, issuer)).collect();
+    upload_claim::one_proves(&holders, reflected_at, position, audit_failed)
 }
 
 /// The claimant as it stands to an erase of `issuer`.
