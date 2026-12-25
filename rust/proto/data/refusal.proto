@@ -126,7 +126,8 @@ message Refusal {
     // Present only in a cleared disclosure with a single submitted order.
     Crossing first_crossing = 7;
     // The ordered refusal left the cleared bound without leased headroom: in exact mode, or without an account.
-    bool exact_bound = 8;
+    // Required with a disclosure, as in the stored refusal.
+    optional bool exact_bound = 8;
     OrderedBoundAttempt ordered_attempt = 9;
     // R45: set only when a history pin's register class is full, naming that class. The request's own pin id names the
     // holder. Absent for every other capacity condition.
@@ -135,8 +136,9 @@ message Refusal {
     // account's id (rtdb_history::history_pin::PinAccount). The class is then left unjudged and pin_class absent.
     bytes pin_account = 11;
     message Crossing {
-      uint32 mutation_index = 1;
-      uint64 headroom = 2;
+      // Both are required.
+      optional uint32 mutation_index = 1;
+      optional uint64 headroom = 2;
       SubmitSite site = 3;
     }
   }
@@ -535,7 +537,8 @@ message Refusal {
     // The cut at which observed was evaluated.
     optional Cut cut = 4;
     // True when the bounded epoch history had already truncated earlier transitions.
-    bool history_truncated = 5;
+    // Required.
+    optional bool history_truncated = 5;
   }
   // seal_terminal, erase, resume: the database's head is not the expected cut.
   // Nothing was applied. head names the head by its version.
@@ -1076,7 +1079,8 @@ message Refusal {
   // The registry owners examined by placed discovery, with each owner's dependency at the admitted cut.
   // A refused open of an owner's posting section still includes that owner's evidence.
   message RegistryOwnerEvidence {
-    uint32 owner = 1;
+    // Required: 0 is an owner.
+    optional uint32 owner = 1;
     reserved 2;
     reserved "edep";
     reserved 3;

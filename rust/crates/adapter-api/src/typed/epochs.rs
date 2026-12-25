@@ -120,7 +120,7 @@ pub fn epoch_mismatch_to_wire(
         expected: Some(expectation_to_wire(expected)),
         observed: Some(observed_epochs_to_wire(expected, &mismatch.observed)),
         cut,
-        history_truncated,
+        history_truncated: Some(history_truncated),
     }
 }
 
@@ -167,7 +167,7 @@ pub fn epoch_mismatch_from_wire(wire: &proto::refusal::EpochMismatch) -> Result<
         expected,
         mismatch: EpochMismatch { observed, changed },
         cut,
-        history_truncated: wire.history_truncated,
+        history_truncated: present("epoch_mismatch.history_truncated", wire.history_truncated).map_err(field_refused)?,
     })
 }
 

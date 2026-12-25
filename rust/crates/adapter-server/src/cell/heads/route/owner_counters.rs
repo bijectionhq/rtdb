@@ -188,7 +188,7 @@ async fn wake_page(
         let owner = rtdb_value::coord::HOME_OWNER;
         let tenure = Tenure { database, owner, epoch: binding.writer_epoch };
         if let Some(due) = archive.home().state().meta.owner_counter_due(tenure) {
-            wakes.push(proto::OwnerCounterWake { scope: Some(scope), owner, due_at_micros: due });
+            wakes.push(proto::OwnerCounterWake { scope: Some(scope), owner: Some(owner), due_at_micros: due });
         }
     }
     Ok((wakes, None))

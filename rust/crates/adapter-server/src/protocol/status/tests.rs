@@ -868,8 +868,8 @@ fn read_status_preserves_and_joins_refusal_evidence() {
     assert_eq!(reply.reason, Some(Reason::Withheld(Empty {})));
     assert_eq!(reply.edep_evidence, edep::encode_refused(Some(41), edep::Opening::SingleLog).unwrap());
     assert_eq!(reply.registry_owners, [
-        crate::protocol::proto::refusal::RegistryOwnerEvidence { owner: 2, edep_evidence: None },
-        crate::protocol::proto::refusal::RegistryOwnerEvidence { owner: 3, edep_evidence: None },
+        crate::protocol::proto::refusal::RegistryOwnerEvidence { owner: Some(2), edep_evidence: None },
+        crate::protocol::proto::refusal::RegistryOwnerEvidence { owner: Some(3), edep_evidence: None },
     ]);
 
     let placed = ReadReport::default();

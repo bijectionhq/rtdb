@@ -74,6 +74,9 @@ impl wire::Refusal {
 }
 
 impl wire::refusal::RegistryOwnerEvidence {
+    /// The owner that this evidence is about. One that was lost is never owner 0.
+    pub fn told_owner(&self) -> Result<u32> { self.owner.ok_or_else(|| invalid("The registry evidence names no owner")) }
+
     /// Admits the observation of a placed registry owner.
     pub fn admitted_edep(&self) -> Result<Option<(Opening, u64)>> {
         admit_refused(self.edep_evidence.as_ref(), Some(Opening::CriticalPlaced))

@@ -81,6 +81,6 @@ mod tests {
             rtdb_value::epochs::EpochChange { catalog: true, erasure: false, domains: vec![0] },
         );
         assert_eq!(refusal.cut, Some(cut));
-        assert!(!refusal.history_truncated);
+        assert_eq!(refusal.history_truncated, Some(false));
     }
 }

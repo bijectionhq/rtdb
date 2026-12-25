@@ -248,7 +248,7 @@ impl<'a> ReplyVerifier<'a> {
                 }
             }
             Wire::Validated(validated) => Ok(UnrecordedAnswer::RtdbSaysValidatedAt {
-                position: position(&validated.cut)?, took_alternative: validated.took_alternative,
+                position: position(&validated.cut)?, took_alternative: validated.took_alternative.ok_or_else(malformed)?,
             }),
             // An applied batch always carries its digest and its proof. A fence no-op carries its cut and fences alone.
             Wire::Applied(applied) => {

@@ -385,7 +385,7 @@ fn cause(reason: Reason) -> Result<Refusal> {
                     index: reason.index,
                     scope: reason.scope.iter().map(|value| typed::value(Some(value))).collect::<std::result::Result<_, _>>()?,
                     full,
-                    exact_bound: reason.exact_bound,
+                    exact_bound: reason.exact_bound.ok_or("a disclosure does not say whether its bound is exact")?,
                     contributors: BoundContributors {
                         mutations: reason.contributing_mutation_indices.into_iter().collect(),
                         condition_adds: reason.contributing_condition_add_indices.into_iter().collect(),
@@ -398,7 +398,9 @@ fn cause(reason: Reason) -> Result<Refusal> {
                             wire::SubmitSite::Unspecified => return Err("missing crossing site".into()),
                         };
                         Ok::<_, Box<dyn std::error::Error + Send + Sync>>(BoundCrossing {
-                            site, mutation_index: crossing.mutation_index, headroom: crossing.headroom,
+                            site,
+                            mutation_index: crossing.mutation_index.ok_or("a crossing lacks its mutation")?,
+                            headroom: crossing.headroom.ok_or("a crossing lacks its headroom")?,
                         })
                     }).transpose()?,
                 }),

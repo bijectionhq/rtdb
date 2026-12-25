@@ -1657,7 +1657,7 @@ impl DataService {
                     let version = owner.admitted_edep()
                         .map_err(pre)?
                         .map(|(_, version)| version);
-                    report.observe_registry_cover(owner.owner, version).map_err(pre)?;
+                    report.observe_registry_cover(owner.told_owner().map_err(pre)?, version).map_err(pre)?;
                 }
             }
             None => {
@@ -1892,7 +1892,7 @@ impl DataService {
                         for owner in &refusal.registry_owners {
                             let version = owner.admitted_edep()
                                 .map_err(pre)?.map(|(_, version)| version);
-                            report.observe_registry_cover(owner.owner, version).map_err(pre)?;
+                            report.observe_registry_cover(owner.told_owner().map_err(pre)?, version).map_err(pre)?;
                         }
                     }
                     None => Err(internal_status("Missing read reply outcome", RefusalEffect::NotApplied))?,

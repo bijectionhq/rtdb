@@ -506,7 +506,7 @@ pub fn verify_owner_change_page(
                 end.event_key.len() != 32 || (&end.event_key, end.interest) <= (&start.event_key, start.interest)
             })
         }))
-        || complete.owner != owner || page.certificate.is_some()
+        || complete.owner != Some(owner) || page.certificate.is_some()
         || page.sealed.is_some() || page.frame.is_some() || page.inherited.is_some()
     {
         return Err(invalid());
@@ -681,7 +681,7 @@ mod tests {
     #[test]
     fn owner_change_wire_preserves_absent_time_and_requires_its_nested_certificate() {
         use prost::Message as _;
-        let t = |time_micros| proto::OwnerCompleteThrough { owner: 2, epoch: 3, version: 11, time_micros, ..Default::default() };
+        let t = |time_micros| proto::OwnerCompleteThrough { owner: Some(2), epoch: 3, version: 11, time_micros, ..Default::default() };
         assert_eq!(proto::OwnerCompleteThrough::decode(t(None).encode_to_vec().as_slice()).unwrap().time_micros, None);
         assert_eq!(proto::OwnerCompleteThrough::decode(t(Some(0)).encode_to_vec().as_slice()).unwrap().time_micros, Some(0));
         let page = proto::RowChangePage {

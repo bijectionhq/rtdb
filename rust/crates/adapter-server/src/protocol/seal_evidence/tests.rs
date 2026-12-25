@@ -579,7 +579,7 @@ fn an_answer_without_a_record_is_named_as_rtdbs_word_and_a_stripped_record_is_no
         reason: Some(Reason::Unauthorized(Default::default())), effect: effect as i32, appended_nothing, ..Default::default()
     };
     let fences = proto::Applied { cut: Some(cut.clone()), fences: vec![Default::default()], ..Default::default() };
-    let validated = proto::Validated { cut: Some(cut.clone()), took_alternative: true };
+    let validated = proto::Validated { cut: Some(cut.clone()), took_alternative: Some(true) };
     for (outcome, expected) in [
         (Outcome::Refusal(refusal(Effect::NotApplied, false)), UnrecordedAnswer::RtdbSaysNotApplied),
         (Outcome::Refusal(refusal(Effect::MayHaveApplied, true)), UnrecordedAnswer::RtdbSaysNothingAppended),

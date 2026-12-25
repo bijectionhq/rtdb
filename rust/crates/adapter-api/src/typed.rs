@@ -297,7 +297,7 @@ pub fn column_type(ty: Option<&proto::ColumnType>) -> Result<ColumnType, Status>
         Type::Struct(fields) => ColumnType::Struct(fields.fields.iter().map(|field| Ok(FieldType {
             name: field.name.clone(),
             ty: column_type(field.r#type.as_ref())?,
-            nullable: field.nullable,
+            nullable: present("field.nullable", field.nullable).map_err(field_refused)?,
         })).collect::<Result<_, Status>>()?),
     })
 }
@@ -326,7 +326,8 @@ pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
             if backfill.as_ref().is_some_and(|backfill| !ty.admits(backfill)) {
                 return Err(invalid("a column backfill does not fit its column"));
             }
-            Ok(ColumnDef { name: column.name.clone(), ty, nullable: column.nullable, backfill })
+            let nullable = present("column.nullable", column.nullable).map_err(field_refused)?;
+            Ok(ColumnDef { name: column.name.clone(), ty, nullable, backfill })
         }).collect::<Result<_, Status>>()?,
         indexes: def.indexes.iter().map(|index| {
             let kind = index.kind.as_ref().ok_or_else(|| invalid("missing typed index kind"))?;
@@ -404,7 +405,7 @@ pub fn definition_with_coverage_to_wire(def: &TableDef, visibility: Option<&str>
         columns: def.columns.iter().map(|column| proto::ColumnDef {
             name: column.name.clone(),
             r#type: Some(column_type_to_wire(&column.ty)),
-            nullable: column.nullable,
+            nullable: Some(column.nullable),
             backfill: column.backfill.as_ref().map(value_to_wire),
         }).collect(),
         indexes: def.indexes.iter().map(|index| proto::IndexDef {
@@ -511,7 +512,7 @@ fn column_type_to_wire(ty: &ColumnType) -> proto::ColumnType {
             fields: fields.iter().map(|field| proto::FieldType {
                 name: field.name.clone(),
                 r#type: Some(column_type_to_wire(&field.ty)),
-                nullable: field.nullable,
+                nullable: Some(field.nullable),
             }).collect(),
         }),
     };
@@ -801,7 +802,7 @@ pub fn vector_served_to_wire(served: &VectorServed) -> proto::VectorServed {
     proto::VectorServed {
         route: route as i32,
         mode: mode as i32, recall_target, exact: served.exact, bound: served.bound.0, examined: served.examined, beyond: served.beyond,
-        after_approximate: served.after_approximate,
+        after_approximate: Some(served.after_approximate),
     }
 }
 
@@ -1384,7 +1385,7 @@ mod tests {
             table: Some(table_to_wire(&table)),
             columns: [("v", ColumnType::Vector { dims: 2 }), ("p", ColumnType::Point), ("region", ColumnType::Utf8)]
                 .into_iter().map(|(name, ty)| proto::ColumnDef {
-                name: name.into(), r#type: Some(column_type_to_wire(&ty)),
+                name: name.into(), r#type: Some(column_type_to_wire(&ty)), nullable: Some(false),
                 ..Default::default()
             }).collect(),
             indexes: vec![proto::IndexDef {

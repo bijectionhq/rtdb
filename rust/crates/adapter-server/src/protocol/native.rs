@@ -204,7 +204,7 @@ pub fn receipt_submit(
         Some(tx::Evidence::Validated { head, branch, .. }) if head.cut.log == db_log => {
             Ok(SubmitResult::Validated(proto::Validated {
                 cut: Some(submit_cut_to_wire(database, *head)),
-                took_alternative: *branch == tx::Branch::Alternative,
+                took_alternative: Some(*branch == tx::Branch::Alternative),
             }))
         }
         // A key whose receipt was erased or undone is decided. It is no refusal of this request, so it has its own outcome.

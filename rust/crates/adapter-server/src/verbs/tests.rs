@@ -207,7 +207,7 @@ impl TestBackend {
         }
         Ok(SubmitResult::Validated(proto::Validated {
             cut: Some(cut(time as u64)),
-            took_alternative: false,
+            took_alternative: Some(false),
         }))
     }
 }
@@ -4071,7 +4071,7 @@ fn an_owner_archive_requires_epochless_scope_and_nested_certificate() {
     let mut page = proto::RowChangePage {
         after: 2, through: Some(cut(4)),
         owner_complete_through: Some(proto::OwnerCompleteThrough {
-            owner: 1, epoch: 2, version: 5, certificate: Some(proto::CutCertificate { version: 5, ..Default::default() }),
+            owner: Some(1), epoch: 2, version: 5, certificate: Some(proto::CutCertificate { version: 5, ..Default::default() }),
             ..Default::default()
         }),
         ..Default::default()

@@ -14,7 +14,7 @@ use rtdb_typed::{
 };
 use tonic::Status;
 
-use crate::{carried, typed as typed_wire};
+use crate::{carried, status::field_refused, told::field::present, typed as typed_wire};
 use super::{FootprintWitness, SealedSectionCursor, invalid, proto, rows as typed_rows};
 
 /// One answer with its sealed continuations, witness and recorded answer.
@@ -900,7 +900,8 @@ fn vector_served(served: Option<&proto::VectorServed>) -> Result<VectorServed, S
         Ok(Route::Router) if allows_router => VectorRoute::Router,
         _ => return Err(invalid("missing or inconsistent vector execution route")),
     };
-    if served.after_approximate && route != VectorRoute::Router {
+    let after_approximate = present("vector_served.after_approximate", served.after_approximate).map_err(field_refused)?;
+    if after_approximate && route != VectorRoute::Router {
         return Err(invalid("only a routed vector page follows an approximate page"));
     }
     Ok(VectorServed {
@@ -910,7 +911,7 @@ fn vector_served(served: Option<&proto::VectorServed>) -> Result<VectorServed, S
         bound: F64(served.bound),
         examined: served.examined,
         beyond: served.beyond,
-        after_approximate: served.after_approximate,
+        after_approximate,
     })
 }
 
@@ -1044,7 +1045,7 @@ mod tests {
             assert!(vector_served(Some(&served)).is_err());
         }
         served.route = Route::Flat as i32;
-        assert!(vector_served(Some(&proto::VectorServed { after_approximate: true, ..served.clone() })).is_err());
+        assert!(vector_served(Some(&proto::VectorServed { after_approximate: Some(true), ..served.clone() })).is_err());
         assert_eq!(vector_served(Some(&served)).unwrap().route, rtdb_typed::query::VectorRoute::Flat);
         assert_eq!(served.mode(), proto::vector_served::Mode::Exact);
         assert_eq!(

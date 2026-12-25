@@ -501,7 +501,8 @@ message RowChangePage {
 }
 
 message OwnerCompleteThrough {
-  uint32 owner = 1;
+  // Required: 0 is an owner.
+  optional uint32 owner = 1;
   uint64 epoch = 2;
   uint64 version = 3;
   // Exclusive window-closing bound. Absence means no time is available.

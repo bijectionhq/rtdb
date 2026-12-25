@@ -178,13 +178,15 @@ message ColumnType {
 message FieldType {
   string name = 1;
   ColumnType type = 2;
-  bool nullable = 3;
+  // Required.
+  optional bool nullable = 3;
 }
 
 message ColumnDef {
   string name = 1;
   ColumnType type = 2;
-  bool nullable = 3;
+  // Required.
+  optional bool nullable = 3;
   // The value the versions written before the define that added the column
   // read; a version written by that define's batch or later reads what it was
   // put with, null included. Only the define that adds the column sets it: a

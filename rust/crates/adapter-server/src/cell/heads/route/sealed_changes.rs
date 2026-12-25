@@ -265,7 +265,7 @@ pub(super) async fn render_owner_page<A: Sync>(
                     let proof = wire::encode_single_log(version, opening_proof.frame);
                     let time_witness = opening_proof.witness.map(wire::encode_single_log_time_witness).transpose();
                     page.owner_complete_through = Some(proto::OwnerCompleteThrough {
-                        owner: verified.owner, epoch: verified.epoch, version,
+                        owner: Some(verified.owner), epoch: verified.epoch, version,
                         time_micros: verified.time.map(|time| time.0),
                         certificate: Some(proof.map_err(archive_refusal)?),
                         time_witness: time_witness.map_err(archive_refusal)?,

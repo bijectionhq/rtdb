@@ -253,7 +253,7 @@ pub(crate) fn relayed_read_evidence(
     for owner in &refusal.registry_owners {
         let relayed = edep::admit_refused(owner.edep_evidence.as_ref(), Some(edep::Opening::CriticalPlaced))?
             .map(|(_, dependency)| dependency);
-        let observed = local.registry_covers.entry(owner.owner).or_default();
+        let observed = local.registry_covers.entry(owner.told_owner()?).or_default();
         *observed = (*observed).max(relayed);
         local.cover = local.cover.max(relayed);
         local.placed |= relayed.is_some();
@@ -267,7 +267,7 @@ pub fn attach_read_evidence(
     refusal.edep_evidence = edep::encode_refused(evidence.cover, edep::Opening::from_placed(evidence.placed))?;
     refusal.registry_owners = evidence.registry_covers.into_iter().map(|(owner, dependency)| {
         let edep_evidence = edep::encode_refused(dependency, edep::Opening::CriticalPlaced)?;
-        Ok(crate::protocol::proto::refusal::RegistryOwnerEvidence { owner, edep_evidence })
+        Ok(crate::protocol::proto::refusal::RegistryOwnerEvidence { owner: Some(owner), edep_evidence })
     }).collect::<rtdb_value::error::Result<_>>()?;
     Ok(())
 }

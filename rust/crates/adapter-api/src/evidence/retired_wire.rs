@@ -258,7 +258,7 @@ mod tests {
     #[test]
     fn registry_owner_evidence_is_admitted_even_when_the_refusal_has_no_top_level_observation() {
         let owner = |observation| data::refusal::RegistryOwnerEvidence {
-            owner: 2, edep_evidence: Some(data::EdepEvidence { observation: Some(observation) }),
+            owner: Some(2), edep_evidence: Some(data::EdepEvidence { observation: Some(observation) }),
         };
         let mut refusal = data::Refusal::new(Reason::InvalidRequest(Default::default()), data::RefusalEffect::NotApplied);
         refusal.registry_owners.push(owner(Observation::Base(0)));

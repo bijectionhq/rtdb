@@ -21,7 +21,7 @@
         "rust/crates/adapter-server/src/protocol/status.rs"
       ],
       "require": {
-        "R103 refusal metadata carries every observed owner and preserves relayed observations": "(?s)for\\s+owner\\s+in\\s+\\&refusal\\.registry_owners\\s+\\{.*?let\\s+observed\\s+=\\s+local\\.registry_covers\\.entry\\(owner\\.owner\\)\\.or_default\\(\\);.*?\\*observed\\s+=\\s+\\(\\*observed\\)\\.max\\(relayed\\);.*?refusal\\.registry_owners\\s+=\\s+evidence\\.registry_covers\\.into_iter\\(\\)\\.map\\(\\|\\(owner,\\s+dependency\\)\\|"
+        "R103 refusal metadata carries every observed owner and preserves relayed observations": "(?s)for\\s+owner\\s+in\\s+\\&refusal\\.registry_owners\\s+\\{.*?let\\s+observed\\s+=\\s+local\\.registry_covers\\.entry\\(owner\\.told_owner\\(\\)\\?\\)\\.or_default\\(\\);.*?\\*observed\\s+=\\s+\\(\\*observed\\)\\.max\\(relayed\\);.*?refusal\\.registry_owners\\s+=\\s+evidence\\.registry_covers\\.into_iter\\(\\)\\.map\\(\\|\\(owner,\\s+dependency\\)\\|"
       }
     },
     {

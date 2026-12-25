@@ -323,7 +323,8 @@ message PoolWatchPage {
 // A committed append creates work at the earliest deadline for its owner.
 message OwnerCounterWake {
   rtdb.data.v1.ServingScope scope = 1;
-  uint32 owner = 2;
+  // Required: 0 is an owner.
+  optional uint32 owner = 2;
   sint64 due_at_micros = 3;
 }
 

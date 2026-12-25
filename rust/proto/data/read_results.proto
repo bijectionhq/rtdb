@@ -203,7 +203,8 @@ message VectorServed {
   Route route = 7;
   // An earlier page of this continuation was approximate, and a row that it left out does not come later.
   // The cursor carries this from page to page.
-  bool after_approximate = 8;
+  // Required: a page that lost it would pass an approximate read for an exact one.
+  optional bool after_approximate = 8;
 }
 
 // The single staged index whose coverage a writer is asked to observe.

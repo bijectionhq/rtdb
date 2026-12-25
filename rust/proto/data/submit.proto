@@ -689,7 +689,8 @@ message Validated {
   // Its time is the last history time at that cut.
   // The retry key stays free. A resend is decided afresh at a later cut, and it can then select the other arm and write.
   Cut cut = 1;
-  bool took_alternative = 2;
+  // Required: no signed evidence stands beside this answer.
+  optional bool took_alternative = 2;
 }
 
 // Advisory progress after the single-owner seat publishes a speculative head containing this decision.
