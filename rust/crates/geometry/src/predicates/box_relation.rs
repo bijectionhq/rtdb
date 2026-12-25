@@ -22,12 +22,12 @@ use std::cmp::Ordering;
 
 use crate::{
     Coords, Geometry, GeometryRefusal, GeometryWork, Kind, Pos,
-    arcs::{self, Vector, direction},
+    arcs::{self, Point, Vector, direction},
     predicates::{
         BoxRegion, box_sides,
         latitudes::{
-            every_longitude, higher, holds, leaves_its_meridian, left_out, lower, meridian_meets, meridian_within, overlap,
-            shorter_way,
+            LeftOut, every_longitude, higher, holds, leaves_its_meridian, left_out, lower, meridian_meets, meridian_within,
+            overlap, shorter_way,
         },
         prepared::PreparedGeometry,
     },
@@ -101,8 +101,8 @@ pub fn box_covers(
     // Every boundary lies in the box, so each part of the box's complement
     // lies wholly inside or wholly outside each area: one point settles it.
     if areas {
-        for point in lune.outside() {
-            if geometry.holds(point, work)? {
+        for point in lune.outside(work)? {
+            if geometry.holds_at(&point, work)? {
                 return Ok(false);
             }
         }
@@ -167,10 +167,31 @@ impl Lune {
     /// One position in each part of the box's complement. A band around
     /// every longitude leaves a cap at each pole it does not reach; any other
     /// box leaves one connected part.
-    fn outside(&self) -> Vec<Pos> {
-        // A lune from pole to pole: the meridian halfway round its gap.
-        let gap = [wrap(self.east + (360.0 - (self.east - self.west)) / 2.0), 0.0];
-        left_out(self.every_longitude(), self.south, self.north, gap)
+    fn outside(&self, work: &mut GeometryWork) -> Result<Vec<Point>, GeometryRefusal> {
+        let mut points = Vec::with_capacity(2);
+        for part in left_out(self.every_longitude(), self.south, self.north) {
+            match part {
+                LeftOut::Pole(latitude) => points.push(Point::vertex(direction([0.0, latitude]))),
+                LeftOut::Beside => points.extend(self.beside(work)?),
+            }
+        }
+        Ok(points)
+    }
+
+    /// The point of the equator halfway round the gap between the box's
+    /// meridians. As a longitude it would round to a side of the box where the
+    /// gap is a few roundings wide, so there it is taken exactly between the
+    /// sides' directions. Sides that name one direction leave nothing out.
+    fn beside(&self, work: &mut GeometryWork) -> Result<Option<Point>, GeometryRefusal> {
+        let gap = 360.0 - (self.east - self.west);
+        if gap >= 1.0 {
+            return Ok(Some(Point::vertex(direction([wrap(self.east + gap / 2.0), 0.0]))));
+        }
+        let [west, east] = self.sides.map(|longitude| Point::vertex(direction([longitude, 0.0])));
+        if arcs::coincide(&west, &east, work)? {
+            return Ok(None);
+        }
+        arcs::between(&east, &west, work).map(Some)
     }
 }
 
@@ -549,6 +570,22 @@ mod tests {
             assert!(box_intersects(&across, area(west, -90.0, east, 90.0), work)?, "{west} {east}");
         }
         assert!(box_covers(&across, area(-180.0, -90.0, 180.0, 90.0), work)?);
+        Ok(())
+    }
+
+    /// The middle of the gap rounds to a side of the box, on which an area in the box may end.
+    #[test]
+    fn an_area_beside_the_sliver_that_a_box_leaves_out_is_covered() -> Result<(), GeometryRefusal> {
+        let work = &mut GeometryWork::default();
+        for (box_, ring) in [
+            (area(-180.0, -90.0, 180.0_f64.next_down(), 90.0), square(-180.0, -10.0, -170.0, 10.0)),
+            (area(90.0, -90.0, 90.0_f64.next_down(), 90.0), square(90.0, -10.0, 100.0, 10.0)),
+        ] {
+            let polygon = prepared(Kind::Polygon, Coords::Lines(vec![ring.clone()]));
+            assert!(box_covers(&polygon, box_, work)?, "{ring:?}");
+            let rest = prepared(Kind::Polygon, Coords::Lines(vec![ring.into_iter().rev().collect()]));
+            assert!(!box_covers(&rest, box_, work)?, "the rest of the globe has the sliver");
+        }
         Ok(())
     }
 

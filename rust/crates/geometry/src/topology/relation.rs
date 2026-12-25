@@ -275,7 +275,11 @@ impl PreparedTopology {
         raw: Pos,
         work: &mut GeometryWork,
     ) -> Result<Rel, GeometryRefusal> {
-        Ok(match self.locate(&self.vertex(raw), work)? {
+        self.relation_at(&self.vertex(raw), work)
+    }
+
+    pub(crate) fn relation_at(&self, point: &Point, work: &mut GeometryWork) -> Result<Rel, GeometryRefusal> {
+        Ok(match self.locate(point, work)? {
             0 => Rel::Inside,
             1 => Rel::Boundary,
             2 => Rel::Outside,

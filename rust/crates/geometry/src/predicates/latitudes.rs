@@ -7,7 +7,7 @@
 
 use std::cmp::Ordering;
 
-use crate::{Pos, boxes::{HALF_TURN, POLE, TURN}, float::{at_most, greatest, least, lowered, raised}};
+use crate::{boxes::{HALF_TURN, POLE, TURN}, float::{at_most, greatest, least, lowered, raised}};
 
 #[cfg(verus_keep_ghost)]
 use super::places::{in_the_turn, spans};
@@ -219,29 +219,38 @@ pub(super) fn leaves_its_meridian(eastward: i8, from: f64, to: f64) -> bool {
     eastward > 0 && !at_most(to, from) || eastward < 0 && !at_most(from, to)
 }
 
+/// A position that a box leaves out.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
+pub(super) enum LeftOut {
+    /// The pole at this latitude.
+    Pole(f64),
+    /// Any position between the box's meridians on the other side.
+    Beside,
+}
+
 /// One position in each part of what a box leaves out: a cap at each pole that it doesn't reach where it has every longitude, and
-/// else one part, which has each pole that the box hasn't. `beside` is a position between its meridians on the other side.
+/// else one part, which has each pole that the box hasn't.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires ieee(),
     ensures exists|pole: f64| #[trigger] south_pole(pole) && {
         &&& whole ==> out@.len() == (if POLE.ieee_le(north) { 0int } else { 1 }) + (if south.ieee_le(pole) { 0int } else { 1 })
-        &&& whole && out@.len() == 2 ==> out@[0]@[1] == POLE && out@[1]@[1] == pole
+        &&& whole && out@.len() == 2 ==> out@[0] == LeftOut::Pole(POLE) && out@[1] == LeftOut::Pole(pole)
         &&& !whole ==> out@.len() == 1
         &&& forall|i: int| 0 <= i < out@.len() ==> {
-            ||| (#[trigger] out@[i])@[1] == POLE && !POLE.ieee_le(north)
-            ||| out@[i]@[1] == pole && !south.ieee_le(pole)
-            ||| !whole && out@[i] == beside && POLE.ieee_le(north) && south.ieee_le(pole)
+            ||| #[trigger] out@[i] == LeftOut::Pole(POLE) && !POLE.ieee_le(north)
+            ||| out@[i] == LeftOut::Pole(pole) && !south.ieee_le(pole)
+            ||| !whole && out@[i] == LeftOut::Beside && POLE.ieee_le(north) && south.ieee_le(pole)
         }
     },
 ))]
-pub(super) fn left_out(whole: bool, south: f64, north: f64, beside: Pos) -> Vec<Pos> {
+pub(super) fn left_out(whole: bool, south: f64, north: f64) -> Vec<LeftOut> {
     let pole = lowered(0.0, POLE);
     #[cfg(verus_keep_ghost)]
     proof! { assert(south_pole(pole)); }
     let (has_north, has_south) = (at_most(POLE, north), at_most(south, pole));
-    let mut out: Vec<Pos> = Vec::with_capacity(2);
-    if !has_north { out.push([0.0, POLE]); }
-    if !has_south && (whole || has_north) { out.push([0.0, pole]); }
-    if !whole && has_north && has_south { out.push(beside); }
+    let mut out: Vec<LeftOut> = Vec::with_capacity(2);
+    if !has_north { out.push(LeftOut::Pole(POLE)); }
+    if !has_south && (whole || has_north) { out.push(LeftOut::Pole(pole)); }
+    if !whole && has_north && has_south { out.push(LeftOut::Beside); }
     out
 }
