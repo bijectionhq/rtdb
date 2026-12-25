@@ -10,7 +10,7 @@ use arrow_array::{
 };
 use arrow_buffer::{Buffer, ScalarBuffer};
 use arrow_schema::{DataType, SchemaRef, UnionMode};
-use rtdb_budget::memory::MemoryBudget;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use bytes::Bytes;
 use rtdb_fold_core::erasure::Slot;
 use {
@@ -257,20 +257,51 @@ pub struct PatchedMetadata {
     pub run_index: Option<RunIndexRef>,
 }
 
+/// The statistics of the rewritten row groups of one file. Each is paid for while it is kept, since a file can have very many
+/// row groups.
+pub struct RebuiltLeaves {
+    leaves: BTreeMap<usize, LeafColumns>,
+    held: Arc<MemoryReservation>,
+}
+
+impl RebuiltLeaves {
+    /// What one place in the map takes, with the head of its summaries.
+    const PLACE_BYTES: usize = 512;
+
+    pub fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Ok(Self { leaves: BTreeMap::new(), held: memory.reserve(0)? })
+    }
+
+    /// Keeps `statistics` for the row group `page`. Their size is known only once they are made, so they are paid for then,
+    /// and those that find no room are not kept.
+    pub fn insert(&mut self, page: usize, statistics: Vec<Value>) -> Result<()> {
+        let spare = (statistics.capacity() - statistics.len()).saturating_mul(std::mem::size_of::<Value>());
+        let bytes = statistics.iter().try_fold(Self::PLACE_BYTES.saturating_add(spare), |bytes, value| {
+            Ok::<_, Anomaly>(bytes.saturating_add(value.retained_bytes()?))
+        })?;
+        Arc::get_mut(&mut self.held).ok_or_else(|| invalid("The charge of rebuilt statistics is shared"))?.extend(bytes)?;
+        self.leaves.insert(page, LeafColumns::new(statistics));
+        Ok(())
+    }
+}
+
 /// Cold metadata has no Arrow directory. Preserve leaf indices and drop sketches.
 pub fn rewrite_parquet_metadata(
-    bytes: Bytes, leaves: &BTreeMap<usize, Vec<Value>>, memory: &Arc<MemoryBudget>,
+    bytes: Bytes, rebuilt_leaves: &RebuiltLeaves, memory: &Arc<MemoryBudget>,
 ) -> Result<PatchedMetadata> {
+    let leaves = &rebuilt_leaves.leaves;
     let opened = MetadataFile::read_reserved(Cursor::new(bytes), None, memory)?;
     let mut rebuilt = 0;
     let nodes = opened.file.nodes().iter().map(|node| {
-        if let MetadataNode::Leaf { data_page_index, .. } = node && let Some(statistics) = leaves.get(data_page_index) {
+        if let MetadataNode::Leaf { data_page_index, .. } = node && let Some(columns) = leaves.get(data_page_index) {
             rebuilt += 1;
-            return MetadataNode::Leaf { data_page_index: *data_page_index, columns: LeafColumns::new(statistics.clone()) };
+            return MetadataNode::Leaf { data_page_index: *data_page_index, columns: columns.clone() };
         }
         node.clone()
     }).collect();
     if rebuilt != leaves.len() { return Err(invalid("A rewritten Row Group has no metadata leaf")); }
+    // The writer builds every leaf again as a column: at most what they hold now, twice while a column grows.
+    let _columns = memory.reserve(opened.file.stored_bytes().saturating_add(rebuilt_leaves.held.bytes()).saturating_mul(2))?;
     let file = MetadataFile::from_nodes(nodes, opened.file.recency_branches())?;
     let mut sink = rtdb_format::ipc::ArrowFileBuffer::new(memory)?;
     let written = file.write_to(&mut sink, memory).map(drop);
@@ -388,6 +419,21 @@ mod tests {
 
     fn encoded(batch: &RecordBatch) -> Vec<u8> {
         rtdb_format::ipc::write_file_pages(batch.schema().as_ref(), [batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()
+    }
+
+    #[test]
+    fn rebuilt_statistics_are_paid_for_as_long_as_they_are_kept() {
+        let leaf = redact(&page("secret")).leaf;
+        let one = leaf.iter().map(|value| value.retained_bytes().unwrap()).sum::<usize>();
+        let memory = MemoryBudget::new(1 << 20);
+        let mut kept = RebuiltLeaves::new(&memory).unwrap();
+        for page in 0..3 { kept.insert(page, leaf.clone()).unwrap(); }
+        assert!(memory.used_bytes() >= 3 * one);
+        let others = memory.reserve(memory.available_bytes()).unwrap();
+        assert!(kept.insert(3, leaf).unwrap_err().is_memory_exhausted());
+        assert_eq!(kept.leaves.len(), 3);
+        drop((others, kept));
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]

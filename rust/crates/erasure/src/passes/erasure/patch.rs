@@ -272,7 +272,7 @@ impl<'a> Patcher<'a> {
         let mut next_overlay = site.overlay.clone();
         let rebuilt = if parquet {
             use rtdb_format::parquet::PARQUET_FILE;
-            use rtdb_maintenance::{page_values::slot_event_page, row_groups::RowGroupRewrite};
+            use rtdb_maintenance::{page_values::{RebuiltLeaves, slot_event_page}, row_groups::RowGroupRewrite};
             let metadata_seal = sealed_object(site.descriptor.metadata.as_ref())?.map(|(_, seal, _)| seal)
                 .ok_or_else(|| corrupt("Missing Parquet metadata seal"))?;
             if !site.overlay.is_empty() || metadata_seal.ring() != site.seal.ring() {
@@ -283,7 +283,7 @@ impl<'a> Patcher<'a> {
             // swap names it.
             let rewrite = RowGroupRewrite::of(store, site.view, site.trie.data_object().as_ref(), length, memory).await?;
             let slot = |iid, at, version, ordinal| subjects.slot(site.table, iid, at, version, ordinal);
-            let mut changed = BTreeMap::new();
+            let mut changed = RebuiltLeaves::new(memory)?;
             let file = rewrite.rewrite(|index, batch| {
                 units.hold_to_page(site.table, batch, closes, memory);
                 let outside = basis.passed_over(index, batch)?;
@@ -297,11 +297,11 @@ impl<'a> Patcher<'a> {
                 }
                 let redacted = slot_event_page(batch, slot, blooming.contains(&index), site.seed, memory)?;
                 if let Some(redacted) = redacted {
-                    changed.insert(index, redacted.leaf);
+                    changed.insert(index, redacted.leaf)?;
                     return Ok(Some(redacted.batch));
                 }
                 if outside > 0 {
-                    changed.insert(index, rtdb_format::columns_for_event_page(batch, blooming.contains(&index), site.seed)?);
+                    changed.insert(index, rtdb_format::columns_for_event_page(batch, blooming.contains(&index), site.seed)?)?;
                 }
                 Ok(None)
             }, |batch| Ok(slot_event_page(batch, slot, false, site.seed, memory)?.is_none()))?;

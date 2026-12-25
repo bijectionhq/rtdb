@@ -3706,6 +3706,8 @@ class HistoryShellTests(ShellCase):
         for law, original, replacement in (
             ("an erase goes through a Parquet file one row group at a time and sends the file that read back",
              "|batch| Ok(slot_event_page(batch, slot, false, site.seed, memory)?.is_none()))?;", "|_| Ok(true))?;"),
+            ("the rebuilt statistics of a row group are kept only once they are paid for",
+             ".extend(bytes)?;", ";"),
             ("a row group is given back before the next one is read",
              "writer.write_event_page(next, &memory)?;", "pages.push((next.clone(), _held));"),
             ("a rewritten Parquet file is given only once all of it read back",
