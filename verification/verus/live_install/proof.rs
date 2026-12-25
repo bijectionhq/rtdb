@@ -3,8 +3,8 @@
 #[path = "../../../rust/crates/fold-persisted/src/live/install.rs"]
 mod install;
 
-#[path = "../../../rust/crates/fold-persisted/src/keyed.rs"]
-mod keyed;
+#[path = "../../../rust/crates/value/src/keyed.rs"]
+pub mod keyed;
 
 #[path = "../../../rust/crates/fold-persisted/src/live/relation.rs"]
 mod relation;

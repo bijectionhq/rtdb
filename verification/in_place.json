@@ -9,6 +9,7 @@
         "rust/crates/value/src/domain_hash.rs",
         "rust/crates/value/src/exact_sum/answer.rs",
         "rust/crates/value/src/exact_sum/ratio.rs",
+        "rust/crates/value/src/keyed.rs",
         "rust/crates/value/src/retry_identity/receipt.rs"
       ],
       "in_part": [
@@ -634,6 +635,9 @@
         "rtdb_value::key_range::KeyRange::contains": "rust/crates/value/src/key_range.rs",
         "rtdb_value::key_range::KeyRange::covers": "rust/crates/value/src/key_range.rs",
         "rtdb_value::key_range::a_spanned_key_is_held": "rust/crates/value/src/key_range.rs",
+        "rtdb_value::keyed_index::list_under": "rust/crates/value/src/keyed_index.rs",
+        "rtdb_value::keyed_index::relist": "rust/crates/value/src/keyed_index.rs",
+        "rtdb_value::keyed_index::renote": "rust/crates/value/src/keyed_index.rs",
         "rtdb_value::labels::clearance::basis": "rust/crates/value/src/labels/clearance.rs",
         "rtdb_value::labels::clearance::cleared": "rust/crates/value/src/labels/clearance.rs",
         "rtdb_value::labels::sight::admits": "rust/crates/value/src/labels/sight.rs",
@@ -5881,7 +5885,6 @@
         "rust/crates/fold-persisted/src/history/lineage/caps.rs",
         "rust/crates/fold-persisted/src/history/reservation/grants.rs",
         "rust/crates/fold-persisted/src/history/reservation/listed.rs",
-        "rust/crates/fold-persisted/src/keyed.rs",
         "rust/crates/fold-persisted/src/live/install.rs",
         "rust/crates/fold-persisted/src/live/relation.rs",
         "rust/crates/fold-persisted/src/persisted/basis_head.rs",

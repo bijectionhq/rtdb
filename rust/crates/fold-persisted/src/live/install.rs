@@ -12,9 +12,9 @@
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::relation::flat;
-use crate::keyed::Tables;
+use rtdb_value::keyed::Tables;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use crate::keyed::owned;
+use rtdb_value::keyed::owned;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 

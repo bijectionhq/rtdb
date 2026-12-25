@@ -24,6 +24,7 @@ base64 = { workspace = true, optional = true }
 bigdecimal.workspace = true
 ciborium.workspace = true
 half = { workspace = true, optional = true }
+imbl.workspace = true
 indexmap.workspace = true
 logkeeper-law.workspace = true
 num-bigint.workspace = true

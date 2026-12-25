@@ -91,7 +91,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/census/held.rs",
-          "find": "{ times.enter(time, id); }",
+          "find": "{ times.enter((time, id)); }",
           "replace": "{ let _ = (time, id); }"
         }
       ],
@@ -108,7 +108,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/census/held.rs",
-          "find": "    if let Some(time) = next { times.leave(time, id); }\n    rows.take(&id);\n",
+          "find": "    if let Some(time) = next { times.leave(&(time, id)); }\n    rows.take(&id);\n",
           "replace": "    rows.take(&id);\n"
         }
       ],
@@ -125,7 +125,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/census/held.rs",
-          "find": "    if let Some(time) = next { times.leave(time, id); }\n    schedule(times, id, &row);\n",
+          "find": "    if let Some(time) = next { times.leave(&(time, id)); }\n    schedule(times, id, &row);\n",
           "replace": "    schedule(times, id, &row);\n"
         }
       ],
@@ -159,8 +159,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/census/held.rs",
-          "find": "    if let Some(time) = next { times.leave(time, id); }\n    schedule(times, id, &row);\n",
-          "replace": "    schedule(times, id, &row);\n    if let Some(time) = next { times.leave(time, id); }\n"
+          "find": "    if let Some(time) = next { times.leave(&(time, id)); }\n    schedule(times, id, &row);\n",
+          "replace": "    schedule(times, id, &row);\n    if let Some(time) = next { times.leave(&(time, id)); }\n"
         }
       ],
       "expect": [

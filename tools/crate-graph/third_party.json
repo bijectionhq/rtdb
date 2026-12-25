@@ -76,7 +76,7 @@
   "arrow-data": ["columnar", "format", "query-scan"],
   "arrow-schema": ["columnar", "eval", "fold-persisted", "format", "lang", "maintenance", "pg-codec", "plan", "query", "query-operators", "query-scan", "resolve", "session", "tx", "typed", "value"],
   "bytes": "*",
-  "imbl": ["catalog", "fold-persisted", "history", "index", "text-epochs", "typed"],
+  "imbl": ["catalog", "fold-persisted", "history", "index", "text-epochs", "typed", "value"],
   "indexmap": ["value"],
   "memmap2": [],
   "roaring": ["format"]

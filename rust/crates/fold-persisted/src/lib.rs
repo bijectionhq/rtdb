@@ -15,7 +15,6 @@ pub mod head;
 mod head_extension;
 pub mod history;
 pub mod index;
-mod keyed;
 pub mod live;
 pub mod meta;
 mod partition;

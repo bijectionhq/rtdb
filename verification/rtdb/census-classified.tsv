@@ -1162,8 +1162,6 @@ rust/crates/fold-persisted/src/index.rs	declarations_at	shell	gives back what `t
 rust/crates/fold-persisted/src/index/sql.rs	keys	shell	gives back a field, or the same view of each entry of a field
 rust/crates/fold-persisted/src/index/sql.rs	open_target	shell	gives back what `owner_sections` answers for its own arguments and fields
 rust/crates/fold-persisted/src/index/sql.rs	put_place	shell	refuses a row without an id and hands the rest to `sql_place_key`
-rust/crates/fold-persisted/src/keyed.rs	get	shell	gives back what `get` answers for its own arguments and fields
-rust/crates/fold-persisted/src/keyed.rs	set	shell	gives back what `insert` answers for its own arguments and fields
 rust/crates/fold-persisted/src/live/rows.rs	event	shell	gives back what `view`, `read_event` answer for its own arguments and fields
 rust/crates/fold-persisted/src/live/rows.rs	first	shell	gives back what `front` answers for its own arguments and fields
 rust/crates/fold-persisted/src/live/rows.rs	get	shell	gives back what `get` answers for its own arguments and fields

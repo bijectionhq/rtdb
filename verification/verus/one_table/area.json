@@ -7,7 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::keyed::change_one": "rust/crates/fold-persisted/src/keyed.rs",
+    "proof::keyed::change_one": "rust/crates/value/src/keyed.rs",
     "proof::laws::a_change_leaves_every_other_table": "verification/verus/one_table/laws.rs"
   },
   "controls": {
@@ -32,14 +32,14 @@
       "defect": "A refused change answers that it was made.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/keyed.rs",
+          "file": "rust/crates/value/src/keyed.rs",
           "find": "        Err(refused) => return Err(refused),",
           "replace": "        Err(_) => return Ok(()),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/keyed.rs",
+          "file": "rust/crates/value/src/keyed.rs",
           "function": "change_one",
           "category": "postcondition not satisfied"
         }
@@ -49,14 +49,14 @@
       "defect": "The changed entry is not put back.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/keyed.rs",
+          "file": "rust/crates/value/src/keyed.rs",
           "find": "    tables.set(table, made);\n    Ok(())",
           "replace": "    Ok(())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/keyed.rs",
+          "file": "rust/crates/value/src/keyed.rs",
           "function": "change_one",
           "category": "postcondition not satisfied"
         }
