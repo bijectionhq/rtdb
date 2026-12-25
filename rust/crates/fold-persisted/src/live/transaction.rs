@@ -24,6 +24,7 @@ use crate::live::{IndexBatch, LiveTable, SqlIndexEdit, StagedWrite, TableWrite, 
 use crate::live::{LiveIndex, identical_types};
 use rtdb_format::relation_types::{declare_column_types, merge_column_types};
 
+mod index_step;
 mod pending;
 mod placement;
 #[cfg(test)]
@@ -32,6 +33,7 @@ mod tests;
 mod write_order;
 
 pub use self::placement::*;
+use self::index_step::Edit;
 use self::pending::*;
 use self::write_order::WritePosition;
 
@@ -153,21 +155,33 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     /// Declares a side index on `declaration.table`, which staging carries to the table catalog.
     pub fn declare_index(&mut self, declaration: rtdb_format::derived::IndexDeclaration) -> Result<()> {
         rtdb_format::derived::IndexDeclaration::validate_name(&declaration.name)?;
-        self.index_changes.insert((declaration.table.clone(), declaration.name.clone()), SqlIndexEdit::Install(declaration));
-        Ok(())
+        self.change_index((declaration.table.clone(), declaration.name.clone()), SqlIndexEdit::Install(declaration))
     }
 
     /// Prepares a projection without exposing it through the transaction's query catalog.
     pub fn prepare_index(&mut self, stage: crate::side_index_stage::SideIndexStage) -> Result<()> {
         let declaration = &stage.declaration;
         rtdb_format::derived::IndexDeclaration::validate_name(&declaration.name)?;
-        self.index_changes.insert((declaration.table.clone(), declaration.name.clone()), SqlIndexEdit::Prepare(stage));
-        Ok(())
+        self.change_index((declaration.table.clone(), declaration.name.clone()), SqlIndexEdit::Prepare(stage))
     }
 
     /// Drops the side-index declaration `(table, name)`, which staging removes from the table catalog.
-    pub fn drop_index(&mut self, table: TableRef, name: String) {
-        self.index_changes.insert((table, name), SqlIndexEdit::Drop);
+    pub fn drop_index(&mut self, table: TableRef, name: String) -> Result<()> {
+        self.change_index((table, name), SqlIndexEdit::Drop)
+    }
+
+    /// Takes `change` as the edit of the index at `key`, in the place of an earlier one.
+    fn change_index(&mut self, key: (TableRef, String), change: SqlIndexEdit) -> Result<()> {
+        let edit = |change: &SqlIndexEdit| match change {
+            SqlIndexEdit::Install(_) => Edit::Install,
+            SqlIndexEdit::Prepare(_) => Edit::Prepare,
+            SqlIndexEdit::Drop => Edit::Drop,
+        };
+        if !index_step::replaces(self.index_changes.get(&key).map(edit), edit(&change)) {
+            return Err(invalid("One transaction cannot prepare an index and also declare or drop it"));
+        }
+        self.index_changes.insert(key, change);
+        Ok(())
     }
 
     /// Looks up the effective side-index declaration named `name`, layering this transaction's own

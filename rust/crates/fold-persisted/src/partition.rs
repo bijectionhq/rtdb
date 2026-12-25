@@ -311,12 +311,42 @@ mod tests {
             let base = state.snapshot().with_index_declaration(old.clone()).unwrap();
             let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
             let mut tx = crate::live::TransactionBuffer::new(base, key, MemoryBudget::new(1 << 24)).unwrap();
-            tx.drop_index(old.table, old.name);
+            tx.drop_index(old.table, old.name).unwrap();
             assert_eq!(tx.index_declaration_by_name(&new.name), None);
             tx.declare_index(new.clone()).unwrap();
             assert_eq!(tx.index_declaration_by_name(&new.name).as_ref(), Some(&new));
             assert_eq!(tx.snapshot().unwrap().index_declarations().collect::<Vec<_>>(), vec![&new]);
         }
+    }
+
+    #[test]
+    fn a_transaction_does_not_prepare_an_index_that_it_drops_or_declares() {
+        use crate::side_index_stage::SideIndexStage;
+        use rtdb_budget::memory::MemoryBudget;
+        use rtdb_format::derived::{IndexDeclaration, KindId};
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let declaration = IndexDeclaration {
+            table: TableRef::new("public", "docs"), name: "body_search".into(), kind: KindId::literal("search"),
+            columns: vec!["body".into()], partition_columns: Vec::new(), generation: 1, spec: vec![],
+        };
+        let base = state.snapshot().with_index_declaration(declaration.clone()).unwrap();
+        let begun = || {
+            let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
+            crate::live::TransactionBuffer::new(base.clone(), key, MemoryBudget::new(1 << 24)).unwrap()
+        };
+        let stage = || SideIndexStage::new(declaration.clone(), b"build".to_vec(), 100);
+
+        let mut dropped = begun();
+        dropped.drop_index(declaration.table.clone(), declaration.name.clone()).unwrap();
+        assert!(dropped.prepare_index(stage()).is_err(), "the installed index would stay");
+        assert_eq!(dropped.index_declaration_by_name(&declaration.name), None);
+
+        let mut prepared = begun();
+        prepared.prepare_index(stage()).unwrap();
+        prepared.prepare_index(stage()).unwrap();
+        assert_eq!(prepared.index_declaration_by_name(&declaration.name).as_ref(), Some(&declaration));
+        assert!(prepared.drop_index(declaration.table.clone(), declaration.name.clone()).is_err(), "the stage would be lost");
+        assert!(prepared.declare_index(declaration.clone()).is_err(), "the stage would be lost");
     }
 
     #[test]
@@ -344,7 +374,7 @@ mod tests {
             ).unwrap();
             match change {
                 Some(declaration) => tx.declare_index(declaration).unwrap(),
-                None => tx.drop_index(table.clone(), "body".into()),
+                None => tx.drop_index(table.clone(), "body".into()).unwrap(),
             }
             staged.push(Arc::new(tx.stage().unwrap()));
         }

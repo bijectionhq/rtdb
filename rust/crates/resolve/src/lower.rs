@@ -386,7 +386,7 @@ mod tests {
         });
 
         let mut dropping = self::buffer(now);
-        dropping.drop_index(docs(), "body_text".into());
+        dropping.drop_index(docs(), "body_text".into()).unwrap();
         let (ops, rows) = session_ops(&dropping.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
         assert!(rows.is_empty(), "{rows:?}");
         let [CatalogEffect::Declare { table, change: Declaration::DropIndex(name) }] = ops.as_slice() else { panic!("{ops:?}") };

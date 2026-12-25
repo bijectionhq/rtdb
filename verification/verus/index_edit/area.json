@@ -1,0 +1,70 @@
+{
+  "summary": "Which edits of one index a transaction can hold. It keeps the last one, and that one leaves what all of them would (replaces, the_last_edit_is_both). A preparation takes the place of no drop and no declaration, and neither takes the place of a preparation.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/live/transaction.rs"
+  ],
+  "required_functions": {
+    "proof::index_step::replaces": "rust/crates/fold-persisted/src/live/transaction/index_step.rs",
+    "proof::laws::the_last_edit_is_both": "verification/verus/index_edit/laws.rs"
+  },
+  "controls": {
+    "a_preparation_replaces_a_drop": {
+      "defect": "A transaction that drops an index and prepares it again keeps the index that it dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/index_step.rs",
+          "find": "            Edit::Prepare => false,\n",
+          "replace": "            Edit::Prepare => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/index_step.rs",
+          "function": "replaces",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_drop_replaces_a_preparation": {
+      "defect": "A transaction that prepares an index and drops the installed one loses the stage.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/index_step.rs",
+          "find": "            Edit::Install | Edit::Drop => false,\n",
+          "replace": "            Edit::Install | Edit::Drop => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/index_step.rs",
+          "function": "replaces",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_keeps_the_first_edit": {
+      "defect": "The law keeps the first of two edits.",
+      "mutate": [
+        {
+          "file": "verification/verus/index_edit/laws.rs",
+          "find": "{ Some(next) }",
+          "replace": "{ Some(held) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/index_edit/laws.rs",
+          "function": "the_last_edit_is_both",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

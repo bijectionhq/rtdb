@@ -222,8 +222,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 else {
                     return Err(Anomaly::from_code(crate::errors::INDEX_NOT_FOUND, format!("Index {name} does not exist")));
                 };
-                self.writes.buffer.drop_index(existing.table, name);
-                return Ok(());
+                return self.writes.buffer.drop_index(existing.table, name);
             }
             Ddl::CreateOrderedIndex { name, table, columns, if_not_exists } => {
                 if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("An ordered index must cover a table in this database")); }
@@ -257,8 +256,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 else {
                     return Err(Anomaly::from_code(crate::errors::INDEX_NOT_FOUND, format!("Index {name} does not exist")));
                 };
-                self.writes.buffer.drop_index(existing.table, name);
-                return Ok(());
+                return self.writes.buffer.drop_index(existing.table, name);
             }
             Ddl::CreateVectorIndex { name, table, column, partition, dimensions, method, recall, if_not_exists, prepare } => {
                 if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("A vector index must cover a table in this database")); }
@@ -304,8 +302,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 else {
                     return Err(Anomaly::from_code(crate::errors::INDEX_NOT_FOUND, format!("Index {name} does not exist")));
                 };
-                self.writes.buffer.drop_index(existing.table, name);
-                return Ok(());
+                return self.writes.buffer.drop_index(existing.table, name);
             }
         }
     }

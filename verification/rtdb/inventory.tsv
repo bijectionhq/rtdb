@@ -11461,3 +11461,11 @@ verification/verus/segment_walk/laws.rs	-	verus	keep	r-w1-core	Which segment of 
 verification/verus/segment_walk/laws.rs	segment_walk	verus	keep	r-w1-core	Which segment of a chain holds a position	design	active
 verification/verus/segment_walk/proof.rs	-	verus	keep	r-w1-core	Which segment of a chain holds a position	design	active
 verification/verus/segment_walk/proof.rs	segment_walk	verus	keep	r-w1-core	Which segment of a chain holds a position	design	active
+rust/crates/fold-persisted/src/live/transaction/index_step.rs	index_edit	verus	keep	r-w2-fold	INDEX-EDIT-1: a transaction that keeps the last edit of an index leaves what all its edits would	design	active
+rust/crates/fold-persisted/src/live/transaction.rs	index_edit	verus	keep	r-w2-fold	INDEX-EDIT-1: a transaction that keeps the last edit of an index leaves what all its edits would	design	active
+verification/verus/index_edit/area.json	-	verus	keep	r-w2-fold	INDEX-EDIT-1: a transaction that keeps the last edit of an index leaves what all its edits would	design	active
+verification/verus/index_edit/area.json	index_edit	verus	keep	r-w2-fold	INDEX-EDIT-1: a transaction that keeps the last edit of an index leaves what all its edits would	design	active
+verification/verus/index_edit/laws.rs	-	verus	keep	r-w2-fold	INDEX-EDIT-1: a transaction that keeps the last edit of an index leaves what all its edits would	design	active
+verification/verus/index_edit/laws.rs	index_edit	verus	keep	r-w2-fold	INDEX-EDIT-1: a transaction that keeps the last edit of an index leaves what all its edits would	design	active
+verification/verus/index_edit/proof.rs	-	verus	keep	r-w2-fold	INDEX-EDIT-1: a transaction that keeps the last edit of an index leaves what all its edits would	design	active
+verification/verus/index_edit/proof.rs	index_edit	verus	keep	r-w2-fold	INDEX-EDIT-1: a transaction that keeps the last edit of an index leaves what all its edits would	design	active

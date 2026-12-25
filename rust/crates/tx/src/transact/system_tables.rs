@@ -38,7 +38,7 @@ pub(super) fn write_declarations(
         for ((target, name), change) in index_declaration_changes(table, &previous, definition, cut.basis.position()) {
             match change {
                 Some(declaration) => buffer.declare_index(declaration)?,
-                None => buffer.drop_index(target, name),
+                None => buffer.drop_index(target, name)?,
             }
         }
         write_constraints(buffer, &mut constraints_declared, table, &previous, definition)?;
