@@ -57,7 +57,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`aws-credential-composition`](shells/aws-credential-composition.json) | 3 | 3 | - | `**`, `identity-aws` |
 | [`aws-sdk-https`](shells/aws-sdk-https.json) | 0 | 2 | `cargo_aws_https` | `**/Cargo.toml` |
 | [`binding-cross-owner`](shells/binding-cross-owner.json) | 4 | 0 | - | `tx`, `typed` |
-| [`birth-audience`](shells/birth-audience.json) | 14 | 0 | - | `cell-records`, `cell`, `database`, `domain`, `history`, `keys` |
+| [`birth-audience`](shells/birth-audience.json) | 19 | 0 | - | `cell-records`, `cell`, `database`, `domain`, `history`, `keys` |
 | [`birth-compose`](shells/birth-compose.json) | 1 | 0 | - | `fold-persisted` |
 | [`birth-deadlines`](shells/birth-deadlines.json) | 25 | 0 | - | `adapter-server`, `cell-due`, `cell`, `history`, `keys`, `log`, `row-deadlines`, `writer` |
 | [`birth-root-coordinates`](shells/birth-root-coordinates.json) | 25 | 1 | - | `cell`, `fold-persisted`, `tx`, `writer` |
@@ -99,7 +99,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`dated-work-admission`](shells/dated-work-admission.json) | 6 | 0 | - | `tx`, `typed` |
 | [`deadline-copies`](shells/deadline-copies.json) | 71 | 2 | - | `cell-due`, `cell`, `erasure`, `fold-persisted`, `keys`, `log`, `reclaim-ledger`, `row-deadlines`, `tx`, `writer` |
 | [`decision-lookup`](shells/decision-lookup.json) | 12 | 8 | - | `fold-persisted`, `tx`, `writer`, every crate |
-| [`decisions-refuse`](shells/decisions-refuse.json) | 17 | 0 | - | `adapter-server`, `query`, `resolve`, `session`, `tx`, `typed`, `value` |
+| [`decisions-refuse`](shells/decisions-refuse.json) | 18 | 0 | - | `adapter-server`, `query`, `resolve`, `session`, `tx`, `typed`, `value` |
 | [`default-writer`](shells/default-writer.json) | 0 | 1 | - | `log` |
 | [`deletion-sites`](shells/deletion-sites.json) | 17 | 5 | - | `cell-due`, `cell`, `log`, `reclaim-ledger`, `row-deadlines`, `store`, `unit-store`, `writer`, every crate |
 | [`derived-read-footprint`](shells/derived-read-footprint.json) | 59 | 0 | - | `adapter-server`, `database`, `index-witness`, `index`, `tx`, `typed-memory`, `typed`, `unit-store` |

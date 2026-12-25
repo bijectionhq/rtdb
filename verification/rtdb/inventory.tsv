@@ -12056,3 +12056,13 @@ verification/verus/event_columns/proof.rs	-	verus	keep	r-w1-core	the columns of 
 verification/verus/event_columns/proof.rs	event_columns	verus	keep	r-w1-core	the columns of an event page are found by name and judged by type in one place (EVENT-COLUMNS-1)	design	active
 rust/crates/columnar/src/column_type.rs	column_shape	verus	keep	r-w1-core	Arrow's types are translated once into ColumnKind, and the rules decide over it	design	active
 rust/crates/columnar/src/column_type.rs	event_page_rules	verus	keep	r-w1-core	Arrow's types are translated once into ColumnKind, and the rules decide over it	design	active
+rust/crates/typed/src/changes/replaced.rs	row_change	verus	keep	r-w1-core	What a feed page tells of one version of a row and of its erases (row_change)	design	active
+rust/crates/database/src/feeds/row_commit.rs	row_change	verus	keep	r-w1-core	What a feed page tells of one version of a row and of its erases (row_change)	design	active
+rust/crates/database/src/feeds/row_change.rs	row_change	verus	keep	r-w1-core	What a feed page tells of one version of a row and of its erases (row_change)	design	active
+rust/crates/database/src/feeds/adapter_changes.rs	row_change	verus	keep	r-w1-core	What a feed page tells of one version of a row and of its erases (row_change)	inferred	active
+verification/verus/row_change/area.json	-	verus	keep	r-w1-core	What a feed page tells of one version of a row and of its erases (row_change)	design	active
+verification/verus/row_change/area.json	row_change	verus	keep	r-w1-core	What a feed page tells of one version of a row and of its erases (row_change)	design	active
+verification/verus/row_change/laws.rs	-	verus	keep	r-w1-core	What a feed page tells of one version of a row and of its erases (row_change)	design	active
+verification/verus/row_change/laws.rs	row_change	verus	keep	r-w1-core	What a feed page tells of one version of a row and of its erases (row_change)	design	active
+verification/verus/row_change/proof.rs	-	verus	keep	r-w1-core	What a feed page tells of one version of a row and of its erases (row_change)	design	active
+verification/verus/row_change/proof.rs	row_change	verus	keep	r-w1-core	What a feed page tells of one version of a row and of its erases (row_change)	design	active

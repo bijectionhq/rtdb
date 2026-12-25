@@ -1153,20 +1153,19 @@ class HistoryShellTests(ShellCase):
              "Result<Option<ColumnarPut>> + Send + Sync + 'a {\n    move |event| {\n        if !access.admits(visibility.and_then(|held| cells::event_visibility_label(event, &held.column))) {",
              "Result<Option<ColumnarPut>> + Send + Sync + 'a {\n    move |event| {\n        if false {"),
             ("captured-erasure", "typed feed projects both the receipt and predecessor under the receipt visibility",
-             "StoredOperation::Redacted if disclose_redaction => AdapterChange::ErasedImage,",
-             "StoredOperation::Redacted => AdapterChange::ErasedImage,"),
+             "commit: RowCommit { at, newest_erase: erases.newest, discloses: disclose_redaction },",
+             "commit: RowCommit { at, newest_erase: erases.newest, discloses: true },"),
             ("captured-erasure", "typed feed projects both the receipt and predecessor under the receipt visibility",
-             "commit.replaced_hidden(matches!(previous.operation, StoredOperation::Redacted))", "commit.replaced_hidden(false)"),
+             "version.commit.replaced_hidden(matches!(previous.operation, StoredOperation::Redacted))", "version.commit.replaced_hidden(false)"),
             ("captured-erasure", "typed feed projects both the receipt and predecessor under the receipt visibility",
-             "if matches!(change, AdapterChange::Put { .. } | AdapterChange::Delete) && !source_redacted {",
-             "if matches!(change, AdapterChange::Put { .. } | AdapterChange::Delete) {"),
+             "if telling.shows_ended {", "if true {"),
             ("captured-erasure", "typed feed projects both the receipt and predecessor under the receipt visibility",
-             "if !erasures.hides(previous) && !erased_from.covers(previous) && reads_prior(previous) => Some(cells),",
-             "if !erasures.hides(previous) && !erased_from.covers(previous) => Some(cells),"),
+             "StoredOperation::Put(cells) => reads_prior(previous).then_some(PriorImage::Readable(cells)),",
+             "StoredOperation::Put(cells) => Some(PriorImage::Readable(cells)),"),
             ("captured-erasure", "typed feed projects both the receipt and predecessor under the receipt visibility",
-             "for (valid, cells) in replaced {", "visible = true;\n            for (valid, cells) in replaced {"),
+             "for (valid, cells) in images.readable {", "for (valid, cells) in images.readable {\n                visible = true;"),
             ("captured-erasure", "typed feed projects both the receipt and predecessor under the receipt visibility",
-             "for (valid, cells) in replaced {", "for (valid, cells) in replaced.into_iter().take(0) {"),
+             "for (valid, cells) in images.readable {", "for (valid, cells) in images.readable.into_iter().take(0) {"),
             ("captured-erasure", "scoped SQL feeds project the written image and keep denied predecessor coverage",
              "project_event_at_cut(head, &write.table, batch.cut.basis, &mut written, &scope);", ""),
         ):
@@ -2855,8 +2854,7 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("sealed-changes", 'a row history gives one touch for each version its page keeps', original, (replacement,))
         for original, replacement in (
-            ("            && (masked_before || matches!(change, AdapterChange::ErasedImage | AdapterChange::ErasedRemoval));",
-             "            && matches!(change, AdapterChange::ErasedImage);"),
+            ("if !telling.ends_row { continue; }", "if !telling.ends_row || !scope.is_restricted() { continue; }"),
             ("if std::ptr::eq(survivor, event) || !reads_prior(survivor) { continue; }", "if !reads_prior(survivor) { continue; }"),
         ):
             self.check_rejected_replacements("sealed-changes",

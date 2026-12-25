@@ -10,6 +10,7 @@ mod definitions;
 mod line_point;
 mod page_end;
 mod page_start;
+mod row_change;
 mod row_commit;
 mod window_events;
 pub mod events {

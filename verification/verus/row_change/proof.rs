@@ -1,0 +1,18 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/typed/src/changes/replaced.rs"]
+mod replaced;
+
+extern crate self as rtdb_typed;
+pub mod changes {
+    pub use crate::replaced::PutOrigin;
+}
+
+#[path = "../../../rust/crates/database/src/feeds/row_commit.rs"]
+mod row_commit;
+#[path = "../../../rust/crates/database/src/feeds/row_change.rs"]
+mod row_change;
+
+mod laws;
+
+fn main() {}
