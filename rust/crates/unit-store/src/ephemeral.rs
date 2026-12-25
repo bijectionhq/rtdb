@@ -177,7 +177,7 @@ impl AnswerHome {
         let mut name = format!("{:016x}/", handle.position);
         let address = Sha256::new_with_prefix(b"rtdb/held-answer/sealed-name/v1\0").chain_update(handle.digest).finalize().into();
         for byte in self.names.name(&address) {
-            write!(&mut name, "{byte:02x}").map_err(|error| Error::Task(error.to_string()))?;
+            write!(&mut name, "{byte:02x}").map_err(|error| Error::Unsent(error.to_string()))?;
         }
         Self::directory(self.database)?.object(name)
     }

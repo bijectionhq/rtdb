@@ -111,8 +111,13 @@ pub enum Error {
     ReadQueueFull,
     #[error("a provider read of {bytes} bytes exceeds the transfer limit of {limit} bytes")]
     ReadTransferLimit { bytes: usize, limit: usize },
+    /// The work stopped, and nobody knows how far it came: a request of it may have left. Use [`Error::Unsent`] only where it
+    /// is known that none did.
     #[error("storage task failed: {0}")]
     Task(String),
+    /// Refused here, before any request that could change an object was sent.
+    #[error("storage request was not sent: {0}")]
+    Unsent(String),
     #[error("the storage I/O lane has too many waiting requests")]
     IoLaneFull,
     #[error("remote storage at {key}: {message}")]
@@ -188,13 +193,42 @@ impl Error {
 
     /// Whether this error leaves a write or cancellation outcome unknown (the provider may have
     /// applied it or may still apply it), as opposed to a definite non-application refusal.
+    ///
+    /// Every kind is named here, so a new one is not taken for a refusal before somebody has judged it.
     pub fn is_unknown_write(&self) -> bool {
         match self {
-            Self::Io { source, .. } if source.kind() == std::io::ErrorKind::PermissionDenied => false,
-            Self::Remote { .. } | Self::Io { .. } | Self::KeyHomeUnsettled { .. } => true,
+            // The system refused the call itself. A step that fails after the change goes through `after_change`.
+            Self::Io { source, .. } => source.kind() != std::io::ErrorKind::PermissionDenied,
+            Self::Task(_) | Self::Remote { .. } | Self::KeyHomeUnsettled { .. } => true,
+            // The copies of a key home that disagree can disagree because of this very write.
+            Self::KeyHomeDamaged { .. } => true,
             Self::MultipartAbort { upload, abort } => upload.is_unknown_write() || abort.is_unknown_write(),
             Self::Anomaly(anomaly) => anomaly.effect() == rtdb_value::error::OutcomeEffect::MayHaveApplied,
-            _ => false,
+            // Refused before anything was sent.
+            Self::Unsent(_) | Self::InvalidKey(_) | Self::Closed(_) | Self::ProbeRefused { .. } | Self::ForeignUploadToken { .. }
+            | Self::MemoryLimit { .. } | Self::MessageTooLarge { .. } | Self::ReadQueueFull | Self::ReadTransferLimit { .. }
+            | Self::IoLaneFull | Self::RecoveryNotMounted { .. } | Self::KeyLeaseExpired { .. } | Self::KeyHomeInvalid { .. }
+            | Self::UnsealedKeyFamily { .. } | Self::UntaggedUpload { .. } | Self::MalformedUnit { .. } | Self::Unsupported(_) => false,
+            // The other side decided against it.
+            Self::PermissionDenied { .. } | Self::ConflictingObject(_) | Self::ImmutableLength { .. } | Self::RegisterChanged { .. }
+            | Self::KeyHomeRefused { .. } | Self::KeyHomeBusy { .. } | Self::KeyHomeConflict { .. } | Self::SuccessorMoved { .. }
+            | Self::SwapGenerationClosed { .. } => false,
+            // What a look says of an object or a key. No write ends with these.
+            Self::MissingObject(_) | Self::InvalidRange { .. } | Self::InvalidInventory { .. } | Self::ErasedUnderView
+            | Self::ReadLeaseExpired { .. } | Self::CorruptUnit { .. } | Self::KeyPunctured { .. } | Self::UnitKeyMissing { .. }
+            | Self::ForeignKeyring { .. } => false,
+        }
+    }
+
+    /// This error of a step that ran after the change itself was made, such as the sync of a new name. The change stands or it
+    /// does not, so the answer is always [unknown](Self::is_unknown_write).
+    pub fn after_change(self) -> Self {
+        if self.is_unknown_write() {
+            return self;
+        }
+        match self {
+            Self::Io { path, source } => Self::io(path, std::io::Error::other(source)),
+            error => Self::Task(error.to_string()),
         }
     }
 }
@@ -220,7 +254,7 @@ impl From<Error> for rtdb_value::error::Anomaly {
             Error::IoLaneFull => (IO_LANE_FULL, serde_json::json!({})),
             Error::ReadQueueFull => (READ_QUEUE_FULL, serde_json::json!({})),
             Error::ReadTransferLimit { bytes, limit } => (READ_TRANSFER_LIMIT, serde_json::json!({"bytes": bytes, "limit": limit})),
-            Error::Task(_) => (TASK, serde_json::json!({})),
+            Error::Task(_) | Error::Unsent(_) => (TASK, serde_json::json!({})),
             Error::ImmutableLength { key, length } => (IMMUTABLE_OBJECT_CONFLICT, serde_json::json!({"key": key, "length": length})),
             Error::RecoveryNotMounted { key, bucket } => (Kind::Incorrect(IncorrectKind::Invalid).code(), serde_json::json!({"key": key, "bucket": bucket})),
             Error::InvalidInventory { key } => (INVALID_INVENTORY, serde_json::json!({"key": key})),
@@ -369,6 +403,25 @@ mod tests {
         assert!(anomaly.is(&Kind::Conflict(ConflictKind::GenerationBelowFloor)));
         assert!(!anomaly.is(&Kind::Busy(BusyKind::Busy)));
         assert_eq!(anomaly.context["closed_through"], serde_json::json!(15));
+    }
+
+    #[test]
+    fn only_a_request_that_was_never_sent_is_told_as_not_written() {
+        assert!(Error::Task("the worker stopped".into()).is_unknown_write());
+        assert!(!Error::Unsent("a malformed token".into()).is_unknown_write());
+        assert!(Error::KeyHomeDamaged { key: "k".into(), reason: "the copies disagree".into() }.is_unknown_write());
+        for error in [Error::Task("t".into()), Error::Unsent("u".into())] {
+            assert_eq!(rtdb_value::error::Anomaly::from(error).code, TASK);
+        }
+    }
+
+    #[test]
+    fn no_error_after_a_change_says_that_nothing_was_written() {
+        let denied = || Error::io("/store/object", std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+        assert!(!denied().is_unknown_write());
+        for error in [denied(), Error::InvalidKey("k".into()), Error::Closed("c".into()), Error::IoLaneFull] {
+            assert!(error.after_change().is_unknown_write());
+        }
     }
 
     #[test]

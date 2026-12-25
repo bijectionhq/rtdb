@@ -1028,7 +1028,7 @@ impl PublicationKeys {
             Some(id) => id,
             None => {
                 let fresh = rtdb_effects::entropy::uuid_from(self.keyrings.entropy().as_ref())
-                    .map_err(|error| Error::Task(error.to_string()))?;
+                    .map_err(|error| Error::Unsent(error.to_string()))?;
                 *id = Some(fresh);
                 fresh
             }
@@ -1052,7 +1052,7 @@ impl PublicationKeys {
                 (Some(ordinal), _) => Some(ordinal),
                 (None, Allocation::Private) => {
                     let next = u16::try_from(objects.next)
-                        .map_err(|_| Error::Task(format!("Publication keyring {} covers no more objects", hex_bytes(&ring.keyring))))?;
+                        .map_err(|_| Error::Unsent(format!("Publication keyring {} covers no more objects", hex_bytes(&ring.keyring))))?;
                     objects.next += 1;
                     objects.ordinals.insert(name.to_owned(), Ordinal::Owned(next));
                     Some(next)

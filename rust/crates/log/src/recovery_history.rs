@@ -51,7 +51,7 @@ impl RecoveryHistory {
     /// Ships already sealed history. A lost or ambiguous put counts only on exact readback.
     pub async fn ship(&self, key: &ObjectKey, sealed: Bytes) -> Result<()> {
         if sealed.is_empty() {
-            return Err(Error::Task("Recovery history cannot publish an empty object".into()));
+            return Err(Error::Unsent("Recovery history cannot publish an empty object".into()));
         }
         self.require_unversioned(key).await?;
         match self.bucket.put_if(key.as_str(), sealed.clone(), Condition::Absent).await {

@@ -111,7 +111,7 @@ impl AzureBlobStore {
         {
             let mut segments = url
                 .path_segments_mut()
-                .map_err(|_| Error::Task("invalid Azure container URL".into()))?;
+                .map_err(|_| Error::Unsent("invalid Azure container URL".into()))?;
             segments.pop_if_empty();
             for part in physical.as_str().split('/') {
                 segments.push(part);
@@ -124,12 +124,12 @@ impl AzureBlobStore {
         token.verify_namespace(&self.namespace)?;
         let payload: AzureUploadTokenPayload = token.body(STAGED_UPLOAD)
             .and_then(|body| serde_json::from_slice(body).ok())
-            .ok_or_else(|| Error::Task("malformed Azure upload token".into()))?;
+            .ok_or_else(|| Error::Unsent("malformed Azure upload token".into()))?;
         if (payload.block_ids.is_empty() && payload.size != 0)
             || payload.block_ids.len() > AZURE_MAX_BLOCKS
             || !payload.block_ids.iter().all(|id| valid_block_id(id))
         {
-            return Err(Error::Task("Azure upload token carries invalid block IDs".into()));
+            return Err(Error::Unsent("Azure upload token carries invalid block IDs".into()));
         }
         Ok(payload)
     }
@@ -320,13 +320,13 @@ async fn send_azure_request(
     let x_ms_date = Utc::now().format("%a, %d %b %Y %H:%M:%S GMT").to_string();
     let content_len = body.len();
     let mut headers = HeaderMap::new();
-    headers.insert("x-ms-date", x_ms_date.parse().map_err(|error| Error::Task(format!("invalid Azure request date: {error}")))?);
+    headers.insert("x-ms-date", x_ms_date.parse().map_err(|error| Error::Unsent(format!("invalid Azure request date: {error}")))?);
     headers.insert("x-ms-version", http::header::HeaderValue::from_static(AZURE_API_VERSION));
     for &(name, value) in extra_headers {
         let hname = http::header::HeaderName::from_bytes(name.as_bytes())
-            .map_err(|error| Error::Task(format!("invalid header name {name}: {error}")))?;
+            .map_err(|error| Error::Unsent(format!("invalid header name {name}: {error}")))?;
         let hval = http::header::HeaderValue::from_str(value)
-            .map_err(|error| Error::Task(format!("invalid header value for {name}: {error}")))?;
+            .map_err(|error| Error::Unsent(format!("invalid header value for {name}: {error}")))?;
         headers.append(hname, hval);
     }
 
@@ -341,11 +341,11 @@ async fn send_azure_request(
         "authorization",
         auth_header
             .parse()
-            .map_err(|error| Error::Task(format!("invalid authorization header: {error}")))?,
+            .map_err(|error| Error::Unsent(format!("invalid authorization header: {error}")))?,
     );
 
     let mut request = Request::builder().method(method).uri(url.as_str()).body(body)
-        .map_err(|error| Error::Task(format!("invalid Azure request: {error}")))?;
+        .map_err(|error| Error::Unsent(format!("invalid Azure request: {error}")))?;
     *request.headers_mut() = headers;
     client.stream(request, REQUEST_TIMEOUT, MAXIMUM_RESPONSE_BYTES)
         .await.map_err(|error| Error::Remote { key: key.to_string(), message: error.to_string() })
@@ -619,7 +619,7 @@ fn map_write_status(key: &ObjectKey, status: u16, headers: &HeaderMap, body: &st
 fn conditional_etag(tag: &Tag) -> Result<&str> {
     let value = tag.0.trim();
     if value == "*" || value.is_empty() || value.starts_with("W/") || value.starts_with("w/") {
-        return Err(Error::Task("Azure preconditions require a strong ETag".into()));
+        return Err(Error::Unsent("Azure preconditions require a strong ETag".into()));
     }
     Ok(value)
 }
@@ -1355,7 +1355,7 @@ impl AzureBlobStore {
         token.verify_namespace(&self.namespace)?;
         token.body(FORK_UPLOAD)
             .and_then(|body| Uuid::from_slice(body).ok())
-            .ok_or_else(|| Error::Task("invalid Azure fork handle".into()))
+            .ok_or_else(|| Error::Unsent("invalid Azure fork handle".into()))
     }
 
     async fn put_blocks(

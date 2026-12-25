@@ -182,6 +182,21 @@ pub fn sync_publication_parents(path: &Path, root: &Path, apple_sync: AppleSync)
     sync_parents(parent, root, apple_sync)
 }
 
+/// Makes the absence of the object at `path` durable, for a deletion that finds none. An earlier attempt may have removed the
+/// name and failed to sync its directory, and then a crash still brings the object back.
+pub fn sync_absence(path: &Path, root: &Path, apple_sync: AppleSync) -> Result<()> {
+    // The outermost part of the path whose directory stands. Below it there is no directory that could hold the name.
+    let mut gone = path;
+    while let Some(parent) = gone.parent().filter(|parent| *parent != root) {
+        match std::fs::symlink_metadata(parent) {
+            Ok(_) => break,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => gone = parent,
+            Err(error) => return Err(Error::io(parent, error).after_change()),
+        }
+    }
+    sync_publication_parents(gone, root, apple_sync).map_err(Error::after_change)
+}
+
 #[cfg(target_vendor = "apple")]
 fn try_sync_publication_volume(path: &Path, root: &Path) -> Result<bool> {
     use std::os::unix::fs::MetadataExt;
@@ -214,6 +229,19 @@ mod tests {
                 assert!(matches!(durability, rtdb_blob::Durability::FullSync { .. }));
             }
         }
+    }
+
+    #[test]
+    fn a_deletion_that_finds_nothing_syncs_the_nearest_directory_that_stands() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        std::fs::create_dir(root.join("a")).unwrap();
+        for path in ["gone", "a/gone", "a/b/gone", "c/b/gone"] {
+            let before = super::BARRIERS.get();
+            super::sync_absence(&root.join(path), root, AppleSync::Fsync).unwrap();
+            assert!(super::BARRIERS.get() > before, "{path}");
+        }
+        assert!(super::sync_absence(&root.join("../gone"), root, AppleSync::Fsync).unwrap_err().is_unknown_write());
     }
 
     #[test]

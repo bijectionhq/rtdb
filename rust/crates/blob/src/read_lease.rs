@@ -5,7 +5,10 @@ use rtdb_effects::HeldSince;
 
 use crate::error::{Error, LeaseCutoff, Result};
 
+mod join;
 mod verdict;
+
+use join::{Ends, Join, join};
 
 /// A reader's entitlement to begin provider requests for files its catalog references, until a cutoff.
 /// Checked when each request is admitted; a request already admitted runs to completion.
@@ -31,6 +34,15 @@ fn provider_time_left(deadline: Tick, since: HeldSince, monotonic: &dyn Monotoni
     let window = deadline.saturating_duration_since(since.tick());
     since.until(window, monotonic)
         .map_or((Duration::ZERO, since.tick().min(deadline)), |until| (until.saturating_duration_since(monotonic.now()), until))
+}
+
+/// Where a cutoff at `deadline`, set at `since`, ends on both readings of its clock. `start` is no later than `since`.
+fn provider_ends(deadline: Tick, since: HeldSince, start: Tick) -> Ends {
+    let window = deadline.saturating_duration_since(since.tick()).as_nanos();
+    Ends {
+        ticks: since.tick().saturating_duration_since(start).as_nanos() + window,
+        counted: since.counted().map(|from| from.as_nanos() + window),
+    }
 }
 
 impl Cutoff {
@@ -62,7 +74,7 @@ impl Cutoff {
                 *deadline = (*deadline).min(*other);
                 true
             }
-            // Each keeps the suspend count of its own sample, so the one with less time left stays the earlier one.
+            // Each keeps the suspend count of its own sample. Two that can end in either order both stay.
             (
                 Self::Provider { deadline, since, monotonic },
                 Self::Provider {
@@ -71,13 +83,16 @@ impl Cutoff {
                     monotonic: other_clock,
                 },
             ) if Arc::ptr_eq(monotonic, other_clock) => {
-                if provider_time_left(*other_deadline, *other_since, other_clock.as_ref()).0
-                    < provider_time_left(*deadline, *since, monotonic.as_ref()).0
-                {
-                    *deadline = *other_deadline;
-                    *since = *other_since;
+                let start = since.tick().min(other_since.tick());
+                match join(&provider_ends(*deadline, *since, start), &provider_ends(*other_deadline, *other_since, start)) {
+                    Join::Keep => true,
+                    Join::Take => {
+                        *deadline = *other_deadline;
+                        *since = *other_since;
+                        true
+                    }
+                    Join::Both => false,
                 }
-                true
             }
             _ => false,
         }
@@ -255,7 +270,7 @@ mod tests {
         clock.1.store(25, Relaxed);
         assert_eq!(lease.remaining(), 10 * second);
         assert_eq!(lease.provider_cutoff(), Some(clock.0 + 10 * second));
-        // A later lease with an earlier tick has more time left, so the suspended one still decides.
+        // A later lease with an earlier tick has more time left. Either can end first, so both stay.
         let later = Arc::new(ReadLease::until(clock.0 + 20 * second, clock.clone()));
         let both = later.earlier(Arc::clone(&lease));
         assert_eq!(both.remaining(), 10 * second);
@@ -263,6 +278,28 @@ mod tests {
         assert!(lease.check().is_err() && both.check().is_err());
         clock.1.store(-1, Relaxed);
         assert!(both.check().is_err(), "a lost count leaves no time");
+    }
+
+    #[test]
+    fn a_joined_lease_ends_with_the_first_of_the_two_though_the_clock_moves_between_two_looks() {
+        /// Each look at the ticks finds the clock a second later.
+        struct Moving(Tick, AtomicI64);
+
+        impl Monotonic for Moving {
+            fn now(&self) -> Tick { self.0 + Duration::from_secs(self.1.fetch_add(1, Relaxed).unsigned_abs()) }
+            fn sleep_until(&self, _: Tick) -> logkeeper_contract::effects::Pause<'_> { Box::pin(std::future::pending()) }
+            fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(std::future::ready(())) }
+            fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { self.yield_now() }
+        }
+
+        let second = Duration::from_secs(1);
+        let clock = Arc::new(Moving(rtdb_effects::system::monotonic().now(), AtomicI64::new(0)));
+        let lease = |seconds| Arc::new(ReadLease::until(clock.0 + seconds * second, clock.clone()));
+        for (ours, theirs) in [(100, 101), (101, 100)] {
+            let joined = lease(ours).earlier(lease(theirs));
+            assert_eq!(joined.provider_cutoff(), Some(clock.0 + 100 * second));
+            assert_eq!(joined.cutoffs.len(), 1);
+        }
     }
 
     #[tokio::test(start_paused = true)]

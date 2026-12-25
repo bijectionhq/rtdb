@@ -1,0 +1,72 @@
+{
+  "summary": "Which of two leases on one clock a joined lease keeps. The one that stays never ends after the other, whatever the host sleeps later. Premises: the clock does not run back behind the start of either lease, and Cutoff::tighten passes the ends of the two leases from one start.",
+  "caller_sources": [
+    "rust/crates/blob/src/read_lease.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::join::Ends::covers": "rust/crates/blob/src/read_lease/join.rs",
+    "proof::join::join": "rust/crates/blob/src/read_lease/join.rs",
+    "proof::laws::no_request_starts_under_a_lease_that_ended": "verification/verus/lease_join/laws.rs",
+    "proof::laws::less_time_left_is_not_an_earlier_end": "verification/verus/lease_join/laws.rs"
+  },
+  "controls": {
+    "the_later_lease_stays": {
+      "defect": "A joined lease keeps the later of its two ends, so a request starts for a file that may be deleted.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_lease/join.rs",
+          "find": "        Join::Take\n",
+          "replace": "        Join::Keep\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_lease/join.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_suspend_is_left_out": {
+      "defect": "The host sleeps, and the lease that stays outlasts the one that was dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_lease/join.rs",
+          "find": "(Some(ours), Some(theirs)) => ours <= theirs,\n",
+          "replace": "(Some(_), Some(_)) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_lease/join.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lease_without_a_count_covers_one_with_it": {
+      "defect": "A lease that no suspend shortens takes the place of one that a suspend ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_lease/join.rs",
+          "find": "(None, Some(_)) => false,",
+          "replace": "(None, Some(_)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_lease/join.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -458,6 +458,7 @@ impl IoRegion {
         }
     }
 
+    /// The work was handed over, so one that stops without a result may have sent its request.
     async fn run_admitted_unclassified<T: Send + 'static>(
         operation: IoAdmission,
         work: impl FnOnce() -> Result<T> + Send + 'static,
@@ -504,6 +505,7 @@ impl IoRegion {
         }
     }
 
+    /// As [`Self::run_admitted_unclassified`]: a task that stopped may have sent its request.
     async fn run_async_admitted_unclassified<T: Send + 'static>(
         operation: IoAdmission,
         work: impl std::future::Future<Output = Result<T>> + Send + 'static,
@@ -634,7 +636,7 @@ mod tests {
         let region = IoRegion::new(rtdb_effects::system::monotonic());
         let ctx = ReadContext::foreground();
         let result: Result<()> = region.run(&ctx, || panic!("injected I/O failure")).await;
-        assert!(matches!(result, Err(Error::Task(_))));
+        assert!(result.is_err_and(|error| matches!(error, Error::Task(_)) && error.is_unknown_write()));
         region.close_and_wait().await;
     }
 
@@ -669,7 +671,7 @@ mod tests {
         let region = IoRegion::new(rtdb_effects::system::monotonic());
         let ctx = ReadContext::foreground();
         let result: Result<()> = region.run_async(&ctx, async { panic!("injected asynchronous I/O failure") }).await;
-        assert!(matches!(result, Err(Error::Task(_))));
+        assert!(result.is_err_and(|error| matches!(error, Error::Task(_)) && error.is_unknown_write()));
         region.close_and_wait().await;
     }
 
@@ -681,6 +683,7 @@ mod tests {
         let ctx = ReadContext::foreground();
         parent.close_and_wait().await;
         assert!(matches!(child.admit(&ctx), Err(Error::Closed(_))));
+        assert!(!child.run(&ctx, || Ok(())).await.unwrap_err().is_unknown_write(), "nothing was sent");
         assert!(matches!(grandchild.admit(&ctx), Err(Error::Closed(_))));
         grandchild.close_and_wait().await;
         child.close_and_wait().await;

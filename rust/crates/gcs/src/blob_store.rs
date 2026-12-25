@@ -105,13 +105,13 @@ impl GcsBlobStore {
         token.verify_namespace(&self.namespace)?;
         let payload: GcsUploadTokenPayload = token.body(STAGED_UPLOAD)
             .and_then(|body| serde_json::from_slice(body).ok())
-            .ok_or_else(|| Error::Task("malformed GCS upload token".into()))?;
+            .ok_or_else(|| Error::Unsent("malformed GCS upload token".into()))?;
         if payload.crc32c.is_empty()
             || payload.tail.len() >= RESUMABLE_ALIGNMENT
             || payload.offset % RESUMABLE_ALIGNMENT as u64 != 0
             || payload.size.checked_sub(payload.offset) != Some(payload.tail.len() as u64)
         {
-            return Err(Error::Task("GCS upload token has an invalid staged range".into()));
+            return Err(Error::Unsent("GCS upload token has an invalid staged range".into()));
         }
         Ok(payload)
     }
@@ -119,7 +119,7 @@ impl GcsBlobStore {
     fn object_url(&self, physical: &ObjectKey) -> Result<Url> {
         let mut url = self.endpoint.clone();
         url.path_segments_mut()
-            .map_err(|_| Error::Task("invalid GCS endpoint URL".into()))?
+            .map_err(|_| Error::Unsent("invalid GCS endpoint URL".into()))?
             .pop_if_empty()
             .extend(["storage", "v1", "b", &self.bucket, "o", physical.as_str()]);
         Ok(url)
@@ -128,7 +128,7 @@ impl GcsBlobStore {
     fn upload_url(&self) -> Result<Url> {
         let mut url = self.endpoint.clone();
         url.path_segments_mut()
-            .map_err(|_| Error::Task("invalid GCS endpoint URL".into()))?
+            .map_err(|_| Error::Unsent("invalid GCS endpoint URL".into()))?
             .pop_if_empty()
             .extend(["upload", "storage", "v1", "b", &self.bucket, "o"]);
         Ok(url)
@@ -137,7 +137,7 @@ impl GcsBlobStore {
     fn list_url(&self) -> Result<Url> {
         let mut url = self.endpoint.clone();
         url.path_segments_mut()
-            .map_err(|_| Error::Task("invalid GCS endpoint URL".into()))?
+            .map_err(|_| Error::Unsent("invalid GCS endpoint URL".into()))?
             .pop_if_empty()
             .extend(["storage", "v1", "b", &self.bucket, "o"]);
         Ok(url)
@@ -746,7 +746,7 @@ fn live_generation(value: &str) -> bool {
 
 fn conditional_generation(tag: &Tag) -> Result<&str> {
     if !live_generation(&tag.0) {
-        return Err(Error::Task("GCS conditional writes require a live generation".into()));
+        return Err(Error::Unsent("GCS conditional writes require a live generation".into()));
     }
     Ok(&tag.0)
 }
@@ -1325,7 +1325,7 @@ impl GcsBlobStore {
                 UPLOAD_OPERATION_METADATA_KEY: operation_id.as_hex(),
             }
         }))
-        .map_err(|error| Error::Task(error.to_string()))?;
+        .map_err(|error| Error::Unsent(error.to_string()))?;
         let response = self
             .send_authed(
                 key,

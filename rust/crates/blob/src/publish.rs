@@ -114,7 +114,7 @@ pub(crate) async fn publish_file_with_limit(
     let (digest, expected_size) = file_sha256(source)?;
     let bytes = crate::object::read_staged_file(source).await.map_err(|error| Error::io(source, error))?;
     if bytes.len() as u64 != expected_size || sha256(&bytes) != digest {
-        return Err(Error::Task(format!(
+        return Err(Error::Unsent(format!(
             "source file {} changed while publishing {key}",
             source.display()
         )));

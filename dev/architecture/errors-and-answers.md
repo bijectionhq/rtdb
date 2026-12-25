@@ -47,6 +47,7 @@ These do not, each for its reason:
 - `cell/src/control.rs` `read` and `fold-persisted/src/durable_roots/fetch.rs` repeat a read, which has no effect.
 - `cell/src/control.rs` `genesis_databases` and `cell/src/lifecycle/seats/parking.rs` `seal_cut_root` read what is recorded before each pass, so an unknown outcome is settled by the next pass and does not end them.
 - `blob/src/error.rs` `is_unknown_write` tells what a storage provider's answer leaves open.
+  It names every kind of error. A worker that stopped (`Task`) leaves its request open, and only `Unsent` says that none left.
 
 ## Verdicts
 

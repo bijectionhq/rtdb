@@ -33,7 +33,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    durability::{AppleSync, Publication, probe_full_sync, sync_directory, sync_file, sync_publication_parents},
+    durability::{AppleSync, Publication, probe_full_sync, sync_absence, sync_directory, sync_file, sync_publication_parents},
     object_metadata,
 };
 
@@ -320,7 +320,7 @@ fn link_create_only(staged: Synced<Publication<'_>>, dest: &Path) -> Result<bool
     create_parent(dest)?;
     let failed = |error| Error::io(dest, error);
     let Some(published) = staged.publish_new().map_err(failed)? else { return Ok(false) };
-    published.settle().map(|_| true).map_err(failed)
+    published.settle().map(|_| true).map_err(|error| failed(error).after_change())
 }
 
 fn create_parent(dest: &Path) -> Result<()> {
@@ -351,7 +351,7 @@ fn abort_stage(root: &Path, stage_id: Uuid, apple_sync: AppleSync) -> Result<boo
         Err(error) => return Err(Error::io(&stage_path, error)),
     };
     // A previous attempt may have unlinked the marker and failed its directory sync.
-    sync_directory(&stage_dir, apple_sync).map_err(|error| Error::io(&stage_dir, error))?;
+    sync_directory(&stage_dir, apple_sync).map_err(|error| Error::io(&stage_dir, error).after_change())?;
     Ok(removed)
 }
 
@@ -363,7 +363,7 @@ fn fork_stage_id(token: &ForkUploadToken, namespace: &NamespaceId) -> Result<Uui
     token.verify_namespace(namespace)?;
     token.body(FORK_UPLOAD)
         .and_then(|body| Uuid::from_slice(body).ok())
-        .ok_or_else(|| Error::Task("invalid filesystem fork handle".into()))
+        .ok_or_else(|| Error::Unsent("invalid filesystem fork handle".into()))
 }
 
 fn read_meta(root: &Path, key: &ObjectKey, caller: &Weak<()>) -> Result<BlobMeta> {
@@ -583,8 +583,9 @@ impl BlobStore for FsBlobStore {
             }
             match durable {
                 Some(staged) => {
-                    let settled = staged.file.publish().and_then(|published| published.settle());
-                    settled.map(drop).map_err(|error| Error::io(&dest, error))?;
+                    let failed = |error| Error::io(&dest, error);
+                    let published = staged.file.publish().map_err(failed)?;
+                    published.settle().map(drop).map_err(|error| failed(error).after_change())?;
                 }
                 None => {
                     // Switch the reservation to a new, empty inode before writing any payload.
@@ -594,7 +595,7 @@ impl BlobStore for FsBlobStore {
                     object_metadata::write(empty.as_file(), empty.path(), generation, sha256(&bytes))?;
                     #[cfg_attr(not(test), expect(clippy::disallowed_methods, reason = "an ephemeral object may be lost, and a lease write takes no barrier"))]
                     let mut file = empty.persist(&dest).map_err(|error| Error::io(&dest, error.error))?;
-                    file.write_all(&bytes).map_err(|error| Error::io(&dest, error))?;
+                    file.write_all(&bytes).map_err(|error| Error::io(&dest, error).after_change())?;
                 }
             }
             Ok(ReplaceOutcome::Replaced(object_metadata::tag(generation)))
@@ -615,7 +616,10 @@ impl BlobStore for FsBlobStore {
                 let caller = Arc::new(());
                 let current = match read_meta(&root, &key, &Arc::downgrade(&caller)) {
                     Ok(meta) => meta,
-                    Err(Error::MissingObject(_)) => return Ok(DeleteOutcome::Missing),
+                    Err(Error::MissingObject(_)) => {
+                        sync_absence(&dest, &root, apple_sync)?;
+                        return Ok(DeleteOutcome::Missing);
+                    }
                     Err(error) => return Err(error),
                 };
                 if current.tag != tag {
@@ -623,10 +627,11 @@ impl BlobStore for FsBlobStore {
                 }
                 match fs::remove_file(&dest) {
                     Ok(()) => {
-                        sync_publication_parents(&dest, &root, apple_sync)?;
+                        sync_publication_parents(&dest, &root, apple_sync).map_err(Error::after_change)?;
                         Ok(DeleteOutcome::Deleted)
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        sync_absence(&dest, &root, apple_sync)?;
                         Ok(DeleteOutcome::Missing)
                     }
                     Err(error) => Err(Error::io(&dest, error)),
@@ -895,8 +900,8 @@ impl BlobStore for FsBlobStore {
             let tag = object_metadata::tag(generation);
             match read_meta(&root, &key, &Arc::downgrade(&caller)) {
                 Ok(meta) if meta.tag == tag => {
-                    sync_publication_parents(&dest, &root, apple_sync)?;
-                    abort_stage(&root, generation, apple_sync)?;
+                    sync_publication_parents(&dest, &root, apple_sync).map_err(Error::after_change)?;
+                    abort_stage(&root, generation, apple_sync).map_err(Error::after_change)?;
                     return Ok(CreateOutcome::Created(tag));
                 }
                 Ok(_) | Err(Error::MissingObject(_)) => (),
@@ -916,7 +921,7 @@ impl BlobStore for FsBlobStore {
                 .sync()
                 .map_err(|error| Error::io(&staged, error))?;
             let created = link_create_only(synced, &dest)?;
-            abort_stage(&root, generation, apple_sync)?;
+            abort_stage(&root, generation, apple_sync).map_err(Error::after_change)?;
             Ok(if created { CreateOutcome::Created(tag) } else { CreateOutcome::Occupied })
         }).await
     }
@@ -1079,10 +1084,11 @@ impl BlobRetirement for FsBlobStore {
                 let dest = root.join(key.as_str());
                 match fs::remove_file(&dest) {
                     Ok(()) => {
-                        sync_publication_parents(&dest, &root, apple_sync)?;
+                        sync_publication_parents(&dest, &root, apple_sync).map_err(Error::after_change)?;
                         Ok(EraseOutcome::Settled)
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        sync_absence(&dest, &root, apple_sync)?;
                         Ok(EraseOutcome::Settled)
                     }
                     Err(error) => Err(Error::io(&dest, error)),

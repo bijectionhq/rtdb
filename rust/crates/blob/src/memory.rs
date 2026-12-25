@@ -257,14 +257,14 @@ impl MemoryBlobStore {
         token.verify_namespace(&self.namespace)?;
         token.body(STAGED_UPLOAD)
             .and_then(|body| Uuid::from_slice(body).ok())
-            .ok_or_else(|| Error::Task("invalid memory upload token".into()))
+            .ok_or_else(|| Error::Unsent("invalid memory upload token".into()))
     }
 
     fn fork_allocation(&self, token: &ForkUploadToken) -> Result<Uuid> {
         token.verify_namespace(&self.namespace)?;
         token.body(FORK_UPLOAD)
             .and_then(|body| Uuid::from_slice(body).ok())
-            .ok_or_else(|| Error::Task("invalid memory fork handle".into()))
+            .ok_or_else(|| Error::Unsent("invalid memory fork handle".into()))
     }
 }
 

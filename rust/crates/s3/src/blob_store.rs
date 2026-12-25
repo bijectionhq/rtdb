@@ -276,7 +276,7 @@ impl S3BlobStore {
         token.verify_namespace(&self.namespace)?;
         token.body(STAGED_UPLOAD)
             .and_then(|body| serde_json::from_slice(body).ok())
-            .ok_or_else(|| Error::Task("malformed S3 upload token".into()))
+            .ok_or_else(|| Error::Unsent("malformed S3 upload token".into()))
     }
 }
 

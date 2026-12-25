@@ -343,7 +343,7 @@ async fn publish_fork_staged(
         return Ok(existing);
     }
     let upload = ForkUpload {
-        id: ForkUploadId(Uuid::from_bytes(rtdb_effects::entropy::uuid_from(entropy).map_err(|error| Error::Task(error.to_string()))?)),
+        id: ForkUploadId(Uuid::from_bytes(rtdb_effects::entropy::uuid_from(entropy).map_err(|error| Error::Unsent(error.to_string()))?)),
         key: key.clone(),
         length: size,
         digest,

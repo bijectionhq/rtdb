@@ -13694,3 +13694,11 @@ verification/verus/section_order/laws.rs	section_order	verus	keep	r-w1-core	The 
 verification/verus/section_order/proof.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
 rust/crates/fold-persisted/src/history/text_epochs.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	inferred	active
 rust/crates/fold-persisted/src/sections/text_erase.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	inferred	active
+verification/verus/lease_join/area.json	-	verus	keep	r-w1-core	LEASE-JOIN-1/2: a joined lease ends no later than either of its two leases	design	active
+verification/verus/lease_join/area.json	lease_join	verus	keep	r-w1-core	LEASE-JOIN-1/2: a joined lease ends no later than either of its two leases	design	active
+verification/verus/lease_join/laws.rs	-	verus	keep	r-w1-core	LEASE-JOIN-1/2: a joined lease ends no later than either of its two leases	design	active
+verification/verus/lease_join/laws.rs	lease_join	verus	keep	r-w1-core	LEASE-JOIN-1/2: a joined lease ends no later than either of its two leases	design	active
+verification/verus/lease_join/proof.rs	-	verus	keep	r-w1-core	LEASE-JOIN-1/2: a joined lease ends no later than either of its two leases	design	active
+verification/verus/lease_join/proof.rs	lease_join	verus	keep	r-w1-core	LEASE-JOIN-1/2: a joined lease ends no later than either of its two leases	design	active
+rust/crates/blob/src/read_lease/join.rs	lease_join	verus	keep	r-w1-core	LEASE-JOIN-1/2: a joined lease ends no later than either of its two leases	design	active
+rust/crates/blob/src/read_lease.rs	lease_join	verus	keep	r-w1-core	LEASE-JOIN-1/2: a joined lease ends no later than either of its two leases	design	active

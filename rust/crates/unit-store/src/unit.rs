@@ -256,12 +256,12 @@ impl UnitKeys<'_> {
     }
 
     fn derived_salt(&self, ring: &Keyring, layout: &PageLayout, digest: &[u8; 32]) -> Result<[u8; 16]> {
-        let layout_digest = FrameHeader::layout_digest(layout).map_err(|error| Error::Task(error.to_string()))?;
+        let layout_digest = FrameHeader::layout_digest(layout).map_err(|error| Error::Unsent(error.to_string()))?;
         let page = self.page_key(ring, 0)?;
         let base = page.seal_key(&[0; 16]);
         let locator = encode_locator(self.seal);
         let salt_key = hkdf_sha256::<32>(&[], base.as_bytes(), &[b"rtdb/unit/frame-salt-key/v1", &locator])
-            .map_err(|_| Error::Task("HKDF refused a unit salt key".into()))?;
+            .map_err(|_| Error::Unsent("HKDF refused a unit salt key".into()))?;
         Ok(derive_unit_salt(&salt_key, self.object.as_str().as_bytes(), digest, &layout_digest))
     }
 }
@@ -285,7 +285,7 @@ impl FrameKeyProvider<UnitFrameKey> for UnitKeys<'_> {
                     salt,
                     page_key.chunk_key(&column.to_string()).as_bytes(),
                     &[b"rtdb/unit/chunk-seal/v1"],
-                ).map_err(|_| Error::Task("HKDF refused a chunk key".into()))?;
+                ).map_err(|_| Error::Unsent("HKDF refused a chunk key".into()))?;
                 KeyMaterial::from_zeroizing(derived)
             }
         };
@@ -295,7 +295,7 @@ impl FrameKeyProvider<UnitFrameKey> for UnitKeys<'_> {
 
 fn check_layout(object: &ObjectKey, layout: &PageLayout) -> Result<()> {
     if layout.page_count() as u64 > MAX_PAGES {
-        return Err(Error::Task(format!("Unit {object} exceeds its keyring's {MAX_PAGES} pages")));
+        return Err(Error::Unsent(format!("Unit {object} exceeds its keyring's {MAX_PAGES} pages")));
     }
     Ok(())
 }
@@ -321,7 +321,7 @@ fn seal_to(
     sink.write_all(&locator).map_err(io)?;
     let frame = Frames::seal_stream(&keys, &binding(object, &locator), layout, salt, source, sink)
         .map_err(|error| match error {
-            FrameError::Envelope(error) => Error::Task(error.to_string()),
+            FrameError::Envelope(error) => Error::Unsent(error.to_string()),
             FrameError::Io(error) => io(error),
             FrameError::Key(error) => error,
         })?;
@@ -336,7 +336,7 @@ pub fn seal(
     keyring: &impl SealingKeyring, seal: UnitSeal, object: &ObjectKey, layout: &PageLayout, plaintext: &[u8],
 ) -> Result<std::result::Result<Bytes, LeaseStopped>> {
     if layout.length() != plaintext.len() as u64 {
-        return Err(Error::Task(format!("The page layout of unit {object} does not tile its plaintext")));
+        return Err(Error::Unsent(format!("The page layout of unit {object} does not tile its plaintext")));
     }
     let mut bytes = Vec::with_capacity(plaintext.len() + LOCATOR_BYTES + 128);
     Ok(seal_to(keyring, seal, object, layout, &mut &plaintext[..], &mut bytes)?.map(|_| Bytes::from(bytes)))
@@ -362,7 +362,7 @@ pub fn seal_stream(
     };
     let plaintext_digest = source.digest.finalize().into();
     if plaintext_digest != keyed.digest {
-        return Err(Error::Task(format!("The plaintext of unit {object} changed while it was sealed")));
+        return Err(Error::Unsent(format!("The plaintext of unit {object} changed while it was sealed")));
     }
     Ok(Ok(StreamSeal { sealed_digest: sink.digest.finalize().into(), sealed_length: keyed.sealed_length, plaintext_digest }))
 }
@@ -514,7 +514,7 @@ mod tests {
         let layout = PageLayout::fixed(6);
         let seal = |first, second| seal_stream(&BareKeyring(&keys), SEAL, &name, &layout, &mut Rewritten(first, second), &mut Vec::new());
         assert_eq!(seal(b"before", b"before").unwrap().unwrap().plaintext_digest, digest(b"before"));
-        assert!(matches!(seal(b"before", b"after!"), Err(Error::Task(_))));
+        assert!(matches!(seal(b"before", b"after!"), Err(Error::Unsent(_))));
     }
 
     fn read(keys: &Keyring, name: &ObjectKey, sealed: &[u8], range: Range<u64>) -> rtdb_blob::error::Result<Bytes> {
@@ -624,7 +624,7 @@ mod tests {
     fn units_refuse_a_column_ordinal_outside_the_frame_encoding() {
         let (keys, name) = (keyring(), object("~objects/a/column"));
         let layout = PageLayout::new(vec![vec![Chunk { length: 1, of: ChunkOf::Column(u16::MAX) }]]).unwrap();
-        assert!(matches!(seal(&BareKeyring(&keys), SEAL, &name, &layout, b"a"), Err(Error::Task(_))));
+        assert!(matches!(seal(&BareKeyring(&keys), SEAL, &name, &layout, b"a"), Err(Error::Unsent(_))));
     }
 
     #[test]
@@ -650,7 +650,7 @@ mod tests {
     fn a_unit_past_its_keyrings_pages_is_refused() {
         let name = object("~objects/a/5");
         assert!(check_layout(&name, &PageLayout::fixed(MAX_PAGES * FIXED_PAGE_BYTES)).is_ok());
-        assert!(matches!(check_layout(&name, &PageLayout::fixed(MAX_PAGES * FIXED_PAGE_BYTES + 1)), Err(Error::Task(_))));
+        assert!(matches!(check_layout(&name, &PageLayout::fixed(MAX_PAGES * FIXED_PAGE_BYTES + 1)), Err(Error::Unsent(_))));
     }
 
     #[test]
