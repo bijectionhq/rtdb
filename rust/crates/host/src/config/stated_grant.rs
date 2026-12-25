@@ -2,7 +2,8 @@
 //!
 //! A grant gives a right only where it says so. Control brings the footprint read of a database that the account reads. It
 //! brings neither Erase nor the handoff of a writer. A grant that states a right it can never use is refused, because
-//! whoever wrote it believes that the account has it.
+//! whoever wrote it believes that the account has it. Export has no word here: a copy asks for a signed chain, which no
+//! configured account has.
 //!
 //! The Verus area `stated_grant` proves this over the shipped function.
 
@@ -33,7 +34,6 @@ pub(super) struct Stated {
     pub(super) write_labels: bool,
     pub(super) control: bool,
     pub(super) erase: bool,
-    pub(super) export: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -46,7 +46,6 @@ pub(super) struct Given {
     /// Rows that carry a label.
     pub(super) protected: bool,
     pub(super) erase: bool,
-    pub(super) export: bool,
 }
 
 /// Why a grant contradicts itself.
@@ -56,8 +55,6 @@ pub(super) enum Contradiction {
     ControlOfSomeLabels,
     EraseOfSomeLabels,
     EraseDenied,
-    ExportOfSomeLabels,
-    ExportUnread,
     LabelsUnread,
     LabelsUnwritten,
 }
@@ -69,8 +66,6 @@ impl Contradiction {
             Self::ControlOfSomeLabels => "A Control grant requires labels: {all: true}",
             Self::EraseOfSomeLabels => "A grant with erase: true requires labels: {all: true}, because an erasure is ordered over the whole database",
             Self::EraseDenied => "A grant with access: DENY cannot have erase: true",
-            Self::ExportOfSomeLabels => "A grant with export: true requires labels: {all: true}, because a copy holds every row",
-            Self::ExportUnread => "A grant with export: true requires an access that reads",
             Self::LabelsUnread => "A grant that lists labels.read requires an access that reads",
             Self::LabelsUnwritten => "A grant that lists labels.write requires access: READ_WRITE",
         }
@@ -85,8 +80,6 @@ pub(super) open spec fn holds_of(why: Contradiction, stated: Stated) -> bool {
         Contradiction::ControlOfSomeLabels => stated.control && !stated.all_labels,
         Contradiction::EraseOfSomeLabels => stated.erase && !stated.all_labels,
         Contradiction::EraseDenied => stated.erase && stated.access is Deny,
-        Contradiction::ExportOfSomeLabels => stated.export && !stated.all_labels,
-        Contradiction::ExportUnread => stated.export && stated.access is Deny,
         Contradiction::LabelsUnread => stated.read_labels && stated.access is Deny,
         Contradiction::LabelsUnwritten => stated.write_labels && !(stated.access is ReadWrite),
     }
@@ -106,7 +99,6 @@ pub(super) open spec fn holds_of(why: Contradiction, stated: Stated) -> bool {
             &&& given.footprint == (stated.control && given.read)
             &&& given.protected == (given.read && (stated.all_labels || stated.read_labels))
             &&& given.erase == stated.erase
-            &&& given.export == stated.export
         },
 ))]
 pub(super) const fn give(stated: Stated) -> Result<Given, Contradiction> {
@@ -125,12 +117,6 @@ pub(super) const fn give(stated: Stated) -> Result<Given, Contradiction> {
     if stated.erase && !read {
         return Err(Contradiction::EraseDenied);
     }
-    if stated.export && !stated.all_labels {
-        return Err(Contradiction::ExportOfSomeLabels);
-    }
-    if stated.export && !read {
-        return Err(Contradiction::ExportUnread);
-    }
     if stated.read_labels && !read {
         return Err(Contradiction::LabelsUnread);
     }
@@ -144,6 +130,5 @@ pub(super) const fn give(stated: Stated) -> Result<Given, Contradiction> {
         footprint: stated.control && read,
         protected: read && (stated.all_labels || stated.read_labels),
         erase: stated.erase,
-        export: stated.export,
     })
 }

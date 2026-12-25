@@ -202,7 +202,6 @@ fn decode_grant(value: Yaml) -> Result<PolicyGrant> {
     let all_labels = labels.boolean("all")? == Some(true);
     let control = grant.boolean("control")? == Some(true);
     let erase = grant.boolean("erase")? == Some(true);
-    let export = grant.boolean("export")? == Some(true);
     grant.finish()?;
     // Beside `all`, a list of labels is a field that nobody asked for, and `finish` refuses it.
     let scope = if all_labels { LabelScope::default() } else {
@@ -216,12 +215,12 @@ fn decode_grant(value: Yaml) -> Result<PolicyGrant> {
     };
     labels.finish()?;
     let given = stated_grant::give(Stated {
-        access, all_labels, read_labels: !scope.read.is_empty(), write_labels: !scope.write.is_empty(), control, erase, export,
+        access, all_labels, read_labels: !scope.read.is_empty(), write_labels: !scope.write.is_empty(), control, erase,
     }).map_err(|why| invalid(why.reason()))?;
     let rights: RightSet = [
         (given.read, Right::Read), (given.write, Right::Write), (given.handoff, Right::HandoffWriter),
         (given.footprint, Right::ReadFootprint), (given.protected, Right::ReadProtected),
-        (given.erase, Right::Erase), (given.export, Right::Export),
+        (given.erase, Right::Erase),
     ].into_iter().filter_map(|(held, right)| held.then_some(right)).collect();
     let policy = if all_labels { PolicyGrant::rights(rights) } else { PolicyGrant::scoped(rights, scope) };
     if control { policy.with_control() } else { Ok(policy) }
@@ -346,7 +345,7 @@ mod grant_tests {
     use super::*;
 
     #[tokio::test]
-    async fn local_erase_and_export_are_independent_explicit_revisioned_rights() {
+    async fn local_erase_is_an_explicit_revisioned_right() {
         let hash = PasswordHash::bcrypt("fixture").unwrap();
         let policy = |extra: &str| -> Yaml {
             serde_yaml::from_str(&format!(r#"!UserList
@@ -355,7 +354,7 @@ rules: [{{method: PASSWORD}}]
 grants:
   kernel:
     source: {{access: READ_WRITE, labels: {{all: true}}{extra}}}
-    reader: {{access: READ, labels: {{all: true}}, export: true}}
+    reader: {{access: READ, labels: {{all: true}}}}
     ordinary: {{access: READ_WRITE, labels: {{all: true}}, control: true}}
 "#, hash.encoded())).unwrap()
         };
@@ -363,16 +362,12 @@ grants:
         let revision = |extra| crate::config::configured_access(Some(policy(extra))).unwrap().policy_digest(&realm).unwrap();
         let node = decode(policy(", erase: true"), &|_| None).unwrap();
         assert_eq!(node.policy_digest(&realm).unwrap(), revision(", erase: true"));
-        assert_eq!(revision(""), revision(", erase: false, export: false"));
+        assert_eq!(revision(""), revision(", erase: false"));
         assert_ne!(revision(""), revision(", erase: true"));
-        assert_ne!(revision(""), revision(", export: true"));
-        assert_ne!(revision(", erase: true"), revision(", export: true"));
         let auth = rtdb_auth::Authenticator::open(node, rtdb_budget::memory::MemoryBudget::new(1 << 20),
             rtdb_effects::system::monotonic(), None).await.unwrap();
         let local = auth.verify_password("kernel", "fixture").await.unwrap();
         assert!(local.require_erasure("source").is_ok());
-        assert!(!local.rights_on("source").contains(Right::Export));
-        assert!(local.rights_on("reader").contains(Right::Export));
         assert!(local.require_erasure("reader").is_err());
         assert!(local.require_erasure("ordinary").is_err());
         let control = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected).with(Right::ReadFootprint);
@@ -389,8 +384,7 @@ grants:
         for (rules, subject, grant, reason) in [
             ("", "kernel", "{access: READ_WRITE, labels: {}, erase: true}", "erase: true requires labels: {all: true}"),
             ("", "kernel", "{access: DENY, labels: {all: true}, erase: true}", "DENY cannot have erase: true"),
-            ("", "kernel", "{access: READ, labels: {read: [a]}, export: true}", "export: true requires labels: {all: true}"),
-            ("", "kernel", "{access: DENY, labels: {all: true}, export: true}", "export: true requires an access that reads"),
+            ("", "kernel", "{access: READ, labels: {all: true}, export: true}", "'export'"),
             ("", "kernel", "{access: DENY, labels: {read: [a]}}", "lists labels.read"),
             ("", "kernel", "{access: READ, labels: {write: [a]}}", "lists labels.write"),
             ("", "kernel", "{access: READ, labels: {read: [a]}, control: true}", "Control grant requires"),

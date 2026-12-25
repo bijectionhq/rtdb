@@ -40,9 +40,10 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `configured_access` | The cell's one access policy: optional YAML text in the exact shape of the node engine `authn` section.
 The control process records its digest as the cell's configured policy revision, and `pool_contract.configured_access` carries the same text to every pool, whose nodes in every account take it as their engine `authn`.
 Control and nodes therefore cannot differ in a rendered deployment; a node that does differ refuses configured-grant reads and writes with the definite `rtdb.authz/configuration-drift` refusal.
-Each database grant of `!UserList` or `!OpenIdConnect` can independently set `erase: true` or `export: true` alongside `access` and `labels`.
-Both default to false, including for `READ_WRITE` with all labels and for `control: true`.
-Each requires `labels: {all: true}` and an `access` that reads, and a node refuses to start with a grant that has one without them.
+Each database grant of `!UserList` or `!OpenIdConnect` can set `erase: true` alongside `access` and `labels`.
+It defaults to false, including for `READ_WRITE` with all labels and for `control: true`.
+It requires `labels: {all: true}` and an `access` that reads, and a node refuses to start with a grant that has it without them.
+Export is a right of capabilities alone: a copy to a fresh audience asks for a signed chain, and `export` in a grant is refused.
 A grant or a login rule for a name that `users` does not list is refused too.
 A list in `labels.read`, or `all: true`, also gives the reading of the rows that carry those labels; without either an account reads only rows without a label.
 A `TRUST` rule lets in whoever types a name, without a proof, so it states its `remoteAddress`. Under `!OpenIdConnect` it is refused.

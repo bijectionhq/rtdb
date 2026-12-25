@@ -328,8 +328,8 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- The built-in root account has Control in both single-root modes.
 -- Other configured accounts require an explicit all-label Control grant.
 -- A Control grant whose access reads also gives ReadFootprint. It gives neither Erase nor HandoffWriter, which a grant states itself.
--- A grant that states Erase or Export without all labels or without an access that reads, a list of labels that its access cannot use, and a grant or login rule for an unlisted local name refuse the entire configuration.
--- OIDC grants state Erase and Export in the same words as local ones.
+-- A grant that states Erase without all labels or without an access that reads, a list of labels that its access cannot use, and a grant or login rule for an unlisted local name refuse the entire configuration.
+-- OIDC grants state Erase in the same word as local ones. No configured grant states Export, since only a capability publishes a copy to a fresh audience.
 -- A Trust rule that states no remote address refuses the entire configuration, and so does any Trust rule of an OIDC authentication and an issuer's method in a list of local accounts.
 -- Disabled and OIDC authentication publish no local users in the configured user directory.
 -- Pgwire, gRPC and Flight SQL apply the same ordered authentication rule and transport check.

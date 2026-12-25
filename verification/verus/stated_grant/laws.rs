@@ -31,7 +31,7 @@ fn control_adds_the_footprint_alone(stated: Stated)
     let operator = give(Stated { control: true, ..stated });
     if let (Ok(plain), Ok(operator)) = (plain, operator) {
         assert(operator.read == plain.read && operator.write == plain.write && operator.handoff == plain.handoff);
-        assert(operator.protected == plain.protected && operator.erase == plain.erase && operator.export == plain.export);
+        assert(operator.protected == plain.protected && operator.erase == plain.erase);
         assert(operator.footprint == operator.read && !plain.footprint);
     }
 }
@@ -44,10 +44,9 @@ fn a_denial_gives_nothing(stated: Stated)
     if let Ok(given) = give(stated) {
         proof {
             assert(!holds_of(Contradiction::EraseDenied, stated));
-            assert(!holds_of(Contradiction::ExportUnread, stated));
         }
         assert(!given.read && !given.write && !given.handoff && !given.footprint);
-        assert(!given.protected && !given.erase && !given.export);
+        assert(!given.protected && !given.erase);
     }
 }
 
@@ -57,12 +56,12 @@ fn a_plain_grant_is_taken(access: Access, all_labels: bool) -> (out: Result<Give
         out is Ok,
 {
     let out = give(Stated {
-        access, all_labels, read_labels: false, write_labels: false, control: false, erase: false, export: false,
+        access, all_labels, read_labels: false, write_labels: false, control: false, erase: false,
     });
     proof {
         if let Err(why) = out {
             assert(holds_of(why, Stated {
-                access, all_labels, read_labels: false, write_labels: false, control: false, erase: false, export: false,
+                access, all_labels, read_labels: false, write_labels: false, control: false, erase: false,
             }));
         }
     }

@@ -103,23 +103,6 @@
         }
       ]
     },
-    "an_export_of_some_labels_is_accepted": {
-      "defect": "A grant whose copy would hold rows that it cannot read is accepted.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/config/stated_grant.rs",
-          "find": "if stated.export && !stated.all_labels {",
-          "replace": "if stated.export && !stated.all_labels && !read {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/config/stated_grant.rs",
-          "function": "give",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "unwritten_labels_are_accepted": {
       "defect": "A list of labels to write is accepted from a reader.",
       "mutate": [
