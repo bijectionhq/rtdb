@@ -816,3 +816,45 @@ class StorageShellTests(ShellCase):
         ):
             with self.subTest(law=law):
                 self.check_rejected_replacements("rows-only", law, original, (mutant,))
+
+    def test_an_answer_of_the_filesystem_store_goes_through_the_sync(self):
+        for law, original, mutant in (
+            ("an answer syncs its directory unless this handle knows it to be durable",
+             "Flush::Known\n",
+             "Flush::Known\n        } else if true {\n            Flush::Known\n"),
+            ("a read and an absence go through the sync",
+             "self.settle(&directory, Unsettled::new(file, found, step))",
+             "Ok(file)"),
+            ("a create that finds an object syncs its name",
+             "None => self.settle(&directory, Unsettled::new(false, true, Step::After)),",
+             "None => Ok(false),"),
+            ("a deletion that finds nothing syncs its directory",
+             "NotFound => Unsettled::new(false, false, Step::After),",
+             "NotFound => return Ok(false),"),
+            ("a change is counted before it is made",
+             "names.lock.write_all(&next.to_be_bytes()).map_err(failed)?;",
+             ""),
+            ("a name is linked only after it is announced",
+             "self.announce(&directory)?;\n        let failed = |error| Error::io(self.root.join(key.as_str()), error);\n        match",
+             "let failed = |error| Error::io(self.root.join(key.as_str()), error);\n        match"),
+            ("a name is replaced only after it is announced",
+             "self.announce(&directory)?;\n        let failed = |error| Error::io(self.root.join(key.as_str()), error);\n        let published",
+             "let failed = |error| Error::io(self.root.join(key.as_str()), error);\n        let published"),
+            ("a name is removed only after it is announced",
+             "self.announce(&directory)?;\n        let path",
+             "let path"),
+            ("a page of names is told only after the sync",
+             "lock.lock(custody)?.settle(&path, Unsettled::new(page, found, Step::Before));",
+             "{ let _ = found; Ok::<_, Error>(page) };"),
+            ("a listed directory is told only after the sync",
+             "let mut ordered = guard.settle(&path, Unsettled::new(ordered, true, Step::Before))?;",
+             ""),
+            ("the end of an upload is told only after the sync of the stage",
+             "match sync_directory(&stage, apple_sync) {",
+             "match Ok::<(), std::io::Error>(()) {"),
+        ):
+            self.check_rejected_replacements("synced-answers", law, original, (mutant,))
+        opening = "fn stage_path(root: &Path, stage_id: Uuid) -> PathBuf {\n"
+        self.check_forbidden_replacements(
+            "synced-answers", "no object is opened past the door", opening,
+            (opening + "    let _ = crate::member_directory::open_regular(root, key, caller);\n",))

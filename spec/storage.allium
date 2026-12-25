@@ -174,7 +174,10 @@
 -- A lost reply, a timeout (408) or any 5xx leaves a write or cancellation unknown, 503 included.
 -- Only a failed condition (412, or Azure 409 BlobAlreadyExists on create), an S3 conditional-write conflict (409 ConditionalRequestConflict or OperationAborted), throttling before admission (429) and a denial (401/403, local PermissionDenied I/O error or denial service code) prove that it was not applied.
 -- A storage worker that stopped without a result leaves its write unknown, and so does a step that fails after the change was made. Only a refusal before the request left (`Error::Unsent`, admission) says that nothing was sent.
--- A filesystem deletion that finds no object, and a create that finds one, sync the directory first, because an earlier attempt may have changed the name without syncing it.
+-- What the filesystem tells of a durable object (there, absent, gone, written) survives a loss of power: the directory that shows it is synced first, because an earlier attempt may have changed the name without syncing it.
+-- A handle remembers a directory that it synced until a name in it changes. Every handle counts a change in the lock file of the root before it makes it, so another handle syncs again.
+-- A filesystem that cannot sync the directory gives an error and not the answer. After a change, or for an earlier attempt of it, that error leaves the outcome unknown.
+-- A read of a lease promises nothing about a loss of power, which also ends each process that could hold it. A deletion of a lease is synced.
 -- Immutable content-addressed create publication settles `Occupied` through `logkeeper_proto::settle_immutable`, tracks every unknown write error (`Error::is_unknown_write`) in `MutationSends`, and preserves the original unknown write error if a subsequent resend is refused or if `Occupied` read-back is interrupted or observes an absent key.
 -- Non-conflict 409 responses (such as Azure BlobImmutableDueToPolicy, ContainerBeingDeleted or InvalidBlobType, or non-conditional S3 409 codes) never report Busy, Occupied or Conflict.
 -- Tagged deletion distinguishes Deleted, Missing (404 missing object) and Conflict (412 precondition failed); a missing bucket or container 404 (S3 NoSuchBucket, Azure ContainerNotFound, GCS missing bucket) never establishes Missing, Conflict or absence on reads, writes or deletions.
@@ -481,6 +484,7 @@ entity PublicationReceipt {
 -- Provider metadata and inventory carry exact nonnegative byte sizes for objects.
 -- Every filesystem publication has a distinct durable generation, including a replacement with identical bytes.
 -- The filesystem resolves a completed upload only from the generation written by its exact staging token.
+-- The filesystem says that an upload ended only once the removal of its staged file is synced.
 -- Filesystem data and retirement mounts share one namespace mutation lock, and retirement open leaves staged uploads intact.
 -- The filesystem reports ordinary Apple fsync separately from power-loss durable full sync.
 -- Every stored record is in one custody, decided by its key family and never by its caller: durable or ephemeral.

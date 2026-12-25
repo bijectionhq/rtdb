@@ -1,0 +1,128 @@
+{
+  "summary": "When what a directory of a storage root shows may be told to a caller, and which directories a handle remembers as durable. Premises: RootGuard::settle passes the sync of the directory of the answer, every change of a name goes through RootGuard::announce under the exclusive lock of the root, and no operation removes a directory of objects.",
+  "caller_sources": [
+    "rust/crates/store-fs/src/names.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::settled::Unsettled::new": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::Unsettled::settled": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::is_changed": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::raised": "rust/crates/store-fs/src/settled.rs",
+    "proof::laws::an_answer_survives_a_loss_of_power": "verification/verus/settled_names/laws.rs",
+    "proof::laws::a_failed_sync_after_a_change_is_unknown": "verification/verus/settled_names/laws.rs",
+    "proof::laws::a_lock_forgets_what_others_changed": "verification/verus/settled_names/laws.rs",
+    "proof::laws::an_announced_change_misleads_nobody": "verification/verus/settled_names/laws.rs",
+    "proof::laws::a_synced_directory_is_remembered": "verification/verus/settled_names/laws.rs"
+  },
+  "controls": {
+    "an_answer_follows_a_failed_sync": {
+      "defect": "An object is told as there, absent or written although the sync of its directory failed, and a loss of power takes that back.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "            Flush::Ran(Err(error)) => Err(Refused { error, unknown }),\n",
+          "replace": "            Flush::Ran(Err(_)) => Ok((self.value, false)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_object_is_told_without_its_directory": {
+      "defect": "An object is told as there although the directory that would hold it is gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "if self.found { Err(Refused { error, unknown }) } else { Ok((self.value, false)) },",
+          "replace": "Ok((self.value, false)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_sync_after_a_change_is_a_refusal": {
+      "defect": "The name was changed, its sync is denied, and the caller hears that nothing changed.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "matches!(self.step, Step::After);",
+          "replace": "false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_directory_is_remembered_without_its_sync": {
+      "defect": "A handle remembers a directory that it did not sync, and later answers rely on it.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "Flush::Known | Flush::Lease => Ok((self.value, false)),",
+          "replace": "Flush::Known | Flush::Lease => Ok((self.value, true)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_change_of_another_handle_is_missed": {
+      "defect": "Another handle changed a name and died before its sync, and this one still counts the directory as durable.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    settled != count\n}",
+          "replace": "    settled > count\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "is_changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_change_is_not_counted": {
+      "defect": "A handle changes a name and leaves the count as it was, so no other handle syncs the directory again.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "Some(count + 1) } else",
+          "replace": "Some(count) } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

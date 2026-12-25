@@ -1,0 +1,338 @@
+//! The door between the names under a storage root and a caller.
+//!
+//! What a caller is told survives a loss of power: an object is there, absent, gone or written only once the directory that
+//! says so is synced. Each answer goes through [`RootGuard::settle`], which knows the directories that this handle synced and
+//! that nobody changed since, and syncs any other. A sync that fails gives an error and never the answer.
+//!
+//! Two things are outside. The object of a lease is written without a barrier, and a read of one promises nothing. The stage
+//! holds no object, and what it says of an upload is synced where it is told.
+
+use std::{
+    collections::BTreeSet,
+    fs::{self, File},
+    io::{Read, Seek, Write},
+    path::{Path, PathBuf},
+    sync::Weak,
+};
+
+use logkeeper_durable::Synced;
+use parking_lot::{Mutex, MutexGuard};
+use rtdb_blob::{
+    BlobMeta, ObjectKey,
+    error::{Error, Result},
+};
+
+use crate::{
+    durability::{AppleSync, Publication, sync_entries},
+    member_directory, object_metadata,
+    settled::{Flush, Refused, Step, Unsettled, is_changed, raised},
+};
+
+/// The file under a storage root whose OS lock serializes every compare-and-set on that root. It holds the count of the
+/// changes to the names under the root.
+pub(crate) const CAS_LOCK: &str = ".cas.lock";
+/// The file under a storage root on which every open handle holds a shared OS lock for its lifetime.
+pub(crate) const HOLDERS_LOCK: &str = ".holders.lock";
+
+/// What a handle promises of the objects that it creates and reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Custody {
+    /// A Settlement fact: the staged file and every parent directory up to the root are synced under the handle's
+    /// [`AppleSync`] policy (`F_FULLFSYNC` by default) before the create is acknowledged or a read of the object is told.
+    Durable,
+    /// A Lease's holding (`rtdb_blob::LeaseSpace`): neither the staged file nor its directories are synced. A crash may lose
+    /// or tear the record; its key is its content's address, so its reader refuses it rather than misreading it.
+    Ephemeral,
+}
+
+/// Passive: one handle's hold on its storage root, owned by that handle (lane 14, wave-4 census S2).
+/// The root, not the process, is what several handles share: a CLI and a node of one local deployment open the same
+/// directory from two processes. So the hold is an OS file lock under the root, never a process-global map keyed by path.
+/// Its compare-and-set lock serializes every check-then-publish on the root against every other handle, in this process
+/// or another, through an OS lock on [`CAS_LOCK`]; the mutex orders this handle's own threads, which share one open file.
+/// Its shared lock on [`HOLDERS_LOCK`] lasts as long as the handle, so the stage is swept only by a handle that opens
+/// with no other holder anywhere, and never under another handle's in-flight staged upload or fork transfer.
+pub(crate) struct RootLock {
+    root: PathBuf,
+    apple_sync: AppleSync,
+    pub(crate) cas: Mutex<Names>,
+    _holder: File,
+}
+
+/// The open file of [`CAS_LOCK`], and the directories that this handle found durable.
+pub(crate) struct Names {
+    lock: File,
+    /// The count of changes for which `directories` holds.
+    count: u64,
+    directories: BTreeSet<PathBuf>,
+}
+
+impl RootLock {
+    /// Holds `root` without touching its stage.
+    pub(crate) fn open(root: &Path, apple_sync: AppleSync) -> Result<Self> {
+        let holder = lock_file(root, HOLDERS_LOCK)?;
+        Self::held(root, apple_sync, holder)
+    }
+
+    /// Holds `root`, first running `sweep` when no other handle, in any process, holds it.
+    pub(crate) fn open_sweeping(root: &Path, apple_sync: AppleSync, sweep: impl FnOnce() -> Result<()>) -> Result<Self> {
+        let holder = lock_file(root, HOLDERS_LOCK)?;
+        match holder.try_lock() {
+            Ok(()) => {
+                let swept = sweep();
+                holder.unlock().map_err(|error| Error::io(root, error))?;
+                swept?;
+            }
+            Err(fs::TryLockError::WouldBlock) => {}
+            Err(fs::TryLockError::Error(error)) => return Err(Error::io(root, error)),
+        }
+        Self::held(root, apple_sync, holder)
+    }
+
+    fn held(root: &Path, apple_sync: AppleSync, holder: File) -> Result<Self> {
+        holder.lock_shared().map_err(|error| Error::io(root, error))?;
+        let names = Names { lock: lock_file(root, CAS_LOCK)?, count: 0, directories: BTreeSet::new() };
+        Ok(Self { root: root.to_owned(), apple_sync, cas: Mutex::new(names), _holder: holder })
+    }
+
+    /// Excludes every other handle's compare-and-set on the root until the guard drops.
+    pub(crate) fn lock(&self, custody: Custody) -> Result<RootGuard<'_>> {
+        let names = self.cas.lock();
+        names.lock.lock().map_err(|error| Error::io(CAS_LOCK, error))?;
+        let mut guard = RootGuard { names, root: &self.root, apple_sync: self.apple_sync, custody };
+        if custody == Custody::Durable {
+            guard.recount()?;
+        }
+        Ok(guard)
+    }
+}
+
+fn lock_file(root: &Path, name: &str) -> Result<File> {
+    let path = root.join(name);
+    fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path)
+        .map_err(|error| Error::io(&path, error))
+}
+
+/// One operation's exclusion on its root, and the only way from a name under the root to an answer.
+pub(crate) struct RootGuard<'a> {
+    names: MutexGuard<'a, Names>,
+    root: &'a Path,
+    apple_sync: AppleSync,
+    custody: Custody,
+}
+
+impl Drop for RootGuard<'_> {
+    fn drop(&mut self) {
+        // An unlock that fails leaves the lock to the file's close when its handle drops.
+        let _ = self.names.lock.unlock();
+    }
+}
+
+impl RootGuard<'_> {
+    /// Reads the count of changes, and forgets every directory if another handle raised it.
+    fn recount(&mut self) -> Result<()> {
+        let failed = |error| Error::io(CAS_LOCK, error);
+        let names = &mut *self.names;
+        let mut bytes = Vec::new();
+        names.lock.rewind().map_err(failed)?;
+        names.lock.read_to_end(&mut bytes).map_err(failed)?;
+        // The lock file is created empty, before the first change.
+        let count = match <[u8; 8]>::try_from(bytes.as_slice()) {
+            Ok(count) => u64::from_be_bytes(count),
+            Err(_) if bytes.is_empty() => 0,
+            Err(_) => return Err(failed(std::io::Error::new(std::io::ErrorKind::InvalidData, "the lock file holds no count of changes"))),
+        };
+        if is_changed(names.count, count) {
+            names.directories.clear();
+            names.count = count;
+        }
+        Ok(())
+    }
+
+    /// Says to every handle that a name in `directory` is about to change. Until it is synced again, nobody counts it as
+    /// durable, also not after this change fails half way.
+    fn announce(&mut self, directory: &Path) -> Result<()> {
+        let failed = |error| Error::io(CAS_LOCK, error);
+        let names = &mut *self.names;
+        let next = raised(names.count)
+            .ok_or_else(|| failed(std::io::Error::other("the storage root has no change left")))?;
+        names.directories.remove(directory);
+        names.lock.rewind().map_err(failed)?;
+        names.lock.write_all(&next.to_be_bytes()).map_err(failed)?;
+        names.count = next;
+        Ok(())
+    }
+
+    /// Gives out what `directory` showed, or the change that was made in it, once that survives a loss of power.
+    pub(crate) fn settle<T>(&mut self, directory: &Path, shown: Unsettled<T>) -> Result<T> {
+        let flush = if self.custody == Custody::Ephemeral {
+            Flush::Lease
+        } else if self.names.directories.contains(directory) {
+            Flush::Known
+        } else {
+            match sync_entries(directory, self.root, self.apple_sync) {
+                Err(error) if is_missing(&error) && self.root.is_dir() => Flush::Nowhere(error),
+                ran => Flush::Ran(ran),
+            }
+        };
+        match shown.settled(flush) {
+            Ok((told, durable)) => {
+                if durable {
+                    self.names.directories.insert(directory.to_owned());
+                }
+                Ok(told)
+            }
+            Err(Refused { error, unknown }) => Err(if unknown { error.after_change() } else { error }),
+        }
+    }
+
+    /// The file of the object `key`. `None`: it is absent.
+    pub(crate) fn find(&mut self, key: &ObjectKey, caller: &Weak<()>, step: Step) -> Result<Option<File>> {
+        let file = member_directory::open_regular(self.root, key, caller)?;
+        let found = file.is_some();
+        let directory = self.directory(key)?;
+        self.settle(&directory, Unsettled::new(file, found, step))
+    }
+
+    pub(crate) fn meta(&mut self, key: &ObjectKey, caller: &Weak<()>, step: Step) -> Result<BlobMeta> {
+        let file = self.find(key, caller, step)?.ok_or_else(|| Error::MissingObject(key.to_string()))?;
+        object_metadata::read(&file, &self.root.join(key.as_str()), key)
+    }
+
+    /// Links `staged` at `key` iff that is absent, durably.
+    pub(crate) fn create(&mut self, key: &ObjectKey, staged: Synced<Publication<'_>>) -> Result<bool> {
+        let directory = self.directory(key)?;
+        fs::create_dir_all(&directory).map_err(|error| Error::io(&directory, error))?;
+        self.announce(&directory)?;
+        let failed = |error| Error::io(self.root.join(key.as_str()), error);
+        match staged.publish_new().map_err(failed)? {
+            Some(published) => {
+                published.settle().map_err(|error| failed(error).after_change())?;
+                self.names.directories.insert(directory);
+                Ok(true)
+            }
+            // The writer that came first may have stopped before its own sync, and the caller may take its object as published.
+            None => self.settle(&directory, Unsettled::new(false, true, Step::After)),
+        }
+    }
+
+    /// Puts `staged` in place of what has the name `key`, durably.
+    pub(crate) fn replace(&mut self, key: &ObjectKey, staged: Synced<Publication<'_>>) -> Result<()> {
+        let directory = self.directory(key)?;
+        self.announce(&directory)?;
+        let failed = |error| Error::io(self.root.join(key.as_str()), error);
+        let published = staged.publish().map_err(failed)?;
+        published.settle().map_err(|error| failed(error).after_change())?;
+        self.names.directories.insert(directory);
+        Ok(())
+    }
+
+    /// Removes the object `key`, durably. `false`: it was absent, and an earlier attempt may have removed it without its sync.
+    pub(crate) fn remove(&mut self, key: &ObjectKey) -> Result<bool> {
+        let directory = self.directory(key)?;
+        self.announce(&directory)?;
+        let path = self.root.join(key.as_str());
+        let gone = match fs::remove_file(&path) {
+            Ok(()) => Unsettled::new(true, true, Step::After),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Unsettled::new(false, false, Step::After),
+            Err(error) => return Err(Error::io(&path, error)),
+        };
+        self.settle(&directory, gone)
+    }
+
+    fn directory(&self, key: &ObjectKey) -> Result<PathBuf> {
+        self.root.join(key.as_str()).parent().map(Path::to_owned).ok_or_else(|| Error::InvalidKey(key.to_string()))
+    }
+}
+
+fn is_missing(error: &Error) -> bool {
+    matches!(error, Error::Io { source, .. } if source.kind() == std::io::ErrorKind::NotFound)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::durability::barriers;
+
+    const FSYNC: AppleSync = AppleSync::Fsync;
+
+    /// What `ask` answers, and whether it issued a barrier.
+    fn syncing<T>(ask: impl FnOnce() -> T) -> (T, bool) {
+        let before = barriers();
+        let answer = ask();
+        (answer, barriers() > before)
+    }
+
+    fn staged<'a>(root: &'a Path, key: &ObjectKey) -> Synced<Publication<'a>> {
+        let path = root.join("staged");
+        fs::write(&path, b"x").unwrap();
+        let file = File::options().write(true).open(&path).unwrap();
+        logkeeper_durable::Written::opened(Publication { root, apple_sync: FSYNC }, &path, &root.join(key.as_str()), file)
+            .sync().unwrap()
+    }
+
+    #[test]
+    fn an_answer_syncs_its_directory_once_and_again_after_a_change_of_another_handle() {
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path();
+        let (one, two) = (RootLock::open(root, FSYNC).unwrap(), RootLock::open(root, FSYNC).unwrap());
+        let caller = Arc::new(());
+        let worker = Arc::downgrade(&caller);
+        let (here, gone) = (ObjectKey::new("a/here").unwrap(), ObjectKey::new("a/gone").unwrap());
+        // A writer that died between its change and its sync leaves a name like this one.
+        fs::create_dir(root.join("a")).unwrap();
+        fs::write(root.join("a/here"), b"x").unwrap();
+        let find = |lock: &RootLock, key: &ObjectKey| {
+            syncing(|| lock.lock(Custody::Durable).unwrap().find(key, &worker, Step::Before).unwrap().is_some())
+        };
+        assert_eq!(find(&one, &here), (true, true), "a read syncs first");
+        assert_eq!(find(&one, &here), (true, false), "and remembers it");
+        assert_eq!(find(&one, &gone), (false, false));
+        assert_eq!(find(&two, &gone), (false, true), "an absence syncs first");
+        assert_eq!(syncing(|| two.lock(Custody::Durable).unwrap().remove(&gone).unwrap()), (false, true));
+        assert_eq!(find(&two, &here), (true, false), "a handle keeps what it synced itself");
+        assert_eq!(find(&one, &here), (true, true), "the other one may not rely on it");
+        assert_eq!(syncing(|| two.lock(Custody::Durable).unwrap().remove(&here).unwrap()), (true, true));
+        assert_eq!(find(&one, &here), (false, true));
+    }
+
+    #[test]
+    fn a_create_syncs_the_name_that_it_makes_or_finds() {
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path();
+        let lock = RootLock::open(root, FSYNC).unwrap();
+        let key = ObjectKey::new("a/b/object").unwrap();
+        for made in [true, false] {
+            let file = staged(root, &key);
+            assert_eq!(syncing(|| lock.lock(Custody::Durable).unwrap().create(&key, file).unwrap()), (made, true));
+        }
+    }
+
+    #[test]
+    fn an_answer_without_its_directory_is_an_absence_and_nothing_else() {
+        let disk = tempfile::tempdir().unwrap();
+        let lock = RootLock::open(disk.path(), FSYNC).unwrap();
+        let nowhere = disk.path().join("never/made");
+        let mut guard = lock.lock(Custody::Durable).unwrap();
+        assert!(!guard.settle(&nowhere, Unsettled::new(false, false, Step::Before)).unwrap());
+        assert!(guard.settle(&nowhere, Unsettled::new(true, true, Step::Before)).is_err());
+        let outside = disk.path().join("../elsewhere");
+        assert!(guard.settle(&outside, Unsettled::new((), false, Step::After)).unwrap_err().is_unknown_write());
+        drop(guard);
+        fs::write(disk.path().join(CAS_LOCK), b"torn").unwrap();
+        assert!(lock.lock(Custody::Durable).is_err(), "without a count nobody knows what changed");
+    }
+
+    #[test]
+    fn a_lease_is_read_without_a_barrier() {
+        let disk = tempfile::tempdir().unwrap();
+        let lock = RootLock::open(disk.path(), FSYNC).unwrap();
+        let caller = Arc::new(());
+        let key = ObjectKey::new("lease").unwrap();
+        fs::write(disk.path().join("lease"), b"x").unwrap();
+        let read = syncing(|| lock.lock(Custody::Ephemeral).unwrap().find(&key, &Arc::downgrade(&caller), Step::Before).unwrap().is_some());
+        assert_eq!(read, (true, false));
+    }
+}

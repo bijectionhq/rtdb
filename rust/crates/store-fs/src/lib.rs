@@ -1,4 +1,7 @@
 //! Filesystem object storage and probed durability (Pass L §3.1).
+//!
+//! What a caller is told of an object (there, absent, gone, written) survives a loss of power. The module `names` is the one
+//! door to these answers: it syncs a directory before it tells what the directory shows, once until a name in it changes.
 #![deny(unsafe_code)]
 
 #![cfg_attr(not(test), deny(clippy::disallowed_methods))]
@@ -6,7 +9,9 @@
 
 pub mod blob_store;
 mod directory_io;
+mod names;
 mod object_metadata;
+mod settled;
 
 pub mod durability;
 pub mod errors;

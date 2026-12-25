@@ -1,0 +1,37 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/store-fs/src/names.rs"
+      ],
+      "require": {
+        "an answer syncs its directory unless this handle knows it to be durable": "let\\s+flush\\s+=\\s+if\\s+self\\.custody\\s+==\\s+Custody::Ephemeral\\s+\\{\\s+Flush::Lease\\s+\\}\\s+else\\s+if\\s+self\\.names\\.directories\\.contains\\(directory\\)\\s+\\{\\s+Flush::Known\\s+\\}\\s+else\\s+\\{\\s+match\\s+sync_entries\\(directory,\\s+self\\.root,\\s+self\\.apple_sync\\)\\s+\\{\\s+Err\\(error\\)\\s+if\\s+is_missing\\(\\&error\\)\\s+\\&\\&\\s+self\\.root\\.is_dir\\(\\)\\s+=>\\s+Flush::Nowhere\\(error\\),\\s+ran\\s+=>\\s+Flush::Ran\\(ran\\),\\s+\\}\\s+\\};\\s+match\\s+shown\\.settled\\(flush\\)\\s+\\{",
+        "a read and an absence go through the sync": "let\\s+file\\s+=\\s+member_directory::open_regular\\(self\\.root,\\s+key,\\s+caller\\)\\?;\\s+let\\s+found\\s+=\\s+file\\.is_some\\(\\);\\s+let\\s+directory\\s+=\\s+self\\.directory\\(key\\)\\?;\\s+self\\.settle\\(\\&directory,\\s+Unsettled::new\\(file,\\s+found,\\s+step\\)\\)",
+        "a create that finds an object syncs its name": "None\\s+=>\\s+self\\.settle\\(\\&directory,\\s+Unsettled::new\\(false,\\s+true,\\s+Step::After\\)\\),",
+        "a deletion that finds nothing syncs its directory": "Err\\(error\\)\\s+if\\s+error\\.kind\\(\\)\\s+==\\s+std::io::ErrorKind::NotFound\\s+=>\\s+Unsettled::new\\(false,\\s+false,\\s+Step::After\\),\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(Error::io\\(\\&path,\\s+error\\)\\),\\s+\\};\\s+self\\.settle\\(\\&directory,\\s+gone\\)",
+        "a change is counted before it is made": "names\\.directories\\.remove\\(directory\\);\\s+names\\.lock\\.rewind\\(\\)\\.map_err\\(failed\\)\\?;\\s+names\\.lock\\.write_all\\(\\&next\\.to_be_bytes\\(\\)\\)\\.map_err\\(failed\\)\\?;\\s+names\\.count\\s+=\\s+next;",
+        "a name is linked only after it is announced": "self\\.announce\\(\\&directory\\)\\?;\\s+let\\s+failed\\s+=\\s+\\|error\\|\\s+Error::io\\(self\\.root\\.join\\(key\\.as_str\\(\\)\\),\\s+error\\);\\s+match\\s+staged\\.publish_new\\(\\)",
+        "a name is replaced only after it is announced": "self\\.announce\\(\\&directory\\)\\?;\\s+let\\s+failed\\s+=\\s+\\|error\\|\\s+Error::io\\(self\\.root\\.join\\(key\\.as_str\\(\\)\\),\\s+error\\);\\s+let\\s+published\\s+=\\s+staged\\.publish\\(\\)",
+        "a name is removed only after it is announced": "self\\.announce\\(\\&directory\\)\\?;\\s+let\\s+path\\s+=\\s+self\\.root\\.join\\(key\\.as_str\\(\\)\\);\\s+let\\s+gone\\s+=\\s+match\\s+fs::remove_file\\(\\&path\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/store-fs/src/blob_store.rs"
+      ],
+      "require": {
+        "a page of names is told only after the sync": "let\\s+settled\\s+=\\s+\\|page:\\s+ChildPage,\\s+found\\|\\s+lock\\.lock\\(custody\\)\\?\\.settle\\(\\&path,\\s+Unsettled::new\\(page,\\s+found,\\s+Step::Before\\)\\);",
+        "a listed directory is told only after the sync": "let\\s+mut\\s+ordered\\s+=\\s+guard\\.settle\\(\\&path,\\s+Unsettled::new\\(ordered,\\s+true,\\s+Step::Before\\)\\)\\?;",
+        "the end of an upload is told only after the sync of the stage": "match\\s+sync_directory\\(\\&stage,\\s+apple_sync\\)\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+=>\\s+Error::Closed\\(what\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/store-fs/src/blob_store.rs"
+      ],
+      "forbid": {
+        "no object is opened past the door": "open_regular|LocalFile::open|sync_entries|sync_publication_parents|\\bfs::read\\("
+      }
+    }
+  ]
+}

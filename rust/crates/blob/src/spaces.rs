@@ -276,7 +276,7 @@ impl ForkSpace<'_> {
         {
             CreateOutcome::Created(tag) => Published { digest, size, tag, version: None },
             CreateOutcome::Occupied => {
-                if !self.cancel_fork(key, id, token).await?.fences_transfer() {
+                if !self.cancel_fork(key, id, token).await.map_err(Error::after_change)?.fences_transfer() {
                     // Its bytes can still land, so this is no refusal.
                     return Err(Error::Remote {
                         key: key.to_string(),

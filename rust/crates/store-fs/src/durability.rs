@@ -168,46 +168,39 @@ fn sync_parents(mut current: &Path, root: &Path, apple_sync: AppleSync) -> Resul
     }
 }
 
+/// Syncs the entry `path` in its directory, and the entries of the directories above it up to `root`.
 pub fn sync_publication_parents(path: &Path, root: &Path, apple_sync: AppleSync) -> Result<()> {
+    match path.parent() {
+        Some(directory) if path != root => sync_entries(directory, root, apple_sync),
+        _ => Err(Error::InvalidKey(path.display().to_string())),
+    }
+}
+
+/// Syncs the entries of `directory`, and those of the directories above it up to `root`.
+pub(crate) fn sync_entries(directory: &Path, root: &Path, apple_sync: AppleSync) -> Result<()> {
     #[cfg(test)]
     BARRIERS.set(BARRIERS.get() + 1);
     use std::path::Component;
 
-    let invalid = || Error::InvalidKey(path.display().to_string());
-    let relative = path.strip_prefix(root).map_err(|_| invalid())?;
-    if relative.as_os_str().is_empty() || relative.components().any(|part| !matches!(part, Component::Normal(_))) {
-        return Err(invalid());
+    let within = directory.strip_prefix(root)
+        .is_ok_and(|relative| relative.components().all(|part| matches!(part, Component::Normal(_))));
+    if !within {
+        return Err(Error::InvalidKey(directory.display().to_string()));
     }
-    let parent = path.parent().ok_or_else(invalid)?;
     #[cfg(target_vendor = "apple")]
-    if apple_sync == AppleSync::Full && try_sync_publication_volume(path, root)? {
+    if apple_sync == AppleSync::Full && try_sync_publication_volume(directory, root)? {
         return Ok(());
     }
-    sync_parents(parent, root, apple_sync)
-}
-
-/// Makes the absence of the object at `path` durable, for a deletion that finds none. An earlier attempt may have removed the
-/// name and failed to sync its directory, and then a crash still brings the object back.
-pub fn sync_absence(path: &Path, root: &Path, apple_sync: AppleSync) -> Result<()> {
-    // The outermost part of the path whose directory stands. Below it there is no directory that could hold the name.
-    let mut gone = path;
-    while let Some(parent) = gone.parent().filter(|parent| *parent != root) {
-        match std::fs::symlink_metadata(parent) {
-            Ok(_) => break,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => gone = parent,
-            Err(error) => return Err(Error::io(parent, error).after_change()),
-        }
-    }
-    sync_publication_parents(gone, root, apple_sync).map_err(Error::after_change)
+    sync_parents(directory, root, apple_sync)
 }
 
 #[cfg(target_vendor = "apple")]
-fn try_sync_publication_volume(path: &Path, root: &Path) -> Result<bool> {
+fn try_sync_publication_volume(directory: &Path, root: &Path) -> Result<bool> {
     use std::os::unix::fs::MetadataExt;
 
     let root_directory = crate::directory_io::open_for_sync(root).map_err(|error| Error::io(root, error))?;
     let device = root_directory.metadata().map_err(|error| Error::io(root, error))?.dev();
-    for parent in path.ancestors().skip(1).take_while(|parent| *parent != root) {
+    for parent in directory.ancestors().take_while(|parent| *parent != root) {
         let directory = crate::directory_io::open_for_sync(parent).map_err(|error| Error::io(parent, error))?;
         if directory.metadata().map_err(|error| Error::io(parent, error))?.dev() != device {
             return Ok(false);
@@ -233,19 +226,6 @@ mod tests {
                 assert!(matches!(durability, rtdb_blob::Durability::FullSync { .. }));
             }
         }
-    }
-
-    #[test]
-    fn a_deletion_that_finds_nothing_syncs_the_nearest_directory_that_stands() {
-        let directory = tempfile::tempdir().unwrap();
-        let root = directory.path();
-        std::fs::create_dir(root.join("a")).unwrap();
-        for path in ["gone", "a/gone", "a/b/gone", "c/b/gone"] {
-            let before = super::BARRIERS.get();
-            super::sync_absence(&root.join(path), root, AppleSync::Fsync).unwrap();
-            assert!(super::BARRIERS.get() > before, "{path}");
-        }
-        assert!(super::sync_absence(&root.join("../gone"), root, AppleSync::Fsync).unwrap_err().is_unknown_write());
     }
 
     #[test]

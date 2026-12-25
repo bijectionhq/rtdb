@@ -17,7 +17,6 @@ use std::{
 use async_trait::async_trait;
 use bytes::Bytes;
 use logkeeper_durable::{Disk, Media, Synced, Written};
-use parking_lot::Mutex;
 use rtdb_blob::{
     AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest,
     ChildTail, CreateOutcome, DeleteOutcome, EraseOutcome, ExpectedObject, ForkCancellation,
@@ -33,15 +32,13 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    durability::{AppleSync, Publication, probe_full_sync, sync_absence, sync_directory, sync_file, sync_publication_parents},
+    durability::{AppleSync, Publication, probe_full_sync, sync_directory, sync_file},
+    names::{Custody, RootLock},
     object_metadata,
+    settled::{Step, Unsettled},
 };
 
 const STAGE_DIR: &str = ".stage";
-/// The file under a storage root whose OS lock serializes every compare-and-set on that root.
-const CAS_LOCK: &str = ".cas.lock";
-/// The file under a storage root on which every open handle holds a shared OS lock for its lifetime.
-const HOLDERS_LOCK: &str = ".holders.lock";
 
 /// Configuration for the local filesystem byte provider leaf (Pass L §3.1).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,69 +84,6 @@ impl FsConfig {
     }
 }
 
-/// Passive: one handle's hold on its storage root, owned by that handle (lane 14, wave-4 census S2).
-/// The root, not the process, is what several handles share: a CLI and a node of one local deployment open the same
-/// directory from two processes. So the hold is an OS file lock under the root, never a process-global map keyed by path.
-/// Its compare-and-set lock serializes every check-then-publish on the root against every other handle, in this process
-/// or another, through an OS lock on [`CAS_LOCK`]; the mutex orders this handle's own threads, which share one open file.
-/// Its shared lock on [`HOLDERS_LOCK`] lasts as long as the handle, so the stage is swept only by a handle that opens
-/// with no other holder anywhere, and never under another handle's in-flight staged upload or fork transfer.
-struct RootLock {
-    cas: Mutex<File>,
-    _holder: File,
-}
-
-impl RootLock {
-    /// Holds `root` without touching its stage.
-    fn open(root: &Path) -> Result<Self> {
-        let holder = lock_file(root, HOLDERS_LOCK)?;
-        Self::held(root, holder)
-    }
-
-    /// Holds `root`, first sweeping its stage when no other handle, in any process, holds it.
-    fn open_sweeping(root: &Path, apple_sync: AppleSync) -> Result<Self> {
-        let holder = lock_file(root, HOLDERS_LOCK)?;
-        match holder.try_lock() {
-            Ok(()) => {
-                let swept = sweep_stage_dir(root, apple_sync);
-                holder.unlock().map_err(|error| Error::io(root, error))?;
-                swept?;
-            }
-            Err(fs::TryLockError::WouldBlock) => {}
-            Err(fs::TryLockError::Error(error)) => return Err(Error::io(root, error)),
-        }
-        Self::held(root, holder)
-    }
-
-    fn held(root: &Path, holder: File) -> Result<Self> {
-        holder.lock_shared().map_err(|error| Error::io(root, error))?;
-        Ok(Self { cas: Mutex::new(lock_file(root, CAS_LOCK)?), _holder: holder })
-    }
-
-    /// Excludes every other handle's compare-and-set on the root until the guard drops.
-    fn lock(&self) -> Result<RootGuard<'_>> {
-        let file = self.cas.lock();
-        file.lock().map_err(|error| Error::io(CAS_LOCK, error))?;
-        Ok(RootGuard(file))
-    }
-}
-
-/// One compare-and-set's exclusion on its root.
-struct RootGuard<'a>(parking_lot::MutexGuard<'a, File>);
-
-impl Drop for RootGuard<'_> {
-    fn drop(&mut self) {
-        // An unlock that fails leaves the lock to the file's close when its handle drops.
-        let _ = self.0.unlock();
-    }
-}
-
-fn lock_file(root: &Path, name: &str) -> Result<File> {
-    let path = root.join(name);
-    fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path)
-        .map_err(|error| Error::io(&path, error))
-}
-
 /// Passive filesystem byte store implementing [`BlobStore`], [`BlobRetirement`], and [`LocalFiles`].
 pub struct FsBlobStore {
     root: Arc<PathBuf>,
@@ -160,22 +94,12 @@ pub struct FsBlobStore {
     custody: Custody,
 }
 
-/// What a handle's create promises once it returns.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Custody {
-    /// A Settlement fact: the staged file and every parent directory up to the root are synced under the handle's
-    /// [`AppleSync`] policy (`F_FULLFSYNC` by default) before the create is acknowledged.
-    Durable,
-    /// A Lease's holding (`rtdb_blob::LeaseSpace`): neither the staged file nor its directories are synced. A crash may lose
-    /// or tear the record; its key is its content's address, so its reader refuses it rather than misreading it.
-    Ephemeral,
-}
-
 /// A handle on `config`'s root that leaves its stage alone.
 async fn open_store(config: &FsConfig, io: Arc<IoRegion>) -> Result<Arc<FsBlobStore>> {
     let root = canonical_root(config, &io).await?;
     let held = root.clone();
-    let lock = io.run(&ReadContext::foreground(), move || RootLock::open(&held)).await?;
+    let apple_sync = config.apple_sync;
+    let lock = io.run(&ReadContext::foreground(), move || RootLock::open(&held, apple_sync)).await?;
     Ok(FsBlobStore::held(config, io, root, lock))
 }
 
@@ -227,7 +151,8 @@ async fn open_probed(
         let durability = probe_full_sync(&held, apple_sync)?;
         let metadata_probe = tempfile::NamedTempFile::new_in(&held).map_err(|error| Error::io(&held, error))?;
         object_metadata::write(metadata_probe.as_file(), metadata_probe.path(), Uuid::new_v4(), [0; 32])?;
-        Ok((durability, RootLock::open_sweeping(&held, apple_sync)?))
+        let lock = RootLock::open_sweeping(&held, apple_sync, || sweep_stage_dir(&held, apple_sync))?;
+        Ok((durability, lock))
     }).await?;
     let store = FsBlobStore::held(config, io, root, lock);
     let namespace = store.namespace.clone();
@@ -315,18 +240,6 @@ fn stage_path(root: &Path, stage_id: Uuid) -> PathBuf {
     root.join(STAGE_DIR).join(stage_id.simple().to_string())
 }
 
-/// Links `staged` at its key `dest` iff that is absent, durably.
-fn link_create_only(staged: Synced<Publication<'_>>, dest: &Path, root: &Path, apple_sync: AppleSync) -> Result<bool> {
-    create_parent(dest)?;
-    let failed = |error| Error::io(dest, error);
-    let Some(published) = staged.publish_new().map_err(failed)? else {
-        // The writer that came first may have stopped before its own sync, and the caller may take its object as published.
-        sync_publication_parents(dest, root, apple_sync).map_err(Error::after_change)?;
-        return Ok(false);
-    };
-    published.settle().map(|_| true).map_err(|error| failed(error).after_change())
-}
-
 fn create_parent(dest: &Path) -> Result<()> {
     match dest.parent() {
         Some(parent) => fs::create_dir_all(parent).map_err(|error| Error::io(parent, error)),
@@ -359,6 +272,16 @@ fn abort_stage(root: &Path, stage_id: Uuid, apple_sync: AppleSync) -> Result<boo
     Ok(removed)
 }
 
+/// The refusal of an upload that has no staged file any more. The file goes only when the upload ends, and the caller may rely
+/// on that end only once it is synced.
+fn ended(root: &Path, what: String, apple_sync: AppleSync) -> Error {
+    let stage = root.join(STAGE_DIR);
+    match sync_directory(&stage, apple_sync) {
+        Ok(()) => Error::Closed(what),
+        Err(error) => Error::io(&stage, error),
+    }
+}
+
 /// The handles of a staged upload and of a fork upload.
 const STAGED_UPLOAD: &[u8] = rtdb_value::format_tag::named(b"rtdb/fs-upload/v1\0");
 const FORK_UPLOAD: &[u8] = rtdb_value::format_tag::named(b"rtdb/fs-fork-upload/v1\0");
@@ -368,12 +291,6 @@ fn fork_stage_id(token: &ForkUploadToken, namespace: &NamespaceId) -> Result<Uui
     token.body(FORK_UPLOAD)
         .and_then(|body| Uuid::from_slice(body).ok())
         .ok_or_else(|| Error::Unsent("invalid filesystem fork handle".into()))
-}
-
-fn read_meta(root: &Path, key: &ObjectKey, caller: &Weak<()>) -> Result<BlobMeta> {
-    let file = crate::member_directory::open_regular(root, key, caller)?
-        .ok_or_else(|| Error::MissingObject(key.to_string()))?;
-    object_metadata::read(&file, &root.join(key.as_str()), key)
 }
 
 pub(super) fn require_read_caller(caller: &Weak<()>) -> Result<()> {
@@ -411,27 +328,29 @@ pub(super) fn inspect_read_path(
     Ok(None)
 }
 
-fn inventory_kind(root: &Path, prefix: &ObjectKey) -> Result<Option<fs::FileType>> {
+/// What has the name `prefix`. `None`: nothing, as the directory shows that is given with it.
+fn inventory_kind(root: &Path, prefix: &ObjectKey) -> Result<(PathBuf, Option<fs::FileType>)> {
     let mut path = root.to_path_buf();
     let mut components = prefix.as_str().split('/').peekable();
     while let Some(component) = components.next() {
+        let directory = path.clone();
         path.push(component);
         let kind = match fs::symlink_metadata(&path) {
             Ok(meta) => meta.file_type(),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok((directory, None)),
             Err(error) => return Err(Error::io(&path, error)),
         };
         if components.peek().is_none() {
-            return Ok(Some(kind));
+            return Ok((directory, Some(kind)));
         }
         if kind.is_file() {
-            return Ok(None);
+            return Ok((directory, None));
         }
         if !kind.is_dir() {
             return Err(Error::InvalidKey(prefix.to_string()));
         }
     }
-    Ok(None)
+    Ok((path, None))
 }
 
 struct Inventory<'a> {
@@ -449,8 +368,7 @@ impl Inventory<'_> {
         if self.after.is_some_and(|after| key.as_str() <= after) {
             return Ok(());
         }
-        let _guard = self.cas_lock.lock()?;
-        match read_meta(self.root, &key, self.caller) {
+        match self.cas_lock.lock(self.custody)?.meta(&key, self.caller, Step::Before) {
             Ok(meta) => self.entries.push(meta),
             Err(Error::MissingObject(_)) => (),
             Err(error) => return Err(error),
@@ -461,12 +379,14 @@ impl Inventory<'_> {
     fn directory(&mut self, key: Option<&ObjectKey>) -> Result<()> {
         require_read_caller(self.caller)?;
         let path = key.map_or_else(|| self.root.to_owned(), |key| self.root.join(key.as_str()));
-        // A conditional fill replaces the directory entry. Keep each enumeration stable
+        // A replacement changes the directory entry. Keep each enumeration stable
         // through readdir, then release before recursing or acquiring the metadata lock.
-        let guard = if self.custody == Custody::Ephemeral { Some(self.cas_lock.lock()?) } else { None };
+        let mut guard = self.cas_lock.lock(self.custody)?;
         let children = match fs::read_dir(&path) {
             Ok(children) => children,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return guard.settle(&path, Unsettled::new((), false, Step::Before));
+            }
             Err(error) => return Err(Error::io(&path, error)),
         };
         let mut ordered = Vec::new();
@@ -482,6 +402,7 @@ impl Inventory<'_> {
             let kind = entry.file_type().map_err(|error| Error::io(entry.path(), error))?;
             ordered.push((if kind.is_dir() { format!("{name}/") } else { name }, kind));
         }
+        let mut ordered = guard.settle(&path, Unsettled::new(ordered, true, Step::Before))?;
         drop(guard);
         ordered.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         for (name, kind) in ordered {
@@ -543,12 +464,11 @@ impl BlobStore for FsBlobStore {
                 Custody::Durable => {
                     let objects = Publication { root: &root, apple_sync };
                     let staged = prepare_stage(objects, &dest, &root, generation, StagePayload::Bytes(bytes))?;
-                    let _guard = lock.lock()?;
-                    link_create_only(staged.file, &dest, &root, apple_sync)?
+                    lock.lock(custody)?.create(&key, staged.file)?
                 }
                 Custody::Ephemeral => {
                     let (staged, _, _) = write_stage(&root, generation, StagePayload::Bytes(bytes))?;
-                    let _guard = lock.lock()?;
+                    let _guard = lock.lock(custody)?;
                     link_unsynced(staged.path(), &dest)?
                 }
             };
@@ -578,19 +498,15 @@ impl BlobStore for FsBlobStore {
                 }
                 Custody::Ephemeral => None,
             };
-            let _guard = lock.lock()?;
+            let mut guard = lock.lock(custody)?;
             let caller = Arc::new(());
-            match read_meta(&root, &key, &Arc::downgrade(&caller)) {
+            match guard.meta(&key, &Arc::downgrade(&caller), Step::Before) {
                 Ok(meta) if meta.tag == tag => (),
                 Ok(_) | Err(Error::MissingObject(_)) => return Ok(ReplaceOutcome::Conflict),
                 Err(error) => return Err(error),
             }
             match durable {
-                Some(staged) => {
-                    let failed = |error| Error::io(&dest, error);
-                    let published = staged.file.publish().map_err(failed)?;
-                    published.settle().map(drop).map_err(|error| failed(error).after_change())?;
-                }
+                Some(staged) => guard.replace(&key, staged.file)?,
                 None => {
                     // Switch the reservation to a new, empty inode before writing any payload.
                     // Even a process death with another root holder leaves no unlisted payload in .stage.
@@ -607,38 +523,22 @@ impl BlobStore for FsBlobStore {
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
-        let root = Arc::clone(&self.root);
         let key = key.clone();
         let tag = tag.clone();
-        let apple_sync = self.apple_sync;
         let lock = Arc::clone(&self.cas_lock);
         let ctx = ReadContext::foreground();
         self.io
             .run(&ctx, move || {
-                let _guard = lock.lock()?;
-                let dest = root.join(key.as_str());
+                // The end of a lease is promised like that of any other object.
+                let mut guard = lock.lock(Custody::Durable)?;
                 let caller = Arc::new(());
-                let current = match read_meta(&root, &key, &Arc::downgrade(&caller)) {
-                    Ok(meta) => meta,
-                    Err(Error::MissingObject(_)) => {
-                        sync_absence(&dest, &root, apple_sync)?;
-                        return Ok(DeleteOutcome::Missing);
+                match guard.meta(&key, &Arc::downgrade(&caller), Step::After) {
+                    Ok(current) if current.tag == tag => {
+                        Ok(if guard.remove(&key)? { DeleteOutcome::Deleted } else { DeleteOutcome::Missing })
                     }
-                    Err(error) => return Err(error),
-                };
-                if current.tag != tag {
-                    return Ok(DeleteOutcome::Conflict);
-                }
-                match fs::remove_file(&dest) {
-                    Ok(()) => {
-                        sync_publication_parents(&dest, &root, apple_sync).map_err(Error::after_change)?;
-                        Ok(DeleteOutcome::Deleted)
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                        sync_absence(&dest, &root, apple_sync)?;
-                        Ok(DeleteOutcome::Missing)
-                    }
-                    Err(error) => Err(Error::io(&dest, error)),
+                    Ok(_) => Ok(DeleteOutcome::Conflict),
+                    Err(Error::MissingObject(_)) => Ok(DeleteOutcome::Missing),
+                    Err(error) => Err(error),
                 }
             })
             .await
@@ -657,15 +557,13 @@ impl BlobStore for FsBlobStore {
         let key = key.clone();
         let caller = Arc::new(());
         let worker = Arc::downgrade(&caller);
-        let lease_lock = (self.custody == Custody::Ephemeral).then(|| self.cas_lock.clone());
+        let custody = self.custody;
+        let lock = self.cas_lock.clone();
         self.io
             .run(ctx, move || {
                 let path = root.join(key.as_str());
-                let mut file = {
-                    let _guard = lease_lock.as_ref().map(|lock| lock.lock()).transpose()?;
-                    crate::member_directory::open_regular(&root, &key, &worker)?
-                        .ok_or_else(|| Error::MissingObject(key.to_string()))?
-                };
+                let mut file = lock.lock(custody)?.find(&key, &worker, Step::Before)?
+                    .ok_or_else(|| Error::MissingObject(key.to_string()))?;
                 let length = file.metadata().map_err(|error| Error::io(&path, error))?.len();
                 let Some(range) = range else {
                     let mut buf = Vec::with_capacity(usize::try_from(length).unwrap_or(0));
@@ -702,15 +600,12 @@ impl BlobStore for FsBlobStore {
     }
 
     async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
-        let root = Arc::clone(&self.root);
         let key = key.clone();
         let caller = Arc::new(());
         let worker = Arc::downgrade(&caller);
+        let custody = self.custody;
         let lock = self.cas_lock.clone();
-        self.io.run(ctx, move || {
-            let _guard = lock.lock()?;
-            read_meta(&root, &key, &worker)
-        }).await
+        self.io.run(ctx, move || lock.lock(custody)?.meta(&key, &worker, Step::Before)).await
     }
 
     async fn get_tagged(
@@ -722,13 +617,14 @@ impl BlobStore for FsBlobStore {
         let key = key.clone();
         let caller = Arc::new(());
         let worker = Arc::downgrade(&caller);
+        let custody = self.custody;
         let lock = self.cas_lock.clone();
         self.io
             .run(ctx, move || {
                 let path = root.join(key.as_str());
                 let (mut file, tag) = {
-                    let _guard = lock.lock()?;
-                    let Some(file) = crate::member_directory::open_regular(&root, &key, &worker)? else {
+                    let mut guard = lock.lock(custody)?;
+                    let Some(file) = guard.find(&key, &worker, Step::Before)? else {
                         return Ok(None);
                     };
                     let tag = object_metadata::read(&file, &path, &key)?.tag;
@@ -780,11 +676,12 @@ impl BlobStore for FsBlobStore {
             match prefix {
                 None => inventory.directory(None)?,
                 Some(prefix) => {
-                    match inventory_kind(&root, &prefix)? {
+                    let (directory, kind) = inventory_kind(&root, &prefix)?;
+                    match kind {
                         Some(kind) if kind.is_dir() => inventory.directory(Some(&prefix))?,
                         Some(kind) if kind.is_file() => inventory.object(prefix)?,
                         Some(_) => return Err(Error::InvalidKey(prefix.to_string())),
-                        None => (),
+                        None => lock.lock(custody)?.settle(&directory, Unsettled::new((), false, Step::Before))?,
                     }
                 }
             }
@@ -814,8 +711,13 @@ impl BlobStore for FsBlobStore {
         let namespace = self.namespace.clone();
         let caller = Arc::new(());
         let worker = Arc::downgrade(&caller);
+        let custody = self.custody;
+        let lock = self.cas_lock.clone();
         self.io.run(ctx, move || {
             require_read_caller(&worker)?;
+            let path = root.join(prefix.as_str());
+            // The names of a page were read before this. So each change that they show is one that the sync covers.
+            let settled = |page: ChildPage, found| lock.lock(custody)?.settle(&path, Unsettled::new(page, found, Step::Before));
             let mut page = ChildPage { keys: Vec::new(), child_prefixes: Vec::new(), unreadable: 0, missing_names: false, tail: ChildTail::Unknown };
             let (mut entries, mut interrupted) = match cursor {
                 Some(held) => held,
@@ -824,7 +726,7 @@ impl BlobStore for FsBlobStore {
                         if cfg!(any(target_os = "linux", target_vendor = "apple", windows)) {
                             page.tail = ChildTail::End;
                         }
-                        return Ok(page);
+                        return settled(page, false);
                     };
                     (entries, false)
                 }
@@ -837,7 +739,7 @@ impl BlobStore for FsBlobStore {
                         if !interrupted && entries.certifies_complete(&root, &prefix, &worker) {
                             page.tail = ChildTail::End;
                         }
-                        return Ok(page);
+                        return settled(page, true);
                     }
                     Err(_) => {
                         interrupted = true;
@@ -862,7 +764,7 @@ impl BlobStore for FsBlobStore {
                 }
             }
             page.tail = ChildTail::More(ChildCursor::Local(Box::new(ChildDirectory { namespace, prefix, entries, interrupted })));
-            Ok(page)
+            settled(page, true)
         }).await
     }
 
@@ -879,7 +781,7 @@ impl BlobStore for FsBlobStore {
             let generation = Uuid::new_v4();
             let path = stage_path(&root, generation);
             let staged = prepare_stage(Disk(apple_sync.into()), &path, &root, generation, payload)?;
-            let _guard = lock.lock()?;
+            let _guard = lock.lock(Custody::Durable)?;
             let failed = |error| Error::io(&path, error);
             let published = staged.file.publish_new().map_err(failed)?
                 .ok_or_else(|| failed(std::io::ErrorKind::AlreadyExists.into()))?;
@@ -898,13 +800,12 @@ impl BlobStore for FsBlobStore {
             rtdb_effects::yield_now().await;
         }
         self.io.run(&ReadContext::foreground(), move || {
-            let _guard = lock.lock()?;
+            let mut guard = lock.lock(Custody::Durable)?;
             let caller = Arc::new(());
             let dest = root.join(key.as_str());
             let tag = object_metadata::tag(generation);
-            match read_meta(&root, &key, &Arc::downgrade(&caller)) {
+            match guard.meta(&key, &Arc::downgrade(&caller), Step::After) {
                 Ok(meta) if meta.tag == tag => {
-                    sync_publication_parents(&dest, &root, apple_sync).map_err(Error::after_change)?;
                     abort_stage(&root, generation, apple_sync).map_err(Error::after_change)?;
                     return Ok(CreateOutcome::Created(tag));
                 }
@@ -914,7 +815,7 @@ impl BlobStore for FsBlobStore {
             let staged = stage_path(&root, generation);
             let file = File::options().write(true).open(&staged).map_err(|error| {
                 if error.kind() == std::io::ErrorKind::NotFound {
-                    Error::Closed(format!("staged upload for {key} was aborted or already ended"))
+                    ended(&root, format!("staged upload for {key} was aborted or already ended"), apple_sync)
                 } else {
                     Error::io(&staged, error)
                 }
@@ -924,7 +825,7 @@ impl BlobStore for FsBlobStore {
             let synced = Written::<Publication<'_>>::opened(objects, &staged, &dest, file)
                 .sync()
                 .map_err(|error| Error::io(&staged, error))?;
-            let created = link_create_only(synced, &dest, &root, apple_sync)?;
+            let created = guard.create(&key, synced)?;
             abort_stage(&root, generation, apple_sync).map_err(Error::after_change)?;
             Ok(if created { CreateOutcome::Created(tag) } else { CreateOutcome::Occupied })
         }).await
@@ -937,12 +838,12 @@ impl BlobStore for FsBlobStore {
         let apple_sync = self.apple_sync;
         let lock = self.cas_lock.clone();
         self.io.run(&ReadContext::foreground(), move || {
-            let _guard = lock.lock()?;
+            let mut guard = lock.lock(Custody::Durable)?;
             if abort_stage(&root, generation, apple_sync)? {
                 return Ok(AbortOutcome::Revoked);
             }
             let caller = Arc::new(());
-            let completed = match read_meta(&root, &key, &Arc::downgrade(&caller)) {
+            let completed = match guard.meta(&key, &Arc::downgrade(&caller), Step::Before) {
                 Ok(meta) if meta.tag == object_metadata::tag(generation) => Some(meta),
                 Ok(_) | Err(Error::MissingObject(_)) => None,
                 Err(error) => return Err(error),
@@ -958,14 +859,13 @@ impl BlobStore for FsBlobStore {
         let lock = self.cas_lock.clone();
         let apple_sync = self.apple_sync;
         self.io.run(&ReadContext::foreground(), move || {
-            let _guard = lock.lock()?;
             let caller = Arc::new(());
-            match read_meta(&root, &key, &Arc::downgrade(&caller)) {
+            let mut guard = lock.lock(Custody::Durable)?;
+            match guard.meta(&key, &Arc::downgrade(&caller), Step::Before) {
                 Ok(meta) if meta.tag == object_metadata::tag(generation) => {
                     let staged = stage_path(&root, generation);
                     match fs::metadata(&staged) {
                         Ok(_) => {
-                            sync_publication_parents(&root.join(key.as_str()), &root, apple_sync)?;
                             abort_stage(&root, generation, apple_sync)?;
                         }
                         Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
@@ -985,7 +885,7 @@ impl BlobStore for FsBlobStore {
         let apple_sync = self.apple_sync;
         let lock = self.cas_lock.clone();
         self.io.run(&ReadContext::foreground(), move || {
-            let _guard = lock.lock()?;
+            let _guard = lock.lock(Custody::Durable)?;
             let path = stage_path(&root, stage_id);
             let marker = File::options().write(true).create_new(true).open(&path).map_err(|error| Error::io(&path, error))?;
             sync_file(&marker, apple_sync).map_err(|error| Error::io(&path, error))?;
@@ -1006,17 +906,17 @@ impl BlobStore for FsBlobStore {
             let dest = root.join(key.as_str());
             let staged = prepare_stage(Publication { root: &root, apple_sync }, &dest, &root, stage_id, payload)?;
             expected.check(&key, staged.digest, staged.size)?;
-            let _guard = lock.lock()?;
+            let mut guard = lock.lock(Custody::Durable)?;
             let marker = stage_path(&root, stage_id);
             fs::metadata(&marker).map_err(|error| {
                 if error.kind() == std::io::ErrorKind::NotFound {
-                    Error::Closed(format!("fork upload for {key} was cancelled"))
+                    ended(&root, format!("fork upload for {key} was cancelled"), apple_sync)
                 } else {
                     Error::io(&marker, error)
                 }
             })?;
-            let created = link_create_only(staged.file, &dest, &root, apple_sync)?;
-            abort_stage(&root, stage_id, apple_sync)?;
+            let created = guard.create(&key, staged.file)?;
+            abort_stage(&root, stage_id, apple_sync).map_err(Error::after_change)?;
             Ok(if created { CreateOutcome::Created(object_metadata::tag(stage_id)) } else { CreateOutcome::Occupied })
         }).await.map(|outcome| token.reply(expected, outcome))
     }
@@ -1027,7 +927,7 @@ impl BlobStore for FsBlobStore {
         let lock = self.cas_lock.clone();
         let apple_sync = self.apple_sync;
         let _ = self.io.run(&ReadContext::foreground(), move || {
-            let _guard = lock.lock()?;
+            let _guard = lock.lock(Custody::Durable)?;
             abort_stage(&root, stage_id, apple_sync)
         }).await?;
         Ok(token.reply((), ForkCancellation::Fenced))
@@ -1044,23 +944,16 @@ impl BlobStore for FsBlobStore {
         let lock = self.cas_lock.clone();
         self.io
             .run(&ReadContext::foreground(), move || {
-                let _guard = lock.lock()?;
+                let path = root.join(key.as_str());
                 let caller = Arc::new(());
-                let expected_tag = object_metadata::tag(stage_id);
-                let meta = match read_meta(&root, &key, &Arc::downgrade(&caller)) {
-                    Ok(meta) if meta.tag == expected_tag => meta,
-                    Ok(_) | Err(Error::MissingObject(_)) => return Ok(None),
-                    Err(error) => return Err(error),
-                };
-                if expected.length.is_some_and(|length| meta.size != length) {
+                let mut guard = lock.lock(Custody::Durable)?;
+                let Some(mut file) = guard.find(&key, &Arc::downgrade(&caller), Step::Before)? else { return Ok(None) };
+                let meta = object_metadata::read(&file, &path, &key)?;
+                if meta.tag != object_metadata::tag(stage_id) || expected.length.is_some_and(|length| meta.size != length) {
                     return Ok(None);
                 }
-                let path = root.join(key.as_str());
-                let bytes = match fs::read(&path) {
-                    Ok(bytes) => bytes,
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-                    Err(error) => return Err(Error::io(&path, error)),
-                };
+                let mut bytes = Vec::new();
+                file.read_to_end(&mut bytes).map_err(|error| Error::io(&path, error))?;
                 if expected.check(&key, sha256(&bytes), bytes.len() as u64).is_err() {
                     return Ok(None);
                 }
@@ -1077,28 +970,10 @@ impl BlobRetirement for FsBlobStore {
     }
 
     async fn erase(&self, key: &ObjectKey) -> Result<EraseOutcome> {
-        let root = Arc::clone(&self.root);
         let key = key.clone();
-        let apple_sync = self.apple_sync;
         let ctx = ReadContext::background();
         let lock = self.cas_lock.clone();
-        self.io
-            .run(&ctx, move || {
-                let _guard = lock.lock()?;
-                let dest = root.join(key.as_str());
-                match fs::remove_file(&dest) {
-                    Ok(()) => {
-                        sync_publication_parents(&dest, &root, apple_sync).map_err(Error::after_change)?;
-                        Ok(EraseOutcome::Settled)
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                        sync_absence(&dest, &root, apple_sync)?;
-                        Ok(EraseOutcome::Settled)
-                    }
-                    Err(error) => Err(Error::io(&dest, error)),
-                }
-            })
-            .await
+        self.io.run(&ctx, move || lock.lock(Custody::Durable)?.remove(&key).map(|_| EraseOutcome::Settled)).await
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
@@ -1112,16 +987,16 @@ impl LocalFiles for FsBlobStore {
         let root = Arc::clone(&self.root);
         let key = key.clone();
         let ctx = ReadContext::foreground();
+        let caller = Arc::new(());
+        let worker = Arc::downgrade(&caller);
+        let custody = self.custody;
+        let lock = self.cas_lock.clone();
         self.io
             .run(&ctx, move || {
-                let path = root.join(key.as_str());
-                match LocalFile::open(&path) {
-                    Ok(file) => Ok(file),
-                    Err(Error::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
-                        Err(Error::MissingObject(key.to_string()))
-                    }
-                    Err(error) => Err(error),
-                }
+                let file = lock.lock(custody)?.find(&key, &worker, Step::Before)?
+                    .ok_or_else(|| Error::MissingObject(key.to_string()))?;
+                let length = file.metadata().map_err(|error| Error::io(root.join(key.as_str()), error))?.len();
+                Ok(LocalFile::from_file(file, length))
             })
             .await
     }
@@ -1133,6 +1008,7 @@ mod tests {
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, ProcessIdentity, Seed};
 
     use super::*;
+    use crate::names::{CAS_LOCK, HOLDERS_LOCK};
 
     #[test]
     fn partial_stage_flush_and_interrupted_reads_preserve_payload_and_tag() {
@@ -1168,22 +1044,6 @@ mod tests {
         assert!(!abort_stage(root.path(), id, AppleSync::Fsync).unwrap());
         fs::remove_dir(&dir).unwrap();
         assert!(abort_stage(root.path(), id, AppleSync::Fsync).is_err());
-    }
-
-    #[test]
-    fn a_create_that_finds_an_object_syncs_its_name() {
-        let root = tempfile::tempdir().unwrap();
-        fs::create_dir(root.path().join(STAGE_DIR)).unwrap();
-        let dest = root.path().join("a/object");
-        let link = || {
-            let objects = Publication { root: root.path(), apple_sync: AppleSync::Fsync };
-            let staged = prepare_stage(objects, &dest, root.path(), Uuid::new_v4(), StagePayload::Bytes(Bytes::from_static(b"x"))).unwrap();
-            let before = crate::durability::barriers();
-            let created = link_create_only(staged.file, &dest, root.path(), AppleSync::Fsync).unwrap();
-            (created, crate::durability::barriers() > before)
-        };
-        assert_eq!(link(), (true, true));
-        assert_eq!(link(), (false, true));
     }
 
     #[tokio::test]
@@ -1384,7 +1244,7 @@ mod tests {
         let (one, _) = open_probed(&config, IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
         let two = open_store(&config, IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
         {
-            let _held = one.cas_lock.lock().unwrap();
+            let _held = one.cas_lock.lock(Custody::Durable).unwrap();
             let elsewhere = File::open(directory.path().join(CAS_LOCK)).unwrap();
             assert!(matches!(elsewhere.try_lock(), Err(fs::TryLockError::WouldBlock)), "a handle in another process waits");
             assert!(two.cas_lock.cas.try_lock().is_some(), "the other handle owns its own lock");
