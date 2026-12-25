@@ -1423,9 +1423,9 @@ The table says what is registered. A run record says what passed.
 | [`root_basis`](../verus/root_basis/area.json) | 12 | 13 | `rust/crates/writer/src/pipeline/flush/root_basis.rs` |
 | [`root_choice`](../verus/root_choice/area.json) | 17 | 15 | `rust/crates/fold-persisted/src/durable_roots/root_choice.rs` |
 | [`root_cover`](../verus/root_cover/area.json) | 73 | 59 | `rust/crates/fold-persisted/src/durable_roots/publication/stored.rs`, `rust/crates/fold-persisted/src/live/coverage.rs` |
-| [`root_evidence`](../verus/root_evidence/area.json) | 20 | 21 | `rust/crates/fold-persisted/src/durable_roots/root_evidence.rs` |
+| [`root_evidence`](../verus/root_evidence/area.json) | 21 | 22 | `rust/crates/fold-persisted/src/durable_roots/root_evidence.rs` |
 | [`root_frame`](../verus/root_frame/area.json) | 14 | 7 | `rust/crates/fold-persisted/src/durable_roots/object_frame.rs`, `rust/crates/fold-persisted/src/durable_roots/root_layout.rs`, `rust/crates/value/src/big_endian.rs` |
-| [`root_identity`](../verus/root_identity/area.json) | 13 | 15 | `rust/crates/fold-persisted/src/durable_roots/root_identity.rs` |
+| [`root_identity`](../verus/root_identity/area.json) | 16 | 18 | `rust/crates/fold-persisted/src/durable_roots/root_identity.rs` |
 | [`root_place`](../verus/root_place/area.json) | 5 | 6 | `rust/crates/writer/src/pipeline/flush/root_place.rs` |
 | [`root_run`](../verus/root_run/area.json) | 6 | 5 | `rust/crates/writer/src/pipeline/flush/root_run.rs` |
 | [`root_step`](../verus/root_step/area.json) | 5 | 6 | `rust/crates/writer/src/pipeline/flush/root_step.rs` |
@@ -1519,7 +1519,7 @@ The table says what is registered. A run record says what passed.
 | [`stable_order`](../verus/stable_order/area.json) | 9 | 6 | `rust/crates/query-operators/src/sort/stable.rs` |
 | [`staged_over`](../verus/staged_over/area.json) | 6 | 7 | `rust/crates/log/src/staged.rs` |
 | [`staged_payload`](../verus/staged_payload/area.json) | 44 | 33 | `rust/crates/fold-persisted/src/history/staging/extensions.rs`, `rust/crates/fold-persisted/src/history/staging/pages.rs`, `rust/crates/format/src/cow_page/reference.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/varint.rs`, `rust/crates/writer/src/publication/balance.rs` |
-| [`staged_write`](../verus/staged_write/area.json) | 6 | 7 | `rust/crates/fold-persisted/src/live/state/rebind_step.rs`, `rust/crates/fold-persisted/src/live/transaction/placing_step.rs` |
+| [`staged_write`](../verus/staged_write/area.json) | 7 | 8 | `rust/crates/fold-persisted/src/live/state/rebind_step.rs`, `rust/crates/fold-persisted/src/live/transaction/placing_step.rs` |
 | [`stale_nomination`](../verus/stale_nomination/area.json) | 2 | 4 | `rust/crates/log/src/segment_log/nomination_step.rs` |
 | [`stamp_page`](../verus/stamp_page/area.json) | 3 | 3 | `rust/crates/format/src/dod/page.rs` |
 | [`standing_discharge`](../verus/standing_discharge/area.json) | 4 | 9 | `rust/crates/erasure/src/receipt/standing.rs` |

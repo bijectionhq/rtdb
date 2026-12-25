@@ -1528,7 +1528,7 @@ class HistoryShellTests(ShellCase):
              "let ((through, digest), selection) = Selection::registered(entry);",
              "let ((through, digest), selection) = (entry.root(), Selection::Catalog);"),
             ("cold selection takes a published identity from the inventory",
-             "register.published_objects().max_by_key(|entry| entry.root().0)",
+             "newest_at(&positions).and_then(|at| register.published_objects().nth(at))",
              "register.published_objects().next()"),
             ("retained rechecks preserve the intersection before using a checkpoint",
              "self.selection = self.selection.meet(evidence).ok_or_else(unregistered)?;",

@@ -61,7 +61,7 @@ use root_evidence::{
     ordered, still_owned,
 };
 use root_identity::{
-    Held, Import, Misfiled, ReadTime, genesis_cap, is_parent_root, misfiled, owned_by, reads_as_of, stands_as, window_admitted,
+    Held, Import, Misfiled, ReadTime, genesis_cap, is_parent_root, misfiled, named_as, owned_by, reads_as_of, stands_as, window_admitted,
 };
 use root_layout::Marks;
 use rtdb_store::ObjectRead;
@@ -1308,9 +1308,8 @@ fn named_root(db: Uuid, key: &ObjectKey) -> Option<(Lsn, Option<[u8; 32]>)> {
     let (catalog, digest) = if copy { ("", "") } else { name.split_once('-')? };
     let position = decimal20::parse(position.as_bytes())?;
     decimal20::parse(publisher.as_bytes())?;
-    if copy { return (position == 0).then_some((Lsn(0), None)); }
-    parse_hex_bytes::<32>(digest)?;
-    Some((Lsn(position), Some(parse_hex_bytes(catalog)?)))
+    let catalog = if copy { None } else { parse_hex_bytes::<32>(digest).and(parse_hex_bytes(catalog)) };
+    named_as(copy, position, catalog).map(|(position, catalog)| (Lsn(position), catalog))
 }
 
 /// How a by-position lookup names the root object it wants: the digest of its root bytes, which a `Checkpoint` names,

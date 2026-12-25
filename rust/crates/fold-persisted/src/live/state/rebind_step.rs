@@ -59,6 +59,11 @@ pub(super) fn stands_at(ordinal: Option<u64>, at: u64) -> bool {
     match ordinal { Some(ordinal) => ordinal == at, None => false }
 }
 
+/// Whether a write to a table changes the table catalog: the table is new to it, or the write places it under another class.
+/// A write that declares no class (`home`) leaves the one that the table has.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!listed || (!home && !same_class))))]
+pub(super) fn changes_catalog(listed: bool, home: bool, same_class: bool) -> bool { !listed || (!home && !same_class) }
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;

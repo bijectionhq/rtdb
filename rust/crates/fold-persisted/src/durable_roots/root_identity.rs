@@ -33,6 +33,51 @@ pub(super) fn is_parent_root(carried: Identity, covers: u64, read: Identity, fro
     same_root(carried, read) && covers == frontier
 }
 
+/// The place of the highest of the positions, the last one of several equal ones.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> positions@.len() == 0,
+    out is Some ==> out->0 < positions@.len()
+        && forall|i: int| 0 <= i < positions@.len() ==> #[trigger] positions@[i] <= positions@[out->0 as int],
+))]
+#[allow(clippy::arithmetic_side_effects, clippy::indexing_slicing, reason = "Verus proves the sums and indexes in range.")]
+pub(super) fn newest_at(positions: &[u64]) -> Option<usize> {
+    if positions.is_empty() { return None; }
+    let mut newest: usize = 0;
+    let mut at: usize = 1;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            newest < at <= positions@.len(),
+            forall|i: int| 0 <= i < at ==> #[trigger] positions@[i] <= positions@[newest as int],
+        decreases positions@.len() - at,
+    ))]
+    while at < positions.len() {
+        if positions[newest] <= positions[at] { newest = at; }
+        at += 1;
+    }
+    Some(newest)
+}
+
+/// What the parts of a root's name say: the position and the catalog of a publication, or a birth root, which names none. A
+/// copy of a birth root stands at position zero alone. Anywhere else it is no root, and nobody may read it as the birth.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    copy ==> out == if position == 0 { Some((0u64, None::<[u8; 32]>)) } else { None },
+    !copy ==> out == if catalog is Some { Some((position, catalog)) } else { None },
+))]
+pub(super) fn named_as(copy: bool, position: u64, catalog: Option<[u8; 32]>) -> Option<(u64, Option<[u8; 32]>)> {
+    if copy {
+        if position == 0 { Some((0, None)) } else { None }
+    } else {
+        match catalog { Some(catalog) => Some((position, Some(catalog))), None => None }
+    }
+}
+
+/// Whether the edge to a child keeps a root for one attempt to bear it. `owner` says that the edge is of this attempt: another
+/// attempt can cancel its own pin at any time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (edge == Some((true, true)))))]
+pub(super) fn pins(edge: Option<(bool, bool)>) -> bool {
+    match edge { Some((owner, holds)) => owner && holds, None => false }
+}
+
 /// What a stored root object holds, against its key.
 pub(super) enum Held {
     /// A root that the database cut. `named` says that the key has the names of its catalog and bytes, `owned` that its

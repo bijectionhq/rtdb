@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::catalog::{BoundedCatalog, root_ref};
 
 use super::root_evidence::{LossPath, floor_above, is_kept};
-use super::root_identity::{ends_at, stands_as};
+use super::root_identity::{ends_at, newest_at, pins, stands_as};
 use super::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootNamed, RootRef, birth_object, object_at};
 
 mod selection;
@@ -105,11 +105,8 @@ impl RegisteredRetainedRoot {
         store: &UnitStore, database: Uuid, child: Uuid, owner: lineage::EdgeOwner, through: Lsn, digest: [u8; 32],
     ) -> Result<Self> {
         let manifest = lineage::lineage(store, database).await?;
-        if !manifest.edges.get(&lineage::edge_key(child)).is_some_and(|edge| {
-            edge.owner == owner && edge.roots.contains(&(through.0, digest))
-        }) {
-            return Err(unregistered());
-        }
+        let edge = manifest.edges.get(&lineage::edge_key(child));
+        if !pins(edge.map(|edge| (edge.owner == owner, edge.roots.contains(&(through.0, digest))))) { return Err(unregistered()); }
         Ok(Self { database, through, digest, selection: Selection::Catalog })
     }
 
@@ -141,8 +138,9 @@ impl RegisteredRetainedRoot {
     /// but only a checked head or log publication can establish that a pending root was installed.
     pub async fn newest_published(store: &UnitStore, database: Uuid) -> Result<Option<Self>> {
         let register = CollectionRecords::new(store).read_root_register(database).await?;
-        Ok(register.as_ref().and_then(|register| register.published_objects().max_by_key(|entry| entry.root().0))
-            .map(|entry| Self::published(database, entry)))
+        let Some(register) = &register else { return Ok(None) };
+        let positions: Vec<u64> = register.published_objects().map(|entry| entry.root().0).collect();
+        Ok(newest_at(&positions).and_then(|at| register.published_objects().nth(at)).map(|entry| Self::published(database, entry)))
     }
 
     pub fn database(&self) -> Uuid { self.database }

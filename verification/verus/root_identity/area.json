@@ -26,7 +26,10 @@
     "proof::root_identity::window_admitted": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::laws::an_image_is_one_root": "verification/verus/root_identity/laws.rs",
     "proof::laws::a_retained_image_is_its_own": "verification/verus/root_identity/laws.rs",
-    "proof::laws::an_own_root_needs_its_checkpoint": "verification/verus/root_identity/laws.rs"
+    "proof::laws::an_own_root_needs_its_checkpoint": "verification/verus/root_identity/laws.rs",
+    "proof::root_identity::newest_at": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+    "proof::root_identity::named_as": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+    "proof::root_identity::pins": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs"
   },
   "controls": {
     "a_root_without_a_checkpoint_is_owned": {
@@ -280,6 +283,57 @@
         {
           "file": "verification/verus/root_identity/laws.rs",
           "function": "an_own_root_needs_its_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_root_is_told_as_the_newest": {
+      "defect": "A register with several published roots answers with a lower one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "if positions[newest] <= positions[at] { newest = at; }",
+          "replace": "if positions[newest] >= positions[at] { newest = at; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "newest_at",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_copy_above_zero_is_a_birth": {
+      "defect": "A copy of a birth root under a later position is read as the birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "if position == 0 { Some((0, None)) } else { None }",
+          "replace": "{ let _ = position; Some((0, None)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "named_as",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_attempt_lends_its_pin": {
+      "defect": "A root that the edge keeps for another attempt counts as this one's.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "Some((owner, holds)) => owner && holds",
+          "replace": "Some((_, holds)) => holds"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "pins",
           "category": "postcondition not satisfied"
         }
       ]

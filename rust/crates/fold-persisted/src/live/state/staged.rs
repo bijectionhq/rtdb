@@ -1,5 +1,5 @@
 use super::*;
-use super::rebind_step::{Beside, NOTHING, loses_nothing, stands_at};
+use super::rebind_step::{Beside, NOTHING, changes_catalog, loses_nothing, stands_at};
 use crate::live::boundary::{self, BatchOrder};
 
 #[derive(Clone, Debug)]
@@ -550,8 +550,9 @@ impl StagedWrite {
     /// Whether applying this batch may change `catalog`'s oids, placements or index declarations.
     pub fn registers_tables(&self, catalog: &rtdb_catalog::TableCatalog) -> bool {
         !self.renewed.is_empty() || !self.index_changes.is_empty()
-            || self.tables.iter().any(|(table, write)| catalog.entry(table).is_none()
-                || (!write.placement().is_home() && catalog.placement(table) != write.placement()))
+            || self.tables.iter().any(|(table, write)| changes_catalog(
+                catalog.entry(table).is_some(), write.placement().is_home(), catalog.placement(table) == write.placement(),
+            ))
     }
 
     pub fn predecessor(&self) -> Option<TransactionKey> { self.order.previous() }

@@ -74,6 +74,11 @@ pub(super) enum Nothing {
     Unread,
 }
 
+/// Whether a read of a root that gave no answer is made once more. It is never made a third time, so the caller hears that the
+/// root is unread and holds one of the few read permits for a bounded time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (reads_made < 2 && can_pass)))]
+pub(super) fn reads_again(reads_made: u32, can_pass: bool) -> bool { reads_made < 2 && can_pass }
+
 /// What a checkpoint beside a root is to it.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

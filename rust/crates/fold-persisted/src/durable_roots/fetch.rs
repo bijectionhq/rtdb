@@ -15,7 +15,7 @@ use tokio::{sync::Semaphore, time::timeout};
 use uuid::Uuid;
 
 use super::{ColdImage, RootNamed, object_keys_at, select_image};
-use super::root_evidence::{Nothing, nothing_found};
+use super::root_evidence::{Nothing, nothing_found, reads_again};
 
 /// The log a parent's head is read through, for the pool `DbRef` names, or `None` for a pool this node cannot reach.
 pub type ParentLogs = Arc<dyn Fn(&DbRef) -> Option<Arc<dyn HeadReads>> + Send + Sync>;
@@ -120,7 +120,7 @@ impl ParentRoots {
         }
         // Saturation is a refusal, never an unbounded waiter queue.
         let Ok(_permit) = self.reads.try_acquire() else { return RootLookup::Unavailable };
-        for attempt in 0..2 {
+        for made in 1..=2 {
             match timeout(READ_BOUND, self.read_once(key)).await {
                 Ok(Ok(Some(root))) => {
                     self.insert(root.clone());
@@ -129,7 +129,7 @@ impl ParentRoots {
                 Ok(Ok(None)) => return RootLookup::Absent,
                 Ok(Err(error)) => {
                     tracing::warn!(code = %error.code.name, "Checkpoint read failed");
-                    if attempt != 0 || error.retry() != Retry::Later {
+                    if !reads_again(made, error.retry() == Retry::Later) {
                         return RootLookup::Unavailable;
                     }
                     let delay = error.retry_after().unwrap_or_default().max(RETRY_DELAY);
@@ -138,7 +138,7 @@ impl ParentRoots {
                     }
                     tokio::time::sleep(delay).await;
                 }
-                Err(_) if attempt == 0 => tokio::time::sleep(RETRY_DELAY).await,
+                Err(_) if reads_again(made, true) => tokio::time::sleep(RETRY_DELAY).await,
                 Err(_) => return RootLookup::Unavailable,
             }
             if let Some(root) = self.remembered(key) {

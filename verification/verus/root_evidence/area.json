@@ -33,7 +33,8 @@
     "proof::laws::a_failed_read_says_nothing": "verification/verus/root_evidence/laws.rs",
     "proof::laws::a_borrowed_birth_needs_its_reference": "verification/verus/root_evidence/laws.rs",
     "proof::laws::a_dependency_stays_along_losses": "verification/verus/root_evidence/laws.rs",
-    "proof::laws::a_debt_is_owed_once": "verification/verus/root_evidence/laws.rs"
+    "proof::laws::a_debt_is_owed_once": "verification/verus/root_evidence/laws.rs",
+    "proof::root_evidence::reads_again": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs"
   },
   "controls": {
     "two_catalogs_at_one_position_are_one_root": {
@@ -389,6 +390,23 @@
         {
           "file": "verification/verus/root_evidence/laws.rs",
           "function": "a_debt_is_owed_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_that_fails_is_made_for_ever": {
+      "defect": "A store that does not answer holds the read permit without an end.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "-> bool { reads_made < 2 && can_pass }",
+          "replace": "-> bool { let _ = reads_made; can_pass }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "function": "reads_again",
           "category": "postcondition not satisfied"
         }
       ]

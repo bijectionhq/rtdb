@@ -17,7 +17,8 @@
     "proof::placing_step::placing": "rust/crates/fold-persisted/src/live/transaction/placing_step.rs",
     "proof::laws::a_rebuilt_write_is_whole": "verification/verus/staged_write/laws.rs",
     "proof::laws::the_order_of_events_stays": "verification/verus/staged_write/laws.rs",
-    "proof::laws::a_placed_table_never_moves": "verification/verus/staged_write/laws.rs"
+    "proof::laws::a_placed_table_never_moves": "verification/verus/staged_write/laws.rs",
+    "proof::rebind_step::changes_catalog": "rust/crates/fold-persisted/src/live/state/rebind_step.rs"
   },
   "controls": {
     "a_rebind_drops_the_erased_series": {
@@ -135,6 +136,23 @@
         {
           "file": "verification/verus/staged_write/laws.rs",
           "function": "a_placed_table_never_moves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_table_changes_nothing": {
+      "defect": "A write to a table that the catalog does not list counts as no change, so it is rebound without its entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/rebind_step.rs",
+          "find": "-> bool { !listed || (!home && !same_class) }",
+          "replace": "-> bool { let _ = listed; !home && !same_class }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/rebind_step.rs",
+          "function": "changes_catalog",
           "category": "postcondition not satisfied"
         }
       ]
