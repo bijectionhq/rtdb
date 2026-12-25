@@ -1085,3 +1085,25 @@ pub fn defs() -> Vec<FunctionDef> {
         },
     ]
 }
+
+/// (Unrun.)
+#[cfg(test)]
+#[test]
+fn an_interval_keeps_its_fraction_beside_a_timestamp_in_seconds() {
+    let at = |value, unit| Value::timestamp(value, unit, None).unwrap();
+    let half = Value::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: 500_000_000 };
+    let clock = Value::IntervalDayTime { days: 1, milliseconds: 250 };
+    for (op, unit, ticks, offset, expected) in [
+        (TemporalArithOp::Add, TimeUnit::Second, 10, &half, at(10_500_000, TimeUnit::Microsecond)),
+        (TemporalArithOp::Sub, TimeUnit::Second, 10, &half, at(9_500_000, TimeUnit::Microsecond)),
+        (TemporalArithOp::Add, TimeUnit::Millisecond, 10_001, &half, at(10_501_000, TimeUnit::Microsecond)),
+        (TemporalArithOp::Add, TimeUnit::Second, 10, &clock, at(86_410_250, TimeUnit::Millisecond)),
+        (TemporalArithOp::Add, TimeUnit::Second, 0, &Value::IntervalYearMonth(1), at(2_678_400, TimeUnit::Second)),
+        (TemporalArithOp::Add, TimeUnit::Nanosecond, 1, &half, at(500_000_001, TimeUnit::Nanosecond)),
+    ] {
+        let sum = shift_timestamp(op, &at(ticks, unit), offset).unwrap();
+        assert_eq!(sum, expected, "{unit:?} {offset:?}");
+        let planned = timestamp_arithmetic_type(op, &[at(ticks, unit).logical_type(), offset.logical_type()]).unwrap();
+        assert_eq!(sum.logical_type(), planned);
+    }
+}

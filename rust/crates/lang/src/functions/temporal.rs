@@ -982,12 +982,15 @@ pub fn temporal_arithmetic_type(
             | (t, ScalarType::Timestamp { unit, timezone })
                 if is_interval(t) && (op == TemporalArithOp::Add || matches!(left, ScalarType::Timestamp { .. })) =>
             {
-                let u = if matches!(t, ScalarType::Interval(IntervalUnit::MonthDayNano)) {
-                    TimeUnit::Nanosecond
-                } else {
-                    *unit
+                // The result counts in a unit that holds each tick of the interval, so half a second is not lost beside a
+                // timestamp in seconds.
+                let held = match t {
+                    ScalarType::Interval(IntervalUnit::YearMonth) => *unit,
+                    ScalarType::Interval(IntervalUnit::DayTime) => TimeUnit::Millisecond,
+                    ScalarType::Interval(IntervalUnit::MonthDayNano) => TimeUnit::Nanosecond,
+                    _ => TimeUnit::Microsecond,
                 };
-                Some(ScalarType::Timestamp { unit: u, timezone: timezone.clone() })
+                Some(ScalarType::Timestamp { unit: wider_unit(*unit, held), timezone: timezone.clone() })
             }
             (ScalarType::DateDay | ScalarType::DateMilli, t) | (t, ScalarType::DateDay | ScalarType::DateMilli)
                 if (is_interval(t) || matches!(t, ScalarType::Duration(_)))
