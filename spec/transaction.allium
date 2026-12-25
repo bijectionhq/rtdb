@@ -403,9 +403,9 @@ entity Transaction {
 -- SQL UPDATE, DELETE and ERASE read a snapshot taken before the statement writes, so WHERE and the right side of every assignment see the row as it was, also for a column that the same statement sets.
 -- UPDATE and DELETE without a valid-time clause cover the statement's current time and later, and each version they select is written only over its part inside the covered range.
 -- UPDATE has no FROM and DELETE has no USING, so no two source rows meet one target version.
--- An UPDATE writes only versions in which an assigned value is not identical (`===`) to the stored one.
--- For Float32 and Float64 that test holds `-0.0` and `0.0` for one value and NaN for a new value each time, so an UPDATE to NaN always writes.
--- An UPDATE of one signed zero to the other therefore leaves the stored sign, while INSERT, COPY and PATCH store the sign they are given.
+-- An UPDATE writes only versions in which an assigned value is not the same as the stored one.
+-- Two values are the same there when no expression can tell them apart: they have one type, the two signed zeros differ, a NaN is the same as a NaN with its bits, two sets are the same when they hold the same members in the same order, and a missing field is null.
+-- What a statement assigns is therefore what is stored afterwards: an UPDATE of `0.0` to `-0.0` writes the sign, as INSERT, COPY and PATCH do, and an UPDATE of a NaN to itself writes nothing.
 -- Returned rows belong to the same staged resolution as the write and reporting them makes that resolution observed.
 -- An update that changes a column-placed row's key deletes its old IID over the put's valid interval before putting the row at its new IID.
 -- Each row keeps the IID it was read at through staging, including when the update returns a projection.

@@ -1380,9 +1380,9 @@ async fn a_set_based_update_rewrites_exactly_the_rows_whose_assigned_values_diff
         ];
         assert!(session.state_mut().execute_tx(vec![put_rows(node, "items", documents, None, None).into()], AutonomousTxOptions::default()).await.unwrap().committed());
         for (statement, arguments) in [
-            // Only NaN differs from itself; a null equals a null.
+            // Every value is the same as itself, a NaN and a null included.
             ("UPDATE items SET f = f", vec![]),
-            // -0.0 equals 0.0, so the stored 0.0 keeps its sign.
+            // -0.0 equals 0.0 and is another value, so it is written.
             ("UPDATE items SET f = ? WHERE _id = 3", vec![Value::F64(-0.0)]),
             ("UPDATE items SET t = t, ts = ts, d = d", vec![]),
             ("UPDATE items SET n = n + 1", vec![]),
@@ -1392,10 +1392,10 @@ async fn a_set_based_update_rewrites_exactly_the_rows_whose_assigned_values_diff
             assert!(result.committed(), "{statement}: {:?}", result.error());
         }
         let versions = rows(session.query_sql("SELECT _id, COUNT(*) AS versions FROM items FOR ALL SYSTEM_TIME GROUP BY _id ORDER BY _id", vec![]).await.unwrap()).await;
-        assert_eq!(versions, [1, 2, 3, 4].into_iter().zip([3, 2, 2, 2]).map(|(id, count)| vec![Value::I64(id), Value::I64(count)]).collect::<Vec<_>>());
+        assert_eq!(versions, [1, 2, 3, 4].into_iter().zip([3, 1, 3, 2]).map(|(id, count)| vec![Value::I64(id), Value::I64(count)]).collect::<Vec<_>>());
         let current = rows(session.query_sql("SELECT _id, f, t, n, ts, d FROM items ORDER BY _id", vec![]).await.unwrap()).await;
         let f = |row: usize| match current[row][1] { Value::F64(value) => Some(value.to_bits()), Value::Null => None, ref other => panic!("{other:?}") };
-        assert_eq!([f(0), f(2), f(3)], [Some((1.5f64 * 1.01).to_bits()), Some(0.0f64.to_bits()), None]);
+        assert_eq!([f(0), f(2), f(3)], [Some((1.5f64 * 1.01).to_bits()), Some((-0.0f64).to_bits()), None]);
         assert!(f64::from_bits(f(1).unwrap()).is_nan());
         assert_eq!(current.iter().map(|row| row[3].clone()).collect::<Vec<_>>(), [Value::I64(2), Value::Null, Value::I64(3), Value::I64(4)]);
         assert_eq!(current.iter().map(|row| (row[2].clone(), row[4].clone(), row[5].clone())).collect::<Vec<_>>(), [

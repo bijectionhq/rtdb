@@ -61,14 +61,23 @@ fn not_distinct(a: &Value, b: &Value, ctx: &EvalContext<'_>) -> Result<bool> {
     Ok(OrderKey::from_value(a, ctx.timezone)?.not_distinct(&OrderKey::from_value(b, ctx.timezone)?))
 }
 
-/// `===`: `Value`'s own `==`. XTQL writes it, and an SQL UPDATE asks it whether an assigned value differs from the stored one. It converts nothing, so numbers of two types differ, it takes the two zeros
-/// for one and a NaN for none, and NULL equals NULL. Two sets are never equal here. It is not `Value::is_same`, which tells the
-/// zeros apart, nor the equality of keys and groups.
+/// `===`, which only XTQL has: `Value`'s own `==`. It converts nothing, so numbers of two types differ, it takes the two zeros
+/// for one and a NaN for none, and NULL equals NULL. Two sets are never equal here. It is not [`eval_same_value`], which tells
+/// the zeros apart, nor the equality of keys and groups.
 fn eval_strict_eq(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [a, b] = args else {
         return Err(Anomaly::from_code(crate::errors::ARITY, "=== expects 2 arguments"));
     };
     Ok(Value::Bool(!matches!((a, b), (Value::Set(_), Value::Set(_))) && a == b))
+}
+
+/// Whether an UPDATE would store what is stored already: `Value::is_same`, by which no expression tells the two apart. A field
+/// that the row does not have is null.
+fn eval_same_value(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a, b] = args else {
+        return Err(Anomaly::from_code(crate::errors::ARITY, "_same_value expects 2 arguments"));
+    };
+    Ok(Value::Bool(is_null(a) && is_null(b) || a.is_same(b)))
 }
 
 fn eval_distinct_from(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
@@ -430,6 +439,7 @@ pub fn defs() -> Vec<FunctionDef> {
             comparison_kernel(Relation::GtEq, args, len, ty, ctx, eval_gt_eq)
         }, eval_gt_eq),
         binary_pred_def(ScalarId::StrictEq, Nameable::named("strict_eq"), bool_nonnull(), Kernel::Elementwise(eval_strict_eq)),
+        binary_pred_def(ScalarId::SameValue, Nameable::SyntaxOnly, bool_nonnull(), Kernel::Elementwise(eval_same_value)),
         binary_pred_def(ScalarId::NullEq, Nameable::named("null_eq"), ResultRule::Derived(|args| {
             crate::validate_equality_types(super::operand(args, 0)?, super::operand(args, 1)?)?;
             Ok(LogicalType::Scalar(ScalarType::Bool))

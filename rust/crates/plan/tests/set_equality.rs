@@ -26,5 +26,7 @@ fn set_equality_admits_all_nested_declared_pairs_before_values_are_available() {
     for (left,right) in [(L::Null,set.clone()),(set.clone(),L::Scalar(S::I64)),(L::list(L::Nothing),L::list(set.clone())),(record("a",set.clone()),record("b",set.clone()))] {
         validate_equality_types(&left,&right).unwrap();
     }
-    Expr::call(ScalarId::StrictEq, vec![Expr::Parameter { index: 0, data_type: set.clone() }, Expr::Parameter { index: 1, data_type: set }]).unwrap();
+    for same in [ScalarId::StrictEq, ScalarId::SameValue] {
+        Expr::call(same, vec![Expr::Parameter { index: 0, data_type: set.clone() }, Expr::Parameter { index: 1, data_type: set.clone() }]).unwrap();
+    }
 }

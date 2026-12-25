@@ -743,7 +743,7 @@ impl<'input> StatementBinder<'_, 'input> {
             }
             differences.push(Expr::unary(
                 UnaryOp::Not,
-                Expr::call(ScalarId::StrictEq, vec![
+                Expr::call(ScalarId::SameValue, vec![
                     field.expression(), prior.map(Field::expression).unwrap_or(Expr::Literal(Value::Null)),
                 ])?,
             ));

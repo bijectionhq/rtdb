@@ -1023,6 +1023,18 @@ Such a statement is refused when it is prepared.
 A write that calls one of these functions confirms its database head before it runs, which costs one round to the log.
 It used to run on an unconfirmed head and, if it failed or changed nothing, a second time with other values, so a value that made it fail could be passed over.
 
+=== An erase of a row that holds a NaN
+
+An erase in a table with a count or a sum that keeps erased rows was refused with `rtdb.shard/kept-event-forged` if the row held a NaN, and every repeat of it too.
+It goes through now.
+
+=== An UPDATE stores what it assigns
+
+`UPDATE t SET f = -0.0` over a stored `0.0` changed nothing, because the two are equal, and the row kept its old sign.
+It writes now.
+An `UPDATE` that assigns a NaN or a set to a field that holds the same one wrote a new version each time, and writes none now.
+`===` in XTQL is as it was.
+
 === Other SQL answers that change
 
 Numbers:
