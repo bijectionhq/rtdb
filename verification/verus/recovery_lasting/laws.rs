@@ -86,7 +86,18 @@ fn a_refusal_ends_with_its_work(act: SpaceAct, left: Left)
     let held = stands(act, left);
     assert(act is Drop && !left.sealed ==> !held);
     assert(act is Publish && !left.cut ==> !held);
-    assert(act is Cut && !left.cut && !left.live ==> !held);
+    assert(act is Cut && !left.cut && !left.live && !left.sealed ==> !held);
+}
+
+/// The refusal of the last step of a cut, the drop of the rolled segments, stays while such a segment is there, also in a database
+/// that nobody writes to.
+fn an_undropped_segment_keeps_its_cut_refused(left: Left)
+    requires
+        left.same_root,
+        left.sealed,
+{
+    let held = stands(SpaceAct::Cut, left);
+    assert(held);
 }
 
 /// As long as nothing changed and there is work left, a refusal stays, so one that lasts is told.

@@ -30,7 +30,8 @@
     "proof::laws::a_full_log_that_stays_full_says_so": "verification/verus/recovery_lasting/laws.rs",
     "proof::lasting::stands": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
     "proof::laws::a_refusal_ends_with_its_work": "verification/verus/recovery_lasting/laws.rs",
-    "proof::laws::a_refusal_stays_with_its_work": "verification/verus/recovery_lasting/laws.rs"
+    "proof::laws::a_refusal_stays_with_its_work": "verification/verus/recovery_lasting/laws.rs",
+    "proof::laws::an_undropped_segment_keeps_its_cut_refused": "verification/verus/recovery_lasting/laws.rs"
   },
   "controls": {
     "damage_passes": {
@@ -436,6 +437,45 @@
         {
           "file": "verification/verus/recovery_lasting/laws.rs",
           "function": "a_refusal_stays_with_its_work",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_refused_drop_ends_with_the_root": {
+      "defect": "The refusal of a cut's drop is forgotten once its root is published, so a drop that is refused at each cut is never told.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "SpaceAct::Cut => left.same_root && (left.cut || left.live || left.sealed),",
+          "replace": "SpaceAct::Cut => left.same_root && (left.cut || left.live),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_forget_an_undropped_segment": {
+      "defect": "Code and contract forget the refusal of a cut while its rolled segment is still there.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "SpaceAct::Cut => left.same_root && (left.cut || left.live || left.sealed),",
+          "replace": "SpaceAct::Cut => left.same_root && (left.cut || left.live),"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "out == (left.same_root && (left.cut || left.live || left.sealed)),",
+          "replace": "out == (left.same_root && (left.cut || left.live)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/recovery_lasting/laws.rs",
+          "function": "an_undropped_segment_keeps_its_cut_refused",
           "category": "assertion failed"
         }
       ]

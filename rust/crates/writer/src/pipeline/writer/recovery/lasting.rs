@@ -156,9 +156,9 @@ pub(super) fn hears_why(stopped: bool, refused: &Kind) -> bool {
 }
 
 /// Whether the refusal of `act` still says something of the log. Other paths of the writer do the same work, and once it is done
-/// the refusal is over, whoever did it.
+/// the refusal is over, whoever did it. A cut ends with the drop of the rolled segments, so one that is still there is its work.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    act is Cut ==> out == (left.same_root && (left.cut || left.live)),
+    act is Cut ==> out == (left.same_root && (left.cut || left.live || left.sealed)),
     act is Publish ==> out == left.cut,
     act is Roll ==> out == left.same_segment,
     act is Drop ==> out == left.sealed,
@@ -166,7 +166,7 @@ pub(super) fn hears_why(stopped: bool, refused: &Kind) -> bool {
 ))]
 pub(super) fn stands(act: SpaceAct, left: Left) -> bool {
     match act {
-        SpaceAct::Cut => left.same_root && (left.cut || left.live),
+        SpaceAct::Cut => left.same_root && (left.cut || left.live || left.sealed),
         SpaceAct::Publish => left.cut,
         SpaceAct::Roll => left.same_segment,
         SpaceAct::Drop => left.sealed,
@@ -288,6 +288,14 @@ mod tests {
         assert_eq!(after(serves, Attempt::Serves, 3 * SETTLES_AFTER - 1).failing, serves, "a repeat does not move the time");
         let anew = after(serves, failed, 3 * SETTLES_AFTER);
         assert_eq!((anew.failing.unwrap().since, anew.tell), (3 * SETTLES_AFTER, false));
+    }
+
+    #[test]
+    fn a_cut_stays_refused_until_its_rolled_segment_is_dropped() {
+        let left = |sealed, same_root| Left { sealed, cut: false, live: false, same_segment: true, same_root, unanswered: false };
+        assert!(stands(SpaceAct::Cut, left(true, true)), "nobody writes, and the segment is still there");
+        assert!(!stands(SpaceAct::Cut, left(false, true)));
+        assert!(!stands(SpaceAct::Cut, left(true, false)));
     }
 
     #[test]
