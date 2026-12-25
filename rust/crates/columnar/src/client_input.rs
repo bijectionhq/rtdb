@@ -6,7 +6,7 @@ use arrow_array::ArrayRef;
 use arrow_schema::{DataType, Fields};
 use rtdb_value::{coercion::{Entering, Refusal, Width, refusal}, error::{Anomaly, Result}, logical::TimeUnit, value::Value};
 
-use crate::{ArrowCell, column_type::{self, ColumnKind}, decimal::check_leaf_cells, raw_cell::{self, Raw}};
+use crate::{ArrowCell, column_type::ColumnKind, decimal::check_leaf_cells, raw_cell::{self, Raw}, scalar_table::is_judged};
 
 /// Refuses an Arrow batch that holds a decimal of more digits than its type declares, an unsigned integer above the largest
 /// signed integer of its width, or a local time outside the calendar. Every entry that takes an Arrow batch of a client for
@@ -48,22 +48,19 @@ impl Refused {
 
 fn judged(entering: Entering) -> Option<Refused> { refusal(entering).map(|why| Refused { entering, why }) }
 
-/// Local times that count in seconds. Only a count of seconds can leave the calendar.
-const SECONDS: ColumnKind = ColumnKind::Timestamp { unit: column_type::TimeUnit::Second, zoned: false };
-
 fn can_be_refused(data_type: &DataType) -> bool {
-    ColumnKind::of(data_type).is_some_and(|kind| kind == SECONDS
-        || matches!(kind, ColumnKind::UInt8 | ColumnKind::UInt16 | ColumnKind::UInt32 | ColumnKind::UInt64))
+    ColumnKind::of(data_type).is_some_and(is_judged)
 }
 
 fn entering_cell(ArrowCell { array, row, .. }: ArrowCell<'_>) -> Option<Entering> {
     let (kind, raw) = raw_cell::read(array, row).ok()??;
+    if !is_judged(kind) { return None; }
     let width = match raw {
         Raw::U8(_) => Width::W8,
         Raw::U16(_) => Width::W16,
         Raw::U32(_) => Width::W32,
         Raw::U64(_) => Width::W64,
-        Raw::Count64(ticks) if kind == SECONDS => return Some(Entering::LocalTime { ticks, unit: TimeUnit::Second }),
+        Raw::Count64(ticks) => return Some(Entering::LocalTime { ticks, unit: TimeUnit::Second }),
         _ => return None,
     };
     raw.unsigned().map(|value| Entering::Unsigned { value, width })

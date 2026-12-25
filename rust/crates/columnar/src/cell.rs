@@ -2,7 +2,7 @@ use arrow_array::{Array, RecordBatch, StructArray};
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, TimeUnit}, ordered::StructFields};
 
-use crate::{column_type::ColumnKind, raw_cell::{self, Raw}, scalar_table::scalar_unit};
+use crate::{column_type::ColumnKind, raw_cell::{self, Raw}, scalar_table::{is_number, scalar_unit}};
 
 /// Whether a plain list child can be lent to an expression without changing its read semantics.
 pub fn lendable_list_child(field: &Field) -> bool {
@@ -348,18 +348,11 @@ impl<'a> ArrowCell<'a> {
 
     pub fn sequence_kind(self) -> Option<ListKind> {
         let cell = self.physical().ok()?;
-        Some(
-            match (cell.field.data_type(), cell.field.extension_type_name().and_then(crate::ExtensionType::from_name)) {
-                (DataType::List(_), Some(crate::ExtensionType::Set)) => ListKind::Set,
-                (DataType::List(_), None) if cell.field.extension_type_name().is_none() => ListKind::List,
-                (DataType::FixedSizeList(_, 2), Some(crate::ExtensionType::TimestampTzRange)) => {
-                    ListKind::TimestampTzRange
-                }
-                (DataType::FixedSizeList(_, width), None) if cell.field.extension_type_name().is_none() => ListKind::FixedSizeList(*width),
-                (DataType::Map(_, sorted), None) if cell.field.extension_type_name().is_none() => ListKind::Map { sorted: *sorted },
-                _ => return None,
-            },
-        )
+        let extension = match cell.field.extension_type_name() {
+            Some(name) => Some(crate::ExtensionType::from_name(name)?),
+            None => None,
+        };
+        crate::schema::list_of(cell.field.data_type(), extension).map(|(kind, _)| kind)
     }
 
     pub fn structure(self) -> Option<impl ExactSizeIterator<Item = Self> + 'a> {
@@ -479,11 +472,7 @@ impl LeafLeg<'_> {
 /// An element whose observed type depends only on its field and its validity.
 fn leaf(field: &Field) -> bool {
     if field.metadata().contains_key(crate::EXTENSION_NAME_KEY) { return false; }
-    matches!(field.data_type(), DataType::Null
-        | DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64
-        | DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64
-        | DataType::Float16 | DataType::Float32 | DataType::Float64
-        | DataType::Decimal32(..) | DataType::Decimal64(..) | DataType::Decimal128(..) | DataType::Decimal256(..))
+    field.data_type() == &DataType::Null || ColumnKind::of(field.data_type()).is_some_and(is_number)
 }
 
 fn layout() -> Anomaly {

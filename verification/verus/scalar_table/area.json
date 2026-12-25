@@ -1,10 +1,16 @@
 {
   "summary": "Which column holds the values of which type: the kind of a column with its extension name, and beside it a zone, a precision and a scale. A type has one column, a column one type, and each reads back what the other wrote. Which kinds one reader serves, which are flat and which hold other columns.",
   "caller_sources": [
-    "rust/crates/columnar/src/schema.rs",
-    "rust/crates/columnar/src/layout.rs",
+    "rust/crates/columnar/src/cell.rs",
+    "rust/crates/columnar/src/client_input.rs",
+    "rust/crates/columnar/src/conform/physical.rs",
+    "rust/crates/columnar/src/documents.rs",
+    "rust/crates/columnar/src/documents/batch.rs",
+    "rust/crates/columnar/src/execution.rs",
     "rust/crates/columnar/src/hash.rs",
-    "rust/crates/columnar/src/read_allocation.rs"
+    "rust/crates/columnar/src/layout.rs",
+    "rust/crates/columnar/src/read_allocation.rs",
+    "rust/crates/columnar/src/schema.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -24,7 +30,11 @@
     "proof::laws::a_type_has_one_column": "verification/verus/scalar_table/laws.rs",
     "proof::laws::a_written_type_is_read_back": "verification/verus/scalar_table/laws.rs",
     "proof::decimal_storage::decimal_storage_precision": "rust/crates/value/src/decimal_storage.rs",
-    "proof::decimal_storage::decimal_storage_scale": "rust/crates/value/src/decimal_storage.rs"
+    "proof::decimal_storage::decimal_storage_scale": "rust/crates/value/src/decimal_storage.rs",
+    "proof::scalar_table::signed_type": "rust/crates/columnar/src/scalar_table.rs",
+    "proof::scalar_table::signed_kind": "rust/crates/columnar/src/scalar_table.rs",
+    "proof::scalar_table::is_judged": "rust/crates/columnar/src/scalar_table.rs",
+    "proof::scalar_table::is_number": "rust/crates/columnar/src/scalar_table.rs"
   },
   "controls": {
     "an_unsigned_number_is_stored_as_signed": {
@@ -312,6 +322,74 @@
         {
           "file": "rust/crates/value/src/decimal_storage.rs",
           "function": "decimal_storage_scale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_local_time_is_not_judged": {
+      "defect": "A local time in seconds enters without a look at the calendar.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "find": "zoned } => !zoned,",
+          "replace": "zoned } => { let _ = zoned; false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "function": "is_judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wide_number_keeps_its_type": {
+      "defect": "An unsigned integer of 64 bits stays unsigned in an opened vector.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "find": "        ScalarType::U64 => Some(ScalarType::I64),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "function": "signed_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unsigned_column_is_read_too_wide": {
+      "defect": "A column of 16 unsigned bits is read as one of 32 signed bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "find": "ColumnKind::UInt16 => Some(ColumnKind::Int16),",
+          "replace": "ColumnKind::UInt16 => Some(ColumnKind::Int32),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "function": "signed_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_flag_is_a_number": {
+      "defect": "A column of truth values is taken for one of numbers.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "find": "        ColumnKind::Int8 | ColumnKind::Int16 | ColumnKind::Int32 | ColumnKind::Int64\n        | ColumnKind::UInt8 | ColumnKind::UInt16 | ColumnKind::UInt32 | ColumnKind::UInt64\n        | ColumnKind::Float16 | ColumnKind::Float32 | ColumnKind::Float64\n        | ColumnKind::Decimal32",
+          "replace": "        ColumnKind::Boolean | ColumnKind::Int8 | ColumnKind::Int16 | ColumnKind::Int32 | ColumnKind::Int64\n        | ColumnKind::UInt8 | ColumnKind::UInt16 | ColumnKind::UInt32 | ColumnKind::UInt64\n        | ColumnKind::Float16 | ColumnKind::Float32 | ColumnKind::Float64\n        | ColumnKind::Decimal32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "function": "is_number",
           "category": "postcondition not satisfied"
         }
       ]

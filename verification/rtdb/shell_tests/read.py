@@ -1134,8 +1134,8 @@ class ReadShellTests(ShellCase):
         for law, original, mutant in (
             ("a cell of a client's batch is refused by the one judge", "match entering_cell(cell).and_then(judged) {",
              "match entering_cell(cell).and_then(judged).filter(|_| false) {"),
-            ("an Arrow batch is asked about its local times too", "data_type.is_unsigned_integer() || matches!(data_type, DataType::Timestamp(ArrowTimeUnit::Second, None))",
-             "data_type.is_unsigned_integer()"),
+            ("an Arrow batch is asked about its local times too", "ColumnKind::of(data_type).is_some_and(is_judged)",
+             "ColumnKind::of(data_type).and_then(signed_kind).is_some()"),
             ("a client's parameter is refused by the one judge", "match first_refused(parameter) {",
              "match first_refused(parameter).filter(|_| false) {"),
             ("a door gives the code of the refusal", "Anomaly::from_code(self.why.code(), match self.entering {",

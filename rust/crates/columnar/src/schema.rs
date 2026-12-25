@@ -186,6 +186,27 @@ fn scalar_type(field: &Field, extension: Option<ExtensionType>) -> Result<Option
     Ok(scalar_of(Stored { kind, extension }, zone, parameters.map(|own| (own.precision, own.scale))))
 }
 
+/// Which list a column with an extension name holds, or one without, and the field of its items. `None` where it holds none.
+pub(crate) fn list_of(data_type: &DataType, extension: Option<ExtensionType>) -> Option<(ListKind, &Arc<Field>)> {
+    Some(match (data_type, extension) {
+        (DataType::List(item), None) => (ListKind::List, item),
+        (DataType::List(item), Some(ExtensionType::Set)) => (ListKind::Set, item),
+        (DataType::FixedSizeList(item, size), None) => (ListKind::FixedSizeList(*size), item),
+        (DataType::FixedSizeList(item, 2), Some(ExtensionType::TimestampTzRange)) => (ListKind::TimestampTzRange, item),
+        (DataType::Map(entry, sorted), None) => (ListKind::Map { sorted: *sorted }, entry),
+        _ => return None,
+    })
+}
+
+pub(crate) fn run_width(ends: &DataType) -> Option<RunEndWidth> {
+    match ColumnKind::of(ends)? {
+        ColumnKind::Int16 => Some(RunEndWidth::I16),
+        ColumnKind::Int32 => Some(RunEndWidth::I32),
+        ColumnKind::Int64 => Some(RunEndWidth::I64),
+        _ => None,
+    }
+}
+
 fn validate_map_entries(field: &Field) -> Result<()> {
     match field.data_type() {
         DataType::Struct(children) if !field.is_nullable() && matches!(children.iter().as_slice(),
@@ -202,11 +223,9 @@ pub fn from_field(field: &Field) -> Result<LogicalType> {
         let Some(kind) = ExtensionType::from_name(extension) else {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_ARROW_EXTENSION, format!("Unknown Arrow extension {extension}")));
         };
-        match (kind, field.data_type()) {
-            (ExtensionType::Set, DataType::List(child)) => LogicalType::List { kind: ListKind::Set, element: Box::new(from_field(child)?) },
-            (ExtensionType::TimestampTzRange, DataType::FixedSizeList(child, 2)) =>
-                LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(from_field(child)?) },
-            _ => LogicalType::Scalar(scalar_type(field, Some(kind))?.ok_or_else(|| extension_layout_error(extension))?),
+        match list_of(field.data_type(), Some(kind)) {
+            Some((kind, child)) => LogicalType::List { kind, element: Box::new(from_field(child)?) },
+            None => LogicalType::Scalar(scalar_type(field, Some(kind))?.ok_or_else(|| extension_layout_error(extension))?),
         }
     } else {
         plain_field_type(field)?
@@ -265,6 +284,10 @@ pub(crate) fn numeric_field_matches(field: &Field, logical: &LogicalType) -> Res
 
 fn plain_field_type(field: &Field) -> Result<LogicalType> {
     use DataType::*;
+    if let Some((kind, child)) = list_of(field.data_type(), None) {
+        if matches!(kind, ListKind::Map { .. }) { validate_map_entries(child)?; }
+        return Ok(LogicalType::List { kind, element: Box::new(from_field(child)?) });
+    }
     Ok(match field.data_type() {
         Null => if field.is_nullable() { LogicalType::Null } else { LogicalType::Nothing },
         Struct(children) => {
@@ -275,12 +298,6 @@ fn plain_field_type(field: &Field) -> Result<LogicalType> {
                 }
             }
             LogicalType::Struct(fields)
-        }
-        List(child) => LogicalType::List { kind: ListKind::List, element: Box::new(from_field(child)?) },
-        FixedSizeList(child, size) => LogicalType::List { kind: ListKind::FixedSizeList(*size), element: Box::new(from_field(child)?) },
-        Map(child, sorted) => {
-            validate_map_entries(child)?;
-            LogicalType::List { kind: ListKind::Map { sorted: *sorted }, element: Box::new(from_field(child)?) }
         }
         Union(children, UnionMode::Dense) => {
             let mut legs = OrderedSet::new();
@@ -294,12 +311,8 @@ fn plain_field_type(field: &Field) -> Result<LogicalType> {
             LogicalType::from_legs(legs)
         }
         RunEndEncoded(run_ends, values) => {
-            let width = match run_ends.data_type() {
-                Int16 => RunEndWidth::I16,
-                Int32 => RunEndWidth::I32,
-                Int64 => RunEndWidth::I64,
-                _ => return Err(Anomaly::from_code(crate::errors::RUN_END_WIDTH, "Run ends must have type i16, i32, or i64")),
-            };
+            let width = run_width(run_ends.data_type()).ok_or_else(||
+                Anomaly::from_code(crate::errors::RUN_END_WIDTH, "Run ends must have type i16, i32, or i64"))?;
             if run_ends.is_nullable() || run_ends.name() != "run_ends" || values.name() != "values" || field.is_nullable() {
                 return Err(Anomaly::from_code(crate::errors::RUN_END_FIELDS, "Run-end layout requires non-null run_ends and its values field"));
             }

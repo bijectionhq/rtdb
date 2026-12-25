@@ -3,10 +3,10 @@ use arrow_array::{Array, ArrayRef, NullArray, PrimitiveArray, RunArray, UnionArr
 use arrow_buffer::{ArrowNativeType, Buffer, ScalarBuffer};
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
-use rtdb_value::{logical::{LogicalType as L, RunEndWidth}, error::Result};
+use rtdb_value::{logical::LogicalType as L, error::Result};
 use crate::cell_ranges::{CellRange, CellRanges};
 use crate::interleave::{Padding, undefined_cells};
-use crate::{UnionPlaces, union_legs::LegMap};
+use crate::{UnionPlaces, column_type::ColumnKind, scalar_table::signed_kind, schema::run_width, union_legs::LegMap};
 use crate::read_allocation::null_copy_bytes;
 use crate::values::pack_runs as pack_run_values;
 use crate::{copy_nullable_cells, copy_selected_cells, estimate_copy_cell_bytes, estimate_null_copy_cell_bytes, from_field, leg_name, to_field};
@@ -234,12 +234,7 @@ fn relayout_in(array: ArrayRef, source: &Field, target: &Field, event: bool, res
             let data = array.to_data();
             let runs = selected_runs(&data)?;
             let (field, child) = relayout_in(make_array(child_at(&data, 1)?.slice(runs.start, runs.len())), source_values, values, event, result)?;
-            let width = match ends.data_type() {
-                DataType::Int16 => RunEndWidth::I16,
-                DataType::Int32 => RunEndWidth::I32,
-                DataType::Int64 => RunEndWidth::I64,
-                _ => return Err(RelayoutError::Incompatible),
-            };
+            let width = run_width(ends.data_type()).ok_or(RelayoutError::Incompatible)?;
             let ends_values = rebase_run_ends(&data, runs)?;
             let layout = DataType::RunEndEncoded(Arc::clone(ends), Arc::new(field));
             let array = pack_run_values(&layout, width, ends_values, child.as_ref())?;
@@ -334,8 +329,7 @@ fn relayout_in(array: ArrayRef, source: &Field, target: &Field, event: bool, res
             DataType::RunEndEncoded(Arc::new(ends), Arc::new(values))
         }
         (source, target) if source == target => target.clone(),
-        (DataType::Int8, DataType::UInt8) | (DataType::Int16, DataType::UInt16)
-        | (DataType::Int32, DataType::UInt32) | (DataType::Int64, DataType::UInt64) => target.data_type().clone(),
+        (source, target) if ColumnKind::of(target).and_then(signed_kind).is_some_and(|signed| ColumnKind::of(source) == Some(signed)) => target.clone(),
         _ => return Err(RelayoutError::Incompatible),
     };
     let field = target.clone().with_data_type(data_type.clone()).with_nullable(target.is_nullable() || source.is_nullable());

@@ -8,7 +8,7 @@ use arrow_schema::{DataType, Fields};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::error::Result;
 
-use crate::{FundedColumn, arrow_relayout_bound, execution_type, from_field, relayout_arrow_column, to_field};
+use crate::{FundedColumn, arrow_relayout_bound, column_type::ColumnKind, execution_type, from_field, relayout_arrow_column, scalar_table::{has_scalar, signed_kind}, to_field};
 
 mod batch;
 pub mod canonical;
@@ -28,13 +28,8 @@ pub fn compatible_document_field(field: &arrow_schema::Field, normalize: bool) -
             DataType::Union(fields, arrow_schema::UnionMode::Dense) => fields.iter().all(|(_, field)| {
                 compatible_document_field(field, normalize) && (normalize || from_field(field).is_ok_and(|ty| execution_type(&ty) == ty))
             }),
-            DataType::Null | DataType::Boolean | DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 |
-            DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64 |
-            DataType::Float16 | DataType::Float32 | DataType::Float64 | DataType::Utf8 | DataType::Binary | DataType::FixedSizeBinary(_) |
-            DataType::Date32 | DataType::Date64 | DataType::Time32(_) | DataType::Time64(_) | DataType::Duration(_) |
-            DataType::Timestamp(..) | DataType::Interval(_) | DataType::Decimal32(..) | DataType::Decimal64(..)
-            | DataType::Decimal128(..) | DataType::Decimal256(..) => true,
-            _ => false,
+            DataType::Null => true,
+            data_type => ColumnKind::of(data_type).is_some_and(has_scalar),
         }
     }
 
@@ -46,12 +41,11 @@ pub fn compatible_document_metadata(field: &arrow_schema::Field) -> bool {
 
 fn document_needs_normalization(data_type: &DataType) -> bool {
     match data_type {
-        DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64
-        | DataType::RunEndEncoded(..) | DataType::Union(_, arrow_schema::UnionMode::Dense) => true,
+        DataType::RunEndEncoded(..) | DataType::Union(_, arrow_schema::UnionMode::Dense) => true,
         DataType::Struct(fields) => fields.iter().any(|field| document_needs_normalization(field.data_type())),
         DataType::List(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _) =>
             document_needs_normalization(field.data_type()),
-        _ => false,
+        _ => ColumnKind::of(data_type).and_then(signed_kind).is_some(),
     }
 }
 

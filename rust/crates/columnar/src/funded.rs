@@ -21,6 +21,8 @@ use rtdb_budget::{
 };
 use rtdb_value::error::{Anomaly, Result};
 
+use crate::raw_cell::Raw;
+
 /// 64-byte aligned storage unit for funded Arrow buffers whose alignment requirements exceed `u8`
 /// (such as IPC decompression and alignment copies).
 #[repr(C, align(64))]
@@ -264,26 +266,12 @@ pub(crate) fn assemble_run_array(data_type: DataType, run_ends: &dyn Array, valu
     let logical_len = if run_len == 0 {
         0
     } else {
-        match run_ends.data_type() {
-            DataType::Int16 => run_ends
-                .as_any()
-                .downcast_ref::<arrow_array::Int16Array>()
-                .and_then(|a| usize::try_from(a.value(run_len - 1)).ok())
-                .ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Invalid i16 run ends"))?,
-            DataType::Int32 => run_ends
-                .as_any()
-                .downcast_ref::<arrow_array::Int32Array>()
-                .and_then(|a| usize::try_from(a.value(run_len - 1)).ok())
-                .ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Invalid i32 run ends"))?,
-            DataType::Int64 => run_ends
-                .as_any()
-                .downcast_ref::<arrow_array::Int64Array>()
-                .and_then(|a| usize::try_from(a.value(run_len - 1)).ok())
-                .ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Invalid i64 run ends"))?,
-            _ => {
-                return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Run-end array must have Int16, Int32, or Int64 type"));
-            }
-        }
+        let last = match crate::raw_cell::read(run_ends, run_len - 1)? {
+            Some((_, raw @ (Raw::I16(_) | Raw::I32(_) | Raw::I64(_)))) => raw.signed(),
+            _ => return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Run-end array must have Int16, Int32, or Int64 type")),
+        };
+        last.and_then(|end| usize::try_from(end).ok())
+            .ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Invalid run ends"))?
     };
     let data = ArrayData::builder(data_type)
         .len(logical_len)

@@ -145,6 +145,26 @@ pub open spec fn as_read(scalar: ScalarType) -> ScalarType {
     }
 }
 
+/// The type that a reader sees once a vector is opened: an unsigned integer is the signed one of its bits.
+pub open spec fn opened(scalar: ScalarType) -> ScalarType {
+    match scalar {
+        ScalarType::U8 => ScalarType::I8,
+        ScalarType::U16 => ScalarType::I16,
+        ScalarType::U32 => ScalarType::I32,
+        ScalarType::U64 => ScalarType::I64,
+        _ => scalar,
+    }
+}
+
+pub open spec fn number(scalar: ScalarType) -> bool {
+    match scalar {
+        ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64
+        | ScalarType::U8 | ScalarType::U16 | ScalarType::U32 | ScalarType::U64
+        | ScalarType::F16 | ScalarType::F32 | ScalarType::F64 | ScalarType::Decimal { .. } => true,
+        _ => false,
+    }
+}
+
 /// A column of `kind` holds other columns.
 pub open spec fn holds_columns(kind: ColumnKind) -> bool {
     match kind {
@@ -351,6 +371,63 @@ pub fn read_alike(a: ColumnKind, b: ColumnKind) -> bool {
         | (ColumnKind::Decimal256(..), ColumnKind::Decimal256(..)) => true,
         (ColumnKind::Timestamp { unit, .. }, ColumnKind::Timestamp { unit: other, .. }) => unit == other,
         _ => a == b,
+    }
+}
+
+/// The type of an unsigned integer once its vector is opened. `None` for a type that stays.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+    Some(own) => own == opened(*scalar) && own != *scalar,
+    None => opened(*scalar) == *scalar,
+}))]
+pub fn signed_type(scalar: &ScalarType) -> Option<ScalarType> {
+    match scalar {
+        ScalarType::U8 => Some(ScalarType::I8),
+        ScalarType::U16 => Some(ScalarType::I16),
+        ScalarType::U32 => Some(ScalarType::I32),
+        ScalarType::U64 => Some(ScalarType::I64),
+        _ => None,
+    }
+}
+
+/// The kind of column that holds the bits of an unsigned one as signed integers. `None` for a column that stays.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+    Some(own) => forall|scalar: ScalarType| #[trigger] plain(kind, scalar) ==> plain(own, opened(scalar)) && opened(scalar) != scalar,
+    None => forall|scalar: ScalarType| #[trigger] plain(kind, scalar) ==> opened(scalar) == scalar,
+}))]
+pub fn signed_kind(kind: ColumnKind) -> Option<ColumnKind> {
+    match kind {
+        ColumnKind::UInt8 => Some(ColumnKind::Int8),
+        ColumnKind::UInt16 => Some(ColumnKind::Int16),
+        ColumnKind::UInt32 => Some(ColumnKind::Int32),
+        ColumnKind::UInt64 => Some(ColumnKind::Int64),
+        _ => None,
+    }
+}
+
+/// Whether a value of a client's column can be one that SQL has no place for: an unsigned integer above the signed ones of its
+/// width, or a local time outside the calendar, which only a count of seconds can reach.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    forall|scalar: ScalarType| #[trigger] plain(kind, scalar) ==>
+        out == (opened(scalar) != scalar || scalar == (ScalarType::Timestamp { unit: TimeUnit::Second, timezone: None })),
+))]
+pub fn is_judged(kind: ColumnKind) -> bool {
+    match kind {
+        ColumnKind::Timestamp { unit: column_type::TimeUnit::Second, zoned } => !zoned,
+        _ => signed_kind(kind).is_some(),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    forall|scalar: ScalarType| #[trigger] plain(kind, scalar) ==> out == number(scalar),
+    out ==> !holds_columns(kind) && !(kind is Null),
+))]
+pub fn is_number(kind: ColumnKind) -> bool {
+    match kind {
+        ColumnKind::Int8 | ColumnKind::Int16 | ColumnKind::Int32 | ColumnKind::Int64
+        | ColumnKind::UInt8 | ColumnKind::UInt16 | ColumnKind::UInt32 | ColumnKind::UInt64
+        | ColumnKind::Float16 | ColumnKind::Float32 | ColumnKind::Float64
+        | ColumnKind::Decimal32(..) | ColumnKind::Decimal64(..) | ColumnKind::Decimal128(..) | ColumnKind::Decimal256(..) => true,
+        _ => false,
     }
 }
 

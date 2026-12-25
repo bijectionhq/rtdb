@@ -621,19 +621,7 @@ fn run_take_bound<R: RunEndIndexType>(
     crate::interleave::run_selection_end::<R>(indices.len())?;
     let values = array.values();
     let data_type = values.data_type();
-    if !data_type.is_primitive()
-        && !matches!(
-            data_type,
-            DataType::Boolean
-                | DataType::FixedSizeBinary(_)
-                | DataType::Utf8
-                | DataType::LargeUtf8
-                | DataType::Binary
-                | DataType::LargeBinary
-        )
-    {
-        return Ok(None);
-    }
+    if data_type == &DataType::Null || !crate::scalar_layout(data_type) { return Ok(None); }
     let mut bound = indices
         .len()
         .checked_mul(2 * std::mem::size_of::<usize>())

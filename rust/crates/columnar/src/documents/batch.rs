@@ -10,7 +10,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, id::EntityId, logical::{ListKind, LogicalType}, ordered::StructFields, value::Value};
 
 use crate::memory::sole_charge;
-use crate::{ArrowCell, ColumnReader, FundedBatch, FundedColumn, from_field};
+use crate::{ArrowCell, ColumnReader, FundedBatch, FundedColumn, column_type::ColumnKind, from_field, scalar_table::signed_kind};
 use super::{DocumentPage, RowDocuments, compatible_document_field, compatible_float_cell, contains_fixed_size_list, normalized_document_array, normalized_field};
 
 #[derive(Clone, Debug)]
@@ -648,7 +648,7 @@ fn ingest_type(field: &arrow_schema::Field, array: &dyn Array, mode: IngestMode)
         }
         ty if ty != &DataType::Null && (plain_scalar_field(field) || field.metadata().is_empty() && matches!(
             ty, DataType::Date32 | DataType::Date64 | DataType::Time32(_) | DataType::Time64(_) | DataType::Duration(_)
-        )) && (matches!(mode, IngestMode::External) || !matches!(ty, DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64)) => {
+        )) && (matches!(mode, IngestMode::External) || ColumnKind::of(ty).and_then(signed_kind).is_none()) => {
             crate::execution_field_type(&field.clone().with_nullable(array.null_count() != 0))?
         }
         _ => return Ok(None),

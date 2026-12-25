@@ -1,15 +1,14 @@
 use rtdb_value::calendar_value::CalendarValue;
 use arrow_array::Array;
 use arrow_schema::Field;
-use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
+use rtdb_value::{logical::LogicalType, error::Result, value::Value};
 
 /// Returns the opened-vector type, reinterpreting unsigned integer storage at its signed width.
 /// Child layouts and nullability are retained; union legs that become equal are joined.
 pub fn execution_type(physical: &LogicalType) -> LogicalType {
     use LogicalType as T;
-    use ScalarType as S;
     match physical {
-        T::Scalar(scalar) => T::Scalar(match scalar { S::U8 => S::I8, S::U16 => S::I16, S::U32 => S::I32, S::U64 => S::I64, scalar => scalar.clone() }),
+        T::Scalar(scalar) => T::Scalar(crate::scalar_table::signed_type(scalar).unwrap_or_else(|| scalar.clone())),
         T::Maybe(value) => execution_type(value).maybe(),
         T::RunEndEncoded { width, value } => T::RunEndEncoded { width: *width, value: Box::new(execution_type(value)) },
         T::List { kind, element } => T::List { kind: kind.clone(), element: Box::new(execution_type(element)) },
