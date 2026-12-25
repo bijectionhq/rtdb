@@ -2,13 +2,14 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use logkeeper_contract::effects::WallTime;
 use rtdb_net::tls::pem;
 use rtdb_crypto::{KeyDigest, PublicKey};
 use rtdb_value::error::Result;
 use rustls::pki_types::{CertificateDer, pem::PemObject};
 use x509_parser::{certificate::X509Certificate, extensions::GeneralName, parse_x509_certificate};
 
-use crate::{NodeSubject, SubjectCodec, subject::invalid};
+use crate::{NodeSubject, SubjectCodec, peer_step, subject::invalid};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Certificate {
@@ -74,6 +75,14 @@ pub(crate) fn valid_from(der: &CertificateDer<'_>) -> Result<SystemTime> {
 
 pub(crate) fn valid_until(der: &CertificateDer<'_>) -> Result<SystemTime> {
     instant(parse_certificate(der)?.validity().not_after.timestamp())
+}
+
+/// The end of a chain: that of its certificate that ends first.
+pub(crate) fn chain_end(chain: &[CertificateDer<'_>]) -> Result<SystemTime> {
+    let ends = chain.iter().map(valid_until).collect::<Result<Vec<_>>>()?;
+    let micros: Vec<i64> = ends.iter().map(|end| WallTime::from_system_time(*end).as_micros()).collect();
+    peer_step::first_end(&micros).and_then(|first| ends.get(first)).copied()
+        .ok_or_else(|| invalid("An empty certificate chain"))
 }
 
 pub(crate) fn parse_leaf(der: &CertificateDer<'_>, codec: &dyn SubjectCodec) -> Result<Leaf> {

@@ -3,6 +3,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use logkeeper_contract::effects::WallTime;
 use rtdb_net::tls::validation::{PeerAdmission, PeerChainVerifier};
 use rtdb_value::error::Result;
 use rustls::{
@@ -10,7 +11,7 @@ use rustls::{
     pki_types::{CertificateDer, UnixTime, pem::PemObject},
 };
 
-use crate::{PeerPolicy, Certified, SubjectCodec, certificate::{leaf, parse_certificate, parse_leaf, valid_from, valid_until}, subject::invalid};
+use crate::{PeerPolicy, Certified, SubjectCodec, certificate::{leaf, parse_certificate, parse_leaf, chain_end, valid_from}, peer_step, subject::invalid};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Usage {
@@ -68,17 +69,15 @@ impl Trust {
 
     pub(crate) fn validate(&self, chain: &[CertificateDer<'_>], now: SystemTime, usage: Usage) -> Result<SystemTime> {
         let since = now.duration_since(UNIX_EPOCH).map_err(|_| invalid("The clock precedes 1970"))?;
+        let at = WallTime::from_system_time(now);
         let now = UnixTime::since_unix_epoch(since);
         let (leaf, intermediates) = chain.split_first().ok_or_else(|| invalid("An empty certificate chain"))?;
         match usage {
             Usage::Client => self.verifier.verify_client(leaf, intermediates, now),
             Usage::Server => self.verifier.verify_server(leaf, intermediates, now, None),
         }.map_err(|_| invalid("The certificate does not chain to the regional root"))?;
-        let mut cutoff = valid_until(leaf)?;
-        for intermediate in intermediates {
-            cutoff = cutoff.min(valid_until(intermediate)?);
-        }
-        if cutoff <= UNIX_EPOCH + since {
+        let cutoff = chain_end(chain)?;
+        if !peer_step::is_valid_until(at.as_micros(), WallTime::from_system_time(cutoff).as_micros()) {
             return Err(invalid("The peer certificate lifetime has ended"));
         }
         Ok(cutoff)

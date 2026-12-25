@@ -8,7 +8,7 @@ use rtdb_domain::{names::CellName};
 use rustls::{ClientConfig, ServerConfig, pki_types::ServerName};
 use tokio::io::{AsyncRead, AsyncWrite};
 
-use crate::{NodeIdentity, PeerPolicy, PoolRole, Trust, Usage, errors::INVALID_CERTIFICATE};
+use crate::{NodeIdentity, PeerPolicy, Trust, Usage, errors::INVALID_CERTIFICATE, peer_step};
 
 
 pub const GOSSIP_ALPN: &[u8] = b"rtdb-membership/4";
@@ -56,9 +56,9 @@ impl GossipDialer {
         let (stream, ()) = stream.admit_peer_lifetime(Arc::clone(&self.wall), |stream, now| {
             let chain = stream.peer_chain().ok_or_else(|| invalid("Membership server certificate is missing"))?;
             let peer = self.scope.trust.verify(chain, now, Usage::Server)?;
-            if peer.scope.cell != self.scope.cell || peer.scope.pool() != target.pool
-                || !peer.scope.is_data() || peer.role != PoolRole::Member
-                || peer.node.to_string() != target.node || peer.key != target.key
+            let same_pool = peer.scope.cell == self.scope.cell && peer.scope.pool() == target.pool;
+            if !peer_step::is_pool_member(same_pool, peer.scope.is_data(), peer.role)
+                || !peer_step::is_chosen(peer.node.to_string() == target.node, Some(peer.key == target.key))
             {
                 return Err(invalid("Membership server certificate does not match the advertised writer"));
             }
@@ -86,7 +86,7 @@ pub struct GossipListener(Arc<ServerConfig>);
 
 impl GossipListener {
     pub fn bind(identity: &NodeIdentity) -> Result<Self> {
-        if !identity.scope().is_data() || identity.role() != PoolRole::Member {
+        if !peer_step::is_pool_member(true, identity.scope().is_data(), identity.role()) {
             return Err(invalid("Membership gossip requires a data-pool member identity"));
         }
         let mut tls = identity.server_only_config()?;

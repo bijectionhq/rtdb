@@ -14565,3 +14565,27 @@ verification/verus/burst_route/laws.rs	-	verus	keep	r-w1-core	a write in a round
 verification/verus/burst_route/laws.rs	burst_route	verus	keep	r-w1-core	a write in a round is decided once, in its order (burst_route)	design	active
 verification/verus/burst_route/proof.rs	-	verus	keep	r-w1-core	a write in a round is decided once, in its order (burst_route)	design	active
 verification/verus/burst_route/proof.rs	burst_route	verus	keep	r-w1-core	a write in a round is decided once, in its order (burst_route)	design	active
+rust/crates/identity/src/pool_role.rs	peer_identity	verus	keep	r-w10-system	a verified certificate opens only what it names [rtdb-identity]	design	active
+rust/crates/identity/src/peer_step.rs	peer_identity	verus	keep	r-w10-system	a verified certificate opens only what it names [rtdb-identity]	design	active
+rust/crates/identity/src/certificate.rs	peer_identity	verus	keep	r-w10-system	a verified certificate opens only what it names [rtdb-identity]	design	active
+rust/crates/identity/src/trust.rs	peer_identity	verus	keep	r-w10-system	a verified certificate opens only what it names [rtdb-identity]	design	active
+rust/crates/identity/src/node.rs	peer_identity	verus	keep	r-w10-system	a verified certificate opens only what it names [rtdb-identity]	design	active
+rust/crates/identity/src/ingress.rs	peer_identity	verus	keep	r-w10-system	a verified certificate opens only what it names [rtdb-identity]	design	active
+rust/crates/identity/src/operator.rs	peer_identity	verus	keep	r-w10-system	a verified certificate opens only what it names [rtdb-identity]	design	active
+rust/crates/identity/src/network_caps/cell.rs	peer_identity	verus	keep	r-w10-system	a verified certificate opens only what it names [rtdb-identity]	design	active
+rust/crates/identity/src/network_caps/gossip.rs	peer_identity	verus	keep	r-w10-system	a verified certificate opens only what it names [rtdb-identity]	design	active
+rust/crates/identity/src/network_caps/members.rs	peer_identity	verus	keep	r-w10-system	a verified certificate opens only what it names [rtdb-identity]	design	active
+verification/verus/peer_identity/area.json	-	verus	keep	r-w10-system	a verified certificate opens only what it names [rtdb-identity]	design	active
+verification/verus/peer_identity/area.json	peer_identity	verus	keep	r-w10-system	a verified certificate opens only what it names [rtdb-identity]	design	active
+verification/verus/peer_identity/laws.rs	-	verus	keep	r-w10-system	a verified certificate opens only what it names [rtdb-identity]	design	active
+verification/verus/peer_identity/laws.rs	peer_identity	verus	keep	r-w10-system	a verified certificate opens only what it names [rtdb-identity]	design	active
+verification/verus/peer_identity/proof.rs	-	verus	keep	r-w10-system	a verified certificate opens only what it names [rtdb-identity]	design	active
+verification/verus/peer_identity/proof.rs	peer_identity	verus	keep	r-w10-system	a verified certificate opens only what it names [rtdb-identity]	design	active
+rust/crates/identity/src/renewal_step.rs	renewal_step	verus	keep	r-w10-system	a process hands its databases off before its certificate ends [rtdb-identity]	design	active
+rust/crates/identity/src/renewal.rs	renewal_step	verus	keep	r-w10-system	a process hands its databases off before its certificate ends [rtdb-identity]	design	active
+verification/verus/renewal_step/area.json	-	verus	keep	r-w10-system	a process hands its databases off before its certificate ends [rtdb-identity]	design	active
+verification/verus/renewal_step/area.json	renewal_step	verus	keep	r-w10-system	a process hands its databases off before its certificate ends [rtdb-identity]	design	active
+verification/verus/renewal_step/laws.rs	-	verus	keep	r-w10-system	a process hands its databases off before its certificate ends [rtdb-identity]	design	active
+verification/verus/renewal_step/laws.rs	renewal_step	verus	keep	r-w10-system	a process hands its databases off before its certificate ends [rtdb-identity]	design	active
+verification/verus/renewal_step/proof.rs	-	verus	keep	r-w10-system	a process hands its databases off before its certificate ends [rtdb-identity]	design	active
+verification/verus/renewal_step/proof.rs	renewal_step	verus	keep	r-w10-system	a process hands its databases off before its certificate ends [rtdb-identity]	design	active

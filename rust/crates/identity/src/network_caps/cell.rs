@@ -13,7 +13,7 @@ use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::names::NodeId;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use crate::{Certified, NodeIdentity, PoolAddress, PoolRole, Usage, errors::INVALID_CERTIFICATE};
+use crate::{Certified, NodeIdentity, PoolAddress, Usage, errors::INVALID_CERTIFICATE, peer_step};
 
 /// Admits TLS streams of the Cell peer protocols to channels bound to a verified peer of this process's cell.
 #[derive(Clone)]
@@ -86,21 +86,30 @@ impl CellChannel {
 
     /// Only a serving member may answer a routed RPC for this pool.
     pub fn relay_member(&self, pool: &str) -> Result<RelaySession> {
-        if self.peer.role != PoolRole::Member {
-            return Err(invalid("The relay requires a serving member"));
+        if !peer_step::may_answer_as_member(self.may_answer_reads(pool), self.peer.role) {
+            return Err(invalid("The relay requires a serving member of the requested data pool"));
         }
-        self.read_relay(pool)
+        self.session()
     }
 
     /// A placed read may also go to a certified read follower of the caller's own pool.
     pub fn read_relay(&self, pool: &str) -> Result<RelaySession> {
-        let peer = &self.peer;
-        let route = self.own.same_pool(&peer.scope)
-            || (self.own.is_ingress() && peer.role == PoolRole::Member);
-        if self.usage != Usage::Server || !route || !peer.scope.is_data() || peer.scope.pool() != pool {
+        if !self.may_answer_reads(pool) {
             return Err(invalid("The relay did not authenticate a server of the requested data pool"));
         }
-        Ok(RelaySession { fence_us: credential_fence_us(peer.not_after)? })
+        self.session()
+    }
+
+    fn may_answer_reads(&self, pool: &str) -> bool {
+        let peer = &self.peer;
+        peer_step::may_answer_reads(
+            self.usage == Usage::Server, peer.scope.is_data(), peer.scope.pool() == pool,
+            self.own.same_pool(&peer.scope), self.own.is_ingress(), peer.role,
+        )
+    }
+
+    fn session(&self) -> Result<RelaySession> {
+        Ok(RelaySession { fence_us: credential_fence_us(self.peer.not_after)? })
     }
 
     /// Hands the admitted stream to a protocol driver that keeps its own per-connection proof.

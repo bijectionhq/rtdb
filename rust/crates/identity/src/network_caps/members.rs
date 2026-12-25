@@ -13,7 +13,7 @@ use rustls::{ClientConfig, ServerConfig, pki_types::ServerName};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_util::sync::CancellationToken;
 
-use crate::{Certified, NodeIdentity, PeerPolicy, PoolAddress, PoolRole, Usage, errors::INVALID_CERTIFICATE};
+use crate::{Certified, NodeIdentity, PeerPolicy, PoolAddress, Usage, errors::INVALID_CERTIFICATE, peer_step};
 
 use super::{Role, sealed};
 
@@ -250,7 +250,7 @@ pub async fn serve_member_routes(
 impl MemberContext {
     fn policy(&self) -> Result<PeerPolicy> {
         let scope = self.identity.scope();
-        if !scope.is_data() || self.identity.role() != PoolRole::Member {
+        if !peer_step::is_pool_member(true, scope.is_data(), self.identity.role()) {
             return Err(invalid("The job and cache endpoints require a data-pool member identity"));
         }
         Ok(PeerPolicy::Pool(scope))
@@ -264,11 +264,11 @@ impl MemberContext {
         let (stream, peer) = stream.admit_peer_lifetime(Arc::clone(&self.wall), |stream, now| {
             let chain = stream.peer_chain().ok_or_else(|| invalid("The member certificate is missing"))?;
             let peer = self.identity.peer(chain, now, usage)?;
-            if peer.scope != self.identity.scope() || peer.role != PoolRole::Member {
+            if !peer_step::is_pool_member(peer.scope == self.identity.scope(), peer.scope.is_data(), peer.role) {
                 return Err(invalid("The certificate must name a member of this data pool"));
             }
             if let Some(target) = target {
-                if peer.node != target.node || target.key.is_some_and(|key| peer.key != key) {
+                if !peer_step::is_chosen(peer.node == target.node, target.key.map(|key| peer.key == key)) {
                     return Err(invalid("The certificate does not match the selected member"));
                 }
             }

@@ -11,7 +11,7 @@ use rtdb_domain::{names::{CellName, PoolName}};
 use rustls::{pki_types::{CertificateDer, UnixTime, pem::PemObject}, server::danger::ClientCertVerifier};
 use x509_parser::{certificate::X509Certificate, extensions::GeneralName};
 
-use crate::{certificate::{parse_certificate, valid_until}, subject::invalid};
+use crate::{certificate::{chain_end, parse_certificate}, peer_step, subject::invalid};
 
 const CELL_SAN: &str = "urn:rtdb:client-cell:";
 const POOL_SAN: &str = "urn:rtdb:client-pool:";
@@ -54,9 +54,7 @@ impl ClientPoolTrust {
             .map_err(|_| invalid("The client certificate does not chain to an ingress client issuer"))?;
         let cert = parse_certificate(leaf)?;
         let pools = client_pools(&cert, &self.cell)?;
-        let not_after = chain.iter().try_fold(valid_until(leaf)?, |prior, cert| {
-            valid_until(cert).map(|bound| prior.min(bound))
-        })?;
+        let not_after = chain_end(chain)?;
         let key = PublicKey::from_spki(cert.public_key().raw)?.digest();
         Ok(IngressClient { key, pools, not_after })
     }
@@ -78,6 +76,8 @@ fn client_pools(cert: &X509Certificate<'_>, expected_cell: &CellName) -> Result<
             if !pools.insert(pool) {
                 return Err(invalid("The client certificate repeats a pool"));
             }
+        } else if uri.starts_with(crate::subject::RTDB_PREFIX) {
+            return Err(invalid("The client certificate carries an unknown RTDB URI"));
         }
     }
     if cell != Some(expected_cell.as_str()) || pools.is_empty() {
@@ -99,9 +99,8 @@ impl IngressClient {
     /// Authorizes one request, unless the certificate's end can have passed ([`certificate_cutoff`]), and returns
     /// the key the selected node binds the request's capability to.
     pub fn authorize(&self, target: &PoolName, now: SystemTime) -> Result<KeyDigest> {
-        if WallTime::from_system_time(now) >= certificate_cutoff(WallTime::from_system_time(self.not_after))
-            || !self.pools.contains(target)
-        {
+        let cutoff = certificate_cutoff(WallTime::from_system_time(self.not_after));
+        if !peer_step::may_ask_pool(WallTime::from_system_time(now).as_micros(), cutoff.as_micros(), self.pools.contains(target)) {
             return Err(invalid("The client certificate does not authorize the requested pool"));
         }
         Ok(self.key)
@@ -167,6 +166,8 @@ mod tests {
             (&[correct_cell, "urn:rtdb:client-pool:invalid/name"][..], false),
             (&[correct_cell, correct_cell, pool][..], false),
             (&[correct_cell, pool, pool][..], false),
+            (&[correct_cell, pool, "urn:rtdb:operator:cell-a/alice"][..], false),
+            (&[correct_cell, pool, "urn:rtdb:client-pools:two"][..], false),
         ] {
             let mut params = CertificateParams::default();
             params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];

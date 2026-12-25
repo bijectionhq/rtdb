@@ -1,0 +1,255 @@
+{
+  "summary": "What a certificate whose chain is verified lets its holder do: only a member of the asked data pool answers as one, a reader never does, a chain counts no longer than the certificate in it that ends first, a client asks only a pool that its live certificate grants, and a renewal keeps the names and never ends earlier.",
+  "caller_sources": [
+    "rust/crates/identity/src/certificate.rs",
+    "rust/crates/identity/src/trust.rs",
+    "rust/crates/identity/src/node.rs",
+    "rust/crates/identity/src/ingress.rs",
+    "rust/crates/identity/src/operator.rs",
+    "rust/crates/identity/src/network_caps/cell.rs",
+    "rust/crates/identity/src/network_caps/gossip.rs",
+    "rust/crates/identity/src/network_caps/members.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::peer_step::is_pool_member": "rust/crates/identity/src/peer_step.rs",
+    "proof::peer_step::is_chosen": "rust/crates/identity/src/peer_step.rs",
+    "proof::peer_step::may_answer_reads": "rust/crates/identity/src/peer_step.rs",
+    "proof::peer_step::may_answer_as_member": "rust/crates/identity/src/peer_step.rs",
+    "proof::peer_step::may_ask_pool": "rust/crates/identity/src/peer_step.rs",
+    "proof::peer_step::is_valid_until": "rust/crates/identity/src/peer_step.rs",
+    "proof::peer_step::first_end": "rust/crates/identity/src/peer_step.rs",
+    "proof::peer_step::replacement": "rust/crates/identity/src/peer_step.rs",
+    "proof::peer_step::is_operator_name": "rust/crates/identity/src/peer_step.rs",
+    "proof::laws::a_reader_never_answers_as_a_member": "verification/verus/peer_identity/laws.rs",
+    "proof::laws::a_valid_chain_holds_no_ended_certificate": "verification/verus/peer_identity/laws.rs",
+    "proof::laws::an_operator_name_holds_no_separator": "verification/verus/peer_identity/laws.rs"
+  },
+  "controls": {
+    "another_pools_member_is_one": {
+      "defect": "A member of another pool passes as one of the pool that is asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "find": "    same_pool && data && matches!",
+          "replace": "    data && matches!"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "function": "is_pool_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_key_is_the_chosen_peer": {
+      "defect": "The peer has another key than the member that the caller chose.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "find": "    same_node && !matches!(same_key, Some(false))",
+          "replace": "    same_node"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "function": "is_chosen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ingress_reads_from_a_follower": {
+      "defect": "The ingress takes the answer of a follower.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "find": "(from_ingress && matches!(role, PoolRole::Member))",
+          "replace": "from_ingress"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "function": "may_answer_reads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_client_certificate_answers": {
+      "defect": "A peer that was verified as a client answers as a server.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "find": "    server && data && asked_pool && (own_pool || (from_ingress && m",
+          "replace": "    data && asked_pool && (own_pool || (from_ingress && m"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "function": "may_answer_reads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_answers_as_a_member": {
+      "defect": "Whoever may answer a read answers what only a member may.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "find": "    reads && matches!(role, PoolRole::Member)",
+          "replace": "    reads"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "function": "may_answer_as_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_certificate_asks": {
+      "defect": "A client certificate lets its holder ask at its cutoff.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "find": "{ now < cutoff && granted }",
+          "replace": "{ now <= cutoff && granted }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "function": "may_ask_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pool_that_is_not_granted_is_asked": {
+      "defect": "A live certificate opens every pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "find": "{ now < cutoff && granted }",
+          "replace": "{ now < cutoff }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "function": "may_ask_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_chain_is_valid_at_its_end": {
+      "defect": "A chain still counts at the instant at which it ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "find": "{ now < end }",
+          "replace": "{ now <= end }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "function": "is_valid_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_end_is_taken": {
+      "defect": "A chain counts until its last certificate ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "find": "if ends[at] < ends[first] {",
+          "replace": "if ends[at] > ends[first] {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "function": "first_end",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_renewal_shortens_the_life": {
+      "defect": "A chain that ends earlier takes the place of the one presented.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "find": "    } else if next_end < end {\n        Replacement::EndsEarlier\n    } else {",
+          "replace": "    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "function": "replacement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_renewal_changes_the_names": {
+      "defect": "A chain with other names takes the place of the one presented.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "find": "    if !same_names {\n        Replacement::OtherNames\n    } else if next_end",
+          "replace": "    if next_end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "function": "replacement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_name_holds_a_slash": {
+      "defect": "An operator name can hold a slash, and its URI then names another cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "find": "byte == 45 || byte == 95) {",
+          "replace": "byte == 45 || byte == 47 || byte == 95) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "function": "is_operator_name",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_long_name_is_one": {
+      "defect": "An operator name can have any length.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "find": "    if name.len() == 0 || name.len() > 64 {",
+          "replace": "    if name.len() == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/peer_step.rs",
+          "function": "is_operator_name",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    }
+  }
+}

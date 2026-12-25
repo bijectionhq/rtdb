@@ -1,0 +1,177 @@
+{
+  "summary": "A certificate is renewed a third of the way in and well before its alarm, whoever may hold a database has the lead for its hand-off left, a renewal that leaves the next one due counts as failed, and no failure is repeated without a pause.",
+  "caller_sources": [
+    "rust/crates/identity/src/renewal.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::renewal_step::third_long": "rust/crates/identity/src/renewal_step.rs",
+    "proof::renewal_step::instants": "rust/crates/identity/src/renewal_step.rs",
+    "proof::renewal_step::stage": "rust/crates/identity/src/renewal_step.rs",
+    "proof::renewal_step::may_hold": "rust/crates/identity/src/renewal_step.rs",
+    "proof::renewal_step::is_due": "rust/crates/identity/src/renewal_step.rs",
+    "proof::renewal_step::longest_pause": "rust/crates/identity/src/renewal_step.rs",
+    "proof::renewal_step::shortened": "rust/crates/identity/src/renewal_step.rs",
+    "proof::laws::a_holder_has_time_to_hand_off": "verification/verus/renewal_step/laws.rs",
+    "proof::laws::a_failure_is_followed_by_a_pause": "verification/verus/renewal_step/laws.rs"
+  },
+  "controls": {
+    "a_third_is_a_half": {
+      "defect": "A certificate is renewed only half of the way in.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "find": "(not_after as i128 - not_before as i128) / 3)",
+          "replace": "(not_after as i128 - not_before as i128) / 2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "function": "third_long",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_jitter_is_too_long": {
+      "defect": "The jitter takes twice its share, so a renewal starts later than it is said to.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "find": "let later = if (jitter as i128) < part / 4 { jitter as i128 } else { part / 4 };",
+          "replace": "let later = if (jitter as i128) < part / 2 { jitter as i128 } else { part / 2 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "function": "instants",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_hand_off_stands_before_the_alarm": {
+      "defect": "A long lead moves the hand-off before the alarm.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "find": "(if led >= alarm { led } else { alarm }) as i64",
+          "replace": "not_before"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "function": "instants",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expired_certificate_expires": {
+      "defect": "A certificate that ended is still handed off as if it were live.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "find": "    if now >= not_after {\n        Stage::Expired\n    } else if now >= times",
+          "replace": "    if now >= times"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "function": "stage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failure_is_not_alarmed": {
+      "defect": "A renewal that fails past the alarm is told as serving.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "find": "    } else if failing && now >= times.alarm_at {\n        Stage::Overdue\n    } else {",
+          "replace": "    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "function": "stage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expiring_process_claims": {
+      "defect": "A process claims a database while it hands its own off.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "find": "matches!(reached, Stage::Serving | Stage::Overdue)",
+          "replace": "!matches!(reached, Stage::Expired)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "function": "may_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_due_renewal_waits": {
+      "defect": "A renewal at its instant is not due.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "find": "{ now >= renew_at }",
+          "replace": "{ now > renew_at }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "function": "is_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_pause_passes_the_ceiling": {
+      "defect": "The pause grows without its ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "find": "wait = if wait <= ceiling / 2 { wait * 2 } else { ceiling };",
+          "replace": "wait = if wait <= u64::MAX / 2 { wait * 2 } else { ceiling };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "function": "longest_pause",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_jitter_takes_the_whole_pause": {
+      "defect": "The jitter can take the whole pause, so a failure is repeated at once.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "find": "if jitter < half { jitter } else { half }",
+          "replace": "if jitter < longest { jitter } else { longest }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "function": "shortened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

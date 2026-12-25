@@ -30,7 +30,7 @@ use parking_lot::Mutex;
 use logkeeper_contract::effects::{Monotonic, WallClock, WallTime, deadline_tick};
 use tokio::{sync::watch, task::JoinHandle};
 
-use crate::{IdentityPort, NodeIdentity};
+use crate::{IdentityPort, NodeIdentity, renewal_step::{self, Stage, Times}};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Policy {
@@ -56,10 +56,14 @@ impl Policy {
     /// The pause after the `failures`-th consecutive failed renewal: `retry_floor · 2^(failures−1)`, capped at
     /// `retry_ceiling`, less up to half of it by `spread`'s jitter for that attempt.
     fn retry_after(&self, failures: u32, spread: Spread) -> Duration {
-        let doubled = self.retry_floor.saturating_mul(1u32 << failures.saturating_sub(1).min(16));
-        let base = doubled.min(self.retry_ceiling).max(self.retry_floor.min(self.retry_ceiling));
-        base.saturating_sub(spread.portion(base / 2, u64::from(failures)))
+        let longest = renewal_step::longest_pause(micros(self.retry_floor), micros(self.retry_ceiling), failures);
+        let jitter = spread.portion(Duration::from_micros(longest / 2), u64::from(failures));
+        Duration::from_micros(renewal_step::shortened(longest, micros(jitter)))
     }
+}
+
+fn micros(duration: Duration) -> u64 {
+    u64::try_from(duration.as_micros()).unwrap_or(u64::MAX)
 }
 
 /// The process's own jitter, seeded by its key digest: fixed for the process's life and different per process.
@@ -99,7 +103,12 @@ pub enum Standing {
 
 impl Standing {
     pub fn may_hold(self) -> bool {
-        matches!(self, Standing::Serving { .. } | Standing::Overdue { .. })
+        renewal_step::may_hold(match self {
+            Standing::Serving { .. } => Stage::Serving,
+            Standing::Overdue { .. } => Stage::Overdue,
+            Standing::Expiring { .. } => Stage::Expiring,
+            Standing::Expired => Stage::Expired,
+        })
     }
 }
 
@@ -182,35 +191,32 @@ struct Schedule {
     not_after_system: SystemTime,
 }
 
+fn instants(validity: Validity, policy: &Policy, spread: Spread) -> Times {
+    let (not_before, not_after) = (validity.not_before.as_micros(), validity.not_after.as_micros());
+    let quarter = Duration::from_micros(renewal_step::third_long(not_before, not_after) / 4);
+    renewal_step::instants(not_before, not_after, micros(policy.expiry_lead), micros(spread.portion(quarter, 0)))
+}
+
 fn schedule(validity: Validity, policy: &Policy, spread: Spread) -> Schedule {
-    let Validity { not_before, not_after, not_after_system } = validity;
-    let third = not_after.saturating_duration_since(not_before) / 3;
-    let two_thirds = not_before.saturating_add(third * 2);
+    let Times { renew_at, alarm_at, expiring_at } = instants(validity, policy, spread);
     Schedule {
-        // Within [1/3, 5/12) of the lifetime, well before the alarm at 2/3.
-        renew_at: not_before.saturating_add(third).saturating_add(spread.portion(third / 4, 0)),
-        alarm_at: two_thirds,
-        expiring_at: not_after
-            .checked_sub(policy.expiry_lead)
-            .unwrap_or(not_before)
-            .max(two_thirds),
-        not_after,
-        not_after_system,
+        renew_at: WallTime::from_micros(renew_at),
+        alarm_at: WallTime::from_micros(alarm_at),
+        expiring_at: WallTime::from_micros(expiring_at),
+        not_after: validity.not_after,
+        not_after_system: validity.not_after_system,
     }
 }
 
 fn standing(validity: Validity, policy: &Policy, now: WallTime, failing: bool) -> Standing {
     // The standing depends on the alarm and expiry instants alone, which no jitter moves.
-    let schedule = schedule(validity, policy, Spread(0));
-    let not_after = schedule.not_after_system;
-    if now >= schedule.not_after {
-        Standing::Expired
-    } else if now >= schedule.expiring_at {
-        Standing::Expiring { not_after }
-    } else if failing && now >= schedule.alarm_at {
-        Standing::Overdue { not_after }
-    } else {
-        Standing::Serving { not_after }
+    let times = instants(validity, policy, Spread(0));
+    let not_after = validity.not_after_system;
+    match renewal_step::stage(now.as_micros(), times, validity.not_after.as_micros(), failing) {
+        Stage::Expired => Standing::Expired,
+        Stage::Expiring => Standing::Expiring { not_after },
+        Stage::Overdue => Standing::Overdue { not_after },
+        Stage::Serving => Standing::Serving { not_after },
     }
 }
 
@@ -240,13 +246,13 @@ async fn run(
             *previous = current;
             changed
         });
-        let schedule = schedule(presented, &policy, spread);
-        if now < schedule.renew_at {
-            let next = [schedule.renew_at, schedule.expiring_at, schedule.not_after]
+        let due = schedule(presented, &policy, spread);
+        if !renewal_step::is_due(now.as_micros(), due.renew_at.as_micros()) {
+            let next = [due.renew_at, due.expiring_at, due.not_after]
                 .into_iter()
                 .filter(|at| *at > now)
                 .min()
-                .unwrap_or(schedule.renew_at);
+                .unwrap_or(due.renew_at);
             let deadline = deadline_tick(wall.as_ref(), monotonic.as_ref(), next);
             tokio::select! {
                 biased;
@@ -261,10 +267,23 @@ async fn run(
         } else {
             Ok(())
         };
-        match renewed.and_then(|()| install(&identity, &hooks)) {
+        let installed = renewed.and_then(|()| install(&identity, &hooks));
+        if installed.is_ok() {
+            presented = Validity::of(&identity);
+        }
+        // An authority that answers with the old chain, or a clock far ahead of its own, leaves the next renewal due at
+        // once. That is a failure too, so it is paused and alarmed and not repeated without end.
+        let schedule = schedule(presented, &policy, spread);
+        let gained = installed.and_then(|()| {
+            if renewal_step::is_due(wall.now().as_micros(), schedule.renew_at.as_micros()) {
+                Err(crate::subject::invalid("The renewed certificate is already due for renewal"))
+            } else {
+                Ok(())
+            }
+        });
+        match gained {
             Ok(()) => {
                 failures = 0;
-                presented = Validity::of(&identity);
                 tracing::info!(
                     node = %identity.node(),
                     not_after = crate::node::unix_seconds(identity.not_after()),

@@ -9,7 +9,7 @@
         "a member channel checks the address and its protocol's ALPN before admission": "stream\\.peer_addr\\(\\)\\.require_member_family\\(\\)\\?;\\s*if stream\\.alpn_protocol\\(\\) != Some\\(P::ALPN\\) \\{\\s*return Err[\\s\\S]*?stream\\.admit_peer_lifetime",
         "a member dial offers only its protocol's ALPN": "let mut tls = peer\\.identity\\.client_config\\(peer\\.policy\\(\\)\\?\\)\\?;\\s*Arc::make_mut\\(&mut tls\\)\\.alpn_protocols = vec!\\[P::ALPN\\.to_vec\\(\\)\\];",
         "the dial checks the selected scope before opening a socket": "fn open\\([\\s\\S]*?if target\\.scope != &self\\.scope\\(\\)[\\s\\S]*?return Err\\(invalid\\([\\s\\S]*?dial_name",
-        "the exact dial verifies the cell, pool, class, process and published key before publishing the channel": "stream\\.admit_peer_lifetime[\\s\\S]*?peer\\.scope != self\\.identity\\.scope\\(\\) \\|\\| peer\\.role != PoolRole::Member[\\s\\S]*?peer\\.node != target\\.node \\|\\| target\\.key\\.is_some_and\\(\\|key\\| peer\\.key != key\\)[\\s\\S]*?Ok\\(\\(peer, cutoff\\)\\)"
+        "the exact dial verifies the cell, pool, class, process and published key before publishing the channel": "stream\\.admit_peer_lifetime[\\s\\S]*?if !peer_step::is_pool_member\\(peer\\.scope == self\\.identity\\.scope\\(\\), peer\\.scope\\.is_data\\(\\), peer\\.role\\) \\{\\s*return Err[\\s\\S]*?if !peer_step::is_chosen\\(peer\\.node == target\\.node, target\\.key\\.map\\(\\|key\\| peer\\.key == key\\)\\) \\{\\s*return Err[\\s\\S]*?Ok\\(\\(peer, cutoff\\)\\)"
       }
     },
     {

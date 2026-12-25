@@ -9,6 +9,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use logkeeper_contract::effects::WallTime;
 use parking_lot::RwLock;
 use rtdb_crypto::{KeyDigest, Signer};
 use rtdb_value::error::{Anomaly, Result};
@@ -25,7 +26,7 @@ use rtdb_domain::names::NodeId;
 
 use crate::{
     Certificate, Certified, IdentityPort, NodeKey, PoolAddress, Trust, Usage,
-    subject::invalid,
+    peer_step::{self, Replacement}, subject::invalid,
 };
 
 /// The peer names a TLS configuration admits after path validation.
@@ -141,14 +142,15 @@ impl NodeIdentity {
     pub fn install(&self, certificate: Certificate, now: SystemTime) -> Result<()> {
         let next = current(&self.inner.key, &self.inner.trust, certificate, now)?;
         let mut current = self.inner.current.write();
-        if next.certified.subject() != current.certified.subject() {
-            return Err(invalid("A renewal changed the certificate's names"));
+        let end = |of: &Current| WallTime::from_system_time(of.certified.not_after).as_micros();
+        match peer_step::replacement(next.certified.subject() == current.certified.subject(), end(&current), end(&next)) {
+            Replacement::OtherNames => Err(invalid("A renewal changed the certificate's names")),
+            Replacement::EndsEarlier => Err(invalid("A renewal expires before the certificate it replaces")),
+            Replacement::Taken => {
+                *current = next;
+                Ok(())
+            }
         }
-        if next.certified.not_after < current.certified.not_after {
-            return Err(invalid("A renewal expires before the certificate it replaces"));
-        }
-        *current = next;
-        Ok(())
     }
 
     pub fn key(&self) -> &NodeKey {

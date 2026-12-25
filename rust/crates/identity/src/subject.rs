@@ -307,6 +307,8 @@ pub trait SubjectCodec: Send + Sync {
 pub struct UrnSubjectCodec(());
 
 const PREFIX: &str = "urn:logkeeper:";
+/// Every URI of RTDB's own. A reader refuses one that it does not know, because it can state a restriction.
+pub(crate) const RTDB_PREFIX: &str = "urn:rtdb:";
 const ROLE_PREFIX: &str = "urn:rtdb:role:";
 
 
@@ -341,9 +343,6 @@ impl SubjectCodec for UrnSubjectCodec {
         let (mut node, mut cell, mut pool, mut domain, mut zone, mut access) = (None, None, None, None, None, None);
         let mut named = None;
         for uri in names {
-            if uri.starts_with("urn:rtdb:operator:") {
-                return Err(invalid("A process certificate cannot name an operator"));
-            }
             if let Some(value) = uri.strip_prefix(ROLE_PREFIX) {
                 let role = PoolRole::from_uri_value(value);
                 if role.is_none() || named.is_some() {
@@ -351,6 +350,9 @@ impl SubjectCodec for UrnSubjectCodec {
                 }
                 named = role;
                 continue;
+            }
+            if uri.starts_with(RTDB_PREFIX) {
+                return Err(invalid("A process certificate names no operator, no client and nothing unknown of RTDB's"));
             }
             let Some(name) = uri.strip_prefix(PREFIX) else { continue; };
             let repeated = if let Some(value) = name.strip_prefix("node:") {
@@ -463,7 +465,8 @@ mod tests {
         assert_eq!(uris.iter().filter(|uri| *uri == "urn:rtdb:role:follower").count(), 1);
         assert_eq!(codec.decode(&mut uris.iter().map(String::as_str)).unwrap(), follower);
 
-        for other in ["urn:rtdb:role:worker", "urn:rtdb:role:node", "urn:rtdb:role:"] {
+        for other in ["urn:rtdb:role:worker", "urn:rtdb:role:node", "urn:rtdb:role:", "urn:rtdb:roles:follower",
+            "urn:rtdb:operator:cell-a/alice", "urn:rtdb:client-cell:cell-a", "urn:rtdb:client-pool:pool-a"] {
             let mut named = codec.encode(&member);
             named.push(other.into());
             assert!(codec.decode(&mut named.iter().map(String::as_str)).is_err(), "{other}");

@@ -9,7 +9,7 @@ use rtdb_value::error::Result;
 use rustls::{ClientConfig, pki_types::{CertificateDer, ServerName}};
 use x509_parser::extensions::GeneralName;
 
-use crate::{Certificate, NodeIdentity, NodeKey, PeerPolicy, PoolAddress, Trust, Usage,
+use crate::{Certificate, NodeIdentity, NodeKey, PeerPolicy, PoolAddress, Trust, Usage, peer_step,
     certificate::{leaf, parse_certificate}, node::tls_error, subject::invalid};
 
 const PREFIX: &str = "urn:rtdb:operator:";
@@ -22,9 +22,7 @@ pub struct OperatorSubject {
 
 impl OperatorSubject {
     pub fn new(cell: &str, name: &str) -> Result<Self> {
-        if !(1..=64).contains(&name.len()) || matches!(name, "node" | "worker" | "follower" | "analytical")
-            || !name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
-        {
+        if !peer_step::is_operator_name(name.as_bytes()) || matches!(name, "node" | "worker" | "follower" | "analytical") {
             return Err(invalid("Invalid operator name"));
         }
         Ok(Self { cell: CellName::try_from(cell.to_owned())?, name: name.to_owned() })

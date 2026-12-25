@@ -2556,9 +2556,8 @@ class ProtocolsShellTests(ShellCase):
     def test_cell_ingress_pool_authority_is_bound_to_the_certificate(self):
         self.check_rejected_replacements(
             "cell-ingress", "a request is authorized only for a live certificate's granted pool",
-            "if WallTime::from_system_time(now) >= certificate_cutoff(WallTime::from_system_time(self.not_after))\n"
-            "            || !self.pools.contains(target)\n        {",
-            ("if WallTime::from_system_time(now) >= certificate_cutoff(WallTime::from_system_time(self.not_after)) {",
+            "if !peer_step::may_ask_pool(WallTime::from_system_time(now).as_micros(), cutoff.as_micros(), self.pools.contains(target)) {",
+            ("if !peer_step::may_ask_pool(WallTime::from_system_time(now).as_micros(), cutoff.as_micros(), true) {",
              "if now >= self.not_after || !self.pools.contains(target) {", "if !self.pools.contains(target) {"),
         )
 
