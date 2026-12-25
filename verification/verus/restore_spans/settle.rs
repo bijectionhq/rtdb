@@ -203,6 +203,7 @@ fn settle(head: Option<Held>, rows: &Vec<Row>) -> (out: Option<Held>)
     requires recorded(rows@), behind(head, rows@),
     ensures shows(out, rows@),
 {
+    hide(recorded);
     let held = match &head { Some(h) => Some(h.last.marker.0), None => None };
     let folded = match rows.last() { Some(row) => Some((row.named, row.link.marker.0)), None => None };
     proof { if rows@.len() > 0 { newest(rows@); } }

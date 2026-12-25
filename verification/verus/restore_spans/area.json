@@ -1560,6 +1560,11 @@
         {
           "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
           "function": "valid",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "function": "valid",
           "category": "precondition not satisfied"
         }
       ]
@@ -2138,15 +2143,15 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
-          "find": "    scan(compact, older, asked, #[cfg(verus_keep_ghost)] first)\n",
-          "replace": "    None\n"
+          "find": "    let out = scan(compact, older, asked, #[cfg(verus_keep_ghost)] first);\n",
+          "replace": "    let out = None;\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
           "function": "newest",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

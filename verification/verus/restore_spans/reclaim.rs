@@ -188,6 +188,7 @@ fn read(log: &Vec<Row>, marker: u64, Ghost(rows): Ghost<Seq<Row>>) -> (out: Row)
         marker == rows.last().link.marker.0,
     ensures out == rows.last(),
 {
+    hide(recorded);
     let ghost gone = rows.len() - log@.len();
     let mut i = 0;
     proof { assert(log@.last() == rows.last()); }
@@ -219,9 +220,11 @@ fn settle(world: World, folded: &Vec<Row>) -> (out: World)
         out.sound(), shows(out.head, out.rows@),
 {
     hide(shows);
+    hide(above);
     proof { reveal(World::sound); }
     match debt(&world.head, folded) {
         RestoreDebt::Newest => {
+            proof { assert(0 <= world.gone()) by { reveal(above); } }
             let row = read(&world.log, folded[folded.len() - 1].link.marker.0, Ghost(world.rows@));
             let head = publish(world.head, Ghost(world.rows@), row);
             World { head, ..world }
@@ -337,6 +340,9 @@ fn checkpoint(world: World) -> (out: World)
     ensures out.sound(), out.rows == world.rows, out.serving == world.serving, out.end == world.end,
 {
     hide(shows);
+    hide(recorded);
+    hide(behind);
+    hide(above);
     proof { reveal(World::sound); }
     if !world.serving { return world; }
     let image = recover(&world);
@@ -364,6 +370,10 @@ fn visit(world: &World, database: DatabaseId) -> (out: Replayed)
         out.owner() == database, out.end() == world.end, out.cut() == world.covered, out.authority() <= world.epoch,
         out.retained() == world.floor + 1,
 {
+    hide(shows);
+    hide(recorded);
+    hide(behind);
+    hide(above);
     proof { reveal(World::sound); }
     let opened = Visited::opened(database, world.covered, world.covered);
     assert(opened is Some);

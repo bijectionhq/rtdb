@@ -87,6 +87,7 @@ proof fn zero_is_all_zeros(bytes: Seq<u8>)
     Some(value) => value == spelled(bytes@),
     None => !narrow(spelled(bytes@)),
 }))]
+#[cfg_attr(verus_keep_ghost, verifier::loop_isolation(false))]
 fn narrowed(bytes: &[u8]) -> Option<i128> {
     if bytes.len() == 0 {
         return Some(0);

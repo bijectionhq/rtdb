@@ -303,6 +303,11 @@
           "file": "rust/crates/erase-ledger/src/settled/roots.rs",
           "function": "carried",
           "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "function": "carried",
+          "category": "precondition not satisfied"
         }
       ]
     },

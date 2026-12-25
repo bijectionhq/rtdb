@@ -172,6 +172,10 @@ impl Asked {
     ensures
         out is None <==> unpicked(spans(rows@), asked, 0),
         forall|i: int| #[trigger] chosen(spans(rows@), asked, i) ==> out == Some(rows@[i].1),
+        out is None ==> forall|j: int| 0 <= j < records@.len() ==> #[trigger] call_ensures(project, (&records@[j],), rows@[j]),
+        out is Some ==> exists|i: int| 0 <= i < records@.len() && #[trigger] chosen(spans(rows@), asked, i)
+            && out == Some(rows@[i].1)
+            && forall|j: int| i <= j < records@.len() ==> #[trigger] call_ensures(project, (&records@[j],), rows@[j]),
 ))]
 fn scan<'a, E: 'a, Project: Fn(&'a E) -> Named>(
     records: &'a [E], project: Project, asked: Asked,
@@ -183,6 +187,7 @@ fn scan<'a, E: 'a, Project: Fn(&'a E) -> Named>(
             i <= records@.len(),
             projects(records@, project, rows@),
             unpicked(spans(rows@), asked, i as int),
+            forall|j: int| i <= j < records@.len() ==> #[trigger] call_ensures(project, (&records@[j],), rows@[j]),
         decreases i,
     ))]
     while i > 0 {
@@ -192,7 +197,10 @@ fn scan<'a, E: 'a, Project: Fn(&'a E) -> Named>(
         proof! { assert(spans(rows@)[i as int] == (UndoneSpan { cap: link.cap.0, marker: link.marker.0 })); }
         if asked.holds(link.span()) {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(chosen(spans(rows@), asked, i as int)); }
+            proof! {
+                assert(chosen(spans(rows@), asked, i as int));
+                assert(forall|j: int| i <= j < records@.len() ==> #[trigger] call_ensures(project, (&records@[j],), rows@[j]));
+            }
             return Some(link);
         }
     }
@@ -269,7 +277,17 @@ pub(super) fn before_birth(inherited: &[UndoneSpan], version: u64, birth: u64) -
             &&& forall|i: int| #[trigger] wins(spans(named_seq(compact@, older) + named_seq(full@, recent)), version, i)
                 ==> out == Some((named_seq(compact@, older) + named_seq(full@, recent))[i].1)
         },
+        forall|f2: Seq<Named>, l2: Seq<Named>|
+            #[trigger] projects(compact@, older, f2) && #[trigger] projects(full@, recent, l2) ==> {
+            &&& out is None <==> unpicked(spans(f2 + l2), asked, 0)
+            &&& forall|i: int| #[trigger] chosen(spans(f2 + l2), asked, i) ==> out == Some((f2 + l2)[i].1)
+            &&& asked matches Asked::Undone(version) ==> {
+                &&& out is None <==> clear(spans(f2 + l2), version, 0)
+                &&& forall|i: int| #[trigger] wins(spans(f2 + l2), version, i) ==> out == Some((f2 + l2)[i].1)
+            }
+        },
 ))]
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 pub(super) fn newest<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn(&'b B) -> Named>(
     compact: &'a [A], full: &'b [B], older: Older, recent: Recent, asked: Asked,
 ) -> Option<RestoreLink> {
@@ -285,8 +303,134 @@ pub(super) fn newest<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn
         if let Asked::Undone(version) = asked { undone_is_covered(spans(first@ + last@), version); }
     }
     let whole = scan(full, recent, asked, #[cfg(verus_keep_ghost)] last);
-    if whole.is_some() { return whole; }
-    scan(compact, older, asked, #[cfg(verus_keep_ghost)] first)
+    if whole.is_some() {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let k = choose|k: int| 0 <= k < full@.len() && #[trigger] chosen(spans(last@), asked, k)
+                && whole == Some(last@[k].1)
+                && forall|j: int| k <= j < full@.len() ==> #[trigger] call_ensures(recent, (&full@[j],), last@[j]);
+            assert forall|f2: Seq<Named>, l2: Seq<Named>|
+                #[trigger] projects(compact@, older, f2) && #[trigger] projects(full@, recent, l2) implies {
+                &&& whole is None <==> unpicked(spans(f2 + l2), asked, 0)
+                &&& forall|i: int| #[trigger] chosen(spans(f2 + l2), asked, i) ==> whole == Some((f2 + l2)[i].1)
+                &&& asked matches Asked::Undone(version) ==> {
+                    &&& whole is None <==> clear(spans(f2 + l2), version, 0)
+                    &&& forall|i: int| #[trigger] wins(spans(f2 + l2), version, i) ==> whole == Some((f2 + l2)[i].1)
+                }
+            } by {
+                joined(f2, l2, asked);
+                if let Asked::Undone(version) = asked { undone_is_covered(spans(f2 + l2), version); }
+                assert(chosen(spans(l2), asked, k)) by {
+                    assert(call_ensures(recent, (&full@[k],), last@[k]));
+                    assert(l2[k] == last@[k]);
+                    assert forall|j: int| k + 1 <= j < l2.len() implies !asked.picks(#[trigger] spans(l2)[j]) by {
+                        assert(call_ensures(recent, (&full@[j],), last@[j]));
+                        assert(l2[j] == last@[j]);
+                        assert(!asked.picks(spans(last@)[j]));
+                    }
+                }
+                assert(spans(f2 + l2) =~= spans(f2) + spans(l2));
+                assert(chosen(spans(f2 + l2), asked, f2.len() + k)) by {
+                    assert(spans(f2 + l2)[f2.len() + k] == spans(l2)[k]);
+                    assert forall|j: int| f2.len() + k + 1 <= j < (f2 + l2).len() implies !asked.picks(#[trigger] spans(f2 + l2)[j]) by {
+                        assert(spans(f2 + l2)[j] == spans(l2)[j - f2.len()]);
+                    }
+                }
+                assert(call_ensures(recent, (&full@[k],), last@[k]));
+                assert(l2[k] == last@[k]);
+                assert((f2 + l2)[f2.len() + k] == l2[k]);
+                assert(asked.picks(spans(f2 + l2)[f2.len() + k]));
+                assert(whole == Some((f2 + l2)[f2.len() + k].1));
+                assert forall|i: int| #[trigger] chosen(spans(f2 + l2), asked, i) implies i == f2.len() + k by {
+                    if i < f2.len() + k { assert(!asked.picks(spans(f2 + l2)[f2.len() + k])); }
+                    if i > f2.len() + k { assert(!asked.picks(spans(f2 + l2)[i])); }
+                }
+                if let Asked::Undone(version) = asked {
+                    assert(covers(spans(f2 + l2)[f2.len() + k], version));
+                    assert(!clear(spans(f2 + l2), version, 0));
+                }
+            }
+        }
+        return whole;
+    }
+    let out = scan(compact, older, asked, #[cfg(verus_keep_ghost)] first);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|f2: Seq<Named>, l2: Seq<Named>|
+            #[trigger] projects(compact@, older, f2) && #[trigger] projects(full@, recent, l2) implies {
+            &&& out is None <==> unpicked(spans(f2 + l2), asked, 0)
+            &&& forall|i: int| #[trigger] chosen(spans(f2 + l2), asked, i) ==> out == Some((f2 + l2)[i].1)
+            &&& asked matches Asked::Undone(version) ==> {
+                &&& out is None <==> clear(spans(f2 + l2), version, 0)
+                &&& forall|i: int| #[trigger] wins(spans(f2 + l2), version, i) ==> out == Some((f2 + l2)[i].1)
+            }
+        } by {
+            joined(f2, l2, asked);
+            if let Asked::Undone(version) = asked { undone_is_covered(spans(f2 + l2), version); }
+            assert(l2 =~= last@) by {
+                assert forall|j: int| 0 <= j < full@.len() implies l2[j] == last@[j] by {
+                    assert(call_ensures(recent, (&full@[j],), last@[j]));
+                }
+            }
+            if out is None {
+                assert(f2 =~= first@) by {
+                    assert forall|j: int| 0 <= j < compact@.len() implies f2[j] == first@[j] by {
+                        assert(call_ensures(older, (&compact@[j],), first@[j]));
+                    }
+                }
+                assert(f2 + l2 =~= first@ + last@);
+                assert(unpicked(spans(f2 + l2), asked, 0));
+                assert forall|i: int| #[trigger] chosen(spans(f2 + l2), asked, i) implies false by {
+                    assert(!asked.picks(spans(f2 + l2)[i]));
+                }
+                if let Asked::Undone(version) = asked {
+                    assert(clear(spans(f2 + l2), version, 0));
+                    assert forall|i: int| #[trigger] wins(spans(f2 + l2), version, i) implies false by {
+                        assert(chosen(spans(f2 + l2), asked, i));
+                    }
+                }
+            } else {
+                let k = choose|k: int| 0 <= k < compact@.len() && #[trigger] chosen(spans(first@), asked, k)
+                    && out == Some(first@[k].1)
+                    && forall|j: int| k <= j < compact@.len() ==> #[trigger] call_ensures(older, (&compact@[j],), first@[j]);
+                assert(chosen(spans(f2), asked, k)) by {
+                    assert(call_ensures(older, (&compact@[k],), first@[k]));
+                    assert(f2[k] == first@[k]);
+                    assert forall|j: int| k + 1 <= j < f2.len() implies !asked.picks(#[trigger] spans(f2)[j]) by {
+                        assert(call_ensures(older, (&compact@[j],), first@[j]));
+                        assert(f2[j] == first@[j]);
+                        assert(!asked.picks(spans(first@)[j]));
+                    }
+                }
+                assert(spans(f2 + l2) =~= spans(f2) + spans(l2));
+                assert(chosen(spans(f2 + l2), asked, k)) by {
+                    assert(spans(f2 + l2)[k] == spans(f2)[k]);
+                    assert forall|j: int| k + 1 <= j < (f2 + l2).len() implies !asked.picks(#[trigger] spans(f2 + l2)[j]) by {
+                        if j < f2.len() {
+                            assert(spans(f2 + l2)[j] == spans(f2)[j]);
+                        } else {
+                            assert(spans(f2 + l2)[j] == spans(l2)[j - f2.len()]);
+                            assert(spans(l2)[j - f2.len()] == spans(last@)[j - f2.len()]);
+                        }
+                    }
+                }
+                assert(call_ensures(older, (&compact@[k],), first@[k]));
+                assert(f2[k] == first@[k]);
+                assert(asked.picks(spans(f2 + l2)[k]));
+                assert((f2 + l2)[k] == f2[k]);
+                assert(out == Some((f2 + l2)[k].1));
+                assert forall|i: int| #[trigger] chosen(spans(f2 + l2), asked, i) implies i == k by {
+                    if i < k { assert(!asked.picks(spans(f2 + l2)[k])); }
+                    if i > k { assert(!asked.picks(spans(f2 + l2)[i])); }
+                }
+                if let Asked::Undone(version) = asked {
+                    assert(covers(spans(f2 + l2)[k], version));
+                    assert(!clear(spans(f2 + l2), version, 0));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The highest of `least` and the markers of the records.

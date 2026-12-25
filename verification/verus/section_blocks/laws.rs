@@ -173,6 +173,7 @@ pub(crate) fn a_kept_sum_holds_what_stands_at_the_cut(deltas: &[(u64, i64)], cut
         let taken = kept[count - 1].1;
         proof {
             assert(kept@[count - 1].0 <= cut);
+            assert(deltas@[0].0 <= cut);
             assert forall|i: int| 0 <= i < deltas@.len() implies ((#[trigger] deltas@[i]).0 <= cut) == (i < taken) by {
                 if i < taken {
                     assert(deltas@[i].0 <= kept@[count - 1].0);

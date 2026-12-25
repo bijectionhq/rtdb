@@ -20,7 +20,7 @@ use super::held::{Account, admitted};
 use super::held::Ledger;
 
 /// The most budgets of one chain. The code opens about twelve, and a claim calls itself once for each.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus::internal(open))]
 pub const MOST_LEVELS: usize = 32;
 
 /// What stands above a budget, and so its kind.
@@ -42,11 +42,11 @@ pub enum Up<C, T, E, L> {
 /// One budget. `C` is what it counts, `T` a share, `E` what an overdraft holds beyond its parent and `L` a lease.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 pub struct Level<C, T, E, L> {
-    pub(super) up: Up<C, T, E, L>,
-    pub(super) limit: usize,
+    pub up: Up<C, T, E, L>,
+    pub limit: usize,
     /// How many budgets stand above this one.
-    pub(super) depth: usize,
-    pub(super) state: C,
+    pub depth: usize,
+    pub state: C,
 }
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
@@ -421,12 +421,12 @@ pub(super) fn level<C, T, E, L>(up: Up<C, T, E, L>, limit: usize, state: C) -> L
 }
 
 /// Counts `bytes` at `level` itself where its limit has room.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verifier::exec_allows_no_decreases_clause)]
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out is Ok ==> old(books).sheet().held[level.depth as int] + bytes <= level.limit
         && stepped(*old(books), *final(books), holds_more(old(books).sheet(), level.depth as int, bytes as int)),
     out is Err ==> unmoved(*old(books), *final(books)),
 ))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verifier::exec_allows_no_decreases_clause)]
 fn count<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, books: &mut B, bytes: usize,
 ) -> Result<(), R> {
@@ -441,7 +441,7 @@ fn count<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
             Ok(()) => return Ok(()),
             Err(shown) => current = shown,
         }
-    };
+    }
 }
 
 /// Takes `bytes` for `level` from what stands above it, and leaves `level` itself to count them.
@@ -821,8 +821,8 @@ pub(super) fn settle_at<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(level: &
 
 /// The account of one reservation: its budget, and every budget above it.
 pub struct Chain<'a, C, T, E, L, B> {
-    pub(super) level: &'a Level<C, T, E, L>,
-    pub(super) books: B,
+    pub level: &'a Level<C, T, E, L>,
+    pub books: B,
 }
 
 /// The account of a reservation that holds `bytes` of `level`.

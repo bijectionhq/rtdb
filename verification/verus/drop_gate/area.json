@@ -135,7 +135,7 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
           "function": "owed",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },

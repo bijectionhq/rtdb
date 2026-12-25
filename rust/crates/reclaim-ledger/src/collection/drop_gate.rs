@@ -185,7 +185,7 @@ pub(super) fn owed<I: Copy, D: Copy, K: Fn(I) -> u128 + Copy>(
             assert(rows@[n] == row && settled == (row.1.state is Settled));
             assert forall|x: u128| #[trigger] out@.contains(x) == row_of(rows@, n + 1, id@, x, false) by {
                 if out@.contains(x) {
-                    let i = choose|i: int| 0 <= i < out@.len() && out@[i] == x;
+                    let i = choose|i: int| 0 <= i < out@.len() && #[trigger] out@[i] == x;
                     if i < before.len() {
                         assert(before[i] == x);
                         assert(before.contains(x));
@@ -224,12 +224,43 @@ pub(super) fn owed<I: Copy, D: Copy, K: Fn(I) -> u128 + Copy>(
             pushed_is_kept(standing@.take(n), segment);
             assert(standing@.take(n + 1) =~= standing@.take(n).push(segment));
             assert forall|x: u128| #[trigger] standing@.take(n + 1).contains(x) implies standing@.take(n).contains(x) || x == segment by {
-                let i = choose|i: int| 0 <= i < n + 1 && standing@.take(n + 1)[i] == x;
-                if i < n { assert(standing@.take(n)[i] == x); }
+                let i = choose|i: int| 0 <= i < n + 1 && #[trigger] standing@.take(n + 1)[i] == x;
+                if i < n {
+                    assert(standing@.take(n)[i] == x);
+                    assert(standing@.take(n).contains(x));
+                }
             }
             assert forall|x: u128| #[trigger] out@.contains(x) implies before.contains(x) || (x == segment && row is None) by {
-                let i = choose|i: int| 0 <= i < out@.len() && out@[i] == x;
-                if i < before.len() { assert(before[i] == x); }
+                let i = choose|i: int| 0 <= i < out@.len() && #[trigger] out@[i] == x;
+                if i < before.len() {
+                    assert(before[i] == x);
+                    assert(before.contains(x));
+                }
+            }
+            assert forall|x: u128| #[trigger] out@.contains(x) <==>
+                row_of(rows@, rows@.len() as int, id@, x, false)
+                || (standing@.take(n + 1).contains(x) && !row_of(rows@, rows@.len() as int, id@, x, true)) by {
+                if before.contains(x) {
+                    if row is None {
+                        assert(out@ == before.push(segment));
+                        assert(out@.contains(x));
+                    } else {
+                        assert(out@ == before);
+                    }
+                }
+                if standing@.take(n).contains(x) {
+                    assert(standing@.take(n).push(segment).contains(x));
+                    assert(standing@.take(n + 1).contains(x));
+                }
+                if x == segment {
+                    if row is None {
+                        assert(out@ == before.push(segment));
+                        assert(out@.contains(segment));
+                    } else if !row_of(rows@, rows@.len() as int, id@, segment, true) {
+                        assert(row_of(rows@, rows@.len() as int, id@, segment, false));
+                        assert(before.contains(segment));
+                    }
+                }
             }
         }
         next += 1;

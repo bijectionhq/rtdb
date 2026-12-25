@@ -208,8 +208,8 @@ fn nested_intervals(position: u64) {
     };
     let winner = newest(&older, &newer, id, id, Asked::Undone(2));
     proof {
-        chain::named_seq_matches(older@, id, older@);
-        chain::named_seq_matches(newer@, id, newer@);
+        assert(chain::projects(older@, id, older@));
+        assert(chain::projects(newer@, id, newer@));
     }
     let at = first_surviving(&order, 2);
     assert(accepted && !covers(order@[0], b.cap.0));
@@ -265,8 +265,8 @@ fn install(
     };
     let reopened = chain::valid(compact, full, id, id);
     proof {
-        chain::named_seq_matches(compact@, id, compact@);
-        chain::named_seq_matches(full@, id, full@);
+        assert(chain::projects(compact@, id, compact@));
+        assert(chain::projects(full@, id, full@));
         chain::extension(before@, pair);
     }
     assert(online == reopened);

@@ -89,6 +89,84 @@ impl RootPastErases {
     pub closed spec fn last(self) -> u64 { self.through }
 }
 
+#[verifier::opaque]
+closed spec fn carried_kept(before: Kept, read: Seq<Root>, next: int, roots: Seq<Root>) -> bool {
+    forall|k: int| 0 <= k < roots.len() ==> named(read, next, #[trigger] roots[k]) && before.is_admitted(roots[k])
+}
+
+#[verifier::opaque]
+closed spec fn carried_read(before: Kept, read: Seq<Root>, next: int, roots: Seq<Root>) -> bool {
+    forall|i: int| 0 <= i < next && before.is_admitted(#[trigger] read[i]) ==> named(roots, roots.len() as int, read[i])
+}
+
+proof fn carried_empty(before: Kept, read: Seq<Root>, roots: Seq<Root>)
+    requires roots.len() == 0,
+    ensures carried_kept(before, read, 0, roots), carried_read(before, read, 0, roots),
+{
+    reveal(carried_kept);
+    reveal(carried_read);
+}
+
+proof fn carried_step_push(before: Kept, read: Seq<Root>, next: int, old: Seq<Root>, roots: Seq<Root>)
+    requires
+        0 <= next < read.len(),
+        before.is_admitted(read[next]),
+        roots == old.push(read[next]),
+        carried_kept(before, read, next, old),
+        carried_read(before, read, next, old),
+    ensures
+        carried_kept(before, read, next + 1, roots),
+        carried_read(before, read, next + 1, roots),
+{
+    reveal(carried_kept);
+    reveal(carried_read);
+    assert forall|k: int| 0 <= k < roots.len() implies named(read, next + 1, #[trigger] roots[k]) && before.is_admitted(roots[k]) by {
+        if k < old.len() {
+            assert(roots[k] == old[k]);
+            let i = choose|i: int| 0 <= i < next && same(#[trigger] read[i], old[k]);
+            assert(0 <= i < next + 1 && same(read[i], roots[k]));
+        } else {
+            assert(same(read[next], roots[k]));
+        }
+    }
+    assert forall|i: int| 0 <= i < next + 1 && before.is_admitted(#[trigger] read[i]) implies named(roots, roots.len() as int, read[i]) by {
+        if i < next {
+            let k = choose|k: int| 0 <= k < old.len() && same(#[trigger] old[k], read[i]);
+            assert(same(roots[k], read[i]));
+        } else {
+            assert(same(roots[old.len() as int], read[i]));
+        }
+    }
+}
+
+proof fn carried_step_skip(before: Kept, read: Seq<Root>, next: int, roots: Seq<Root>)
+    requires
+        0 <= next < read.len(),
+        !before.is_admitted(read[next]),
+        carried_kept(before, read, next, roots),
+        carried_read(before, read, next, roots),
+    ensures
+        carried_kept(before, read, next + 1, roots),
+        carried_read(before, read, next + 1, roots),
+{
+    reveal(carried_kept);
+    reveal(carried_read);
+    assert forall|k: int| 0 <= k < roots.len() implies named(read, next + 1, #[trigger] roots[k]) && before.is_admitted(roots[k]) by {
+        let i = choose|i: int| 0 <= i < next && same(#[trigger] read[i], roots[k]);
+        assert(0 <= i < next + 1 && same(read[i], roots[k]));
+    }
+}
+
+proof fn carried_done(before: Kept, read: Seq<Root>, roots: Seq<Root>)
+    requires carried_kept(before, read, read.len() as int, roots), carried_read(before, read, read.len() as int, roots),
+    ensures
+        forall|k: int| 0 <= k < roots.len() ==> named(read, read.len() as int, #[trigger] roots[k]) && before.is_admitted(roots[k]),
+        forall|i: int| 0 <= i < read.len() && before.is_admitted(#[trigger] read[i]) ==> named(roots, roots.len() as int, read[i]),
+{
+    reveal(carried_kept);
+    reveal(carried_read);
+}
+
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (one@ == other@)))]
@@ -187,17 +265,20 @@ impl Kept {
         read@.len() > 0 ==> (out.from() matches Some(from) ==>
             forall|i: int| 0 <= i < read@.len() ==> before.is_admitted(#[trigger] read@[i]) && read@[i].at < from),
 ))]
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 pub fn carried(before: &Kept, read: &[Root], _uploads: NoOlderUploads) -> Kept {
     let mut roots: Vec<Root> = Vec::new();
     let mut newest: Option<u64> = None;
     let mut whole = true;
     let mut next: usize = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { carried_empty(*before, read@, roots@); }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             next <= read@.len(),
             newest is None <==> next == 0,
-            forall|k: int| 0 <= k < roots@.len() ==> named(read@, next as int, #[trigger] roots@[k]) && before.is_admitted(roots@[k]),
-            forall|i: int| 0 <= i < next && before.is_admitted(#[trigger] read@[i]) ==> named(roots@, roots@.len() as int, read@[i]),
+            carried_kept(*before, read@, next as int, roots@),
+            carried_read(*before, read@, next as int, roots@),
             whole ==> forall|i: int| 0 <= i < next ==> before.is_admitted(#[trigger] read@[i]),
             newest matches Some(at) ==> forall|i: int| 0 <= i < next ==> (#[trigger] read@[i]).at <= at,
         decreases read@.len() - next,
@@ -205,39 +286,21 @@ pub fn carried(before: &Kept, read: &[Root], _uploads: NoOlderUploads) -> Kept {
     while next < read.len() {
         let root = read[next];
         #[cfg(verus_keep_ghost)]
-        proof! { assert(same(read@[next as int], root)); }
-        #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost old = roots@; }
         if before.admits(&root) {
             roots.push(root);
             #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(same(roots@[old.len() as int], root));
-                assert forall|i: int| 0 <= i < next && before.is_admitted(#[trigger] read@[i])
-                    implies named(roots@, roots@.len() as int, read@[i]) by {
-                    let k = choose|k: int| 0 <= k < old.len() && same(#[trigger] old[k], read@[i]);
-                    assert(roots@[k] == old[k]);
-                }
-            }
+            proof! { carried_step_push(*before, read@, next as int, old, roots@); }
         } else {
             whole = false;
-        }
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert forall|k: int| 0 <= k < roots@.len()
-                implies named(read@, next as int + 1, #[trigger] roots@[k]) by {
-                if k < old.len() {
-                    assert(roots@[k] == old[k]);
-                    let i = choose|i: int| 0 <= i < next && same(#[trigger] read@[i], roots@[k]);
-                    assert(0 <= i < next + 1 && same(read@[i], roots@[k]));
-                } else {
-                    assert(same(read@[next as int], roots@[k]));
-                }
-            }
+            #[cfg(verus_keep_ghost)]
+            proof! { carried_step_skip(*before, read@, next as int, roots@); }
         }
         newest = match newest { Some(at) if at > root.at => Some(at), _ => Some(root.at) };
         next += 1;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { carried_done(*before, read@, roots@); }
     let later_from = match newest {
         None => before.later_from,
         Some(at) if whole && at < u64::MAX => Some(at + 1),

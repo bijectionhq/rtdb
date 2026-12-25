@@ -85,7 +85,7 @@
         {
           "file": "verification/verus/each_entry/laws.rs",
           "function": "the_step_is_asked_once_for_each_entry",
-          "category": "postcondition not satisfied"
+          "category": "unable to prove post-condition of closure"
         }
       ]
     }

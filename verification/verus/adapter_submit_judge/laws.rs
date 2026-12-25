@@ -483,6 +483,37 @@ pub fn a_guard_reanchored_at_the_reported_floor_is_retained(floor: u64, head_tim
     assert(!retired);
 }
 
+proof fn fit_request_selected<T: Clone, K: Ord, F: Fn(&T, &T) -> bool>(
+    items: Seq<T>, all: Seq<K>, crossed: Seq<&K>, selected: Seq<T>, same: F,
+)
+    requires
+        selected.len() > 0,
+        forall|a: T, b: T| #[trigger] cloned(a, b) ==> crate::fit::must_agree(same)(a, b),
+        exists|at: Seq<int>| #[trigger] crate::fit::occurrences(items, selected, at, crate::fit::copied())
+            && forall|q: int| 0 <= q < items.len() ==> #[trigger] at.contains(q) == crate::fit::crossed_at(all, crossed, q),
+    ensures
+        exists|at: Seq<int>| #[trigger] crate::fit::occurrences(items, selected, at, crate::fit::must_agree(same)),
+{
+    let at = choose|at: Seq<int>| #[trigger] crate::fit::occurrences(items, selected, at, crate::fit::copied())
+        && forall|q: int| 0 <= q < items.len() ==> #[trigger] at.contains(q) == crate::fit::crossed_at(all, crossed, q);
+    assert forall|q: int| 0 <= q < items.len() && #[trigger] crate::fit::crossed_at(all, crossed, q) implies
+        exists|j: int| 0 <= j < selected.len() && cloned(items[q], #[trigger] selected[j]) by {
+        assert(at.contains(q));
+        let j = choose|j: int| 0 <= j < at.len() && at[j] == q;
+        assert(crate::fit::copied()(items[at[j]], selected[j]));
+    }
+    assert forall|j: int| #![trigger selected[j]] 0 <= j < selected.len() implies
+        exists|q: int| 0 <= q < items.len() && #[trigger] crate::fit::crossed_at(all, crossed, q)
+            && cloned(items[q], selected[j]) by {
+        let q = at[j];
+        assert(at.contains(q));
+        assert(crate::fit::crossed_at(all, crossed, q));
+        assert(crate::fit::copied()(items[at[j]], selected[j]));
+    }
+    copies_agree(items, selected, at, same);
+    assert(crate::fit::occurrences(items, selected, at, crate::fit::must_agree(same)));
+}
+
 /// From admission to replay, starting with only the request's own keys.
 /// Each crossed key has its group in the receipt, and no other group enters it.
 pub fn fit_request<T: Clone, K: Ord, F: Fn(&T, &T) -> bool>(items: &[T], keys: Vec<K>, crossed: &[&K], same: F)
@@ -503,23 +534,9 @@ pub fn fit_request<T: Clone, K: Ord, F: Fn(&T, &T) -> bool>(items: &[T], keys: V
         return;
     };
     proof {
-        let at = choose|at: Seq<int>| #[trigger] crate::fit::occurrences(items@, selected@, at, crate::fit::copied())
-            && forall|q: int| 0 <= q < items@.len() ==> #[trigger] at.contains(q) == crate::fit::crossed_at(all, crossed@, q);
-        assert forall|q: int| 0 <= q < items@.len() && #[trigger] crate::fit::crossed_at(all, crossed@, q) implies
-            exists|j: int| 0 <= j < selected@.len() && cloned(items@[q], #[trigger] selected@[j]) by {
-            assert(at.contains(q));
-            let j = choose|j: int| 0 <= j < at.len() && at[j] == q;
-            assert(crate::fit::copied()(items@[at[j]], selected@[j]));
-        }
-        assert forall|j: int| #![trigger selected@[j]] 0 <= j < selected@.len() implies
-            exists|q: int| 0 <= q < items@.len() && #[trigger] crate::fit::crossed_at(all, crossed@, q)
-                && cloned(items@[q], selected@[j]) by {
-            let q = at[j];
-            assert(at.contains(q));
-            assert(crate::fit::crossed_at(all, crossed@, q));
-            assert(crate::fit::copied()(items@[at[j]], selected@[j]));
-        }
-        copies_agree(items@, selected@, at, same);
+        assert(exists|at: Seq<int>| #[trigger] crate::fit::occurrences(items@, selected@, at, crate::fit::copied())
+            && forall|q: int| 0 <= q < items@.len() ==> #[trigger] at.contains(q) == crate::fit::crossed_at(all, crossed@, q));
+        fit_request_selected(items@, all, crossed@, selected@, same);
     }
     let accepted = crate::fit::admits_denials(items, &selected, same);
     assert(accepted);

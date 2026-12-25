@@ -109,7 +109,7 @@ fn a_leaf_is_that_of_its_square(leaf: CellId)
             by (bit_vector)
             requires
                 raw & !sub(raw, 1) == 1, raw < 0x0300_0000_0000_0000u64, wide == raw >> 55,
-                position == (raw >> sub(55, mul(2, 27))) & sub(1u64 << mul(2, 27), 1);
+                position == (raw >> sub(55u64, mul(2u64, 27u64))) & sub(1u64 << mul(2u64, 27u64), 1u64);
         assert(side(27) == 0x0800_0000 && squares(27) == 0x0040_0000_0000_0000) by (compute_only);
         every_position_has_its_square(face as nat, 27, position as nat);
     }
@@ -161,7 +161,7 @@ fn a_leaf_under_a_cell_is_in_its_square(id: CellId, leaf: CellId)
             && (raw >> sub(55, mul(2, l))) & sub(1u64 << mul(2, l), 1) == position >> mul(2, sub(27, l))) by (bit_vector)
             requires
                 l <= 27, bit == 1u64 << sub(54, mul(2, l)), (raw ^ under) < add(bit, bit),
-                position == (under >> sub(55, mul(2, 27))) & sub(1u64 << mul(2, 27), 1);
+                position == (under >> sub(55u64, mul(2u64, 27u64))) & sub(1u64 << mul(2u64, 27u64), 1u64);
         a_square_seen_from_above(face as nat, position, i as u64, j as u64, sub(27, l));
         assert(27 - sub(27, l) == l);
     }

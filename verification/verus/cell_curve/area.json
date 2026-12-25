@@ -49,6 +49,11 @@
         {
           "file": "rust/crates/geometry/src/cells/curve.rs",
           "function": "a_step_is_read_back",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "function": "a_step_is_read_back",
           "category": "requires not satisfied"
         }
       ]

@@ -2869,7 +2869,12 @@
         {
           "file": "verification/verus/adapter_submit_judge/laws.rs",
           "function": "copies_agree",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "fit_request_selected",
+          "category": "assertion failed"
         }
       ]
     }

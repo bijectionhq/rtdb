@@ -362,6 +362,10 @@ pub(super) fn keep<A, B, Evict: Fn(&B) -> A>(compact: &mut Vec<A>, full: &mut Ve
         ok == legal(preceding + rows),
         ok ==> represents(final(stack)@, preceding + rows),
         ok ==> *final(last) == prior(links(preceding + rows)),
+        ok ==> forall|i: int| 0 <= i < records@.len() ==> #[trigger] call_ensures(project, (&records@[i],), rows[i]),
+        !ok ==> exists|k: int| 0 <= k < records@.len()
+            && (forall|i: int| 0 <= i <= k ==> #[trigger] call_ensures(project, (&records@[i],), rows[i]))
+            && !legal(preceding + #[trigger] rows.take(k + 1)),
 ))]
 fn visit<'a, E: 'a, Project: Fn(&'a E) -> Named>(
     stack: &mut Vec<UndoneSpan>, last: &mut Option<RestoreLink>, records: &'a [E], project: Project,
@@ -374,6 +378,7 @@ fn visit<'a, E: 'a, Project: Fn(&'a E) -> Named>(
             legal(preceding + rows.take(at as int)),
             represents(stack@, preceding + rows.take(at as int)),
             *last == prior(links(preceding + rows.take(at as int))),
+            forall|i: int| 0 <= i < at ==> #[trigger] call_ensures(project, (&records@[i],), rows[i]),
         decreases rows.len() - at,
     ))]
     while at < records.len() {
@@ -390,6 +395,10 @@ fn visit<'a, E: 'a, Project: Fn(&'a E) -> Named>(
                 prefix(preceding + rows, preceding.len() + at + 1);
                 assert(history.push(pair) =~= (preceding + rows).take(preceding.len() + at + 1));
             }
+            if !ok {
+                assert(forall|i: int| 0 <= i <= at ==> #[trigger] call_ensures(project, (&records@[i],), rows[i]));
+                assert(!legal(preceding + rows.take(at + 1)));
+            }
         }
         if !ok { return false; }
         *last = Some(pair.1);
@@ -402,11 +411,15 @@ fn visit<'a, E: 'a, Project: Fn(&'a E) -> Named>(
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     requires total_named(compact@, older), total_named(full@, recent),
-    ensures ok == (
-        named_seq(full@, recent).len() <= 64
-            && (named_seq(compact@, older).len() == 0 || named_seq(full@, recent).len() == 64)
-            && legal(named_seq(compact@, older) + named_seq(full@, recent))
-    ),
+    ensures
+        ok == (
+            named_seq(full@, recent).len() <= 64
+                && (named_seq(compact@, older).len() == 0 || named_seq(full@, recent).len() == 64)
+                && legal(named_seq(compact@, older) + named_seq(full@, recent))
+        ),
+        forall|first: Seq<Named>, last: Seq<Named>|
+            #[trigger] projects(compact@, older, first) && #[trigger] projects(full@, recent, last) ==>
+            ok == (last.len() <= 64 && (first.len() == 0 || last.len() == 64) && legal(first + last)),
 ))]
 pub(super) fn valid<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn(&'b B) -> Named>(
     compact: &'a [A], full: &'b [B], older: Older, recent: Recent,
@@ -439,10 +452,50 @@ pub(super) fn valid<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn(
                 prefix(first@ + last@, first@.len() as int);
                 assert((first@ + last@).take(first@.len() as int) =~= first@);
             }
+            let k = choose|k: int| 0 <= k < compact@.len()
+                && (forall|i: int| 0 <= i <= k ==> #[trigger] call_ensures(older, (&compact@[i],), first@[i]))
+                && !legal(Seq::empty() + #[trigger] first@.take(k + 1));
+            assert forall|f2: Seq<Named>, l2: Seq<Named>|
+                #[trigger] projects(compact@, older, f2) && #[trigger] projects(full@, recent, l2) implies !legal(f2 + l2) by {
+                assert forall|i: int| 0 <= i <= k implies f2[i] == first@[i] by {
+                    assert(call_ensures(older, (&compact@[i],), first@[i]));
+                }
+                assert(Seq::empty() + first@.take(k + 1) =~= f2.take(k + 1));
+                assert((f2 + l2).take(k + 1) =~= f2.take(k + 1));
+                if legal(f2 + l2) { prefix(f2 + l2, k + 1); }
+            }
         }
         return false;
     }
     #[cfg(verus_keep_ghost)]
     proof_with! { first, last }
-    visit(&mut stack, &mut tip, full, recent)
+    let ok = visit(&mut stack, &mut tip, full, recent);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|f2: Seq<Named>, l2: Seq<Named>|
+            #[trigger] projects(compact@, older, f2) && #[trigger] projects(full@, recent, l2) implies ok == legal(f2 + l2) by {
+            assert(f2 =~= first@) by {
+                assert forall|i: int| 0 <= i < compact@.len() implies f2[i] == first@[i] by {
+                    assert(call_ensures(older, (&compact@[i],), first@[i]));
+                }
+            }
+            if ok {
+                assert(l2 =~= last@) by {
+                    assert forall|i: int| 0 <= i < full@.len() implies l2[i] == last@[i] by {
+                        assert(call_ensures(recent, (&full@[i],), last@[i]));
+                    }
+                }
+            } else {
+                let k = choose|k: int| 0 <= k < full@.len()
+                    && (forall|i: int| 0 <= i <= k ==> #[trigger] call_ensures(recent, (&full@[i],), last@[i]))
+                    && !legal(first@ + #[trigger] last@.take(k + 1));
+                assert forall|i: int| 0 <= i <= k implies l2[i] == last@[i] by {
+                    assert(call_ensures(recent, (&full@[i],), last@[i]));
+                }
+                assert(first@ + last@.take(k + 1) =~= (f2 + l2).take(f2.len() + k + 1));
+                if legal(f2 + l2) { prefix(f2 + l2, f2.len() + k + 1); }
+            }
+        }
+    }
+    ok
 }

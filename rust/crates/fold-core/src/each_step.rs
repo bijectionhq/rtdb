@@ -27,7 +27,7 @@ pub open spec fn led<A, T, E, F: Fn(A, T) -> Result<A, E>>(step: F, start: A, en
     if items.len() == 0 {
         start == end
     } else {
-        exists|mid: A| #[trigger] led(step, start, mid, items.drop_last()) && call_ensures(step, (mid, items.last()), Ok::<A, E>(end))
+        exists|mid: A| led(step, start, mid, items.drop_last()) && #[trigger] call_ensures(step, (mid, items.last()), Ok::<A, E>(end))
     }
 }
 
@@ -63,7 +63,7 @@ pub proof fn each_is_served<A, T, E, F: Fn(A, T) -> Result<A, E>>(
 {
     reveal_with_fuel(led, 1);
     if items.len() > 0 {
-        let mid = choose|mid: A| #[trigger] led(step, start, mid, items.drop_last()) && call_ensures(step, (mid, items.last()), Ok::<A, E>(end));
+        let mid = choose|mid: A| led(step, start, mid, items.drop_last()) && #[trigger] call_ensures(step, (mid, items.last()), Ok::<A, E>(end));
         each_is_served(step, start, mid, items.drop_last(), served);
         assert forall|i: int| 0 <= i < items.len() implies served(#[trigger] items[i], end) by {
             if i < items.len() - 1 {
@@ -84,7 +84,7 @@ pub proof fn each_counts_once<A, T, E, F: Fn(A, T) -> Result<A, E>>(step: F, sta
 {
     reveal_with_fuel(led, 1);
     if items.len() > 0 {
-        let mid = choose|mid: A| #[trigger] led(step, start, mid, items.drop_last()) && call_ensures(step, (mid, items.last()), Ok::<A, E>(end));
+        let mid = choose|mid: A| led(step, start, mid, items.drop_last()) && #[trigger] call_ensures(step, (mid, items.last()), Ok::<A, E>(end));
         each_counts_once(step, start, mid, items.drop_last(), count);
     }
 }
@@ -139,7 +139,7 @@ pub(crate) fn each_entry<'a, K: Ord, V, A, E, F: Fn(A, (&'a K, &'a V)) -> Result
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
         invariant
-            iter.seq() == all, entries_of(all, map@),
+            first == start, iter.seq() == all, entries_of(all, map@),
             forall|state: A, entry: (&'a K, &'a V)| #[trigger] call_requires(step, (state, entry)),
             led(step, first, state, all.take(iter.index@ as int)),
     ))]
@@ -158,9 +158,13 @@ pub(crate) fn each_entry<'a, K: Ord, V, A, E, F: Fn(A, (&'a K, &'a V)) -> Result
             assert(all.take(upto).push(entry) =~= all.take(upto + 1));
         }
     }
+    let out = Ok(state);
     #[cfg(verus_keep_ghost)]
-    proof! { assert(all.take(all.len() as int) =~= all); }
-    Ok(state)
+    proof! {
+        assert(all.take(all.len() as int) =~= all);
+        assert(out matches Ok(end) && led(step, start, end, all) && entries_of(all, map@));
+    }
+    out
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

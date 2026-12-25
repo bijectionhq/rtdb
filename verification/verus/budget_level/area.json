@@ -124,6 +124,11 @@
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
           "function": "take_above",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "take_above",
           "category": "precondition not satisfied"
         }
       ]
@@ -291,6 +296,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "function": "a_claim_goes_back_once",
+          "category": "postcondition not satisfied"
+        },
         {
           "file": "verification/verus/budget_level/laws.rs",
           "function": "a_claim_goes_back_once",
