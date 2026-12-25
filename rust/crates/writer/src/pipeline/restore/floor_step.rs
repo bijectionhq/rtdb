@@ -58,3 +58,8 @@ pub fn birth_floor(own: bool, inherited: Option<u64>, cut: u64) -> Option<u64> {
         None => None,
     }
 }
+
+/// Whether the newest version takes the time that the stored head recorded for it. A head records it only as it is parked. A
+/// fork that never woke stands on its birth root, whose version is older than the one that its head records.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (parked && recorded && !unwoken)))]
+pub fn reads_recorded(parked: bool, recorded: bool, unwoken: bool) -> bool { parked && recorded && !unwoken }

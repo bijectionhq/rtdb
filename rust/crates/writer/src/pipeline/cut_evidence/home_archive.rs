@@ -11,7 +11,7 @@ use rtdb_log::{DatabaseLog, log_anomaly, restorable_floor::RetainedHistory, seal
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_domain::{cell::CellRange};
 
-use super::ArchiveSource;
+use super::{ArchiveSource, home_step::{self, Candidate, Pick, Proving}};
 
 /// A passive reader of the checked Home log and its retained seal packs.
 pub struct HomeArchive {
@@ -43,11 +43,10 @@ impl HomeArchive {
         let limit = through.min(home.cut().basis.version());
         let top = through.min(applied);
         let marker = Version(home.meta.newest_incarnation());
-        let idle = if !partial && after >= limit && top > after {
+        let idle = if home_step::shows_time_alone(partial, after.0, limit.0, top.0) {
             let checkpoint = self.idle_time_checkpoint().await?;
             self.latest_home_certificate_frame(home, top, limit.max(after).max(marker), checkpoint)
-                .await?.filter(|frame| frame.opening.header.idle_witness().zip(home.meta.witnessed_lo())
-                    .is_some_and(|(sealed, folded)| sealed <= folded))
+                .await?.filter(|frame| time_folded(&frame.opening.header, home))
         } else {
             None
         };
@@ -61,18 +60,20 @@ impl HomeArchive {
         };
         home.check_not_undone(version.0)?;
         let header = &frame.opening.header;
-        let witness = if header.system_time()?.is_some() {
-            Some(SingleLogTimeWitness::Judge)
+        let judged = |proving| home_step::judges_itself(proving).then_some(SingleLogTimeWitness::Judge);
+        let proving = Proving {
+            timed: header.system_time()?.is_some(), folded: time_folded(header, home), version: version.0,
+            restored: home.meta.incarnation_at(version.0), at: None, checkpoint: None,
+        };
+        let witness = if let Some(judge) = judged(proving) {
+            Some(judge)
         } else {
             let checkpoint = self.idle_time_checkpoint().await?;
-            let marker = home.meta.incarnation_at(version.0);
-            let covered = checkpoint.zip(header.coordinates()?.lsn(version)).is_some_and(|(checkpoint, at)| at <= checkpoint);
-            let folded = header.idle_witness().zip(home.meta.witnessed_lo()).is_some_and(|(sealed, folded)| sealed <= folded);
-            if folded && version.0 > marker && covered {
-                Some(SingleLogTimeWitness::Judge)
-            } else {
-                self.latest_home_certificate_frame(home, version, Version(marker), checkpoint).await?
-                    .map(|frame| SingleLogTimeWitness::OwnerFrame(Box::new(frame)))
+            let at = header.coordinates()?.lsn(version).map(|at| at.0);
+            match judged(Proving { at, checkpoint: checkpoint.map(|through| through.0), ..proving }) {
+                Some(judge) => Some(judge),
+                None => self.latest_home_certificate_frame(home, version, Version(proving.restored), checkpoint).await?
+                    .map(|frame| SingleLogTimeWitness::OwnerFrame(Box::new(frame))),
             }
         };
         let mut client = ClientState::default();
@@ -127,16 +128,24 @@ impl HomeArchive {
         for at in (1..=end.0).rev().map(Lsn) {
             let Some(frame) = self.source.frame(&self.log, at).await? else { continue };
             let Some((version, time)) = admit_aligned_frame(&frame)? else { continue };
-            if version < floor { break; }
-            if version > through { continue; }
-            if version <= after { break; }
             let idle = idle_through.is_some_and(|checkpoint| at <= checkpoint)
                 && frame.frame.opening.header.idle_witness().is_some();
-            if (time.is_none() && !idle) || home.meta.undone_restore(version.0).is_some() { continue; }
-            return as_certificate_frame(frame).map(Some);
+            let record = Candidate {
+                version: version.0, tells_time: time.is_some() || idle, undone: home.meta.undone_restore(version.0).is_some(),
+            };
+            match home_step::picks(record, floor.0, after.0, through.0) {
+                Pick::Take => return as_certificate_frame(frame).map(Some),
+                Pick::Older => {}
+                Pick::Stop => break,
+            }
         }
         Ok(None)
     }
+}
+
+/// Whether the head has taken in the time that `header` only witnessed.
+fn time_folded(header: &rtdb_history::frame_header::FrameHeader, home: &HeadState) -> bool {
+    home_step::time_folded(header.idle_witness().map(|at| at.0), home.meta.witnessed_lo().map(|at| at.0))
 }
 
 /// Home's collection floor is a version, independent of the physical end where the search starts.

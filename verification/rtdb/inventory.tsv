@@ -12976,3 +12976,30 @@ verification/verus/recordable/area.json	-	verus	keep	r-w4-query	RECORDABLE-1: an
 verification/verus/recordable/area.json	recordable	verus	keep	r-w4-query	RECORDABLE-1: an answer is held only if a replay can give the same answer again, and a held answer opens	design	active
 verification/verus/recordable/proof.rs	-	verus	keep	r-w4-query	RECORDABLE-1: an answer is held only if a replay can give the same answer again, and a held answer opens	design	active
 verification/verus/recordable/proof.rs	recordable	verus	keep	r-w4-query	RECORDABLE-1: an answer is held only if a replay can give the same answer again, and a held answer opens	design	active
+verification/verus/prefix_run/area.json	-	verus	keep	r-w1-core	What a new writer adds to the archive's index (prefix_run)	design	active
+verification/verus/prefix_run/area.json	prefix_run	verus	keep	r-w1-core	What a new writer adds to the archive's index (prefix_run)	design	active
+verification/verus/prefix_run/laws.rs	-	verus	keep	r-w1-core	What a new writer adds to the archive's index (prefix_run)	design	active
+verification/verus/prefix_run/laws.rs	prefix_run	verus	keep	r-w1-core	What a new writer adds to the archive's index (prefix_run)	design	active
+verification/verus/prefix_run/proof.rs	-	verus	keep	r-w1-core	What a new writer adds to the archive's index (prefix_run)	design	active
+verification/verus/prefix_run/proof.rs	prefix_run	verus	keep	r-w1-core	What a new writer adds to the archive's index (prefix_run)	design	active
+rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs	prefix_run	verus	keep	r-w1-core	What a new writer adds to the archive's index (prefix_run)	design	active
+rust/crates/effects/src/plan/contract.rs	prefix_run	verus	keep	r-w1-core	What a new writer adds to the archive's index (prefix_run)	design	active
+rust/crates/writer/src/pipeline/cut_evidence.rs	prefix_run	verus	keep	r-w1-core	What a new writer adds to the archive's index (prefix_run)	design	active
+verification/verus/home_step/area.json	-	verus	keep	r-w1-core	What a page from the retained log may say (home_step)	design	active
+verification/verus/home_step/area.json	home_step	verus	keep	r-w1-core	What a page from the retained log may say (home_step)	design	active
+verification/verus/home_step/laws.rs	-	verus	keep	r-w1-core	What a page from the retained log may say (home_step)	design	active
+verification/verus/home_step/laws.rs	home_step	verus	keep	r-w1-core	What a page from the retained log may say (home_step)	design	active
+verification/verus/home_step/proof.rs	-	verus	keep	r-w1-core	What a page from the retained log may say (home_step)	design	active
+verification/verus/home_step/proof.rs	home_step	verus	keep	r-w1-core	What a page from the retained log may say (home_step)	design	active
+rust/crates/writer/src/pipeline/cut_evidence/home_step.rs	home_step	verus	keep	r-w1-core	What a page from the retained log may say (home_step)	design	active
+rust/crates/writer/src/pipeline/cut_evidence.rs	home_step	verus	keep	r-w1-core	What a page from the retained log may say (home_step)	design	active
+rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	home_step	verus	keep	r-w1-core	What a page from the retained log may say (home_step)	design	active
+verification/verus/stamp_run/area.json	-	verus	keep	r-w1-core	In which order a stamped head is shown (stamp_run)	design	active
+verification/verus/stamp_run/area.json	stamp_run	verus	keep	r-w1-core	In which order a stamped head is shown (stamp_run)	design	active
+verification/verus/stamp_run/laws.rs	-	verus	keep	r-w1-core	In which order a stamped head is shown (stamp_run)	design	active
+verification/verus/stamp_run/laws.rs	stamp_run	verus	keep	r-w1-core	In which order a stamped head is shown (stamp_run)	design	active
+verification/verus/stamp_run/proof.rs	-	verus	keep	r-w1-core	In which order a stamped head is shown (stamp_run)	design	active
+verification/verus/stamp_run/proof.rs	stamp_run	verus	keep	r-w1-core	In which order a stamped head is shown (stamp_run)	design	active
+rust/crates/writer/src/pipeline/restore/stamp_run.rs	stamp_run	verus	keep	r-w1-core	In which order a stamped head is shown (stamp_run)	design	active
+rust/crates/effects/src/plan/contract.rs	stamp_run	verus	keep	r-w1-core	In which order a stamped head is shown (stamp_run)	design	active
+rust/crates/writer/src/pipeline/restore.rs	stamp_run	verus	keep	r-w1-core	In which order a stamped head is shown (stamp_run)	design	active

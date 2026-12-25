@@ -13,7 +13,8 @@
   "required_functions": {
     "proof::floor_step::source": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
     "proof::floor_step::birth_floor": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
-    "proof::laws::an_inherited_history_has_a_floor": "verification/verus/restore_floor/laws.rs"
+    "proof::laws::an_inherited_history_has_a_floor": "verification/verus/restore_floor/laws.rs",
+    "proof::floor_step::reads_recorded": "rust/crates/writer/src/pipeline/restore/floor_step.rs"
   },
   "controls": {
     "a_fork_reaches_back_for_ever": {
@@ -97,6 +98,23 @@
         {
           "file": "verification/verus/restore_floor/laws.rs",
           "function": "an_inherited_history_has_a_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unwoken_fork_takes_the_heads_time": {
+      "defect": "A fork that never woke takes the time that its head recorded for a later version.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+          "find": "{ parked && recorded && !unwoken }",
+          "replace": "{ let _ = unwoken; parked && recorded }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+          "function": "reads_recorded",
           "category": "postcondition not satisfied"
         }
       ]

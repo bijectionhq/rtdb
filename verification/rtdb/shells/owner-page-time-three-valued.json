@@ -23,7 +23,7 @@
       "require": {
         "R79 the Home evidence floor comes from the logical collection receipt": "let retained = RetainedHistory::from_head\\(&observed\\)\\.map_err\\(log_anomaly\\)\\?;\\s*Ok\\(\\(Version\\(retained\\.collected_before\\), end\\)\\)",
         "R79 the aligned Exact search starts at the logical collection floor": "let \\(floor, end\\) = home_certificate_extent\\(&self\\.log\\)\\.await\\?;\\s*let from = cut\\.max\\(floor\\);[\\s\\S]*?if version < from \\{",
-        "R79 the aligned timed search honors the logical collection floor": "let \\(floor, end\\) = home_certificate_extent\\(&self\\.log\\)\\.await\\?;\\s*for at in \\(1\\.\\.=end\\.0\\)\\.rev\\(\\)\\.map\\(Lsn\\) \\{[\\s\\S]*?if version < floor \\{ break; \\}"
+        "R79 the aligned timed search honors the logical collection floor": "let\\s+\\(floor,\\s+end\\)\\s+=\\s+home_certificate_extent\\(\\&self\\.log\\)\\.await\\?;\\s*for\\s+at\\s+in\\s+\\(1\\.\\.=end\\.0\\)\\.rev\\(\\)\\.map\\(Lsn\\)\\s+\\{[\\s\\S]*?match\\s+home_step::picks\\(record,\\s+floor\\.0,\\s+after\\.0,\\s+through\\.0\\)\\s+\\{\\s+Pick::Take\\s+=>\\s+return\\s+as_certificate_frame\\(frame\\)\\.map\\(Some\\),\\s+Pick::Older\\s+=>\\s+\\{\\}\\s+Pick::Stop\\s+=>\\s+break,\\s+\\}"
       }
     }
   ]

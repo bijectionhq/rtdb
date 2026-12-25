@@ -1,0 +1,123 @@
+{
+  "summary": "What a new writer adds to the archive's index before it serves. Each record that the opened root covers in a segment that is still held is indexed there, or the writer does not open.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/cut_evidence.rs"
+  ],
+  "required_functions": {
+    "proof::prefix_run::begin": "rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs",
+    "proof::prefix_run::PrefixRun::step": "rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs",
+    "proof::prefix_run::covered_through": "rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs",
+    "proof::laws::every_covered_record_is_asked_for": "verification/verus/prefix_run/laws.rs"
+  },
+  "controls": {
+    "a_held_segment_is_passed_over": {
+      "defect": "The walk goes on two segments at a time.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs",
+          "find": "                let segment = segment + 1;\n",
+          "replace": "                let segment = if segment + 2 < count { segment + 2 } else { segment + 1 };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_packet_is_enough": {
+      "defect": "The walk ends the segment after its first packet.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs",
+          "find": "                Next::Ask(Ask::Index { segment, at: next }, PrefixRun { count, segment, stage: Stage::Index { at: next } })",
+          "replace": "                Next::Done(Ok(()))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_packet_may_say_less": {
+      "defect": "A packet that ends before its record is read again for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs",
+          "find": "                if next <= at { return Next::Done(Err(Refusal::Stuck)); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_oldest_segment_is_left_out": {
+      "defect": "The walk begins at the second segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs",
+          "find": "    if count == 0 { return Next::Done(Ok(())); }\n    Next::Ask(Ask::Missing { segment: 0 }, PrefixRun { count, segment: 0,",
+          "replace": "    if count <= 1 { return Next::Done(Ok(())); }\n    Next::Ask(Ask::Missing { segment: 1 }, PrefixRun { count, segment: 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_covered_record_is_left_out": {
+      "defect": "A segment that the root covers by one record is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs",
+          "find": "if base > last { None }",
+          "replace": "if base >= last { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs",
+          "function": "covered_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_record_past_the_root_is_asked_for": {
+      "defect": "The law is asked of a record that the root does not cover.",
+      "mutate": [
+        {
+          "file": "verification/verus/prefix_run/laws.rs",
+          "find": "        at@ <= opened,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/prefix_run/laws.rs",
+          "function": "every_covered_record_is_asked_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

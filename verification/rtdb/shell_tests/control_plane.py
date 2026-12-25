@@ -5996,7 +5996,7 @@ class ControlPlaneShellTests(ShellCase):
             ("owner-page-time-three-valued", "R79 the aligned Exact search starts at the logical collection floor",
              "let from = cut.max(floor);", "let from = cut;"),
             ("owner-page-time-three-valued", "R79 the aligned timed search honors the logical collection floor",
-             "if version < floor { break; }", "if false { break; }"),
+             "home_step::picks(record, floor.0,", "home_step::picks(record, 0,"),
             ("sealed-changes", "SHARD-v2 §9 a retained owner page is certified through the checked archive before its wire proof is emitted",
              "let certificate = archive.certify(after, target, &selection, owner.hint, false).await.map_err(archive_refusal)?;",
              "let certificate = unverified_page();"),

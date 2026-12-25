@@ -896,8 +896,10 @@ class LogShellTests(ShellCase):
              "let floor = log.head().await.map_err(log_error)?.value.recorded();\n"
              "            if let Ok(kept) = packs::archived(span, missing.filter(|first| *first >= floor)) { return Ok(kept); }"),
             ("archive recovery skips a pack only if it is already present",
-             "if segment.genesis.base > through { continue; }",
-             "if segment.genesis.base > through || end < stand.segment.genesis.base { continue; }"),
+             "prefix_run::covered_through(segment.genesis.base.0, end.0, opened.0)",
+             "prefix_run::covered_through(segment.genesis.base.0, end.0, segment.genesis.base.0)"),
+            ("nothing is told as absent after the keepers refused",
+             "home_step::archive_speaks(true, kept.is_empty())", "home_step::archive_speaks(false, kept.is_empty())"),
             ("a pack below the floor stays until every retry in it has expired",
              "lapse::answering(time, RECEIPT_RETENTION, lower)", "lapse::answering(time, std::time::Duration::ZERO, lower)"),
             ("a pack below the floor stays until every retry in it has expired",

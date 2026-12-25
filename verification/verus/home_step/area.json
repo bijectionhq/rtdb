@@ -1,0 +1,143 @@
+{
+  "summary": "What a page from the retained log may say. A record that only witnesses a time speaks for a version only where the folded head has that time, a root covers the record and no restore undid the version, and nothing is told as absent after a refused read.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/cut_evidence.rs",
+    "rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs"
+  ],
+  "required_functions": {
+    "proof::home_step::archive_speaks": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+    "proof::home_step::time_folded": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+    "proof::home_step::shows_time_alone": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+    "proof::home_step::judges_itself": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+    "proof::home_step::picks": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+    "proof::laws::an_undone_time_is_never_shown": "verification/verus/home_step/laws.rs"
+  },
+  "controls": {
+    "a_refused_read_says_nothing_is_there": {
+      "defect": "The keepers refused and the archive has nothing, and the reader hears that nothing is there.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+          "find": "{ !(refused && empty) }",
+          "replace": "{ let _ = (refused, empty); true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+          "function": "archive_speaks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_time_ahead_of_the_head_is_shown": {
+      "defect": "A time that the head has not taken in counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+          "find": "(Some(at), Some(folded)) => at <= folded,",
+          "replace": "(Some(_), Some(_)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+          "function": "time_folded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_time_is_shown_over_a_commit": {
+      "defect": "A page shows a time although a commit is still left to show.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+          "find": "!partial && after >= limit && top > after }",
+          "replace": "!partial && top > after }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+          "function": "shows_time_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unrooted_time_judges_itself": {
+      "defect": "A record that no root covers yet proves the page's time.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+          "find": "(Some(at), Some(through)) => at <= through,",
+          "replace": "(Some(_), Some(_)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+          "function": "judges_itself",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restored_version_judges_itself": {
+      "defect": "The proving record witnessed its time before the restore that ended its line.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+          "find": "proving.version > proving.restored && rooted",
+          "replace": "proving.version >= proving.restored && rooted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+          "function": "judges_itself",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_undone_record_gives_the_time": {
+      "defect": "A record that a restore undid gives the time.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+          "find": "} else if !record.tells_time || record.undone {",
+          "replace": "} else if !record.tells_time {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+          "function": "picks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_record_gives_the_time": {
+      "defect": "The law forgets the end of the page.",
+      "mutate": [
+        {
+          "file": "verification/verus/home_step/laws.rs",
+          "find": "        record.undone || record.version > through,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/home_step/laws.rs",
+          "function": "an_undone_time_is_never_shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

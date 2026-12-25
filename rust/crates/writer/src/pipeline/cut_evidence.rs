@@ -22,9 +22,11 @@ use std::sync::Arc;
 mod birth_run;
 mod evidence_run;
 mod home_archive;
+mod home_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod link_step;
 mod own_birth;
+mod prefix_run;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod pack_walk;
 mod packs;
@@ -396,10 +398,10 @@ impl WriteView<'_> {
         let options = &self.database.options;
         let archive = Archive::new(self.database.store.as_ref(), &options.domain, options.database, self.database.db_log.replication());
         let kept = archive.seals_after(after, self.database.require_prefix()?.head, max).await?;
-        match refused {
+        match refused.filter(|_| !home_step::archive_speaks(true, kept.is_empty())) {
             // A drop can publish the pack while the keepers' read is in flight. Any other refusal is the reader's to retry.
-            Some(error) if kept.is_empty() => Err(error),
-            _ => Ok(kept.iter().map(|batch| batch.witness().clone()).collect()),
+            Some(error) => Err(error),
+            None => Ok(kept.iter().map(|batch| batch.witness().clone()).collect()),
         }
     }
 
@@ -1109,23 +1111,57 @@ impl super::WriterCore {
     pub(super) async fn recover_archive_prefix(&mut self, opened: Lsn) -> Result<()> {
         let seat = self.db_log.seat().cloned().ok_or_else(rtdb_log::no_writer)?;
         let stand = seat.stand();
-        for (segment, next_segment) in stand.tail.iter().zip(stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))) {
-            let end = next_segment.genesis.predecessor_end();
-            let through = opened.min(end);
-            if segment.genesis.base > through { continue; }
-            let archive = Archive::new(self.store.as_ref(), &self.options.domain, self.options.database, seat.log.verifier.now().replication());
-            let Some(first) = archive.first_unarchived(archive_range(segment, through)).await? else { continue; };
+        let port = PrefixPort { core: self, seat: &seat, stand: &stand, opened };
+        let Ok((end, _)) = drive(lent(prefix_run::begin(stand.tail.len() as u64), port), |(ask, mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(prefix_run::Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        end.map_err(|refusal| match refusal {
+            prefix_run::Refusal::Failed(error) => error,
+            prefix_run::Refusal::Stuck => log_error(Refusal::Corrupted),
+        })
+    }
+}
+
+/// The calls of [`prefix_run`] over the segments that `stand` holds as fenced.
+struct PrefixPort<'r> {
+    core: &'r mut super::WriterCore,
+    seat: &'r rtdb_log::segment_log::SeatedLog,
+    stand: &'r rtdb_log::seat::Stand,
+    opened: Lsn,
+}
+
+impl PrefixPort<'_> {
+    async fn answer(&mut self, ask: prefix_run::Ask) -> Result<prefix_run::Told<Anomaly>> {
+        use prefix_run::{Ask, Told};
+
+        let Self { seat, stand, opened, .. } = *self;
+        let (place, at) = match ask {
+            Ask::Missing { segment } => (segment, None),
+            Ask::Index { segment, at } => (segment, Some(Lsn(at))),
+        };
+        let place = usize::try_from(place).map_err(|_| rtdb_log::no_writer())?;
+        let segment = stand.tail.get(place).ok_or_else(rtdb_log::no_writer)?;
+        let next_segment = stand.tail.get(place.saturating_add(1)).unwrap_or(&stand.segment);
+        let end = next_segment.genesis.predecessor_end();
+        let Some(through) = prefix_run::covered_through(segment.genesis.base.0, end.0, opened.0).map(Lsn) else {
+            return Ok(Told::From(None));
+        };
+        let from = match at {
+            None => {
+                let options = &self.core.options;
+                let archive = Archive::new(self.core.store.as_ref(), &options.domain, options.database, seat.log.verifier.now().replication());
+                archive.first_unarchived(archive_range(segment, through)).await?
+            }
             // Authenticate the entire signed packet even when the opening
             // falls inside it. A release raced with the archive observation
             // requires a fresh opening, never a partial index hit.
-            let mut next = Some(first);
-            while let Some(at) = next {
+            Some(at) => {
                 let packet = seat.log.retained_frame_batch(segment, at, Some(end)).await?
                     .into_option_or_loss()?.ok_or_else(|| log_error(Refusal::Busy))?;
-                next = self.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?
-                    .index_retained_batch(&packet, at, through)?;
+                self.core.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?.index_retained_batch(&packet, at, through)?
             }
-        }
-        Ok(())
+        };
+        Ok(Told::From(from.map(|at| at.0)))
     }
 }

@@ -1,0 +1,105 @@
+{
+  "summary": "In which order a stamped head becomes the one that everybody reads. Its receipt and the pack of its segment stand under durable keys before the head is parked, and the parked head is shown last.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/restore.rs"
+  ],
+  "required_functions": {
+    "proof::stamp_run::begin": "rust/crates/writer/src/pipeline/restore/stamp_run.rs",
+    "proof::stamp_run::StampRun::step": "rust/crates/writer/src/pipeline/restore/stamp_run.rs",
+    "proof::laws::a_stamp_leaves_nothing_before_its_receipt": "verification/verus/stamp_run/laws.rs"
+  },
+  "controls": {
+    "the_pack_comes_before_the_receipt": {
+      "defect": "The run begins with the archive, so a restore that was given up leaves a pack at a position that the next writer uses.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/stamp_run.rs",
+          "find": "Next::Ask(Ask::Receipt, StampRun::Receipt) }",
+          "replace": "Next::Ask(Ask::Archived, StampRun::Archived) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/stamp_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_pack_is_parked_over": {
+      "defect": "The head is parked although the archive has no pack of its segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/stamp_run.rs",
+          "find": "(StampRun::Archived, Told::Named(false)) => Next::Ask(Ask::Keep, StampRun::Keep),",
+          "replace": "(StampRun::Archived, Told::Named(false)) => Next::Ask(Ask::Park, StampRun::Park),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/stamp_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_head_is_shown_unparked": {
+      "defect": "The head is shown before its private head stands on the stamped root.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/stamp_run.rs",
+          "find": "(StampRun::Keep, Told::Done) => Next::Ask(Ask::Park, StampRun::Park),",
+          "replace": "(StampRun::Keep, Told::Done) => Next::Ask(Ask::Show, StampRun::Show),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/stamp_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_parked_stamp_counts_as_shown": {
+      "defect": "The restore is told as done while its mark still hides the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/stamp_run.rs",
+          "find": "(StampRun::Park, Told::Done) => Next::Ask(Ask::Show, StampRun::Show),",
+          "replace": "(StampRun::Park, Told::Done) => Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/stamp_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_receipt_itself_needs_a_receipt": {
+      "defect": "The law is asked of the first act too.",
+      "mutate": [
+        {
+          "file": "verification/verus/stamp_run/laws.rs",
+          "find": "        !(ask is Receipt),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stamp_run/laws.rs",
+          "function": "a_stamp_leaves_nothing_before_its_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

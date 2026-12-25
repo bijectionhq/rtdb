@@ -81,6 +81,7 @@ mod parked_drop_run;
 mod path_step;
 mod rewind_run;
 mod show_run;
+mod stamp_run;
 use floor_step::FloorSource;
 use judge_step::{CutEvidence, CutFacts, HiddenVerdict, StoredWord};
 use order_step::RestoreOrder;
@@ -1561,40 +1562,25 @@ impl Forks<'_> {
             epoch, at, chain, cold_head.cut.last_masking, floor, lane, cold.owed().to_vec(),
         ).await?;
         let publication = self.database.flush_read().publications_under(epoch)?.publication();
-        let options = &self.database.options;
-        let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(self.database.store.as_ref(), &options.domain, options.database, log.verifier.now().replication());
         let opening = rtdb_log::segment_log::commitment::StoredFrame::opening(&accepted)?;
-        let range = archive_range(&segment, at);
-        // The receipt comes before the evidence that the bucket keeps by position, as for a rewind: a restore that a declared
-        // loss gave up already has another word there, and its writer leaves nothing at a position the next writer uses.
         let recorded = RecordedHeadRestore {
             database: *log.database().as_bytes(), retry: scope.retry_digest, at: at.0,
             time_micros: time.map(|time| time.0), frame_digest: digest, publication_epoch: scope.successor_epoch,
             serving_epoch: scope.predecessor_epoch,
         };
-        receipt_seals::record_restore(publication.store.as_ref(), &options.domain, options.database, &recorded.retry, recorded.encode()?).await?;
-        publication.keys.publish().await?;
-        if !archive.contains(range).await? {
-            let opening = opening.clone();
-            let pack = rtdb_log::seal_pack::encode(&segment.genesis, &[seal], &[opening], log.verifier.now().replication())?;
-            let pack = archive.keep(publication.store.as_ref(), range, pack).await?;
-            publication.keys.publish().await?;
-            archive.publish(pack).await?;
-        }
-        let birth = if opening.header.is_genesis() && log.scoped_heads.is_some() {
-            let witness = WriterSeal { genesis: segment.genesis, seal: Some(seal) };
-            let batch = rtdb_log::sealed_frame::SealedFrames::open(witness, vec![opening], log.verifier.now().replication())?;
-            Some(SealedBirth::from_batch(batch)?)
-        } else {
-            None
+        let port = StampPort {
+            forks: &*self, log, hot: &hot, epoch, publication, root: &root, segment: &segment, end, seal, opening: &opening,
+            recorded: &recorded, admission: Some(admission), sealed: None,
         };
-        let park = root.park(end)?;
-        let sealed = match birth {
-            Some(proof) => log.seal_parked_with_birth(hot.version, park, recorded.cut(), &proof).await,
-            None => log.seal_parked(hot.version, park, recorded.cut()).await,
-        }.map_err(write_anomaly)?;
-        self.expose_stamped_head(log, epoch, &sealed, &recorded, admission).await?;
-        Ok(sealed)
+        let Ok((shown, port)) = drive(lent(stamp_run::begin(), port), |(ask, mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(stamp_run::Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        shown.map_err(|refusal| match refusal {
+            stamp_run::Refusal::Failed(error) => error,
+            stamp_run::Refusal::Stray => invalid_restore(),
+        })?;
+        port.sealed.ok_or_else(invalid_restore)
     }
 
     async fn expose_stamped_head(
@@ -1932,6 +1918,70 @@ impl ShowPort<'_, '_> {
                 // They were staged from the roots of `base`. A head that names others by now refuses them.
                 let over = rtdb_log::deadline::HeadRoots::of(self.sealed.take().ok_or_else(invalid_restore)?).map_err(log_anomaly)?;
                 self.sealed = Some(ordinary_log.publish_head_roots(over.step(from, roots)).await.map_err(write_anomaly)?);
+            }
+        }
+        Ok(Told::Done)
+    }
+}
+
+/// Acts for [`stamp_run`], which decides their order, on a stamp that is folded into this writer's head.
+struct StampPort<'r, 'a> {
+    forks: &'r Forks<'a>,
+    log: &'r DatabaseLog,
+    hot: &'r Versioned<Head>,
+    epoch: AppendAuthority,
+    publication: super::flush::Publication,
+    root: &'r super::flush::CutRoot,
+    segment: &'r SegmentRef,
+    end: rtdb_log::ComparedEnd,
+    seal: logkeeper_contract::BatchSeal,
+    opening: &'r rtdb_history::frame_header::FrameOpening,
+    recorded: &'r RecordedHeadRestore,
+    admission: Option<ParkAdmission>,
+    /// The private head on the stamped root.
+    sealed: Option<Versioned<Head>>,
+}
+
+impl StampPort<'_, '_> {
+    async fn answer(&mut self, ask: stamp_run::Ask) -> Result<stamp_run::Told<Anomaly>> {
+        use stamp_run::{Ask, Told};
+
+        let Self { forks, log, hot, epoch, root, segment, end, seal, opening, recorded, .. } = *self;
+        let (options, store) = (&forks.database.options, self.publication.store.as_ref());
+        let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(
+            forks.database.store.as_ref(), &options.domain, options.database, log.verifier.now().replication(),
+        );
+        let range = archive_range(segment, Lsn(recorded.at));
+        match ask {
+            Ask::Receipt => {
+                receipt_seals::record_restore(store, &options.domain, options.database, &recorded.retry, recorded.encode()?).await?;
+                self.publication.keys.publish().await?;
+            }
+            Ask::Archived => return Ok(Told::Named(archive.contains(range).await?)),
+            Ask::Keep => {
+                let pack = rtdb_log::seal_pack::encode(&segment.genesis, &[seal], &[opening.clone()], log.verifier.now().replication())?;
+                let pack = archive.keep(store, range, pack).await?;
+                self.publication.keys.publish().await?;
+                archive.publish(pack).await?;
+            }
+            Ask::Park => {
+                let birth = if opening.header.is_genesis() && log.scoped_heads.is_some() {
+                    let witness = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
+                    let batch = rtdb_log::sealed_frame::SealedFrames::open(witness, vec![opening.clone()], log.verifier.now().replication())?;
+                    Some(SealedBirth::from_batch(batch)?)
+                } else {
+                    None
+                };
+                let park = root.park(end)?;
+                self.sealed = Some(match birth {
+                    Some(proof) => log.seal_parked_with_birth(hot.version, park, recorded.cut(), &proof).await,
+                    None => log.seal_parked(hot.version, park, recorded.cut()).await,
+                }.map_err(write_anomaly)?);
+            }
+            Ask::Show => {
+                let sealed = self.sealed.as_ref().ok_or_else(invalid_restore)?;
+                let admission = self.admission.take().ok_or_else(invalid_restore)?;
+                forks.expose_stamped_head(log, epoch, sealed, recorded, admission).await?;
             }
         }
         Ok(Told::Done)
@@ -2440,10 +2490,9 @@ impl ForkHistory<'_> {
         let state = self.database.require_prefix()?;
         let head = state.transactions.head();
         let frontier = self.unwoken_version()?.map_or_else(|| state.stream.version(state.head), Ok)?;
-        let basis = if matches!(observed.head.value, Head::Cold(..))
-            && observed.cut.frame_digest.is_some()
-            && self.unwoken_version()?.is_none()
-        {
+        let basis = if floor_step::reads_recorded(
+            matches!(observed.head.value, Head::Cold(..)), observed.cut.frame_digest.is_some(), self.unwoken_version()?.is_some(),
+        ) {
             BasisHead::Recorded { version: frontier, time: observed.cut.time_micros.map(Timestamp) }
         } else {
             BasisHead::Applied(frontier)
