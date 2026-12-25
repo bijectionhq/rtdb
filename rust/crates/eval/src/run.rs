@@ -912,7 +912,7 @@ impl<'a> ProgramRun<'a> {
                     for col in &eval_args {
                         row_args.push(value_at(col, row_pos)?);
                     }
-                    let handle = select_leg_handle(legs, &row_args)?;
+                    let handle = select_leg_handle(self.catalog, legs, &row_args)?;
                     let ov = self.catalog.compute_overload(handle)?;
                     out.push(ov.kernel.eval_row(&row_args, result_type, ctx)?);
                 }
@@ -1167,30 +1167,39 @@ fn normalize_output_type(declared: &LogicalType, values: &[Value]) -> LogicalTyp
     }
 }
 
+/// The overload for a row of a call whose argument has several types: the one that was planned for the types of its values,
+/// and otherwise the first that takes them. A row whose values no overload takes is refused.
 fn select_leg_handle(
+    catalog: &FunctionCatalog,
     legs: &[(Vec<LogicalType>, ComputeHandle)],
     row_args: &[Value],
 ) -> Result<ComputeHandle> {
     let actual: Vec<LogicalType> = row_args.iter().map(Value::logical_type).collect();
-    for (combo, handle) in legs {
-        if combo.len() == actual.len()
-            && combo
-                .iter()
-                .zip(actual.iter())
-                .all(|(expected, got)| {
-                    got == expected
-                        || matches!(got, LogicalType::Null | LogicalType::Nothing)
-                        || expected.legs().contains(got)
-                        // Arithmetic can widen an integer past its planned type. Each integer pattern takes every width, so
-                        // the legs of integers share one kernel, and the first of them is right.
-                        || rtdb_lang::is_signed_integer(got) && expected.legs().iter().any(rtdb_lang::is_signed_integer)
-                })
+    let planned = legs.iter().find(|(combo, _)| {
+        combo.len() == actual.len()
+            && combo.iter().zip(&actual).all(|(expected, got)| {
+                matches!(got, LogicalType::Null | LogicalType::Nothing)
+                    || expected.legs().contains(got)
+                    // An integer can have another width than the planned one, and the legs of integers share one kernel.
+                    || rtdb_lang::is_signed_integer(got) && expected.legs().iter().any(rtdb_lang::is_signed_integer)
+            })
+    });
+    if let Some((_, handle)) = planned {
+        return Ok(*handle);
+    }
+    // The type of a value can differ from its planned type: arithmetic widens a decimal, and a list has the type of its own
+    // elements.
+    let mut chosen: Option<ComputeHandle> = None;
+    for (_, handle) in legs {
+        if chosen.is_none_or(|chosen| handle.overload < chosen.overload)
+            && catalog.compute_overload(*handle)?.params.matches(&actual)
         {
-            return Ok(*handle);
+            chosen = Some(*handle);
         }
     }
-    legs.first().map(|(_, h)| *h).ok_or_else(|| {
-        Anomaly::from_code(crate::errors::EMPTY_PER_LEG, "Empty PerLeg compute dispatch")
+    chosen.ok_or_else(|| {
+        if legs.is_empty() { return Anomaly::from_code(crate::errors::EMPTY_PER_LEG, "Empty PerLeg compute dispatch"); }
+        Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "No overload of the function takes the types of this row's arguments")
     })
 }
 
@@ -1351,4 +1360,30 @@ fn presence(value: &Value) -> Option<bool> {
 
 fn truth_value(truth: Option<bool>) -> Value {
     truth.map_or(Value::Null, Value::Bool)
+}
+
+#[cfg(test)]
+mod overload_tests {
+    use super::*;
+    use rtdb_lang::Selected;
+    use rtdb_value::logical::ScalarType;
+
+    /// (Unrun.)
+    #[test]
+    fn a_row_whose_type_was_not_planned_takes_the_overload_of_its_own_type() {
+        let catalog = FunctionCatalog::shared_builtins();
+        let text = LogicalType::Scalar(ScalarType::Utf8);
+        let bytes = LogicalType::Scalar(ScalarType::FixedSizeBinary(4));
+        let argument = LogicalType::from_legs([text, bytes]);
+        let Selected::Compute { dispatch: ComputeDispatch::PerLeg(legs), .. } =
+            catalog.select_scalar(ScalarId::OctetLength, &[argument]).unwrap()
+        else {
+            panic!("a union has a leg for each type");
+        };
+        let overload = |value: Value| select_leg_handle(catalog, &legs, &[value]).map(|handle| handle.overload.0);
+        assert_eq!(overload(Value::Utf8("ab".into())).unwrap(), 0);
+        assert_eq!(overload(Value::FixedSizeBinary(vec![1; 4].into())).unwrap(), 1);
+        assert_eq!(overload(Value::FixedSizeBinary(vec![1; 2].into())).unwrap(), 1);
+        assert_eq!(overload(Value::Bool(true)).unwrap_err().code, rtdb_lang::errors::FUNCTION_TYPE_MISMATCH);
+    }
 }

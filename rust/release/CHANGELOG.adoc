@@ -1066,6 +1066,7 @@ Two members are one now where nothing can tell them apart: a NaN is held once, t
 * A field of an XTQL `patch` is the one of the patched record: a null that the second record names was dropped, and the field of the first one shown.
 * `HAS_TABLE_PRIVILEGE`, `HAS_ANY_COLUMN_PRIVILEGE` and `HAS_SCHEMA_PRIVILEGE` were true for every name and every word. They refuse a name, an id, a user or a privilege that nothing knows, and a write privilege is true only where the connection may write.
 * `PG_TABLE_IS_VISIBLE` was true for every id. It is null for an id that the catalog does not show.
+* A row of a call whose argument has several types takes the overload of its own type where that type was not planned, and is refused where no overload takes it. It took the overload of the first planned type.
 * A length, a cardinality or a place in a text past `INTEGER` is an overflow. It wrapped to a negative number.
 
 === Other SQL answers that change
