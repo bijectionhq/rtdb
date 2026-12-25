@@ -62,3 +62,14 @@ async fn the_count_of_an_oversized_array_is_reached_before_the_overflow_only_whe
 fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
     rtdb_xtql::compile_in(source, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }
+
+/// (Unrun.)
+#[tokio::test]
+async fn a_real_beside_an_integer_that_outgrew_its_type_is_a_real_wherever_it_goes() {
+    let real = "(cast 0.5 #xt/type :f32)";
+    let grown = "(* (cast 2000000000 #xt/type :i32) (cast 2 #xt/type :i32))";
+    let (planned, sum) = (LogicalType::Scalar(ScalarType::F32), Value::F32(4_000_000_000.0));
+    assert_eq!(project(&format!("(+ {real} {grown})")).await, (planned.clone(), sum.clone()));
+    assert_eq!(project(&format!("[(+ {grown} {real})]")).await, (LogicalType::list(planned), Value::list(vec![sum])));
+    assert_eq!(project(&format!("(mod {real} {grown})")).await, (LogicalType::Scalar(ScalarType::F32), Value::F32(0.5)));
+}

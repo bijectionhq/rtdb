@@ -682,6 +682,25 @@ fn truth(expr: PExpr, demand_payload: bool) -> Result<PExpr> {
     PExpr::call(ScalarId::Boolean, vec![expr])
 }
 
+/// Whether one operand can be a REAL where the other can be an integer of at most 32 bits.
+fn meets_short_integer(left: &PExpr, right: &PExpr) -> bool {
+    let holds = |expr: &PExpr| {
+        let legs = expr.data_type().legs();
+        (legs.contains(&LogicalType::Scalar(ScalarType::F32)),
+            legs.iter().any(|leg| matches!(leg, LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32))))
+    };
+    let ((left_real, left_short), (right_real, right_short)) = (holds(left), holds(right));
+    left_real && right_short || left_short && right_real
+}
+
+/// A REAL with an integer of at most 32 bits is planned as a REAL. The integer of a row can have grown past its plan, and
+/// beside it the row gives a DOUBLE. It is rounded here, so that a list, a record and a comparison see the planned type too.
+fn as_planned_real(expr: PExpr, rounds: bool) -> Result<PExpr> {
+    let real = LogicalType::Scalar(ScalarType::F32);
+    if !rounds || expr.data_type().legs().iter().any(|leg| *leg != real && *leg != LogicalType::Null) { return Ok(expr); }
+    PExpr::cast(expr, rtdb_plan::CastTarget::fixed(real))
+}
+
 fn scalar_call(name: &str, mut args: Vec<PExpr>) -> Result<PExpr> {
     let binary = match name { "+" => Some(BinaryOp::Add), "-" => Some(BinaryOp::Subtract), "*" => Some(BinaryOp::Multiply), "/" => Some(BinaryOp::Divide),
         "=" | "==" => Some(BinaryOp::Eq), "<>" | "not=" => Some(BinaryOp::NotEq), "<" => Some(BinaryOp::Lt), "<=" => Some(BinaryOp::LtEq), ">" => Some(BinaryOp::Gt), ">=" => Some(BinaryOp::GtEq), "and" => Some(BinaryOp::And), "or" => Some(BinaryOp::Or), _ => None };
@@ -706,7 +725,11 @@ fn scalar_call(name: &str, mut args: Vec<PExpr>) -> Result<PExpr> {
         }
         let mut args = args.into_iter();
         let first = args.next().ok_or_else(|| error(crate::errors::MALFORMED_CALL, "Function requires an operand"))?;
-        return args.try_fold(first, |left, right| PExpr::operator(op, left, right));
+        if matches!(op, BinaryOp::And | BinaryOp::Or) { return Ok(args.fold(first, |left, right| PExpr::binary(op, left, right))); }
+        return args.try_fold(first, |left, right| {
+            let rounds = meets_short_integer(&left, &right);
+            as_planned_real(PExpr::operator(op, left, right)?, rounds)
+        });
     }
     let unary = match name {
         "not" => Some(UnaryOp::Not),
@@ -756,7 +779,8 @@ fn scalar_call(name: &str, mut args: Vec<PExpr>) -> Result<PExpr> {
         _ => None,
     };
     if let Some(method) = method {
-        return PExpr::call(method, args);
+        let rounds = matches!((method, args.as_slice()), (S::Mod, [left, right]) if meets_short_integer(left, right));
+        return as_planned_real(PExpr::call(method, args)?, rounds);
     }
     let Some(null) = args.iter().position(|arg| arg.data_type() == LogicalType::Null) else {
         return Err(error(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, format!("No matching XTQL method for {name}")));

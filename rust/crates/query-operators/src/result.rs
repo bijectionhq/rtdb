@@ -5,7 +5,7 @@ use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema, SchemaR
 use rtdb_columnar::{FundedBatch, FundedColumn, to_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::Schema;
-use rtdb_value::{error::Result, list_value::ListValue, logical::{ListKind, LogicalType, ScalarType}, numeric::{floating_value, integer, integer_cell}, value::Value};
+use rtdb_value::{error::Result, list_value::ListValue, logical::{ListKind, LogicalType, ScalarType}, numeric::{integer, integer_cell}, value::Value};
 
 use rtdb_columnar::{Column, ColumnBatch};
 use crate::invalid;
@@ -189,14 +189,7 @@ fn emit_result_column<'a>(
     let (array, scratch) = rtdb_columnar::copy_evaluated_cells(logical, batch.len, memory,
         |row| column.bound(row), |row| {
             let value = column.value(row)?;
-            if short { return with_declared_integers(value, logical, crate::sole(&mut members)?); }
-            // An INTEGER that arithmetic widened past its type gives a DOUBLE beside a REAL.
-            match (logical, value) {
-                (LogicalType::Scalar(ScalarType::F32), Value::F64(number)) => Ok(floating_value(number, &ScalarType::F32)),
-                (LogicalType::Maybe(inner), Value::F64(number)) if **inner == LogicalType::Scalar(ScalarType::F32) =>
-                    Ok(floating_value(number, &ScalarType::F32)),
-                (_, value) => Ok(value),
-            }
+            if short { with_declared_integers(value, logical, crate::sole(&mut members)?) } else { Ok(value) }
         })?;
     Ok((array, scratch, EmittedFunding::Copy))
 }

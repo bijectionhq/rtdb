@@ -307,13 +307,16 @@ impl Expr {
     /// `left op right` as a statement writes it. An operator that nothing computes for these types is refused here, so that the
     /// binder can say where, whether or not a row is NULL.
     pub fn operator(op: BinaryOp, left: Self, right: Self) -> Result<Self> {
-        check_operator(&BuiltinTypes::default(), op, &left.data_type(), &right.data_type())?;
+        // A long chain of AND or OR would else compute its type once for each link.
+        if arithmetic_of(op).is_some() || bitwise_scalar_id(op).is_some() {
+            check_operator(&BuiltinTypes::default(), op, &left.data_type(), &right.data_type())?;
+        }
         Ok(Self::binary(op, left, right))
     }
 
     /// `op expr` as a statement writes it, refused as in [`Self::operator`].
     pub fn unary_operator(op: UnaryOp, expr: Self) -> Result<Self> {
-        check_unary_operator(&BuiltinTypes::default(), op, &expr.data_type())?;
+        if matches!(op, UnaryOp::Negate | UnaryOp::BitNot) { check_unary_operator(&BuiltinTypes::default(), op, &expr.data_type())?; }
         Ok(Self::unary(op, expr))
     }
 
