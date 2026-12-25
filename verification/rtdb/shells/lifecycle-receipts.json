@@ -370,7 +370,7 @@
         "rust/crates/cell/src/lifecycle/seats/restore.rs"
       ],
       "require": {
-        "a restore that the writer was asked for may stand": "crate::lifecycle::may_stand\\(\\);\\s*let \\(head, restored\\) = reader\\.restore_cold_cut\\("
+        "a restore may stand unless the writer refused it as not applied": "crate::lifecycle::own_write\\(\\s*reader\\.restore_cold_cut\\([^;]*?\\|answer\\| matches!\\(answer, Err\\(refused\\) if refused\\.effect\\(\\) == OutcomeEffect::NotApplied\\),\\s*\\)\\.await\\?;"
       }
     },
     {

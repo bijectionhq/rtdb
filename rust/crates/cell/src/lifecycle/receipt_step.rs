@@ -206,7 +206,7 @@ pub fn outsider_step(held: bool, issued_at_millis: i64, watermark_millis: i64) -
 /// Where the route of the database of an order leads, as far as it was read.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub enum HomeRoute {
+pub enum ReceiptRoute {
     /// The order names its pool itself, and no database.
     Pool,
     /// The route could not be read.
@@ -220,13 +220,13 @@ pub enum HomeRoute {
 
 /// Whether no other pool can hold a receipt of the order. A receipt stays in the pool that wrote it when its database moves.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> route is Pool || route is First || route == (HomeRoute::Unrouted { bears: true }),
+    out <==> route is Pool || route is First || route == (ReceiptRoute::Unrouted { bears: true }),
 ))]
-pub fn keeps_every_receipt(route: HomeRoute) -> bool {
+pub fn keeps_every_receipt(route: ReceiptRoute) -> bool {
     match route {
-        HomeRoute::Pool | HomeRoute::First => true,
-        HomeRoute::Unrouted { bears } => bears,
-        HomeRoute::Unread | HomeRoute::Moved => false,
+        ReceiptRoute::Pool | ReceiptRoute::First => true,
+        ReceiptRoute::Unrouted { bears } => bears,
+        ReceiptRoute::Unread | ReceiptRoute::Moved => false,
     }
 }
 

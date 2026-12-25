@@ -52,7 +52,7 @@ pub use rtdb_reclaim_ledger::collection::{
     AboveEnd, LossDecisionRefusal, LossHoldDecision, LossHoldState, LossHolds, LossHoldsAnswer, LossNamed, NoneStandsBasis,
 };
 pub use super::receipt_step::{
-    AttachClaim, AttachReceipt, ExistingReceipt, FinishReceiptStep, ForkReceipt, HomeRoute, OutsiderStep, ReceiptAdmissionStep,
+    AttachClaim, AttachReceipt, ExistingReceipt, FinishReceiptStep, ForkReceipt, OutsiderStep, ReceiptAdmissionStep, ReceiptRoute,
     UnseenOrder, admit_receipt_step, finish_receipt_step, freed_receipt, keeps_every_receipt, no_fork_step, nothing_recorded, outsider_step, unseen_order_step,
 };
 

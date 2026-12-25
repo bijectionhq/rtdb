@@ -191,6 +191,7 @@ impl Seats {
                 if admission == BirthAdmission::Fresh || matches!(existing.head.value, Head::End { .. }) {
                     Err(decide::claim_refused(&db.to_string(), db, &existing.head.value))
                 } else {
+                    // The record of the id and the birth root were compared before, so the head is this order's own.
                     crate::lifecycle::may_stand();
                     Ok(existing)
                 }

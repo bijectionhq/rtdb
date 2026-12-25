@@ -279,7 +279,8 @@ mod attempt {
                 Ok(Ended::Unchanged) => Ok(None),
                 Err(attempt_run::Refusal::Refused(error) | attempt_run::Refusal::Marked(error)) => Err(error),
                 Err(attempt_run::Refusal::Open(error)) => Err(error.with_prior_use_unknown()),
-                Err(attempt_run::Refusal::Recorded) => Err(log_anomaly(Refusal::Busy)),
+                // An earlier attempt of this restore recorded it, and the mark stays until somebody finishes it.
+                Err(attempt_run::Refusal::Recorded) => Err(log_anomaly(Refusal::Busy).with_prior_use_unknown()),
                 Err(attempt_run::Refusal::Stray) => Err(invalid_restore()),
             }
         }
@@ -839,6 +840,9 @@ impl Forks<'_> {
         }))
     }
 
+    /// A refusal that may have applied by [`Anomaly::effect`] is the only one that can leave the record of this restore. Every
+    /// other one says that this attempt recorded nothing and never will.
+    ///
     /// The private segment's only batch is the restore record. A retry fences the segment, then reads back any record
     /// the fence recovered. The cut proof and the Exact marker are durable before the successor becomes visible.
     /// `standing` is what the caller judged, and what the write that shows the restored head puts in its place. A base that

@@ -3,7 +3,7 @@
 // confirming watermark re-read and `finish_receipt_step` after `finish_receipt`, as `shells/lifecycle-receipts.json`
 // binds; `RTDB.Cell.ReceiptRace` interleaves them with the store steps (`admitStep`, `finishStep`).
 use crate::production::{
-    AttachClaim, AttachReceipt, HomeRoute, freed_receipt, keeps_every_receipt,
+    AttachClaim, AttachReceipt, ReceiptRoute, freed_receipt, keeps_every_receipt,
     ExistingReceipt, FinishReceiptStep, ForkReceipt, ReceiptAdmissionStep, UnseenOrder, admit_receipt_step, finish_receipt_step,
     no_fork_step, nothing_recorded, outsider_step, unseen_order_step,
 };
@@ -27,7 +27,7 @@ pub fn an_unrecorded_order_never_acted(
 
 // A database that moved, or whose route nobody read, may have left a receipt of the order in another pool.
 pub fn a_moved_database_leaves_receipts_behind() {
-    let (moved, unread) = (keeps_every_receipt(HomeRoute::Moved), keeps_every_receipt(HomeRoute::Unread));
+    let (moved, unread) = (keeps_every_receipt(ReceiptRoute::Moved), keeps_every_receipt(ReceiptRoute::Unread));
     assert(!moved && !unread);
 }
 

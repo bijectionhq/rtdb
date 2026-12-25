@@ -659,15 +659,15 @@ impl LifecycleDesk {
     /// Whether no other pool can hold a receipt of an order at `home`. A route that cannot be read leaves that open.
     async fn keeps_every_receipt(&self, home: ReceiptHome) -> bool {
         let (database, bears) = match home {
-            ReceiptHome::Pool => return keeps_every_receipt(HomeRoute::Pool),
+            ReceiptHome::Pool => return keeps_every_receipt(ReceiptRoute::Pool),
             ReceiptHome::Birth(database) => (database, true),
             ReceiptHome::Routed(database) => (database, false),
         };
         keeps_every_receipt(match self.records.read_route(&self.cell, database).await {
-            Ok(Some(route)) if route.value.generation == RouteGeneration::FIRST => HomeRoute::First,
-            Ok(Some(_)) => HomeRoute::Moved,
-            Ok(None) => HomeRoute::Unrouted { bears },
-            Err(_) => HomeRoute::Unread,
+            Ok(Some(route)) if route.value.generation == RouteGeneration::FIRST => ReceiptRoute::First,
+            Ok(Some(_)) => ReceiptRoute::Moved,
+            Ok(None) => ReceiptRoute::Unrouted { bears },
+            Err(_) => ReceiptRoute::Unread,
         })
     }
 

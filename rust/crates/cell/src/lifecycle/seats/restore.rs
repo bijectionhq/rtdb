@@ -3,7 +3,7 @@
 use super::*;
 use crate::lifecycle::desk::HeadView;
 use rtdb_effects::plan::{drive, lent};
-use rtdb_value::counter::next_u64;
+use rtdb_value::{counter::next_u64, error::OutcomeEffect};
 use std::convert::Infallible;
 
 mod answer_run;
@@ -117,9 +117,11 @@ impl SettlePort<'_> {
             kept_database: kept.map(|copy| copy.database.0.into_bytes()),
         };
         let reader = seats.databases.reader_database(DatabaseId::from(db.0)).await?;
-        // The writer does not say whether its record landed. Only the word that the restore was given up settles that.
-        crate::lifecycle::may_stand();
-        let (head, restored) = reader.restore_cold_cut(&self.log, target, HeadVersion(version), scope_change, custody_edep, Some(standing)).await?;
+        // The writer marks every refusal behind a record, and every refusal where one can stand. A lost answer is open by its kind.
+        let (head, restored) = crate::lifecycle::own_write(
+            reader.restore_cold_cut(&self.log, target, HeadVersion(version), scope_change, custody_edep, Some(standing)),
+            |answer| matches!(answer, Err(refused) if refused.effect() == OutcomeEffect::NotApplied),
+        ).await?;
         self.sealed = Some((head, predecessor));
         Ok(restored.is_some())
     }

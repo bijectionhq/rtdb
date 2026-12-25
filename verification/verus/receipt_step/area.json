@@ -315,8 +315,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
-          "find": "HomeRoute::Unread | HomeRoute::Moved => false,",
-          "replace": "HomeRoute::Unread => true,\n        HomeRoute::Moved => false,"
+          "find": "ReceiptRoute::Unread | ReceiptRoute::Moved => false,",
+          "replace": "ReceiptRoute::Unread => true,\n        ReceiptRoute::Moved => false,"
         }
       ],
       "expect": [

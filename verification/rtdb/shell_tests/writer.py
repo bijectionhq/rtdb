@@ -101,6 +101,8 @@ class WriterShellTests(ShellCase):
             ('hold-private-rewind', 'early restore refusals use the captured claim or the original empty fence',
              'let holds = fence.settled()? == RestoreEnd::Recorded;', ('let holds = false;',)),
             ('hold-private-rewind', 'early restore refusals use the captured claim or the original empty fence',
+             'Err(log_anomaly(Refusal::Busy).with_prior_use_unknown()),', ('Err(log_anomaly(Refusal::Busy)),',)),
+            ('hold-private-rewind', 'early restore refusals use the captured claim or the original empty fence',
              'port.answer(ask).await.unwrap_or_else(Told::Failed);', ('port.answer(ask).await.unwrap_or(Told::Done);',)),
             ('hold-private-rewind', 'only the owner that ends the attempt opens the work before the append and holds the private writer',
              'pub(in crate::pipeline) struct Unsent<T>(Result<RestoreStep<T>>);', ('pub(in crate::pipeline) struct Unsent<T>(pub Result<RestoreStep<T>>);',)),
