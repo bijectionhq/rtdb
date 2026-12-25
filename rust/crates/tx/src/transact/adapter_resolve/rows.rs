@@ -1,6 +1,6 @@
 //! Visible, selected and changed typed rows at retained cuts.
 
-use rtdb_fold_core::erasure::{LedgerBoundary, LedgerTarget, RowBoundaries};
+use rtdb_fold_core::erasure::{LedgerTarget, RowBoundaries};
 use rtdb_index::derive::row_changes::{Left, told};
 use rtdb_typed::filter::ErasedAddresses;
 use rtdb_typed::judge::{judge_step, row_history::{self, Kind, Masks, Sought, Stored, changed_slices}};
@@ -317,19 +317,6 @@ fn mark_of(event: &StoredEvent) -> EraseMark {
     EraseMark { time: event.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal() }
 }
 
-/// Whether an erase after the basis names a version older than `oldest`, the oldest one that the read since the basis holds.
-/// Such a version shows at neither end, and the erase is why the change index names the row.
-fn erased_behind(
-    meta: &rtdb_fold_persisted::history::DbHead, boundaries: &[LedgerBoundary], oldest: EraseMark, since: Version, latest: Version,
-) -> bool {
-    boundaries.iter().any(|boundary| match &boundary.target {
-        LedgerTarget::Whole { .. } => false,
-        LedgerTarget::Exact(named) => meta.erase_on_history(boundary.issuer, boundary.version.0)
-            .and_then(|at| judge_step::image_in_window(since.0, latest.0, at.0)) == Some(true)
-            && named.iter().any(|version| *version < oldest && meta.ledger_erase_slot(boundary, *version).is_some()),
-    })
-}
-
 /// The erases that name the row at `key`, with the place of each on this history and whether the guard selects an address that it
 /// took. The ledger tells them, so the answer is the same before and after a pass emptied the versions and a merge left them out.
 /// A stored version still tells the valid time of what was erased. One that is not among `events` may have held at any time.
@@ -344,20 +331,22 @@ fn row_erases(
         addresses.admits(key, &valid)
     };
     let anywhere = || addresses.admits(key, &typed::ValidTime::ALWAYS);
-    if let Some(named) = named {
-        return named.iter().map(|boundary| RowErase {
-            at: meta.erase_on_history(boundary.issuer, boundary.version.0).map(|at| at.0),
-            selected: match &boundary.target {
-                LedgerTarget::Exact(versions) => versions.iter().any(|version| admits(*version)),
-                LedgerTarget::Whole { .. } => anywhere(),
-            },
-        }).collect();
-    }
-    // The masks of an erase that has no entry yet were written on this history.
-    let Some(staged) = staged else { return Vec::new() };
-    let whole = staged.mark(iid).map(|mark| RowErase { at: Some(mark.version), selected: anywhere() });
-    let exact = staged.versions_of(iid).map(|(version, at)| RowErase { at: Some(at), selected: admits(version) });
-    whole.into_iter().chain(exact).collect()
+    let named = named.map_or_else(Vec::new, |named| named.iter().collect::<Vec<_>>());
+    let entered = named.iter().map(|boundary| RowErase {
+        at: meta.erase_on_history(boundary.issuer, boundary.version.0).map(|at| at.0),
+        selected: match &boundary.target {
+            LedgerTarget::Exact(versions) => versions.iter().any(|version| admits(*version)),
+            LedgerTarget::Whole { .. } => anywhere(),
+        },
+    });
+    // The masks of an erase that has no entry yet were written on this history. The row can have an entry of an older erase.
+    let whole = staged.and_then(|masks| masks.mark(iid))
+        .filter(|_| !named.iter().any(|boundary| matches!(boundary.target, LedgerTarget::Whole { .. })))
+        .map(|mark| RowErase { at: Some(mark.version), selected: anywhere() });
+    let exact = staged.into_iter().flat_map(|masks| masks.versions_of(iid))
+        .filter(|(version, _)| !named.iter().any(|boundary| matches!(&boundary.target, LedgerTarget::Exact(versions) if versions.contains(version))))
+        .map(|(version, at)| RowErase { at: Some(at), selected: admits(version) });
+    entered.chain(whole).chain(exact).collect()
 }
 
 /// Adds the images of one row to `changes`: each slice that is shown at only one of the basis and the predecessor, at the
@@ -463,8 +452,9 @@ fn place_changes_after(
         let erases = row_erases(meta, named, erased, iid, events, &key, &erased_addresses);
         match counted_erase::first_after(&erases, since.0, latest.0) {
             Ok(at) => changes.redacted = changes.redacted.into_iter().chain(at.map(Version)).min(),
-            // The mask of an erase without an entry can lie after the version that is judged, and only until that erase is decided.
-            Err(counted_erase::Unplaced) if named.is_none() => return Ok(Err(ChangeError::Unavailable)),
+            // An erase after the version that is judged stays there only until it is decided.
+            Err(counted_erase::Unplaced) if erases.iter().all(|erase| !erase.selected || erase.at.is_some()) =>
+                return Ok(Err(ChangeError::Unavailable)),
             Err(counted_erase::Unplaced) => return Ok(Err(untold)),
         }
         let mut superseded = false;
@@ -499,10 +489,11 @@ fn place_changes_after(
             let (from, upper) = (event.valid_time.lower().0, event.valid_time.upper().0);
             stored.push(Stored { lo: from, hi: upper, kind, masks, at: at.map(|at| at.0), written: event });
         }
-        let older = events.last().is_some_and(|oldest| boundaries.and_then(|rows| rows.get(&oldest.iid))
-            .is_some_and(|named| erased_behind(meta, named, mark_of(oldest), since, latest)));
+        // An erase after the basis can be all that the index names the row for: the version that it took shows at neither end, or a
+        // merge left it out. Where the guard selects that version, the erase already counts.
+        let erased_since = erases.iter().any(|erase| erase.at.is_some_and(|at| since.0 < at));
         // The rows of a table without valid time hold at every instant, so each edit there meets the whole slice.
-        if !row_images(&mut changes, defined, id, since, after, &stored, superseded || older)? { return Ok(Err(untold)); }
+        if !row_images(&mut changes, defined, id, since, after, &stored, superseded || erased_since)? { return Ok(Err(untold)); }
     }
     if def.expires {
         changes.expiring = rows_that_expired(view, defined, predicate, after, commit)?;

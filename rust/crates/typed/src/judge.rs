@@ -362,6 +362,13 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
         Ok(())
     }
 
+    /// Whether the caller reads each row that `predicate` can select by the row's place alone. An erase takes the label of a row
+    /// but not its place, so such a caller also hears of an erased row.
+    fn reads_by_place(&self, predicate: &Predicate) -> bool {
+        self.view.label_column(&predicate.table) == Some(crate::model::PLACE)
+            && predicate.closed_places().is_some_and(|places| self.visibility.clear(true, DecisionSupport::Labels(places)).is_ok())
+    }
+
     /// Whether the request itself establishes write authority at `place` of `table`: the label a put there carries, or
     /// the place of a table labelled by its place, is one the caller may write.
     fn authorizes_write(&self, table: &TableName, place: &[u8], put: Option<&PutRow>) -> bool {
@@ -505,7 +512,7 @@ fn guard_conflict<V: Predecessor>(
                 |row| unchanged::Seen { from: row.valid.from, to: row.valid.to, expires: row.expires, admitted: read.valid.admits(&row.valid) },
                 |row| chosen(row),
             ).map_err(|refused| refused.unwrap_or(Refusal::EvidenceUnavailable))?;
-            if evidence::tells_of_an_erase(since.0, redacted) {
+            if evidence::tells_of_an_erase(since.0, redacted) && !view.reads_by_place(read) {
                 view.visibility.require(view.view.label_column(&read.table).is_some(), None)
                     .map_err(|_| Refusal::ProtectedRowUnreadable)?;
             }

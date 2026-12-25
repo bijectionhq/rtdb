@@ -595,6 +595,7 @@ rule DecisionClearance {
     -- Each candidate must pass visibility before a residual filter reads its contents, even when the filter would reject it.
     -- An unreadable candidate refuses the entire decision with ProtectedRowUnreadable, including after an earlier match.
     -- This order applies to current versions, changed images, expirations and valid-time movement.
+    -- An erase takes the label of a row but not its place. So an erased candidate conflicts for a caller who reads each place that the observation names, where the place is the label, and for one who reads the table wholesale. For any other caller it is unreadable.
     -- Replacing an unreadable candidate's payload while keeping its address, time bounds and visibility fixed cannot change the reply.
     when: DecisionObserved(observation, scope)
     requires: not observation.table.governed

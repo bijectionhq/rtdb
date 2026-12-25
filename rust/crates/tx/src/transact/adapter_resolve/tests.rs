@@ -989,6 +989,17 @@ async fn a_mask_that_the_ledger_does_not_explain_retires_the_basis() -> Result<(
     let masked = state.head().with_lineage_erasures(Arc::new(masks));
     assert!(matches!(changes(&masked).await?, Err(ChangeError::Retired { .. })));
 
+    // Unrun. An erase without an entry took a version older than the one of the basis. The row's entry of an earlier erase does not
+    // hide that.
+    let older = EraseMark { time: Timestamp(source.time.0 - 1), version: source.version - 1, ordinal: 0 };
+    let mut masks = LineageErasures::default();
+    masks.record_boundaries(DATABASE.0, &entry);
+    masks.erase_version(&stored, iid, older, (Timestamp(100), 3));
+    let beside = state.head().with_lineage_erasures(Arc::new(masks));
+    let told = changes(&beside).await?.unwrap();
+    assert_eq!(told.redacted, Some(Version(3)));
+    assert_eq!(told.images.iter().map(|(at, row)| (at.0, row.valid.from)).collect::<Vec<_>>(), [(3, 50)]);
+
     // Once the ledger names the erase, the slice that it took is an image at the erase. A read since a basis gives the version
     // as it is stored, so the guard can compare the image with its filter.
     let mut masks = LineageErasures::default();

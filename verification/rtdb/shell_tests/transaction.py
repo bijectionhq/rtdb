@@ -51,8 +51,8 @@ class TransactionShellTests(ShellCase):
             (told, "masks = masks.erased(since.0, at.0, slot_left(replacement));", ""),
             (basis, "EditAt::Untold => Err(ChangeError::untold(basis.basis.version(), latest)),", "EditAt::Untold => Ok(None),"),
             (basis, "at: at.map(|at| at.0), written: event", "at: None, written: event"),
-            (basis, "if !row_images(&mut changes, defined, id, since, after, &stored, superseded || older)? { return Ok(Err(untold)); }",
-             "let _ = row_images(&mut changes, defined, id, since, after, &stored, superseded || older)?;"),
+            (basis, "if !row_images(&mut changes, defined, id, since, after, &stored, superseded || erased_since)? { return Ok(Err(untold)); }",
+             "let _ = row_images(&mut changes, defined, id, since, after, &stored, superseded || erased_since)?;"),
             (condition, "Err(Refusal::AssertFailed { .. }) => Ok(None)", "Err(_) => Ok(None)"),
             (edges, "changed_slices(stored, clock.0, since.0, superseded)", "changed_slices(stored, clock.0, since.0, true)"),
         ):
@@ -1621,6 +1621,9 @@ class TransactionShellTests(ShellCase):
             # An erased row at a place that the guard does not name tells nothing.
             ("addresses.admits(key, &valid)", ("true",)),
             ("LedgerTarget::Whole { .. } => anywhere(),", ("LedgerTarget::Whole { .. } => true,",)),
+            # An erase without an entry beside an older entry of the row.
+            ("entered.chain(whole).chain(exact).collect()",
+             ("if named.is_empty() { whole.into_iter().chain(exact).collect() } else { entered.collect() }",)),
             ("Ok(at) => changes.redacted = changes.redacted.into_iter().chain(at.map(Version)).min(),", ("Ok(_) => {}",)),
         ):
             self.check_rejected_replacements("erased-units", law, original, mutants)

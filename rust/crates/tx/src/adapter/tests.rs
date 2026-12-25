@@ -2123,6 +2123,32 @@ fn id_is(id: &[u8]) -> Predicate {
     Predicate { filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id.to_vec()) }), ..owner_is("ada") }
 }
 
+/// Unrun. An erase takes the label of a row, but not its place. A caller who reads each place that the guard names hears a
+/// conflict. One who only writes a named place, or whose label was a column, hears that something there is unreadable.
+#[test]
+fn a_restricted_guard_hears_an_erase_only_at_places_that_its_caller_reads() {
+    use rtdb_value::labels::{LabelScope, ReaderScope};
+
+    let mut away = put(b"k9", "bob");
+    let Mutation::Put { row, .. } = &mut away else { panic!("a put") };
+    row.place = b"away".to_vec();
+    let mut batch = submit(vec![put(b"k9", "bob"), away]);
+    let mut guard = |column: &str, places: &[&[u8]], read: &[u8]| {
+        let mut view = defined();
+        view.label_columns.insert(table(), column.to_owned());
+        view.changes.insert(table(), TableChanges { redacted: Some(Version(4)), ..TableChanges::default() });
+        let predicate = Predicate { places: places.iter().map(|place| place.to_vec()).collect(), ..id_is(b"k9") };
+        batch.guards = vec![Guard::Unchanged { predicate, since: 3 }];
+        let write = [b"home".to_vec(), b"away".to_vec()].into();
+        let visibility = ReaderScope::scoped(LabelScope { read: [read.to_vec()].into(), write }).for_decision();
+        judge_scoped(&view, &visibility, &batch).unwrap_err()
+    };
+    assert_eq!(guard("_place", &[b"home"], b"home"), Refusal::AssertFailed { guard: 0, competitor: Some(4) });
+    assert_eq!(guard("_place", &[b"home"], b"team"), Refusal::ProtectedRowUnreadable, "it writes the place and does not read it");
+    assert_eq!(guard("_place", &[b"home", b"away"], b"home"), Refusal::ProtectedRowUnreadable, "it reads only one of the places");
+    assert_eq!(guard("label", &[b"home"], b"home"), Refusal::ProtectedRowUnreadable, "the label went with the row");
+}
+
 #[test]
 fn a_restricted_guard_beyond_readable_or_written_support_refuses_whatever_the_table_holds() {
     // X12: the caller writes k9 only, so whether a hidden row matches its guard is never disclosed.
