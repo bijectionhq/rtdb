@@ -1,0 +1,159 @@
+{
+  "summary": "What a pass over the recovery images and buckets of a Cell decides. The image of a parked database counts only if an import accepts it now, a database that a loss would not bring back is told to an operator, a bucket gets its keys in both regions before its registration, and the periods replace an image before its keys end.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/region_recovery/barrier.rs",
+    "rust/crates/cell/src/lifecycle/region_recovery/buckets.rs",
+    "rust/crates/cell/src/lifecycle/region_recovery/shipping.rs"
+  ],
+  "required_functions": {
+    "proof::pass_step::park_first": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+    "proof::pass_step::park_refreshed": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+    "proof::pass_step::tell": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+    "proof::pass_step::bucket_needs": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+    "proof::pass_step::image_outlives": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+    "proof::pass_step::successor_in_time": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+    "proof::laws::what_no_import_accepts_is_told": "verification/verus/region_pass/laws.rs",
+    "proof::laws::an_unknown_answer_is_not_covered": "verification/verus/region_pass/laws.rs",
+    "proof::laws::a_park_is_certified_by_an_image_that_serves": "verification/verus/region_pass/laws.rs",
+    "proof::laws::a_bucket_has_its_keys_first": "verification/verus/region_pass/laws.rs",
+    "proof::laws::an_image_is_replaced_in_time": "verification/verus/region_pass/laws.rs"
+  },
+  "controls": {
+    "an_old_image_is_kept_without_a_refresh": {
+      "defect": "A park image is kept although a later bucket has begun.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "        Held::Serves { due: false } => Park::Keep,\n        Held::Serves { due: true } | Held::Nothing => Park::Refresh,",
+          "replace": "        Held::Serves { .. } => Park::Keep,\n        Held::Nothing => Park::Refresh,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "function": "park_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_park_without_an_image_is_certified": {
+      "defect": "A parked database without an image counts as certified after its refresh.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "        Held::Nothing => Park::Uncovered,",
+          "replace": "        Held::Nothing => Park::Keep,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "function": "park_refreshed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_image_is_only_late": {
+      "defect": "An image that no import accepts is told as if a later pass will do.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "        Image::Kept { accepted: Some(false) } | Image::Missing { again: true } => Tell::Incident,",
+          "replace": "        Image::Missing { again: true } => Tell::Incident,"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "Image::Kept { accepted: Some(true) | None }",
+          "replace": "Image::Kept { .. }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "function": "tell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_erase_is_told_as_covered": {
+      "defect": "An image that an open erase keeps from every import is told as covered.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "        Image::Certified { open_erase: false } => Tell::Nothing,",
+          "replace": "        Image::Certified { .. } => Tell::Nothing,"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "        Image::Certified { open_erase: true } | Image::Kept",
+          "replace": "        Image::Kept"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "function": "tell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bucket_is_registered_without_its_keys": {
+      "defect": "A bucket is registered before the regions have answered for its keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "    } else if keys {",
+          "replace": "    } else if keys || !keys {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "function": "bucket_needs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_image_ends_with_its_successor": {
+      "defect": "Two passes may take as long as the bucket still lives.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "    pass < lives / 2 + lives % 2",
+          "replace": "    pass <= lives / 2 + lives % 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "function": "image_outlives",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_next_bucket_comes_late": {
+      "defect": "A pass over the buckets may come only once in each width, at its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "    0 < pass && pass < width",
+          "replace": "    0 < pass && pass <= width"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "function": "successor_in_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

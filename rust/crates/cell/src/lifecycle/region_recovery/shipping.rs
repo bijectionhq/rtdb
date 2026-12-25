@@ -14,7 +14,7 @@
 //! The cadence law keeps coverage live: a pass starts every `period` and is abandoned after `period`, so the newest
 //! published cut is never older than two periods, and each certified bucket must outlive that by its own width.
 
-use std::{num::NonZeroU64, sync::Arc, time::Duration};
+use std::{collections::BTreeSet, num::NonZeroU64, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_identity::{Certified, PoolRole};
@@ -37,7 +37,10 @@ use rtdb_fold_persisted::durable_roots::ColdRoot;
 use rtdb_writer::{CertifyPark, ParkImage};
 use serde::{Deserialize, Serialize};
 
-use super::source::{SourceCapture, WriterImageSource};
+use super::{
+    buckets::micros, pass_step::{Image, Tell, image_outlives, tell},
+    source::{SourceCapture, WriterImageSource},
+};
 use crate::passes::{Ticked, run_job};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -47,6 +50,9 @@ use uuid::Uuid;
 pub trait BarrierReservation: Send + Sync {
     /// The witness freezes the complete database census and its dependency-closed cut vector at the returned barrier.
     async fn reserve(&self, cell: &str) -> Result<NonZeroU64>;
+
+    /// The databases whose image in `cuts` an import would accept now, by what the witness says of their buckets.
+    async fn accepted(&self, cell: &str, cuts: &[DatabaseCut]) -> Result<BTreeSet<Uuid>>;
 }
 
 /// Records a database's newest certificate publication, which the surviving-certificate read selects.
@@ -224,11 +230,17 @@ impl ImageShipper {
             // The rest of the period confirms and publishes what arrived.
             match tokio::time::timeout(this.period, this.ship_once(this.period * 3 / 4)).await {
                 Ok(Ok(_)) => {}
-                Ok(Err(error)) => tracing::warn!(
-                    cell = %this.cell, code = %error.code.name,
-                    "recovery image pass did not publish, so the newest certified cut of every database of the cell stays as it is"
-                ),
-                Err(_) => tracing::warn!(cell = %this.cell, "recovery image pass exceeded its period"),
+                Ok(Err(error)) => {
+                    tracing::warn!(
+                        cell = %this.cell, code = %error.code.name,
+                        "recovery image pass did not publish, so the newest certified cut of every database of the cell stays as it is"
+                    );
+                    this.tell_unpublished().await;
+                }
+                Err(_) => {
+                    tracing::warn!(cell = %this.cell, "recovery image pass exceeded its period");
+                    this.tell_unpublished().await;
+                }
             }
         }), cancel.cancelled()).await;
     }
@@ -260,8 +272,62 @@ impl ImageShipper {
         })).await;
         let shipped = certified(answers)?;
         let certificate = publish_cell_cut(&self.active, &self.cell, barrier_id, shipped, journal.as_ref()).await?;
-        record_publications(publications.as_ref(), &certificate).await?;
+        let recorded = record_publications(publications.as_ref(), &certificate).await;
+        self.tell_uncovered(&certificate.manifest, newest).await;
+        recorded?;
         Ok(certificate)
+    }
+
+    /// Tells of every database that a loss of the region would not bring back, after a pass that published `point` over
+    /// `before`. A node shows the coverage of the databases it writes, so this is the only word on one that is parked or has no
+    /// route.
+    async fn tell_uncovered(&self, point: &CellManifest, before: Option<&CellManifest>) {
+        for cut in point.certified_here() {
+            self.tell(cut.bucket.database, Image::Certified { open_erase: cut.open_erase.is_some() });
+        }
+        let kept: Vec<_> = point.databases.iter().filter(|cut| point.behind.contains_key(&cut.bucket.database)).cloned().collect();
+        self.tell_kept(&kept).await;
+        for (database, _) in point.behind.iter().filter(|(_, kept)| kept.is_none()) {
+            let again = before.is_some_and(|before| before.names(*database) && before.census_of(*database).is_none());
+            self.tell(*database, Image::Missing { again });
+        }
+    }
+
+    /// The same after a pass that published nothing: every database has the image it had at the newest point, or none again.
+    async fn tell_unpublished(&self) {
+        let told = tokio::time::timeout(self.period, async {
+            let Some(point) = self.ports.journal.newest(&self.cell).await? else { return Ok(()) };
+            self.tell_kept(&point.databases).await;
+            for (database, _) in point.behind.iter().filter(|(_, kept)| kept.is_none()) {
+                self.tell(*database, Image::Missing { again: true });
+            }
+            Ok::<_, Anomaly>(())
+        }).await;
+        if !matches!(told, Ok(Ok(()))) {
+            tracing::warn!(cell = %self.cell, "it is not known which databases of the cell a loss of the region would bring back");
+        }
+    }
+
+    async fn tell_kept(&self, cuts: &[DatabaseCut]) {
+        if cuts.is_empty() { return; }
+        let accepted = self.ports.barriers.accepted(&self.cell, cuts).await.ok();
+        for cut in cuts {
+            let database = cut.bucket.database;
+            self.tell(database, Image::Kept { accepted: accepted.as_ref().map(|accepted| accepted.contains(&database)) });
+        }
+    }
+
+    fn tell(&self, database: Uuid, image: Image) {
+        match tell(image) {
+            Tell::Nothing => {}
+            Tell::Late => tracing::warn!(
+                cell = %self.cell, %database, ?image, "the newest recovery pass did not make a database importable at a new cut"
+            ),
+            Tell::Incident => tracing::error!(
+                target: "rtdb::incident", cell = %self.cell, %database, ?image,
+                "No import accepts a recovery image of this database, so a loss of the region brings nothing of it back"
+            ),
+        }
     }
 
     /// The cut of `at` that this pass certifies: the one of the `newest` point if it still serves, else one from the holder.
@@ -345,10 +411,9 @@ fn check_returned(barrier: &CellBarrier, at: &BarrierDatabase, cut: &DatabaseCut
 /// A cut published within two periods of its capture must still lie in a live bucket: `2 · period < window − width`.
 async fn check_cadence(period: Duration, authority: &dyn RecoveryAuthority, image: &ImageCapture) -> Result<()> {
     let live = authority.eligible_bucket(&image.bucket).await?;
-    let lifetime = live.window().window_micros.get().saturating_sub(live.window().width_micros.get());
+    let (width, lives) = (live.window().width_micros.get(), live.window().window_micros.get());
     drop(live);
-    let horizon = u64::try_from(period.as_micros().saturating_mul(2)).unwrap_or(u64::MAX);
-    if horizon >= lifetime {
+    if !image_outlives(micros(period), width, lives) {
         return Err(fault("The recovery image period cannot keep this bucket class covered"));
     }
     Ok(())

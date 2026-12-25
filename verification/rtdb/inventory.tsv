@@ -11958,3 +11958,13 @@ verification/verus/draw_once/laws.rs	-	verus	keep	r-w4-query	a volatile expressi
 verification/verus/draw_once/laws.rs	draw_once	verus	keep	r-w4-query	a volatile expression is drawn once for a row, and a repeat after a failure never draws again (DRAW-ONCE-1)	design	active
 verification/verus/draw_once/proof.rs	-	verus	keep	r-w4-query	a volatile expression is drawn once for a row, and a repeat after a failure never draws again (DRAW-ONCE-1)	design	active
 verification/verus/draw_once/proof.rs	draw_once	verus	keep	r-w4-query	a volatile expression is drawn once for a row, and a repeat after a failure never draws again (DRAW-ONCE-1)	design	active
+rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs	region_pass	verus	keep	r-w1-core	A database that a region loss would not bring back is told, and an image is replaced before its keys end (region_pass)	design	active
+rust/crates/cell/src/lifecycle/region_recovery/barrier.rs	region_pass	verus	keep	r-w1-core	A database that a region loss would not bring back is told, and an image is replaced before its keys end (region_pass)	design	active
+rust/crates/cell/src/lifecycle/region_recovery/buckets.rs	region_pass	verus	keep	r-w1-core	A database that a region loss would not bring back is told, and an image is replaced before its keys end (region_pass)	design	active
+rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	region_pass	verus	keep	r-w1-core	A database that a region loss would not bring back is told, and an image is replaced before its keys end (region_pass)	design	active
+verification/verus/region_pass/area.json	-	verus	keep	r-w1-core	A database that a region loss would not bring back is told, and an image is replaced before its keys end (region_pass)	design	active
+verification/verus/region_pass/area.json	region_pass	verus	keep	r-w1-core	A database that a region loss would not bring back is told, and an image is replaced before its keys end (region_pass)	design	active
+verification/verus/region_pass/laws.rs	-	verus	keep	r-w1-core	A database that a region loss would not bring back is told, and an image is replaced before its keys end (region_pass)	design	active
+verification/verus/region_pass/laws.rs	region_pass	verus	keep	r-w1-core	A database that a region loss would not bring back is told, and an image is replaced before its keys end (region_pass)	design	active
+verification/verus/region_pass/proof.rs	-	verus	keep	r-w1-core	A database that a region loss would not bring back is told, and an image is replaced before its keys end (region_pass)	design	active
+verification/verus/region_pass/proof.rs	region_pass	verus	keep	r-w1-core	A database that a region loss would not bring back is told, and an image is replaced before its keys end (region_pass)	design	active

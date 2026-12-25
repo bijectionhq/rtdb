@@ -111,6 +111,13 @@ impl BarrierReservation for Barriers {
         }).await?;
         Ok(barrier)
     }
+
+    async fn accepted(&self, cell: &str, cuts: &[DatabaseCut]) -> Result<std::collections::BTreeSet<Uuid>> {
+        let databases: Vec<_> = cuts.iter().map(|cut| cut.bucket.database).collect();
+        let view = self.witness.view(cell, &databases).await?;
+        Ok(cuts.iter().filter(|cut| view.live_buckets.iter().any(|live| cut.check_live(live, view.now).is_ok()))
+            .map(|cut| cut.bucket.database).collect())
+    }
 }
 
 /// Counts the images that it was asked for.

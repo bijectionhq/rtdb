@@ -31,22 +31,25 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::barrier::CellDatabaseLogs;
+use super::{barrier::CellDatabaseLogs, pass_step::{Needs, bucket_needs, image_outlives, successor_in_time}};
 use crate::databases::WriterDatabases;
 use crate::passes::{Ticked, run_job};
 
 /// Every period a shipping pass may take, so its newest coverage stays live: `2 · shipper < window − width`.
 /// The lifecycle pass itself runs more often than once per width, so the successor bucket always precedes its start.
 pub fn check_cadence(window: Window, lifecycle: Duration, shipper: Duration) -> Result<()> {
-    let micros = |period: Duration| u64::try_from(period.as_micros()).unwrap_or(u64::MAX);
-    let lifetime = window.window_micros.get().saturating_sub(window.width_micros.get());
+    let (width, lives) = (window.width_micros.get(), window.window_micros.get());
     if lifecycle.is_zero() || shipper.is_zero()
-        || micros(lifecycle) >= window.width_micros.get()
-        || micros(shipper).saturating_mul(2) >= lifetime
+        || !successor_in_time(micros(lifecycle).max(1), width) || !image_outlives(micros(shipper), width, lives)
     {
         return Err(fault("The recovery bucket class cannot keep this Cell covered at these periods"));
     }
     Ok(())
+}
+
+/// A period in whole microseconds. One that is too long to count is longer than every bucket lives.
+pub(super) fn micros(period: Duration) -> u64 {
+    u64::try_from(period.as_micros()).unwrap_or(u64::MAX)
 }
 
 /// Active Object: owns the recovery buckets of one source Cell.
@@ -154,11 +157,21 @@ impl BucketLedger {
             at.database, at.founder, current.epoch.checked_add(1).ok_or_else(|| fault("Recovery bucket epoch exhausted"))?,
         )?;
         for bucket in [&current, &next] {
-            if live.iter().any(|live| live.bucket == *bucket) {
-                continue;
+            let registered = live.iter().any(|live| live.bucket == *bucket);
+            let mut keys = false;
+            loop {
+                match bucket_needs(registered, keys) {
+                    Needs::Keys => {
+                        self.generations.create(bucket).await?;
+                        keys = true;
+                    }
+                    Needs::Registration => {
+                        self.witness.register_bucket(self.cell.as_str(), bucket, self.schedule.window(), at.floor).await?;
+                        break;
+                    }
+                    Needs::Nothing => break,
+                }
             }
-            self.generations.create(bucket).await?;
-            self.witness.register_bucket(self.cell.as_str(), bucket, self.schedule.window(), at.floor).await?;
         }
         for live in floors_to_raise(live, at.database, at.floor) {
             self.witness.advance_floor(self.cell.as_str(), &live.bucket, at.floor).await?;

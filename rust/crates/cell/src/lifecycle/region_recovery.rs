@@ -31,6 +31,7 @@ pub mod enrollment;
 pub mod history;
 pub(in crate::lifecycle) mod import_end_step;
 mod import_run;
+mod pass_step;
 pub mod installer;
 pub mod partner;
 pub mod root;

@@ -19,7 +19,10 @@ use rtdb_log::{database_scope::DatabaseLog, scoped_head::HeadObservation};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, timestamp::Timestamp};
 
-use super::shipping::{BarrierReservation, ImageHolders};
+use super::{
+    pass_step::{Held, Park, park_first, park_refreshed},
+    shipping::{BarrierReservation, ImageHolders},
+};
 use crate::{PoolLogs, databases::WriterDatabases, lifecycle::desk::GenesisDatabase};
 
 /// The fixed region pair and history root every barrier of this Cell names.
@@ -176,10 +179,12 @@ impl WitnessBarriers {
         &self, db: Db, log: &DatabaseLog, head: HeadObservation,
     ) -> Result<DatabaseCut> {
         let view = self.witness.view(self.cell.as_str(), &[db.0]).await?;
-        if let Some(cut) = self.reusable_park(db, &head, &view).await?
-            && !rotation_due(&cut, &view)
-            && !self.uncovering_erase_ended(db, &cut).await?
-        {
+        let held = self.reusable_park(db, &head, &view).await?;
+        let serves = match &held {
+            Some(cut) => Held::Serves { due: rotation_due(cut, &view) || self.uncovering_erase_ended(db, cut).await? },
+            None => Held::Nothing,
+        };
+        if let (Park::Keep, Some(cut)) = (park_first(serves), held) {
             return Ok(cut);
         }
         let refresh = self.holders.refresh_park(db, head.head.version.0).await;
@@ -191,7 +196,9 @@ impl WitnessBarriers {
         }
         let head = observe(&log_after).await?;
         let view = self.witness.view(self.cell.as_str(), &[db.0]).await?;
-        if let Some(cut) = self.reusable_park(db, &head, &view).await? {
+        let held = self.reusable_park(db, &head, &view).await?;
+        let serves = if held.is_some() { Held::Serves { due: false } } else { Held::Nothing };
+        if let (Park::Keep, Some(cut)) = (park_refreshed(serves), held) {
             if let Err(error) = &refresh {
                 tracing::warn!(
                     cell = %self.cell.as_str(), database = %db.0, code = %error.code.name,
@@ -242,6 +249,7 @@ fn park_binding(db: Db, head: &HeadObservation) -> Option<ParkBinding> {
     })
 }
 
+/// Whether the bucket of `cut` lives and no floor passed it, which an import checks too.
 fn reusable(cut: &DatabaseCut, view: &CellRecoveryView) -> bool {
     let live = view.live_buckets.iter().find(|live| live.bucket == cut.bucket);
     live.is_some_and(|live| cut.check_live(live, view.now).is_ok())
@@ -278,6 +286,12 @@ impl BarrierReservation for WitnessBarriers {
             unread,
         }).await?;
         Ok(barrier)
+    }
+
+    async fn accepted(&self, cell: &str, cuts: &[DatabaseCut]) -> Result<BTreeSet<uuid::Uuid>> {
+        let databases: Vec<_> = cuts.iter().map(|cut| cut.bucket.database).collect();
+        let view = self.witness.view(cell, &databases).await?;
+        Ok(cuts.iter().filter(|cut| cut.open_erase.is_none() && reusable(cut, &view)).map(|cut| cut.bucket.database).collect())
     }
 }
 
