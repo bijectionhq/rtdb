@@ -1724,9 +1724,9 @@ class HistoryShellTests(ShellCase):
         shell = "kept-settlement"
         for law, original, mutants in (
             ("the mask's event is the evidence's own: the row's version and admitted deadline, with no content (SHARD-v2 R44)",
-             'iid: self.row, system_from: self.version.0, version: self.version.1, ordinal: self.version.2,\n            },\n            deadline: self.deadline,',
-             ('iid: self.row, system_from: self.version.0, version: self.version.1, ordinal: self.version.2,\n            },\n            deadline: None,',
-              'iid: self.row, system_from: self.version.0, version: 0, ordinal: self.version.2,\n            },\n            deadline: self.deadline,',)),
+             'iid: self.row, system_from: self.version.time.0, version: self.version.version, ordinal: self.version.ordinal,\n            },\n            deadline: self.deadline,',
+             ('iid: self.row, system_from: self.version.time.0, version: self.version.version, ordinal: self.version.ordinal,\n            },\n            deadline: None,',
+              'iid: self.row, system_from: self.version.time.0, version: 0, ordinal: self.version.ordinal,\n            },\n            deadline: self.deadline,',)),
             ('the payload-free row lookup reads the head under no lineage mask, so the evidence of a row the mask will end is still found (SHARD-v2 R44)',
              'let open = self.without_masks();\n        let keys: BTreeSet<ReadKey> = [\n',
              ('let open = self.clone();\n        let keys: BTreeSet<ReadKey> = [\n',)),

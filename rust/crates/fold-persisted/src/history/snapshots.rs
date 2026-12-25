@@ -28,7 +28,7 @@ use crate::{
         HEAD_CUT_SNAPSHOT_NAME, HEAD_WITNESS_SNAPSHOT_ID, HEAD_WITNESS_SNAPSHOT_NAME,
         LINEAGE_SNAPSHOT_ID, LINEAGE_SNAPSHOT_NAME, RETENTION_SNAPSHOT_ID, RETENTION_SNAPSHOT_NAME,
     },
-    scoped_hold::{PublicationAddress, ScopedHold},
+    scoped_hold::{ExpiresAt, HoldFloor, PublicationAddress, ScopedHold, WrittenAt},
     sections::{FlushCut, Punctured, RootPublish, catalog::head_wire, fields::{read_maybe, write_maybe}},
 };
 use rtdb_value::labels::Visibility;
@@ -347,13 +347,13 @@ impl Schema for Retention {
                 owner: Some(hold.owner.to_vec()),
                 basis: Some(basis_entry(hold.basis)),
                 valid_at: Some(hold.valid_at.0),
-                expires_at: Some(hold.expires_at.0),
+                expires_at: Some(hold.expires_at.0.0),
                 publication: Some(proto::PublicationAddressEntry {
                     table: Some(hold.publication.table),
                     iid: Some(hold.publication.iid.0.to_vec()),
                 }),
-                publication_written: Some(basis_entry(hold.publication_written)),
-                floor: Some(floor.0),
+                publication_written: Some(basis_entry(hold.publication_written.0)),
+                floor: Some(floor.0.0),
             }).collect(),
             pins: self.pins.iter().map(|(name, pin)| proto::HistoryPin {
                 name: Some(name.clone()),
@@ -394,14 +394,14 @@ impl Schema for Retention {
                 owner: SNAPSHOT.fixed::<32>(owner, "a scoped hold's owner")?,
                 basis: basis(held_basis)?,
                 valid_at: Timestamp(SNAPSHOT.required(valid_at, "a scoped hold's valid time")?),
-                expires_at: Timestamp(SNAPSHOT.required(expires_at, "a scoped hold's expiry")?),
+                expires_at: ExpiresAt(Timestamp(SNAPSHOT.required(expires_at, "a scoped hold's expiry")?)),
                 publication: PublicationAddress {
                     table: SNAPSHOT.required(publication.table, "a scoped hold's publication table")?,
                     iid: Iid(SNAPSHOT.fixed::<16>(publication.iid, "a scoped hold's publication row")?),
                 },
-                publication_written: basis(publication_written)?,
+                publication_written: WrittenAt(basis(publication_written)?),
             };
-            let floor = Timestamp(SNAPSHOT.required(floor, "a scoped hold's floor")?);
+            let floor = HoldFloor(Timestamp(SNAPSHOT.required(floor, "a scoped hold's floor")?));
             SNAPSHOT.once(scoped.insert((hold.owner, hold.id), HeldScope { hold, floor }).is_none(), "a scoped hold")?;
         }
         let mut pins = Map::new();
@@ -1375,10 +1375,10 @@ mod tests {
             settling: None, account: None,
         }, 4, Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(20))), rtdb_history::history_pin::PinLimits { read: 8, durable: 8, system: 8 })?;
         let hold = ScopedHold {
-            id: [8; 16], owner: [7; 32], basis: Basis::new([1; 16], 2), valid_at: Timestamp(5), expires_at: Timestamp(50),
-            publication: PublicationAddress { table: 3, iid: Iid([4; 16]) }, publication_written: Basis::new([1; 16], 1),
+            id: [8; 16], owner: [7; 32], basis: Basis::new([1; 16], 2), valid_at: Timestamp(5), expires_at: ExpiresAt(Timestamp(50)),
+            publication: PublicationAddress { table: 3, iid: Iid([4; 16]) }, publication_written: WrittenAt(Basis::new([1; 16], 1)),
         };
-        retention.scoped.insert((hold.owner, hold.id), HeldScope { hold, floor: Timestamp(1) });
+        retention.scoped.insert((hold.owner, hold.id), HeldScope { hold, floor: HoldFloor(Timestamp(1)) });
         let decoded = Retention::try_decode(&retention.encode()?)?;
         assert_eq!((decoded.scoped, decoded.pins, decoded.window_micros), (retention.scoped.clone(), retention.pins.clone(), retention.window_micros));
         assert_eq!(decoded.refused, retention.refused);

@@ -95,15 +95,15 @@ impl Schema for Restored {
         Ok(restore_fields::restored_message(RestoredRow {
             cap: self.cap,
             marker_commit_micros: self.marker_commit_micros,
-            position: self.position.0,
-            at: self.at.0,
+            position: self.position,
+            at: self.at,
             root: self.root.to_vec(),
             kept: self.kept.as_ref().map(|kept| proto::KeptFork {
                 child: Some(kept.child.0.to_vec()),
                 name: Some(kept.name.clone()),
             }),
             scope_change,
-            previous_marker: self.previous_marker.map(|marker| marker.0),
+            previous_marker: self.previous_marker,
         }).encode_to_vec())
     }
 
@@ -117,7 +117,7 @@ impl TryFrom<proto::Restored> for Restored {
 
     fn try_from(restored: proto::Restored) -> Result<Self> {
         let RestoredFields { cap, marker_commit_micros, position, at, root, kept, scope_change, previous_marker } = restore_fields::restored(restored);
-        if previous_marker == Some(0) {
+        if previous_marker == Some(Version(0)) {
             return Err(invalid("A restore predecessor marker must be nonzero"));
         }
         let cap = cap.ok_or_else(|| invalid("A restore section requires its cap time"))?;
@@ -139,12 +139,12 @@ impl TryFrom<proto::Restored> for Restored {
         Ok(Self {
             cap,
             marker_commit_micros,
-            position: Version(position),
-            at: Lsn(at),
+            position,
+            at,
             root,
             kept,
             scope_change,
-            previous_marker: previous_marker.map(Version),
+            previous_marker,
         })
     }
 }

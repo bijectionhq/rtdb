@@ -22,9 +22,9 @@ use crate::history::{
 };
 use crate::census::LiveRows;
 use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
-use crate::scoped_hold::{ScopedHold, ScopedHoldCommand};
+use crate::scoped_hold::{HoldFloor, ScopedHold, ScopedHoldCommand};
 #[cfg(test)]
-use crate::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow};
+use crate::scoped_hold::{ExpiresAt, HoldRequest, PublicationAddress, PublicationRow, WrittenAt};
 use rtdb_value::coord::TimedCut as Cut;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -548,7 +548,7 @@ impl DbHead {
     /// retain names, over the catalog of the write that carries it; a retain without them faults.
     /// A refusal leaves `self` as it was.
     pub fn hold(
-        &self, command: ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp, addresses: Option<&Addresses<'_>>,
+        &self, command: ScopedHoldCommand, observed_at: Timestamp, floor: HoldFloor, addresses: Option<&Addresses<'_>>,
     ) -> Result<Self> {
         let mut next = self.clone();
         next.index_mut().retention.apply_scoped(command, observed_at, floor, addresses)?;
@@ -1227,8 +1227,8 @@ mod tests {
 
     fn hold_request(table: TableRef, id: EntityId) -> HoldRequest {
         ScopedHold {
-            id: [1; 16], owner: [2; 32], basis: Basis::new([1; 16], 1), valid_at: Timestamp(1), expires_at: Timestamp(1_000),
-            publication: PublicationRow { table, id }, publication_written: Basis::new([1; 16], 1),
+            id: [1; 16], owner: [2; 32], basis: Basis::new([1; 16], 1), valid_at: Timestamp(1), expires_at: ExpiresAt(Timestamp(1_000)),
+            publication: PublicationRow { table, id }, publication_written: WrittenAt(Basis::new([1; 16], 1)),
         }
     }
 
@@ -1239,13 +1239,13 @@ mod tests {
         let addresses = Addresses::new(&catalog, &key);
         let hold = hold_request(docs.clone(), EntityId::Integer(1));
         let meta = DbHead::genesis([1; 16]).advance(cut(1))?
-            .hold(ScopedHoldCommand::Retain(hold), Timestamp(10), Timestamp(5), Some(&addresses))?;
+            .hold(ScopedHoldCommand::Retain(hold), Timestamp(10), HoldFloor(Timestamp(5)), Some(&addresses))?;
         assert_eq!(meta.retention().oldest_scoped_hold_floor(), Some(Timestamp(5)), "the horizon stays at or below the hold's floor");
         assert_eq!(meta.retention().scoped_hold([1; 16], [2; 32]).map(|hold| hold.publication), Some(PublicationAddress {
             table: catalog.entry(&docs).unwrap().oid, iid: key.table(&docs).of(&EntityId::Integer(1)),
         }), "the hold names its publication by oid and keyed iid");
         let release = ScopedHoldCommand::Release { id: [1; 16], owner: [2; 32] };
-        assert_eq!(meta.hold(release, Timestamp(20), Timestamp(50), None)?.retention().oldest_scoped_hold_floor(), None);
+        assert_eq!(meta.hold(release, Timestamp(20), HoldFloor(Timestamp(50)), None)?.retention().oldest_scoped_hold_floor(), None);
         Ok(())
     }
 
@@ -1253,7 +1253,7 @@ mod tests {
     fn a_hold_without_the_addresses_of_its_write_cannot_fold_a_retain_that_names_a_row() -> Result<()> {
         let hold = hold_request(TableRef::new("public", "docs"), EntityId::Integer(1));
         let refused = DbHead::genesis([1; 16]).advance(cut(1))?
-            .hold(ScopedHoldCommand::Retain(hold), Timestamp(10), Timestamp(5), None).unwrap_err();
+            .hold(ScopedHoldCommand::Retain(hold), Timestamp(10), HoldFloor(Timestamp(5)), None).unwrap_err();
         assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Fault, "rtdb.fold/unaddressed-effect"));
         Ok(())
     }
@@ -1278,7 +1278,7 @@ mod tests {
         let key = rtdb_keys::memory::lineage_keys();
         let addresses = Addresses::new(&catalog, &key);
         let meta = DbHead::genesis([1; 16]).advance(cut(1))?
-            .hold(ScopedHoldCommand::Retain(hold_request(publications.clone(), publication.clone())), Timestamp(1), Timestamp::MIN, Some(&addresses))?;
+            .hold(ScopedHoldCommand::Retain(hold_request(publications.clone(), publication.clone())), Timestamp(1), HoldFloor(Timestamp::MIN), Some(&addresses))?;
         let encoded = valueless_snapshots(&meta);
         let holds = |needle: &str| encoded.windows(needle.len()).any(|window| window == needle.as_bytes());
         for needle in ["release-2026-ward-b", "press_releases"] {

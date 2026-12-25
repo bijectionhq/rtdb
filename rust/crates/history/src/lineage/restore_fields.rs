@@ -9,6 +9,8 @@
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
+use rtdb_value::coord::{Lsn, Version};
+
 use crate::proto::{restore_scope_change::Proof, KeptFork, RestoreScopeChange, Restored};
 
 /// A restore section, every field as it was stored.
@@ -16,26 +18,26 @@ pub(super) struct RestoredFields {
     pub(super) cap: Option<i64>,
     pub(super) marker_commit_micros: Option<i64>,
     /// The version that the restore went back to.
-    pub(super) position: Option<u64>,
+    pub(super) position: Option<Version>,
     /// The log position of the root that it was made from.
-    pub(super) at: Option<u64>,
+    pub(super) at: Option<Lsn>,
     pub(super) root: Option<Vec<u8>>,
     pub(super) kept: Option<KeptFork>,
     pub(super) scope_change: Option<RestoreScopeChange>,
     /// The marker of the restore before this one, and `None` for the first one.
-    pub(super) previous_marker: Option<u64>,
+    pub(super) previous_marker: Option<Version>,
 }
 
 /// The same as its writer has it.
 pub(super) struct RestoredRow {
     pub(super) cap: i64,
     pub(super) marker_commit_micros: i64,
-    pub(super) position: u64,
-    pub(super) at: u64,
+    pub(super) position: Version,
+    pub(super) at: Lsn,
     pub(super) root: Vec<u8>,
     pub(super) kept: Option<KeptFork>,
     pub(super) scope_change: Option<RestoreScopeChange>,
-    pub(super) previous_marker: Option<u64>,
+    pub(super) previous_marker: Option<Version>,
 }
 
 /// The scope of a restore, every field as it was stored.
@@ -66,25 +68,44 @@ pub(super) struct ScopeRow {
     pub(super) kept_database: Option<Vec<u8>>,
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-    out.cap == wire.cap, out.marker_commit_micros == wire.marker_commit_micros, out.position == wire.position, out.at == wire.at,
-    out.root == wire.root, out.kept == wire.kept, out.scope_change == wire.scope_change, out.previous_marker == wire.previous_marker,
-))]
-pub(super) fn restored(wire: Restored) -> RestoredFields {
-    let Restored { cap, position, at, root, kept, scope_change, previous_marker, marker_commit_micros } = wire;
-    RestoredFields { cap, position, at, root, kept, scope_change, previous_marker, marker_commit_micros }
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+verus! {
+
+pub open spec fn version_told(at: Option<u64>) -> Option<Version> {
+    match at { Some(at) => Some(Version(at)), None => None }
+}
+
+}
+
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == version_told(at)))]
+fn version(at: Option<u64>) -> Option<Version> {
+    match at { Some(at) => Some(Version(at)), None => None }
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-    out.cap == Some(row.cap), out.marker_commit_micros == Some(row.marker_commit_micros), out.position == Some(row.position),
-    out.at == Some(row.at), out.root == Some(row.root), out.kept == row.kept, out.scope_change == row.scope_change,
-    out.previous_marker == row.previous_marker,
+    out.cap == wire.cap, out.marker_commit_micros == wire.marker_commit_micros, out.position == version_told(wire.position),
+    out.at == (match wire.at { Some(at) => Some(Lsn(at)), None => None }),
+    out.root == wire.root, out.kept == wire.kept, out.scope_change == wire.scope_change,
+    out.previous_marker == version_told(wire.previous_marker),
+))]
+pub(super) fn restored(wire: Restored) -> RestoredFields {
+    let Restored { cap, position, at, root, kept, scope_change, previous_marker, marker_commit_micros } = wire;
+    RestoredFields {
+        cap, marker_commit_micros, position: version(position), at: match at { Some(at) => Some(Lsn(at)), None => None }, root, kept,
+        scope_change, previous_marker: version(previous_marker),
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    out.cap == Some(row.cap), out.marker_commit_micros == Some(row.marker_commit_micros), out.position == Some(row.position.0),
+    out.at == Some(row.at.0), out.root == Some(row.root), out.kept == row.kept, out.scope_change == row.scope_change,
+    version_told(out.previous_marker) == row.previous_marker,
 ))]
 pub(super) fn restored_message(row: RestoredRow) -> Restored {
     let RestoredRow { cap, marker_commit_micros, position, at, root, kept, scope_change, previous_marker } = row;
     Restored {
-        cap: Some(cap), marker_commit_micros: Some(marker_commit_micros), position: Some(position), at: Some(at), root: Some(root),
-        kept, scope_change, previous_marker,
+        cap: Some(cap), marker_commit_micros: Some(marker_commit_micros), position: Some(position.0), at: Some(at.0), root: Some(root),
+        kept, scope_change, previous_marker: match previous_marker { Some(marker) => Some(marker.0), None => None },
     }
 }
 

@@ -92,8 +92,8 @@ pub struct MaskedRow {
     pub cell: rtdb_value::cell::Cell,
     /// The row's iid.
     pub row: [u8; 16],
-    /// The visible version the mask ends: its system time, transaction version and event ordinal.
-    pub version: (i64, u64, u64),
+    /// The visible version that the mask ends.
+    pub version: rtdb_fold_core::erasure::EraseMark,
     /// The row's admitted expiry deadline in microseconds, `None` for a row that does not expire.
     pub deadline: Option<i64>,
     /// The identity of each kept-total projection section counting the row.
@@ -129,7 +129,7 @@ impl MaskedRow {
             database, ended_at, owner, table: self.table.clone(), generation: self.generation, projection,
             place: self.place.clone(),
             version: rtdb_index::projection::VersionId {
-                iid: self.row, system_from: self.version.0, version: self.version.1, ordinal: self.version.2,
+                iid: self.row, system_from: self.version.time.0, version: self.version.version, ordinal: self.version.ordinal,
             },
             deadline: self.deadline,
         }
@@ -655,7 +655,7 @@ mod tests {
         };
         let row = |iid, deadline, projections: &[[u8; 32]], groups| MaskedRow {
             table: table.clone(), generation, place: b"one".to_vec(), cell: Cell::Home, row: [iid; 16],
-            version: (80, 3, 2), deadline, projections: projections.to_vec(), groups,
+            version: rtdb_fold_core::erasure::EraseMark { time: Timestamp(80), version: 3, ordinal: 2 }, deadline, projections: projections.to_vec(), groups,
         };
         // The second row was alive at the erase and expired before this head's cut, the third had expired by the erase.
         let rows = [

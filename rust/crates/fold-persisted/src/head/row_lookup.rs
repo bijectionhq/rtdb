@@ -8,7 +8,7 @@
 
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_fold_core::erasure::Slot;
+use rtdb_fold_core::erasure::{EraseMark, Slot};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_history::row_deadline::{armings::FoldedRow, ended_slot::Slice, removal, restored_wake::{Told, told_of}};
 use rtdb_unit_store::cache::BufferPool;
@@ -57,8 +57,8 @@ pub struct MaskedEvidence {
 /// What a head holds of one row, without its content.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RowLookup {
-    /// The visible version: its system time, transaction version and event ordinal.
-    pub version: (i64, u64, u64),
+    /// The visible version.
+    pub version: EraseMark,
     /// The row's cell.
     pub cell: Cell,
     /// The row's logical place.
@@ -219,7 +219,7 @@ impl HeadState {
         }
         let cell = if self.snapshot().placement(table).is_home() { Cell::Home } else { Cell::At(iid.cell()) };
         Ok(RowEvidence::Held(RowLookup {
-            version: (from.0, version, ordinal), cell, place: place.to_vec(), deadline, projections, groups: grouped,
+            version: EraseMark { time: from, version, ordinal }, cell, place: place.to_vec(), deadline, projections, groups: grouped,
         }))
     }
 

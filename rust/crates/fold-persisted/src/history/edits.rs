@@ -14,7 +14,7 @@ use crate::{
     meta::BranchTable,
     proto,
     schemas::{SCOPED_HOLD_EDIT_ID, SCOPED_HOLD_EDIT_NAME, TABLE_DEFINITIONS_ID, TABLE_DEFINITIONS_NAME},
-    scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand},
+    scoped_hold::{ExpiresAt, HoldFloor, HoldRequest, WrittenAt, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand},
 };
 
 use super::{
@@ -64,7 +64,7 @@ impl Schema for TableDefinitions {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScopedHoldEdit {
     pub observed_at: Timestamp,
-    pub floor: Timestamp,
+    pub floor: HoldFloor,
     pub change: HoldChange,
 }
 
@@ -78,7 +78,7 @@ pub enum HoldChange {
 impl ScopedHoldEdit {
     /// The edit `command` makes, its publication row keyed over `addresses`, the catalog of the write that carries it;
     /// a retain without one faults, as a control record names no row.
-    pub fn resolve(command: &ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp, addresses: Option<&Addresses<'_>>) -> Result<Self> {
+    pub fn resolve(command: &ScopedHoldCommand, observed_at: Timestamp, floor: HoldFloor, addresses: Option<&Addresses<'_>>) -> Result<Self> {
         let change = match command {
             ScopedHoldCommand::Retain(request) => {
                 let addresses = addresses.ok_or_else(crate::meta::unaddressed)?;
@@ -121,21 +121,21 @@ impl Schema for ScopedHoldEdit {
                 owner: request.owner.to_vec(),
                 basis: basis_entry(request.basis),
                 valid_at: request.valid_at.0,
-                expires_at: request.expires_at.0,
+                expires_at: request.expires_at.0.0,
                 row: proto::HoldPublicationRow {
                     table_schema: Some(request.publication.table.schema.clone()),
                     table_name: Some(request.publication.table.table.clone()),
                     id: Some(request.publication.id.handle_bytes()),
                 },
                 address: proto::PublicationAddressEntry { table: Some(address.table), iid: Some(address.iid.0.to_vec()) },
-                publication_written: basis_entry(request.publication_written),
+                publication_written: basis_entry(request.publication_written.0),
             })),
             HoldChange::Release { id, owner } => proto::scoped_hold_edit::Command::Release(fields::release_message(ReleaseRow {
                 id: id.to_vec(),
                 owner: owner.to_vec(),
             })),
         };
-        Ok(fields::edit_message(EditRow { observed_at: self.observed_at.0, floor: self.floor.0, command }).encode_to_vec())
+        Ok(fields::edit_message(EditRow { observed_at: self.observed_at.0, floor: self.floor.0.0, command }).encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
@@ -151,7 +151,7 @@ impl Schema for ScopedHoldEdit {
                         owner: SNAPSHOT.fixed::<32>(owner, "a scoped hold's owner")?,
                         basis: basis(kept)?,
                         valid_at: Timestamp(SNAPSHOT.required(valid_at, "a scoped hold's valid time")?),
-                        expires_at: Timestamp(SNAPSHOT.required(expires_at, "a scoped hold's expiry")?),
+                        expires_at: ExpiresAt(Timestamp(SNAPSHOT.required(expires_at, "a scoped hold's expiry")?)),
                         publication: PublicationRow {
                             table: TableRef::new(
                                 SNAPSHOT.required(row.table_schema, "a publication row's table schema")?,
@@ -159,7 +159,7 @@ impl Schema for ScopedHoldEdit {
                             ),
                             id: EntityId::from_handle_bytes(&SNAPSHOT.required(row.id, "a publication row's id")?)?,
                         },
-                        publication_written: basis(publication_written)?,
+                        publication_written: WrittenAt(basis(publication_written)?),
                     },
                     address: PublicationAddress {
                         table: SNAPSHOT.required(address.table, "a scoped hold's publication table")?,
@@ -177,7 +177,7 @@ impl Schema for ScopedHoldEdit {
         };
         Ok(Self {
             observed_at: Timestamp(SNAPSHOT.required(observed_at, "a scoped hold's observation time")?),
-            floor: Timestamp(SNAPSHOT.required(floor, "a scoped hold's history floor")?),
+            floor: HoldFloor(Timestamp(SNAPSHOT.required(floor, "a scoped hold's history floor")?)),
             change,
         })
     }
@@ -191,9 +191,9 @@ mod tests {
 
     fn request() -> HoldRequest {
         HoldRequest {
-            id: [1; 16], owner: [2; 32], basis: Basis::new([3; 16], 4), valid_at: Timestamp(5), expires_at: Timestamp(6),
+            id: [1; 16], owner: [2; 32], basis: Basis::new([3; 16], 4), valid_at: Timestamp(5), expires_at: ExpiresAt(Timestamp(6)),
             publication: PublicationRow { table: TableRef::new("public", "docs"), id: EntityId::String("d1".into()) },
-            publication_written: Basis::new([3; 16], 2),
+            publication_written: WrittenAt(Basis::new([3; 16], 2)),
         }
     }
 
@@ -215,12 +215,12 @@ mod tests {
     #[test]
     fn a_hold_section_round_trips_its_request_and_keyed_address_and_refuses_a_missing_command() {
         let retain = ScopedHoldEdit {
-            observed_at: Timestamp(10), floor: Timestamp(5),
+            observed_at: Timestamp(10), floor: HoldFloor(Timestamp(5)),
             change: HoldChange::Retain { request: request(), address: PublicationAddress { table: 9, iid: Iid([8; 16]) } },
         };
         assert_eq!(ScopedHoldEdit::try_decode(&retain.encode().unwrap()).unwrap(), retain);
         assert_eq!(retain.command(), ScopedHoldCommand::Retain(request()));
-        let release = ScopedHoldEdit { observed_at: Timestamp(20), floor: Timestamp(50), change: HoldChange::Release { id: [1; 16], owner: [2; 32] } };
+        let release = ScopedHoldEdit { observed_at: Timestamp(20), floor: HoldFloor(Timestamp(50)), change: HoldChange::Release { id: [1; 16], owner: [2; 32] } };
         assert_eq!(ScopedHoldEdit::try_decode(&release.encode().unwrap()).unwrap(), release);
         let bare = proto::ScopedHoldEdit { observed_at: Some(1), floor: Some(1), command: None };
         assert!(ScopedHoldEdit::try_decode(&bare.encode_to_vec()).is_err());
@@ -228,9 +228,9 @@ mod tests {
 
     #[test]
     fn a_retain_without_the_carrying_write_s_catalog_faults() {
-        let refused = ScopedHoldEdit::resolve(&ScopedHoldCommand::Retain(request()), Timestamp(10), Timestamp(5), None).unwrap_err();
+        let refused = ScopedHoldEdit::resolve(&ScopedHoldCommand::Retain(request()), Timestamp(10), HoldFloor(Timestamp(5)), None).unwrap_err();
         assert_eq!(refused.code, crate::meta::unaddressed().code);
         let release = ScopedHoldCommand::Release { id: [1; 16], owner: [2; 32] };
-        assert_eq!(ScopedHoldEdit::resolve(&release, Timestamp(10), Timestamp(5), None).unwrap().command(), release);
+        assert_eq!(ScopedHoldEdit::resolve(&release, Timestamp(10), HoldFloor(Timestamp(5)), None).unwrap().command(), release);
     }
 }

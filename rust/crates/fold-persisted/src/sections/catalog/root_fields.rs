@@ -8,6 +8,8 @@
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
+use rtdb_value::coord::{Lsn, Version};
+
 use crate::proto::RootPublish;
 
 /// A published root, every field as it was stored.
@@ -27,7 +29,7 @@ pub(super) struct RootFields {
 
 /// The same as its writer has it.
 pub(super) struct RootRow {
-    pub(super) through: u64,
+    pub(super) through: Lsn,
     pub(super) root: Vec<u8>,
     pub(super) codec: u64,
     pub(super) chain: Vec<u8>,
@@ -35,7 +37,7 @@ pub(super) struct RootRow {
     pub(super) t_through: i64,
     pub(super) reader_lease_floor: i64,
     pub(super) writer_history_floor: u64,
-    pub(super) frontier: u64,
+    pub(super) frontier: Version,
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
@@ -49,17 +51,17 @@ pub(super) fn root(wire: RootPublish) -> RootFields {
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-    out.through == Some(row.through), out.root == Some(row.root), out.codec == Some(row.codec), out.chain == Some(row.chain),
+    out.through == Some(row.through.0), out.root == Some(row.root), out.codec == Some(row.codec), out.chain == Some(row.chain),
     out.fold == Some(row.fold), out.t_through == Some(row.t_through), out.reader_lease_floor == Some(row.reader_lease_floor),
     out.writer_history_floor == Some(row.writer_history_floor),
-    out.frontier == (if row.frontier == row.through { None::<u64> } else { Some(row.frontier) }),
+    out.frontier == (if row.frontier.0 == row.through.0 { None::<u64> } else { Some(row.frontier.0) }),
 ))]
 pub(super) fn root_message(row: RootRow) -> RootPublish {
     let RootRow { through, root, codec, chain, fold, t_through, reader_lease_floor, writer_history_floor, frontier } = row;
     RootPublish {
-        through: Some(through), root: Some(root), codec: Some(codec), chain: Some(chain), fold: Some(fold),
+        through: Some(through.0), root: Some(root), codec: Some(codec), chain: Some(chain), fold: Some(fold),
         t_through: Some(t_through), reader_lease_floor: Some(reader_lease_floor),
-        writer_history_floor: Some(writer_history_floor), frontier: if frontier == through { None } else { Some(frontier) },
+        writer_history_floor: Some(writer_history_floor), frontier: if frontier.0 == through.0 { None } else { Some(frontier.0) },
     }
 }
 

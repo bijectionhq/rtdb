@@ -725,7 +725,7 @@ async fn an_inherited_exact_mask_captures_the_source_deadline_and_every_kept_tot
     let looked = head.row_lookup(&writer.buffers(), &table, iid, Timestamp(1_500), &rtdb_tx::typed::cells::StoredGroups).await.unwrap();
     let rtdb_fold_persisted::head::RowEvidence::Held(row) = looked else { panic!("expected the row, got {looked:?}") };
     let mut parent = LineageErasures::default();
-    parent.erase_version(&table, iid, EraseMark { time: Timestamp(row.version.0), version: row.version.1, ordinal: row.version.2 }, (Timestamp(1_500), 0));
+    parent.erase_version(&table, iid, row.version, (Timestamp(1_500), 0));
     let mut masks = LineageErasures::default();
     masks.extend_inherited(&parent);
     let evidence = head.capture_masked_rows(&writer.buffers(), &masks, &rtdb_tx::typed::cells::StoredGroups, 1).await.unwrap();

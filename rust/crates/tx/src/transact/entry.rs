@@ -20,7 +20,7 @@ use rtdb_fold_persisted::{
     history::held_copies_step::HeldCopiesStep,
     history::{Addresses, DbHead, FenceEdits, GenerationFloorSection, ScopedHoldEdit, OwnerCounterEdit, ReactionRetirements, SetGlobals, StagingRootEdit, TableDefinitions, TrustRevocations},
     history::custody_edep::{CustodyEdep, EdepHeadRestore},
-    scoped_hold::{HoldRequest, PublicationRow, ScopedHoldCommand},
+    scoped_hold::{ExpiresAt, HoldFloor, HoldRequest, PublicationRow, WrittenAt, ScopedHoldCommand},
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
 };
 use rtdb_history::{Entry, Section, SectionFamily};
@@ -56,7 +56,7 @@ pub struct Metadata {
 struct HoldStep {
     command: ScopedHoldCommand,
     observed_at: Timestamp,
-    floor: Timestamp,
+    floor: HoldFloor,
 }
 
 impl Metadata {
@@ -306,15 +306,15 @@ impl HoldStep {
         let command = match &self.command {
             ScopedHoldCommand::Retain(hold) => proto::hold_step::Command::Retain(kept_fields::hold_retain_message(RetainRow {
                 id: hold.id.to_vec(), owner: hold.owner.to_vec(), basis: cut(hold.basis),
-                valid_at: hold.valid_at.0, expires_at: hold.expires_at.0,
+                valid_at: hold.valid_at.0, expires_at: hold.expires_at.0.0,
                 table: table_ref(&hold.publication.table), row: entity_id(&hold.publication.id),
-                publication_written: cut(hold.publication_written),
+                publication_written: cut(hold.publication_written.0),
             })),
             ScopedHoldCommand::Release { id, owner } => proto::hold_step::Command::Release(kept_fields::hold_release_message(ReleaseRow {
                 id: id.to_vec(), owner: owner.to_vec(),
             })),
         };
-        kept_fields::hold_step_message(StepRow { observed_at: self.observed_at.0, floor: self.floor.0, command })
+        kept_fields::hold_step_message(StepRow { observed_at: self.observed_at.0, floor: self.floor.0.0, command })
     }
 
     fn of_message(step: proto::HoldStep) -> Result<Self> {
@@ -327,9 +327,9 @@ impl HoldStep {
                     owner: array(required(owner, "a hold's owner")?, "hold owner")?,
                     basis: cut_of(basis)?,
                     valid_at: timestamp_of(valid_at, "a hold's valid time")?,
-                    expires_at: timestamp_of(expires_at, "a hold's expiry")?,
+                    expires_at: ExpiresAt(timestamp_of(expires_at, "a hold's expiry")?),
                     publication: PublicationRow { table: table_of(table)?, id: entity_id_of(row)? },
-                    publication_written: cut_of(publication_written)?,
+                    publication_written: WrittenAt(cut_of(publication_written)?),
                 })
             }
             proto::hold_step::Command::Release(release) => {
@@ -343,7 +343,7 @@ impl HoldStep {
         Ok(Self {
             command,
             observed_at: timestamp_of(observed_at, "a hold's observation time")?,
-            floor: timestamp_of(floor, "a hold's history floor")?,
+            floor: HoldFloor(timestamp_of(floor, "a hold's history floor")?),
         })
     }
 }

@@ -1725,20 +1725,20 @@ mod tests {
 
     #[test]
     fn index_head_folds_a_transaction_s_definitions_then_its_scoped_hold_at_the_entry_s_cut() {
-        use crate::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow};
+        use crate::scoped_hold::{ExpiresAt, HoldFloor, HoldRequest, PublicationAddress, PublicationRow, WrittenAt};
         let inventory = crate::catalog::roots::base_inventory();
         let table = TableRef::new("public", "docs");
         let definition = BranchTable { erasable: true, ..BranchTable::default() };
         let request = HoldRequest {
-            id: [4; 16], owner: [5; 32], basis: Cut::new([1; 16], 0), valid_at: Timestamp(1), expires_at: Timestamp(500),
+            id: [4; 16], owner: [5; 32], basis: Cut::new([1; 16], 0), valid_at: Timestamp(1), expires_at: ExpiresAt(Timestamp(500)),
             publication: PublicationRow { table: table.clone(), id: rtdb_value::id::EntityId::String("p".into()) },
-            publication_written: Cut::new([1; 16], 0),
+            publication_written: WrittenAt(Cut::new([1; 16], 0)),
         };
         let address = PublicationAddress { table: 3, iid: rtdb_value::id::Iid([6; 16]) };
         let entry = Entry::new(vec![
             Framed::encode(&TableDefinitions { floor: Timestamp::MIN, defines: vec![(table.clone(), definition.clone())] }).unwrap(),
             Framed::encode(&ScopedHoldEdit {
-                observed_at: Timestamp(20), floor: Timestamp(5), change: HoldChange::Retain { request, address },
+                observed_at: Timestamp(20), floor: HoldFloor(Timestamp(5)), change: HoldChange::Retain { request, address },
             }).unwrap(),
         ]).unwrap();
         let folded = initial(()).fold(Cut::new([1; 16], 1), Some(Timestamp(20)), None, &entry, &inventory).unwrap();
@@ -1748,7 +1748,7 @@ mod tests {
         assert_eq!(folded.index().oldest_scoped_hold_floor(), Some(Timestamp(5)));
 
         let release = Entry::single(&ScopedHoldEdit {
-            observed_at: Timestamp(30), floor: Timestamp(5), change: HoldChange::Release { id: [4; 16], owner: [5; 32] },
+            observed_at: Timestamp(30), floor: HoldFloor(Timestamp(5)), change: HoldChange::Release { id: [4; 16], owner: [5; 32] },
         }).unwrap();
         let released = folded.fold(Cut::new([1; 16], 2), Some(Timestamp(30)), None, &release, &inventory).unwrap();
         assert!(released.index().scoped_hold([4; 16], [5; 32]).is_none());

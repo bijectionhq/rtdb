@@ -1,5 +1,5 @@
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use crate::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand};
+use crate::scoped_hold::{HoldFloor, HoldRequest, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand};
 use rtdb_value::{budget::count_admits_one, labels::LabelScope, error::{Anomaly, Result}, timestamp::Timestamp, coord::Cut as Basis};
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
@@ -45,7 +45,7 @@ pub fn scoped_publication_version<'e, P>(
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct HeldScope {
     pub(crate) hold: ScopedHold,
-    pub(crate) floor: Timestamp,
+    pub(crate) floor: HoldFloor,
 }
 
 impl DbHead {
@@ -54,7 +54,7 @@ impl DbHead {
     pub fn open_scoped_hold(
         &self, id: [u8; 16], owner: [u8; 32], now: Timestamp, publication: Option<&StoredEvent>,
     ) -> Result<&ScopedHold> {
-        let hold = self.index.retention.scoped_hold(id, owner).filter(|hold| now < hold.expires_at).ok_or_else(unavailable)?;
+        let hold = self.index.retention.scoped_hold(id, owner).filter(|hold| now < hold.expires_at.0).ok_or_else(unavailable)?;
         self.check_scoped_publication(hold, publication)?;
         Ok(hold)
     }
@@ -63,7 +63,7 @@ impl DbHead {
         &self, id: [u8; 16], owner: [u8; 32], now: Timestamp, basis: Basis, publication: Option<&StoredEvent>,
     ) -> Result<()> {
         let hold = self.index.retention.scoped_hold(id, owner)
-            .filter(|hold| now < hold.expires_at && hold.basis == basis)
+            .filter(|hold| now < hold.expires_at.0 && hold.basis == basis)
             .ok_or_else(unavailable)?;
         self.check_scoped_publication(hold, publication)
     }
@@ -76,14 +76,14 @@ impl DbHead {
         }
         match command {
             ScopedHoldCommand::Retain(hold) => {
-                if !(1..=MAX_HOLD_MICROS).contains(&hold.expires_at.0.saturating_sub(now.0))
+                if !(1..=MAX_HOLD_MICROS).contains(&hold.expires_at.0.0.saturating_sub(now.0))
                     || self.index.retention.scoped.contains_key(&(hold.owner, hold.id))
                 {
                     return Err(unavailable());
                 }
-                let live_count = self.index.retention.scoped.values().filter(|prior| now < prior.hold.expires_at).count();
+                let live_count = self.index.retention.scoped.values().filter(|prior| now < prior.hold.expires_at.0).count();
                 let scope_count = self.index.retention.scoped.values()
-                    .filter(|prior| prior.hold.owner == hold.owner && now < prior.hold.expires_at).count();
+                    .filter(|prior| prior.hold.owner == hold.owner && now < prior.hold.expires_at.0).count();
                 if !count_admits_one(live_count, MAX_DATABASE_HOLDS) || !count_admits_one(scope_count, MAX_SCOPE_HOLDS) {
                     return Err(Anomaly::from_code(crate::errors::SCOPED_HOLD_QUOTA, "The projected retention quota is full"));
                 }
@@ -95,7 +95,7 @@ impl DbHead {
 
     fn check_scoped_publication(&self, hold: &ScopedHold, publication: Option<&StoredEvent>) -> Result<()> {
         let row = publication.filter(|row| row.iid == hold.publication.iid).ok_or_else(unavailable)?;
-        if written_basis(row) != Some(hold.publication_written) {
+        if written_basis(row) != Some(hold.publication_written.0) {
             return Err(unavailable());
         }
         Ok(())
@@ -114,7 +114,7 @@ impl Retention {
     /// The lowest history floor any folded scoped hold was decided under, expired or not: the compaction horizon stays
     /// at or below it, so every version a held basis reads survives compaction.
     pub fn oldest_scoped_hold_floor(&self) -> Option<Timestamp> {
-        self.scoped.values().map(|held| held.floor).min()
+        self.scoped.values().map(|held| held.floor.0).min()
     }
 
     /// The lowest history floor of the folded scoped holds not expired once keeper-witnessed true-time lower bound
@@ -122,13 +122,13 @@ impl Retention {
     /// objects for. With no witness every folded hold counts, which retires late, never early.
     pub fn live_scoped_hold_floor(&self, witnessed: Option<rtdb_value::lapse::WitnessedLower>) -> Option<Timestamp> {
         self.scoped.values()
-            .filter(|held| !rtdb_value::lapse::lapsed(held.hold.expires_at, witnessed))
-            .map(|held| held.floor)
+            .filter(|held| !rtdb_value::lapse::lapsed(held.hold.expires_at.0, witnessed))
+            .map(|held| held.floor.0)
             .min()
     }
 
     pub(crate) fn apply_scoped(
-        &mut self, command: ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp, addresses: Option<&Addresses<'_>>,
+        &mut self, command: ScopedHoldCommand, observed_at: Timestamp, floor: HoldFloor, addresses: Option<&Addresses<'_>>,
     ) -> Result<()> {
         self.hold_scoped(&ScopedHoldEdit::resolve(&command, observed_at, floor, addresses)?);
         Ok(())
@@ -140,7 +140,7 @@ impl Retention {
     pub(crate) fn hold_scoped(&mut self, edit: &ScopedHoldEdit) {
         let observed = rtdb_value::lapse::WitnessedLower::from_persisted_widened(edit.observed_at);
         let expired = self.scoped.iter()
-            .filter(|(_, held)| rtdb_value::lapse::lapsed(held.hold.expires_at, Some(observed)))
+            .filter(|(_, held)| rtdb_value::lapse::lapsed(held.hold.expires_at.0, Some(observed)))
             .map(|(&id, _)| id).collect::<Vec<_>>();
         for id in expired {
             self.scoped.remove(&id);
@@ -177,11 +177,11 @@ mod tests {
         let key = rtdb_keys::memory::lineage_keys();
         let written = Basis::new([1; 16], 1);
         let request = ScopedHold {
-            id: [1; 16], owner: [2; 32], basis: written, valid_at: Timestamp(1), expires_at: Timestamp(1_000),
-            publication: PublicationRow { table: docs.clone(), id: EntityId::Integer(7) }, publication_written: written,
+            id: [1; 16], owner: [2; 32], basis: written, valid_at: Timestamp(1), expires_at: crate::scoped_hold::ExpiresAt(Timestamp(1_000)),
+            publication: PublicationRow { table: docs.clone(), id: EntityId::Integer(7) }, publication_written: crate::scoped_hold::WrittenAt(written),
         };
         let meta = DbHead::genesis([1; 16]).advance(Cut { basis: written, system_time: Timestamp(1) })?.hold(
-            ScopedHoldCommand::Retain(request), Timestamp(1), Timestamp::MIN, Some(&Addresses::new(&catalog, &key)),
+            ScopedHoldCommand::Retain(request), Timestamp(1), HoldFloor(Timestamp::MIN), Some(&Addresses::new(&catalog, &key)),
         )?;
         let row = |id: i64| StoredEvent {
             admission: None,

@@ -205,6 +205,7 @@
     "proof::root_fields::root": "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs",
     "proof::root_fields::root_message": "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs",
     "proof::root_fields::covered_version": "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs",
+    "proof::restore_fields::version": "rust/crates/history/src/lineage/restore_fields.rs",
     "proof::restore_fields::restored": "rust/crates/history/src/lineage/restore_fields.rs",
     "proof::restore_fields::restored_message": "rust/crates/history/src/lineage/restore_fields.rs",
     "proof::restore_fields::scope": "rust/crates/history/src/lineage/restore_fields.rs",
@@ -2530,12 +2531,12 @@
       ]
     },
     "a_restore_goes_back_to_its_root": {
-      "defect": "A replay takes the log position of the root for the version that the restore went back to.",
+      "defect": "A replay goes back to the marker of the restore before in place of the version that was asked for.",
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/restore_fields.rs",
-          "find": "    RestoredFields { cap, position, at, root,",
-          "replace": "    RestoredFields { cap, position: at, at: position, root,"
+          "find": "position: version(position),",
+          "replace": "position: version(previous_marker),"
         }
       ],
       "expect": [
@@ -2551,8 +2552,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/restore_fields.rs",
-          "find": "position: Some(position), at: Some(at), root: Some(root),",
-          "replace": "position: Some(at), at: Some(position), root: Some(root),"
+          "find": "position: Some(position.0), at: Some(at.0), root: Some(root),",
+          "replace": "position: Some(at.0), at: Some(position.0), root: Some(root),"
         }
       ],
       "expect": [
@@ -2568,8 +2569,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/restore_fields.rs",
-          "find": "root: Some(root),\n        kept, scope_change, previous_marker,",
-          "replace": "root: Some(root),\n        kept, scope_change, previous_marker: None,"
+          "find": "previous_marker: match previous_marker { Some(marker) => Some(marker.0), None => None },",
+          "replace": "previous_marker: None,"
         }
       ],
       "expect": [
@@ -2858,7 +2859,7 @@
         {
           "file": "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs",
           "find": "writer_history_floor: Some(writer_history_floor), frontier:",
-          "replace": "writer_history_floor: Some(through), frontier:"
+          "replace": "writer_history_floor: Some(through.0), frontier:"
         }
       ],
       "expect": [
@@ -2874,7 +2875,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs",
-          "find": "frontier: if frontier == through { None } else { Some(frontier) },",
+          "find": "frontier: if frontier.0 == through.0 { None } else { Some(frontier.0) },",
           "replace": "frontier: None,"
         }
       ],
@@ -3197,7 +3198,7 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/restore_fields.rs",
-          "find": " out.position == wire.position,",
+          "find": " out.position == version_told(wire.position),",
           "replace": ""
         }
       ],

@@ -364,11 +364,11 @@ fn a_mask_reaches_what_it_named(subject: hold_and_mask_fields::SubjectRow, mark:
 /// A root covers the version that its writer said, where it is the log position as well.
 fn a_root_covers_what_it_said(row: root_fields::RootRow) {
     let ghost sent = row;
-    let through = row.through;
+    let through = row.through.0;
     let told = root_fields::root(root_fields::root_message(row));
     let version = root_fields::covered_version(through, told.frontier);
-    assert(version == Some(sent.frontier) && told.writer_history_floor == Some(sent.writer_history_floor));
-    assert(told.through == Some(sent.through) && told.reader_lease_floor == Some(sent.reader_lease_floor));
+    assert(version == Some(sent.frontier.0) && told.writer_history_floor == Some(sent.writer_history_floor));
+    assert(told.through == Some(sent.through.0) && told.reader_lease_floor == Some(sent.reader_lease_floor));
 }
 
 /// A write whose deadline was lost is refused, also where its whole window was, and never lands at a later time.

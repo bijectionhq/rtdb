@@ -2,6 +2,18 @@ use serde::{Deserialize, Serialize};
 
 use rtdb_value::{id::{EntityId, Iid, TableRef}, timestamp::Timestamp, coord::Cut as Basis};
 
+/// The time at which a hold ends. The valid time at which it reads is another one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct ExpiresAt(pub Timestamp);
+
+/// The cut whose transaction wrote the publication row of a hold. The cut that the hold keeps is another one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WrittenAt(pub Basis);
+
+/// The floor of the history when a hold was decided. The time at which the decision was observed is another one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct HoldFloor(pub Timestamp);
+
 /// A projected hold on a publication row: as fold metadata holds it, the row's [`PublicationAddress`]; as a request
 /// names it, a [`PublicationRow`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -10,9 +22,9 @@ pub struct ScopedHold<P = PublicationAddress> {
     pub owner: [u8; 32],
     pub basis: Basis,
     pub valid_at: Timestamp,
-    pub expires_at: Timestamp,
+    pub expires_at: ExpiresAt,
     pub publication: P,
-    pub publication_written: Basis,
+    pub publication_written: WrittenAt,
 }
 
 /// The publication row a hold request names.

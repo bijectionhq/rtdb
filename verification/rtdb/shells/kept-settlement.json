@@ -73,7 +73,7 @@
         "rust/crates/fold-persisted/src/history/erasure.rs"
       ],
       "require": {
-        "the mask's event is the evidence's own: the row's version and admitted deadline, with no content (SHARD-v2 R44)": "place:\\s*self\\.place\\.clone\\(\\),\\s*version:\\s*rtdb_index::projection::VersionId \\{\\s*iid: self\\.row, system_from: self\\.version\\.0, version: self\\.version\\.1, ordinal: self\\.version\\.2,\\s*\\},\\s*deadline:\\s*self\\.deadline,"
+        "the mask's event is the evidence's own: the row's version and admitted deadline, with no content (SHARD-v2 R44)": "place:\\s*self\\.place\\.clone\\(\\),\\s*version:\\s*rtdb_index::projection::VersionId \\{\\s*iid: self\\.row, system_from: self\\.version\\.time\\.0, version: self\\.version\\.version, ordinal: self\\.version\\.ordinal,\\s*\\},\\s*deadline:\\s*self\\.deadline,"
       }
     },
     {

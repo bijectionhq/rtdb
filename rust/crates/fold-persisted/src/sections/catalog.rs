@@ -111,7 +111,7 @@ impl RootPublish {
             return Err(invalid("Root publish writer history floor exceeds its covered version"));
         }
         Ok(root_fields::root_message(RootRow {
-            through: self.0.through.0,
+            through: self.0.through,
             root: self.0.root.to_vec(),
             codec: FOLD_ENCODER,
             chain: self.0.chain.to_vec(),
@@ -119,7 +119,7 @@ impl RootPublish {
             t_through: self.0.t_through.0,
             reader_lease_floor: self.0.reader_lease_floor.0,
             writer_history_floor: self.0.writer_history_floor,
-            frontier: self.0.frontier.0,
+            frontier: self.0.frontier,
         }))
     }
 }

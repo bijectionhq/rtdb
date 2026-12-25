@@ -22,7 +22,7 @@
       ],
       "require": {
         "a definition folds at the head's cut through the one fold of a definition and returns only the successful checked clone": "pub\\s+fn\\s+define\\(&self,\\s+table:\\s+TableRef,\\s+definition:\\s+BranchTable,\\s+floor:\\s+Timestamp\\)\\s+->\\s+Result<Self>\\s+\\{\\s*let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s*next\\.index_mut\\(\\)\\.fold_table_definition\\(table,\\s+definition,\\s+floor\\)\\?;\\s*next\\.require_limits\\(\\)\\?;\\s*Ok\\(next\\)\\s*\\}",
-        "a hold folds only into retention and returns only the successful checked clone": "pub\\s+fn\\s+hold\\(\\s*&self,\\s+command:\\s+ScopedHoldCommand,\\s+observed_at:\\s+Timestamp,\\s+floor:\\s+Timestamp,\\s+addresses:\\s+Option<&Addresses<'_>>,\\s*\\)\\s+->\\s+Result<Self>\\s+\\{\\s*let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s*next\\.index_mut\\(\\)\\.retention\\.apply_scoped\\(command,\\s+observed_at,\\s+floor,\\s+addresses\\)\\?;\\s*next\\.require_limits\\(\\)\\?;\\s*Ok\\(next\\)\\s*\\}"
+        "a hold folds only into retention and returns only the successful checked clone": "pub\\s+fn\\s+hold\\(\\s*&self,\\s+command:\\s+ScopedHoldCommand,\\s+observed_at:\\s+Timestamp,\\s+floor:\\s+HoldFloor,\\s+addresses:\\s+Option<&Addresses<'_>>,\\s*\\)\\s+->\\s+Result<Self>\\s+\\{\\s*let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s*next\\.index_mut\\(\\)\\.retention\\.apply_scoped\\(command,\\s+observed_at,\\s+floor,\\s+addresses\\)\\?;\\s*next\\.require_limits\\(\\)\\?;\\s*Ok\\(next\\)\\s*\\}"
       }
     },
     {
