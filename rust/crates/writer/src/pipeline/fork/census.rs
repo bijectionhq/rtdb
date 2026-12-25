@@ -35,7 +35,7 @@ impl MaterializedCensus {
         let mut events = rows.ordered_events_in(&credit)?;
         events.sort_unstable_by_key(|row| (row.header.iid, row.header.precedence()));
         for row in events {
-            let event = row.source.event()?;
+            let event = rtdb_fold_persisted::unread_cell::whole_row(table, &row.source)?;
             // The projection selected these rows at the cut, so none was committed after it.
             let counted = census::CensusEvent {
                 erase: row.header.op == EventOp::Erase, put: row.header.op == EventOp::Put, after_cut: false,

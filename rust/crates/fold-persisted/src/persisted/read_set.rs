@@ -15,6 +15,7 @@ use rtdb_row_deadlines::{RowDeadlineIndex, decode_folded_row_deadline, row_deadl
 use rtdb_history::row_deadline::{RowAddress, armings::{Armings, FoldedRowDeadline, SlotWrite, WrittenArmings, armed_times, live_folded_slots}};
 use {rtdb_log::deadline::RowDeadlineRoots, rtdb_history::row_deadline::Armed};
 use rtdb_value::coord::TimedCut as Cut;
+use rtdb_value::row_fate::{RowFate, RowRead, row_fate};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_fold_core::temporal::time_map::{self, TimeLookup, anchored_receipt_id, batch_iid, batch_pos, batches_table, receipts_table};
 use {
@@ -273,9 +274,14 @@ impl ReadSet {
     /// ([`Self::standing`]).
     pub fn believed(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> {
         let row = (table.clone(), iid);
-        if let Some(held) = self.believed.get(&row).filter(|held| held.from <= from && !held.unread.is_empty()) {
-            return Err(Anomaly::from_code(rtdb_catalog::errors::INVALID_ROW,
-                format!("The row {iid} of {table} holds cells that cannot be decoded, in {}", held.unread.join(", "))));
+        if let Some(held) = self.believed.get(&row).filter(|held| held.from <= from) {
+            let read = if held.unread.is_empty() { RowRead::Whole } else { RowRead::Unread(&held.unread) };
+            match row_fate::<_, Anomaly>(read, true) {
+                RowFate::Taken | RowFate::Hidden => {}
+                RowFate::Refused(columns) => return Err(Anomaly::from_code(rtdb_catalog::errors::INVALID_ROW,
+                    format!("The row {iid} of {table} holds cells that cannot be decoded, in {}", columns.join(", ")))),
+                RowFate::Again(error) => return Err(error),
+            }
         }
         self.standing(table, iid, from)
     }

@@ -14,10 +14,12 @@ const RECORD: &[u8] = format_tag::named(b"rtdb/end-order-record/v1\0");
 
 /// Names the order that made the End of a dropped database.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct EndOrder([u8; 32]);
 
 /// Whether somebody ordered a drop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum DropOrdered {
     /// RTDB ended a database that no name served.
     ByNobody,

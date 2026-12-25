@@ -92,7 +92,7 @@ pub fn mask_page_for_compaction(
 /// The mask of a row in its page, by its header and its units alone. A row whose units cannot be read is not known to hold a
 /// closed one, so it is retained, and whoever writes it to a file tells it by name.
 pub(crate) fn page_event_mask(
-    masks: &LineageErasures, table: &TableRef, event: &PageEvent, memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+    masks: &LineageErasures, table: &TableRef, event: &impl EncodedEvent, memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> Result<EventMask> {
     captured_mask(masks, table, event.header(), || {
         Ok(rtdb_catalog::readable(rtdb_catalog::erasure_units_of(table, event, memory))?.unwrap_or_default())

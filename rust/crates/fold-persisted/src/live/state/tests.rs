@@ -411,6 +411,14 @@ fn a_row_with_a_cell_that_no_reader_decodes_is_kept_and_erased_like_any_other() 
     let funded = rtdb_format::batch::owned_put_batch(Arc::new(documents), &headers, None, &memory).unwrap();
     let rows = IndexBatch::from_written_headers(funded, headers.to_vec(), &memory).unwrap();
     assert!(rows.view().read_event(0).is_err() && rows.view().read_event(1).is_ok());
+    let source = |row| crate::live::RowSource { batch: Arc::clone(&rows), row };
+    let refused = crate::unread_cell::whole_row(&table, &source(0)).unwrap_err();
+    let cell = crate::unread_cell::UnreadCell::of(&refused).expect("the refusal says where the cell lies");
+    assert_eq!((cell.file, cell.iid, cell.column.as_str()), (None, Iid([1; 16]).to_string(), "during"));
+    assert_eq!(refused.code, rows.view().read_event(0).unwrap_err().code, "a caller is told what it was told before");
+    assert_eq!(crate::unread_cell::whole_row(&table, &source(1)).unwrap().iid, Iid([2; 16]));
+    let hidden = crate::unread_cell::judged_row(rows.view(), 0, None, rows.view().read_event(0), |_| Err::<StoredEvent, _>("erased"));
+    assert_eq!(hidden.unwrap(), Err("erased"), "an erased row stops no work, whatever its cells hold");
     let live = LiveTable::new(table.clone(), TrieConfig::default())
         .append(&TableWrite::new(StructFields::new(), Some(rows)), Timestamp(1)).unwrap();
     let erasing = |row: u8| {

@@ -283,5 +283,7 @@ pub mod zone;
 pub mod unit_digest;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod unit_evidence;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod row_fate;
 
 pub use compat::type_edn;

@@ -1,6 +1,7 @@
 #![allow(clippy::disallowed_types, reason = "The live versions are a membership test and are never walked.")]
 
 use super::*;
+use crate::unread_cell::{judged_row, told, whole_row};
 use crate::persisted::{page_choice::Rows, page_fetch::halves, row_at_cut::{Answer, Place, answer, placed, within}};
 use rtdb_catalog::rebuild_account::{RebuildReason, RebuildScope};
 use rtdb_fold_core::erasure::Slot;
@@ -99,7 +100,7 @@ pub async fn count_rows_erased_after(
                 *gone.entry(table.clone()).or_default() += 1;
                 continue;
             }
-            read?;
+            told(&table, read)?;
             events.sort_unstable_by_key(|event| event.header().precedence());
             let Some(newest) = events.last() else { continue };
             let emptied = matches!(newest.operation, StoredOperation::Erase | StoredOperation::Redacted);
@@ -150,7 +151,7 @@ pub async fn rebuild_census(
                 spans.extend([high, low]);
                 continue;
             }
-            visited?;
+            told(table, visited)?;
             events.sort_unstable_by_key(|event| (event.iid, event.header().precedence()));
             for event in events {
                 census.apply_event(table, definition, table_id, cut.system_time, event)?;
@@ -402,7 +403,7 @@ impl SelectedLabels {
         let mut changes = BTreeMap::<Iid, BTreeSet<Timestamp>>::new();
         let mut written = BTreeMap::<Iid, BTreeMap<Vec<u8>, Timestamp>>::new();
         for row in rows.ordered_events()? {
-            let event = row.source.event()?;
+            let event = whole_row(rows.table(), &row.source)?;
             changes.entry(event.iid).or_default().insert(event.system_from);
             let StoredOperation::Put(cells) = &event.operation else { continue };
             for label in columns.iter().filter_map(|column| binary_cell(cells.get(*column))) {
@@ -491,7 +492,7 @@ async fn rows_at_cut(
         let columns = selector.columns();
         // The account of a table of which the filter selects no row.
         let mut without = sources.clone();
-        reader.visit_judged(table, span, Some(&columns), None, None, |file, row| {
+        told(table, reader.visit_judged(table, span, Some(&columns), None, None, |file, row| {
             let event = match at_cut(row)? {
                 Ok(event) => event,
                 Err(why) => return without.leave(file, &why),
@@ -503,25 +504,25 @@ async fn rows_at_cut(
                 grow(&mut scratch, held)?;
             }
             Ok(())
-        }).await?;
+        }).await)?;
         if iids.is_empty() {
             return Ok(AccountedRows { rows: LiveTable::new(table.clone(), TrieConfig::default()), account: without.settle(&scope)? });
         }
         // A put can select the versions of its row that were read before it, so they are counted once every put was read.
-        reader.visit_judged(table, span, Some(&columns), None, None, |file, row| {
+        told(table, reader.visit_judged(table, span, Some(&columns), None, None, |file, row| {
             let kept = at_cut(row)?.and_then(|event| judged(&event, iids.contains(&event.iid) && selector.takes(&event), file));
             match kept {
                 Ok(()) => sources.keep(file),
                 Err(why) => sources.leave(file, &why),
             }
-        }).await?;
+        }).await)?;
     }
 
     grow(&mut scratch, held.saturating_add(iids.len().saturating_mul(size_of::<Iid>())))?;
     let iids = iids.into_iter().collect::<Vec<_>>();
     let selected = if by_row.is_none() { span } else { EventSelection::Selected(&iids) };
     let mut events = Vec::new();
-    reader.visit_judged(table, selected, None, None, None, |file, row| {
+    told(table, reader.visit_judged(table, selected, None, None, None, |file, row| {
         let taken = at_cut(row)?.and_then(|event| {
             let selected = by_row.as_ref().is_none_or(|selector| selector.takes(&event));
             judged(&event, selected, file).map(|()| event)
@@ -541,7 +542,7 @@ async fn rows_at_cut(
         event.recency = None;
         events.push(event);
         Ok(())
-    }).await?;
+    }).await)?;
     if batch_times {
         // A live batch is in no segment.
         for (&at, batch) in batches {
@@ -638,17 +639,17 @@ pub(super) async fn file_rows(
     };
     let erased = reader.snapshot.lineage_erasures();
     let mut events = Vec::new();
-    let mut visible = |event: StoredEvent| {
-        let Some(event) = trie.clip_event(event) else { return Ok(()); };
-        let Some(event) = masked_stored_event(erased, table, event) else { return Ok(()) };
+    let mut visible = |batch: &EventBatch, row: usize| {
+        let judge = |event| trie.clip_event(event).and_then(|event| masked_stored_event(erased, table, event)).ok_or(());
+        let Ok(event) = judged_row(batch, row, Some(trie), batch.read_event(row), judge)? else { return Ok(()) };
         held = held.saturating_add(event_bytes(&event)?);
         grow(&mut charge, held)?;
         events.push(event);
         Ok(())
     };
-    crate::persisted::page_reader::trie_events_in(
-        reader.storage, &reader.memory, &reader.cancellation, &entry.slug, trie, selection, None, &mut visible,
-    ).await?;
+    told(table, crate::persisted::page_reader::trie_rows_in(
+        reader.storage, &reader.memory, &reader.cancellation, &entry.slug, trie, selection, &mut visible,
+    ).await)?;
     section_histories(reader, table, events, charge, held).await
 }
 
@@ -662,7 +663,9 @@ pub(crate) async fn live_section_rows(
     let erased = reader.snapshot.lineage_erasures();
     let mut events = Vec::new();
     for row in table.ordered_events()? {
-        let Some(event) = masked_stored_event(erased, table.table(), row.source.event()?) else { continue; };
+        let judge = |event| masked_stored_event(erased, table.table(), event).ok_or(());
+        let judged = judged_row(row.source.batch.view(), row.source.row, None, row.source.event(), judge);
+        let Ok(event) = told(table.table(), judged)? else { continue; };
         held = held.saturating_add(event_bytes(&event)?);
         grow(&mut charge, held)?;
         events.push(event);
@@ -711,12 +714,12 @@ async fn row_histories(
             [iid] => EventSelection::Span(*iid, *iid),
             _ => EventSelection::Selected(&iids),
         };
-        reader.visit_selected(table, selection, None, &mut |event| {
+        told(table, reader.visit_selected(table, selection, None, &mut |event| {
             held = held.saturating_add(event_bytes(&event)?);
             grow(&mut charge, held)?;
             rtdb_value::rows::push_under(&mut histories, event.iid, event);
             Ok(())
-        }).await?;
+        }).await)?;
     }
     for history in histories.values_mut() { newest_first(history); }
     Ok(SectionRows { events, histories, _charge: charge })

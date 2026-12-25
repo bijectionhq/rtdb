@@ -31,6 +31,7 @@ pub mod sketch;
 pub mod typed_columns;
 pub mod typed_cell;
 pub mod typed_definition;
+pub mod unread_cell;
 
 /// The `rtdb.fold` messages: rtdb-tx's outcome family carries a declared schema's column types as
 /// [`proto::LogicalFields`] ([`history::logical_fields`]).

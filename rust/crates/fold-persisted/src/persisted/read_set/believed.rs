@@ -171,7 +171,7 @@ impl Reader<'_> {
             if routed.pages.len() <= open.len() {
                 return visit_routed_pages(
                     routed, &self.memory, &self.cancellation, rows.opening.columns, None, self.prefetch,
-                    |events| self.take_page(table, file, (events, false, None), rows, charge),
+                    |_, events| self.take_page(table, file, (events, false, None), rows, charge),
                 ).await;
             }
         } else if routed.is_indexed() && routed.pages.len() <= open.len() {

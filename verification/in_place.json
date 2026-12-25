@@ -1197,7 +1197,11 @@
         "rtdb_value::order::number::written": "rust/crates/value/src/order/number.rs",
         "rtdb_value::order::number::compare": "rust/crates/value/src/order/number.rs",
         "rtdb_value::time::row_rank::one_order": "rust/crates/value/src/time/row_rank.rs",
-        "rtdb_value::time::row_rank::precedes": "rust/crates/value/src/time/row_rank.rs"
+        "rtdb_value::time::row_rank::precedes": "rust/crates/value/src/time/row_rank.rs",
+        "rtdb_value::calendar::civil_date::CivilDate::day_of_year": "rust/crates/value/src/calendar/civil_date.rs",
+        "rtdb_value::calendar::civil_date::CivilDate::iso_week": "rust/crates/value/src/calendar/civil_date.rs",
+        "rtdb_value::calendar::civil_date::year_length": "rust/crates/value/src/calendar/civil_date.rs",
+        "rtdb_value::row_fate::row_fate": "rust/crates/value/src/row_fate.rs"
       },
       "controls": {
         "a_wide_number_ends_at_seven_bits": {
@@ -2603,6 +2607,36 @@
           "file": "rust/crates/value/src/time/row_rank.rs",
           "find": "if left.1 != right.1 { return left.1 > right.1; }",
           "replace": "if left.1 != right.1 { return left.1 < right.1; }"
+        },
+        "an_unread_row_is_counted_as_absent": {
+          "function": "rtdb_value::row_fate::row_fate",
+          "file": "rust/crates/value/src/row_fate.rs",
+          "find": "RowRead::Unread(place) => if shown { RowFate::Refused(place) } else { RowFate::Hidden },",
+          "replace": "RowRead::Unread(_) => RowFate::Hidden,"
+        },
+        "an_unread_row_is_taken_as_whole": {
+          "function": "rtdb_value::row_fate::row_fate",
+          "file": "rust/crates/value/src/row_fate.rs",
+          "find": "RowRead::Unread(place) => if shown { RowFate::Refused(place) } else { RowFate::Hidden },",
+          "replace": "RowRead::Unread(_) => if shown { RowFate::Taken } else { RowFate::Hidden },"
+        },
+        "an_erased_row_is_refused_for_its_cells": {
+          "function": "rtdb_value::row_fate::row_fate",
+          "file": "rust/crates/value/src/row_fate.rs",
+          "find": "RowRead::Unread(place) => if shown { RowFate::Refused(place) } else { RowFate::Hidden },",
+          "replace": "RowRead::Unread(place) => RowFate::Refused(place),"
+        },
+        "a_hidden_row_is_taken": {
+          "function": "rtdb_value::row_fate::row_fate",
+          "file": "rust/crates/value/src/row_fate.rs",
+          "find": "RowRead::Whole => if shown { RowFate::Taken } else { RowFate::Hidden },",
+          "replace": "RowRead::Whole => RowFate::Taken,"
+        },
+        "a_row_whose_read_gave_no_answer_is_passed_over": {
+          "function": "rtdb_value::row_fate::row_fate",
+          "file": "rust/crates/value/src/row_fate.rs",
+          "find": "RowRead::NoAnswer(why) => RowFate::Again(why),",
+          "replace": "RowRead::NoAnswer(_) => RowFate::Hidden,"
         }
       }
     },

@@ -280,11 +280,12 @@ impl<'a> Reader<'a> {
             event
         };
         self.visit_source_rows(table, selected, source_columns, None, None, zone_map_filter, stats, |batch, row, trie| {
-            let event = materialized(match trie {
-                None => batch.read_event_with_put_columns(row, source_columns)?,
-                Some(_) => batch.read_event(row)?,
-            });
-            let judged = self.judge(erased, table, trie, event).map(|mut event| {
+            let read = match trie {
+                None => batch.read_event_with_put_columns(row, source_columns),
+                Some(_) => batch.read_event(row),
+            };
+            let judge = |event| self.judge(erased, table, trie, materialized(event));
+            let judged = crate::unread_cell::judged_row(batch, row, trie, read, judge)?.map(|mut event| {
                 if let StoredOperation::Put(cells) = &mut event.operation {
                     for column in &extra { let _ = cells.remove(*column); }
                 }

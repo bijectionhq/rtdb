@@ -1948,6 +1948,51 @@ pub async fn trie_events_in(
     visit_routed(routed, memory, cancellation, selected, put_columns, None, visit).await
 }
 
+/// As [`trie_events_in`], with each row as it lies in its page.
+pub(super) async fn trie_rows_in(
+    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+    slug: &TableSlug, trie: &CatalogTrie, selected: super::read_set::EventSelection<'_>,
+    visit: impl FnMut(&EventBatch, usize) -> Result<()>,
+) -> Result<()> {
+    let routed = route_pages(storage, memory, || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }, slug, trie, |first, last| selected.meets(first, last)).await?;
+    visit_routed_rows(routed, memory, cancellation, selected, None, None, None, None, PrefetchConfig::default(), visit).await
+}
+
+/// The first row for which a merge refuses the file: its page, its id and the column of the cell that cannot be read, or no
+/// column where the row's units cannot. `indexed` says whether a merge makes index entries of the rows.
+#[doc(hidden)]
+pub async fn first_refused_row(
+    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &TableSlug, trie: &CatalogTrie, table: &rtdb_value::id::TableRef,
+    erased: &rtdb_fold_core::erasure::LineageErasures, indexed: bool,
+) -> Result<Option<(usize, Iid, Option<String>)>> {
+    use rtdb_format::event::EncodedEvent as _;
+
+    let routed = route_pages(storage, memory, || Ok(()), slug, trie, |_, _| true).await?;
+    let columns: Vec<_> = rtdb_typed::erase::unit_columns(table).iter().map(|column| (*column).to_owned()).collect();
+    let mut found = None;
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    visit_routed_pages(routed, memory, &cancellation, (!indexed).then_some(&columns[..]), None, PrefetchConfig::default(), |page, events| {
+        if found.is_some() { return Ok(()); }
+        let _rows = memory.reserve(events.len().saturating_mul(size_of::<rtdb_format::event::PageEvent>()))?;
+        for event in events.page_events()? {
+            if rtdb_catalog::readable(rtdb_catalog::erasure_units_of(table, &event, memory))?.is_none() {
+                found = Some((page, event.iid, None));
+                return Ok(());
+            }
+            // The merge makes no index entry of a row that the cap or the mask takes.
+            if !indexed || trie.fork_cap.is_some_and(|cap| cap.hides(&event.header())) { continue; }
+            let mask = crate::erasure::page_event_mask(erased, table, &event, memory)?;
+            if !matches!(mask, rtdb_fold_core::erasure::EventMask::Retain) { continue; }
+            if let Some(column) = event.unread_column(memory)? {
+                found = Some((page, event.iid, Some(column.to_owned())));
+                return Ok(());
+            }
+        }
+        Ok(())
+    }).await?;
+    Ok(found)
+}
+
 /// Zone-map-pruned variant of [`trie_events_in`]: skips unreadable/out-of-range/erased pages in O(1)
 /// before fetching or decompressing their Arrow IPC frames, recording exact skip/decode counts in `stats`.
 #[cfg(test)]
@@ -2033,12 +2078,12 @@ pub(super) async fn visit_routed_rows(
             }
         }).await?;
     }
-    visit_routed_pages(routed, memory, cancellation, put_columns, stats, prefetch, |events| {
+    visit_routed_pages(routed, memory, cancellation, put_columns, stats, prefetch, |page, events| {
         let iids = events.iids()?;
         for row in 0..events.len() {
             let iid = iids.get(row)?;
             if let Some(route) = &mut learning { route.observe(iid); }
-            if selected.meets(iid, iid) { visit(events, row)?; }
+            if selected.meets(iid, iid) { visit(events, row).map_err(|error| crate::unread_cell::on_page(error, page))?; }
         }
         Ok(())
     }).await
@@ -2048,7 +2093,7 @@ pub(super) async fn visit_routed_rows(
 pub(super) async fn visit_routed_pages(
     routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
     put_columns: Option<&[String]>, mut stats: Option<&mut ZoneMapPruningStats>, prefetch: PrefetchConfig,
-    mut visit: impl FnMut(&EventBatch) -> Result<()>,
+    mut visit: impl FnMut(usize, &EventBatch) -> Result<()>,
 ) -> Result<()> {
     let RoutedPages { mut file, pages, .. } = routed;
     if pages.is_empty() { return Ok(()); }
@@ -2074,7 +2119,7 @@ pub(super) async fn visit_routed_pages(
             if rows.is_some_and(|count| count != events.len()) {
                 return Err(file.damaged("Data page differs from its published row count"));
             }
-            visit(&events)?;
+            visit(page, &events)?;
         }
         return Ok(());
     }
@@ -2087,7 +2132,7 @@ pub(super) async fn visit_routed_pages(
         cancellation,
         projection,
         prefetch,
-        |_page, rows, events| {
+        |page, rows, events| {
             file.storage().record_page_visit(|| events.arrow().get_array_memory_size());
             if let Some(s) = stats.as_deref_mut() {
                 s.record_decoded();
@@ -2095,7 +2140,7 @@ pub(super) async fn visit_routed_pages(
             if rows.is_some_and(|count| count != events.len()) {
                 return Err(file.damaged("Data page differs from its published row count"));
             }
-            visit(&events)
+            visit(page, &events)
         },
     ).await
 }

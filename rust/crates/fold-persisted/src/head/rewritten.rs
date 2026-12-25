@@ -11,11 +11,11 @@ use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::rebuild_account::RebuildAccount;
-use rtdb_fold_core::temporal::time_map::{batch_pos, batches_table};
+use rtdb_fold_core::{erasure::EventMask, temporal::time_map::{batch_pos, batches_table}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, time::RowVersion};
 
 use super::HeadState;
-use crate::erasure::masked_stored_event;
+use crate::erasure::page_event_mask;
 use crate::live::{LiveTable, coverage::{Covered, Extent, lacking, rebuilt}};
 
 /// The live versions and batch times of one head that its rebuilt files lack through a cut. It starts with all of them
@@ -65,9 +65,11 @@ impl<'a> Rewritten<'a> {
         for batch in self.head.live().table_segments(table).flat_map(|segment| segment.batches()) {
             for (row, header) in batch.headers().iter().enumerate() {
                 let at = header.position.map_or(0, |position| u64::try_from(position.transaction.0).unwrap_or(0));
-                // The event is read only for a row that is not in the file, to ask whether an erase hides it.
-                let found = at <= self.cut.0 && (written.contains(&header.version())
-                    || masked_stored_event(masks, table, batch.view().read_event(row)?).is_none());
+                // The mask is asked only for a row that is not in the file, and by its header and units. A row with a cell that no
+                // reader decodes is live like any other, so the file has to hold it.
+                let found = at <= self.cut.0 && (written.contains(&header.version()) || matches!(
+                    page_event_mask(masks, table, &batch.view().event_ref(row, batch.put_field_types())?, memory)?, EventMask::Erase,
+                ));
                 oldest = lacking(oldest, at, self.cut.0, found);
             }
         }
