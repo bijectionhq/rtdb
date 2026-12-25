@@ -394,7 +394,8 @@ impl PreparedTopology {
         };
         let p = p.value(work)?;
         // A basis of the tangent plane at p: the first ray, and that ray a
-        // quarter turn counterclockwise.
+        // quarter turn counterclockwise. The two have different lengths, since
+        // p is a direction of any length.
         let quarter = crate::exact::arithmetic(work, &refs(&[&p, &first]), || {
             if self.geographic() {
                 cross(&p, &first)
@@ -402,12 +403,20 @@ impl PreparedTopology {
                 [-first[1].clone(), first[0].clone(), Rational::zero()]
             }
         })?;
+        // With each part times the other vector's square, a ray is
+        // proportional to `part[0] * first + part[1] * quarter`, and a pair
+        // between two rays is a heading between them.
+        let squares = crate::exact::arithmetic(work, &refs(&[&first, &quarter]), || {
+            [dot(&quarter, &quarter), dot(&first, &first)]
+        })?;
+        work.allocate(squares.iter().map(crate::exact::bytes).sum())?;
         type Plane = [Rational; 2];
         let mut planar: Vec<Plane> = Vec::with_capacity(rays.len());
         for ray in &rays {
-            let values = refs(&[ray, &first, &quarter]);
+            let mut values = refs(&[ray, &first, &quarter]);
+            values.extend(&squares);
             let point = crate::exact::arithmetic(work, &values, || {
-                let point = [dot(ray, &first), dot(ray, &quarter)];
+                let point = [dot(ray, &first) * &squares[0], dot(ray, &quarter) * &squares[1]];
                 let norm = point[0].abs() + point[1].abs();
                 [&point[0] / &norm, &point[1] / &norm]
             })?;

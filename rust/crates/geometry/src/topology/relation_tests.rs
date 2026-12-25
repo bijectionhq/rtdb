@@ -366,3 +366,23 @@ fn halves_that_make_a_whole_have_no_boundary_and_no_exterior() {
     let half = geometry(json!({"type":"Polygon","coordinates":[[[0,0],[120,0],[-120,0],[0,0]]]}));
     assert_eq!(matrix(&half, &nothing, &mut work).unwrap(), "FF2FF1FF2");
 }
+
+/// Two areas whose edges cross leave a corner out at the crossing, so it is on the boundary of their union, on whichever sides
+/// of the edges they lie. The crossing is a direction of integers, far longer than a vertex.
+#[test]
+fn a_crossing_of_two_areas_is_on_the_boundary_of_their_union() {
+    let work = &mut GeometryWork::with_limits(100_000_000, 64 << 20);
+    for first in [json!([[0, 0], [20, 7], [10, 20], [0, 0]]), json!([[20, 7], [0, 0], [10, -10], [20, 7]])] {
+        for second in [json!([[3, -9], [14, 20], [-10, 10], [3, -9]]), json!([[14, 20], [3, -9], [25, 0], [14, 20]])] {
+            let both = geometry(json!({"type":"GeometryCollection","geometries":[
+                {"type":"Polygon","coordinates":[first]},
+                {"type":"Polygon","coordinates":[second]},
+            ]}));
+            let topology = PreparedTopology::new(&both, work).unwrap();
+            let [a, b, c, d] = [[0.0, 0.0], [20.0, 7.0], [3.0, -9.0], [14.0, 20.0]].map(|p| topology.vertex(p));
+            let crossing = arcs::meet(&a, &b, &c, &d, work).unwrap();
+            assert_eq!(crossing.len(), 1);
+            assert_eq!(topology.locate(&crossing[0], work).unwrap(), 1, "{first} {second}");
+        }
+    }
+}
