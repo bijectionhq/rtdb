@@ -170,6 +170,8 @@ class SpotFleet(unittest.TestCase):
             parsed = parser.parse_args(tokens)
             self.assertEqual(parsed.tree_seeds, spec["tree_seeds"])
             self.assertTrue(parsed.sancov)
+            self.assertTrue(parsed.frontier_s3)
+            self.assertEqual(parsed.frontier_rw_mode, "READ_WRITE")
 
     def test_bootstrap_eu_north_1_graviton4_spot_wiring(self):
         for instance_type, expected_cores in (("c8g.16xlarge", 64), ("c8g.24xlarge", 96)):
@@ -188,6 +190,8 @@ class SpotFleet(unittest.TestCase):
             self.assertEqual(env["RUSTC_WRAPPER"], "sccache")
             self.assertIn("-fuse-ld=mold", env["RUSTFLAGS"])
             self.assertIn("--sancov", spec["worker_command"])
+            self.assertIn("--frontier-s3", spec["worker_command"])
+            self.assertIn("READ_WRITE", spec["worker_command"])
             shell_out = cli("bootstrap", "--instance-type", instance_type, "--format", "shell")
             self.assertEqual(shell_out, spec["user_data"])
             self.assertIn("export SCCACHE_BUCKET=bijection-sccache-227022023689-eu-north-1", shell_out)

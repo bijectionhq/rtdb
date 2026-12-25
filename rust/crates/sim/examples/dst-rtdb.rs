@@ -18,5 +18,7 @@ use std::process::ExitCode;
 use dst_engine::program::{main as program, suite};
 
 fn main() -> ExitCode {
-    program(&[suite("rtdb-cluster", cluster::DEPTH, cluster::MUST, cluster::start)])
+    program(&[suite("rtdb-cluster", cluster::DEPTH, cluster::MUST, cluster::start)
+        .leaves_out(&["dst_engine"])
+        .model_states(cluster::MODEL_STATES)])
 }

@@ -55,6 +55,10 @@ use rtdb_value::{
 };
 use crate::{backoff, history_law, support::CellMedia};
 
+/// Abstract cluster protocol states in the RTDB distributed failover formal model:
+/// wiped_zones (4) x crashed_zones (4) x ack_settled (2) x erasure_active (2) x fault_class (3) = 192.
+pub const MODEL_STATES: u64 = 192;
+
 /// The rare situations by the bit of [`DistFeature`].
 const DIST_FEATURE_NAMES: [&str; 10] = [
     "failover_during_pending_wal_tail",
@@ -1725,6 +1729,16 @@ impl World for Cluster {
         look.place(self.last.map_or(0, |fault| u64::from(fault.tag())));
         look.place(u64::from(self.wiped.count_ones()) << 2 | u64::from(self.crashed.count_ones()));
         look.place(u64::from(self.lose_ack_settled > 0) << 1 | u64::from(self.erasure_cycles > 0));
+        let wiped = u64::from(self.wiped.count_ones().min(3));
+        let crashed = u64::from(self.crashed.count_ones().min(3));
+        let settled = u64::from(self.lose_ack_settled > 0);
+        let erased = u64::from(self.erasure_cycles > 0);
+        let fault_class = match self.last.map(|fault| fault.tag()) {
+            None => 0,
+            Some(1 | 2) => 1,
+            Some(_) => 2,
+        };
+        look.model(((((wiped * 4 + crashed) * 2 + settled) * 2 + erased) * 3) + fault_class);
         look.more(self.pending_wal_peak.max(0) as u64);
     }
 }

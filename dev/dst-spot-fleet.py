@@ -63,7 +63,7 @@ def plan(args):
                "--workers", str(args.cores), "--shards", str(args.cores),
                "--shrink-mode", "none", "--receipt", receipt]
         if tree_seeds > 0:
-            cmd.extend(["--tree-seeds", str(tree)])
+            cmd.extend(["--tree-seeds", str(tree), "--frontier-s3", "--frontier-rw-mode", "READ_WRITE"])
         if fast:
             cmd.append("--fast-crypto")
         if sancov:
@@ -112,6 +112,8 @@ def render_spot_bootstrap(
             "--shards", str(cores),
             "--workers", str(cores),
             "--build-jobs", str(cores),
+            "--frontier-s3",
+            "--frontier-rw-mode", "READ_WRITE",
         ]
         if sancov:
             cmd.append("--sancov")

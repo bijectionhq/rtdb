@@ -1,0 +1,54 @@
+name: RTDB DST PR aim gate
+
+on:
+  pull_request:
+    paths:
+      - 'rust/crates/sim/**'
+      - 'rust/crates/host/**'
+      - 'rust/crates/log/**'
+      - 'rust/crates/store/**'
+      - 'rust/crates/effects/**'
+      - 'rust/crates/writer/**'
+      - 'dev/run-dst-fleet.py'
+      - '.github/workflows/dst-aim-pr.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: rtdb-dst-aim-pr-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  aim:
+    name: Warm-started sim_tree & fleet check
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: '0'
+      RUSTUP_TOOLCHAIN: '1.100.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-sccache
+      - name: Set up Rust, protobuf, and mold
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          sudo apt-get update && sudo apt-get install -y protobuf-compiler mold
+      - name: Run fleet runner unit tests
+        run: python3 -m unittest discover -s dev -p "test_*dst*.py"
+      - name: Run warm-started sim_tree sweep from S3 dst-frontier-v1/
+        run: |
+          python3 dev/run-dst-fleet.py \
+            --profile dst \
+            --sim-seeds 0 --model-seeds 0 --wire-seeds 0 \
+            --tree-seeds 2 --shards 1 --workers 2 \
+            --buggify --frontier-s3 --frontier-rw-mode READ_ONLY \
+            --receipt /tmp/rtdb-pr-sim-tree.json
+      - name: Report sccache stats
+        if: always()
+        run: sccache --show-stats || true
