@@ -44,6 +44,8 @@ mod text;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod union_places;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod union_legs;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod under_null;
 mod values;
 mod values_funded;

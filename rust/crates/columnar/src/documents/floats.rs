@@ -6,7 +6,7 @@ use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_budget::{allocation::allocation_overflow as overflow, memory::{MemoryBudget, MemoryReservation}};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
 
-use crate::{ArrowCell, memory::sole_charge};
+use crate::{ArrowCell, memory::sole_charge, union_legs::LegPicks};
 
 pub fn canonical_float_field(field: &Field) -> bool {
     float_field(field) && unambiguous_field(field)
@@ -130,17 +130,15 @@ fn gather_float_layout(target: &Field, cells: &[FloatCell<'_>]) -> Result<ArrayR
             Ok(Arc::new(arrow_array::NullArray::new(cells.len())))
         }
         DataType::Union(legs, UnionMode::Dense) => {
-            let mut groups = vec![Vec::new(); legs.len()];
-            let mut tags = Vec::with_capacity(cells.len());
-            let mut offsets = Vec::with_capacity(cells.len());
+            let mut groups = LegPicks::new(crate::parts::id_count(legs), cells.len());
             for &input in cells {
                 let cell = visible(input)?;
-                let (index, (id, _)) = if matches!(input, FloatCell::Masked) {
+                let (id, _) = if matches!(input, FloatCell::Masked) {
                     // Row writes pad a null fixed-size list with undefined children, which use the first union leg.
                     // Concatenating row chunks preserves that padding.
-                    legs.iter().enumerate().next()
+                    legs.iter().next()
                 } else {
-                    legs.iter().enumerate().find(|(_, (_, leg))| {
+                    legs.iter().find(|(_, leg)| {
                         match (cell.map(|cell| cell.field.data_type()), leg.data_type()) {
                             (None, DataType::Null) => true,
                             (Some(DataType::List(_)), DataType::List(_)) => true,
@@ -150,11 +148,10 @@ fn gather_float_layout(target: &Field, cells: &[FloatCell<'_>]) -> Result<ArrayR
                         }
                     })
                 }.ok_or_else(mismatch)?;
-                tags.push(id);
-                let group = groups.get_mut(index).ok_or_else(mismatch)?;
-                offsets.push(i32::try_from(group.len()).map_err(|_| overflow())?);
-                group.push(cell.map_or(input, FloatCell::Arrow));
+                if !groups.push(id, cell.map_or(input, FloatCell::Arrow)) { return Err(overflow()); }
             }
+            let (groups, tags, offsets) = groups.finish();
+            let groups = crate::parts::by_leg(legs, groups);
             let children = legs.iter().zip(&groups).map(|((_, field), cells)| gather_float_layout(field, cells)).collect::<Result<Vec<_>>>()?;
             Ok(Arc::new(UnionArray::try_new(legs.clone(), tags.into(), Some(offsets.into()), children)
                 .map_err(crate::arrow_error)?))

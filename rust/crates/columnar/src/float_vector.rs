@@ -12,7 +12,7 @@ use crate::{ArrowCell, copy_nullable_cells, estimate_copy_cell_bytes, estimate_n
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, list_value::{ListValue, ListView}, error::Result, value::Value};
 
-use crate::{Column, scalar_layout, size_error};
+use crate::{Column, scalar_layout, size_error, union_legs::LegPicks};
 
 #[derive(Clone)]
 pub struct FloatVector<'a> {
@@ -319,9 +319,7 @@ impl<'a, 'f> OutputGather<'a, 'f> {
         if rows.is_empty() {
             return Ok(Some(Self::Plain { field, rows }));
         }
-        let mut ids = Vec::with_capacity(rows.len());
-        let mut offsets = Vec::with_capacity(rows.len());
-        let mut legs = fields.iter().map(|_| Vec::new()).collect::<Vec<_>>();
+        let mut legs = LegPicks::new(crate::parts::id_count(fields), rows.len());
         for row in rows {
             let leg = fields.iter().enumerate().find(|(position, (_, field))| match &row {
                 OutputRow::Vector(vector, _) => list_width(field) == Some(vector.width),
@@ -335,13 +333,11 @@ impl<'a, 'f> OutputGather<'a, 'f> {
                         _ => false,
                     }),
             });
-            let Some((index, (id, _))) = leg else { return Ok(None); };
-            ids.push(id);
-            let Some(leg) = legs.get_mut(index) else { return Ok(None); };
-            offsets.push(i32::try_from(leg.len()).map_err(|_| size_error())?);
-            leg.push(row);
+            let Some((_, (id, _))) = leg else { return Ok(None); };
+            if !legs.push(id, row) { return Err(size_error()); }
         }
-        Ok(Some(Self::Union { fields, ids, offsets, legs }))
+        let (legs, ids, offsets) = legs.finish();
+        Ok(Some(Self::Union { fields, ids, offsets, legs: crate::parts::by_leg(fields, legs) }))
     }
 
     fn buffer_bytes(&self, padding: usize) -> Result<usize> {
@@ -666,52 +662,45 @@ fn gather_components(
             let mut f32s = Float32Builder::with_capacity(0);
             let mut f64s = Float64Builder::with_capacity(0);
             let mut nulls = 0usize;
+            let mut places = crate::UnionPlaces::new(crate::parts::id_count(fields));
             let mut ids = Vec::with_capacity(count);
             let mut offsets = Vec::with_capacity(count);
-            use arrow_array::builder::ArrayBuilder;
             for value in components {
-                let (id, offset) = match value {
+                let id = match value {
                     Component::F32(value) => {
-                        let offset = f32s.len();
                         f32s.append_value(value);
-                        (f32_id, offset)
+                        f32_id
                     }
                     Component::F64(value) => {
-                        let offset = f64s.len();
                         f64s.append_value(value);
-                        (f64_id, offset)
+                        f64_id
                     }
                     Component::MaskedF32(value) => {
-                        let offset = f32s.len();
                         f32s.append_values(&[value], &[false]);
-                        (f32_id, offset)
+                        f32_id
                     }
                     Component::MaskedF64(value) => {
-                        let offset = f64s.len();
                         f64s.append_values(&[value], &[false]);
-                        (f64_id, offset)
+                        f64_id
                     }
                     Component::Padding if padding_id == f32_id => {
-                        let offset = f32s.len();
                         f32s.append_null();
-                        (f32_id, offset)
+                        f32_id
                     }
                     Component::Padding if padding_id == f64_id => {
-                        let offset = f64s.len();
                         f64s.append_null();
-                        (f64_id, offset)
+                        f64_id
                     }
                     Component::Null | Component::Padding => {
-                        let offset = nulls;
                         nulls += 1;
-                        (null_id, offset)
+                        null_id
                     }
                 };
                 let Some(id) = id else {
                     return Ok(None);
                 };
                 ids.push(id);
-                offsets.push(i32::try_from(offset).map_err(|_| size_error())?);
+                offsets.push(places.place(id as usize).ok_or_else(size_error)?);
             }
             let f32s = Arc::new(f32s.finish()) as ArrayRef;
             let f64s = Arc::new(f64s.finish()) as ArrayRef;

@@ -5,7 +5,7 @@ use arrow_data::{ArrayData, transform::{Capacities, MutableArrayData}};
 use arrow_schema::{DataType, Field, UnionFields};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::cell_ranges::{CellRange, CellRanges};
+use crate::{cell_ranges::{CellRange, CellRanges}, union_legs::LegPicks};
 
 /// Interleaves cells of arrays sharing one layout; a dense union gathers each leg's children in bulk, where Arrow's
 /// generic path would extend the union one cell at a time.
@@ -315,7 +315,7 @@ fn copy_sparse_union(fields: &UnionFields, arrays: &[&dyn Array], cells: Selecti
     let unions = arrays.iter().map(|array| array.as_union()).collect::<Vec<_>>();
     let masked_leg = || padding.union_leg(fields).map(|(id, _)| id).ok_or_else(|| invalid("A masked union cell needs a leg"));
     let ids = cells.iter().map(|cell| match cell {
-        Some((source, row)) => Ok(unions[source].type_id(row)),
+        Some((source, row)) => crate::parts::union_row(unions[source], row).map(|(id, _)| id),
         None => masked_leg(),
     }).collect::<Result<Vec<_>>>()?;
     let children = fields.iter().map(|(id, _)| {
@@ -357,23 +357,18 @@ fn interleave_union<C>(fields: &UnionFields, arrays: &[&dyn Array], cells: impl 
     select: impl Fn(&[&dyn Array], &[C]) -> Result<ArrayRef>) -> Result<ArrayRef>
 where C: Copy + From<(usize, usize)> + Into<Cell> {
     let unions = arrays.iter().map(|array| array.as_any().downcast_ref::<UnionArray>().ok_or_else(|| invalid("A union source is not a union"))).collect::<Result<Vec<_>>>()?;
-    let mut picks: Vec<Vec<C>> = vec![Vec::new(); fields.iter().map(|(id, _)| id as usize + 1).max().unwrap_or(0)];
-    let mut places = crate::UnionPlaces::new(picks.len());
-    let mut ids = Vec::with_capacity(len);
-    let mut offsets = Vec::with_capacity(len);
+    let mut picks = LegPicks::new(crate::parts::id_count(fields), len);
     let masked_leg = padding.union_leg(fields).map(|(id, _)| id);
     for cell in cells {
         let (id, pick) = if let Some((source, row)) = cell.into() {
-            let union = unions[source];
-            (union.type_id(row), C::from((source, union.value_offset(row))))
+            let (id, row) = crate::parts::union_row(unions[source], row)?;
+            (id, C::from((source, row)))
         } else {
             (masked_leg.ok_or_else(|| invalid("A masked union cell needs a leg"))?, cell)
         };
-        let leg = usize::try_from(id).ok().filter(|leg| *leg < picks.len()).ok_or_else(|| invalid("A union cell names no leg"))?;
-        offsets.push(places.place(leg).ok_or_else(|| invalid("A union leg exceeds i32 offsets"))?);
-        picks[leg].push(pick);
-        ids.push(id);
+        if !picks.push(id, pick) { return Err(invalid("A union cell names no leg, or its leg exceeds i32 offsets")); }
     }
+    let (picks, ids, offsets) = picks.finish();
     let children = fields.iter().map(|(id, _)| {
         let children: Vec<&dyn Array> = unions.iter().map(|union| union.child(id).as_ref()).collect();
         select(&children, &picks[id as usize])

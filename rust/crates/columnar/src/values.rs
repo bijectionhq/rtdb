@@ -9,7 +9,7 @@ use arrow_data::transform::MutableArrayData;
 use arrow_schema::{DataType, Field, Fields, UnionMode};
 use rtdb_value::{error::{Anomaly, Result}, list_value::{ListBuilder, ListValue, ListView}, decimal_text::DecimalValue, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
-use crate::{EntityIdRef, entity_id::borrow_id_scalar, from_field, leg_name, to_field};
+use crate::{EntityIdRef, cell_ranges::{CellRange, CellRanges}, entity_id::borrow_id_scalar, from_field, leg_name, to_field, union_legs::LegPicks};
 
 /// Builds arrays with exact logical value types; numeric coercions belong to expressions.
 /// Undefined cells are accepted only for bottom-typed fields.
@@ -642,7 +642,6 @@ pub fn repack_scalar_list(
 struct ScalarListLeg<'a> {
     ty: LogicalType,
     inputs: Vec<(&'a dyn Array, Option<ArrayRef>)>,
-    picks: Vec<(usize, usize)>,
 }
 
 #[allow(clippy::indexing_slicing, reason = "Each row records the leg and the pick that it was pushed as.")]
@@ -656,21 +655,20 @@ fn repack_mixed_scalar_list(
     }
     reserve()?;
     let mut legs = Vec::<ScalarListLeg<'_>>::new();
-    let mut rows = Vec::with_capacity(range.len());
-    let mut nulls = 0;
+    let mut picks = LegPicks::new(128, range.len());
     for row in range {
         let cell = (crate::ArrowCell { field, array, row }).physical()?;
         let raw_type = if cell.is_null()? { LogicalType::Null }
             else { ScalarList::leaf_type(cell.field).ok_or_else(layout_error)? };
         let ty = if signed { crate::execution_type(&raw_type) } else { raw_type.clone() };
         let tag = legs.iter().position(|leg| leg.ty == ty).unwrap_or_else(|| {
-            legs.push(ScalarListLeg { ty: ty.clone(), inputs: Vec::new(), picks: Vec::new() });
+            legs.push(ScalarListLeg { ty: ty.clone(), inputs: Vec::new() });
             legs.len() - 1
         });
+        let id = i8::try_from(tag).map_err(|_| layout_error())?;
         let leg = &mut legs[tag];
         if ty == LogicalType::Null {
-            rows.push((tag, nulls));
-            nulls += 1;
+            if !picks.push(id, (0, 0)) { return Err(layout_error()); }
             continue;
         }
         let source = if let Some(source) = leg.inputs.iter().position(|(input, _)| std::ptr::eq(*input, cell.array)) {
@@ -685,16 +683,17 @@ fn repack_mixed_scalar_list(
             leg.inputs.push((cell.array, converted));
             leg.inputs.len() - 1
         };
-        rows.push((tag, leg.picks.len()));
-        leg.picks.push((source, cell.row));
+        if !picks.push(id, (source, cell.row)) { return Err(layout_error()); }
     }
+    let (picks, tags, offsets) = picks.finish();
     let logical = LogicalType::join_all(legs.iter().map(|leg| &leg.ty));
     let output = Arc::new(to_field("value", &logical)?);
     let DataType::Union(fields, _) = output.data_type() else {
         let Some(leg) = legs.iter().find(|leg| leg.ty != LogicalType::Null) else { return Ok(None); };
         let inputs = leg.inputs.iter().map(|(input, converted)| converted.as_deref().unwrap_or(*input)).collect::<Vec<_>>();
-        let picks = rows.into_iter().map(|(tag, offset)| (legs[tag].ty != LogicalType::Null).then(|| leg.picks[offset]))
-            .collect::<Vec<_>>();
+        let picks = tags.iter().zip(&offsets).map(|(&tag, &offset)| {
+            (legs[tag as usize].ty != LogicalType::Null).then(|| picks[tag as usize][offset as usize])
+        }).collect::<Vec<_>>();
         let array = crate::copy_nullable_cells(&inputs, &picks)?;
         return Ok(if ListValue::supports_numeric_arrow(&output) {
             ListValue::from_numeric_arrow(output, array)
@@ -702,12 +701,10 @@ fn repack_mixed_scalar_list(
             ListValue::from_scalar_arrow(output, array)?
         });
     };
-    let tags = rows.iter().map(|(tag, _)| i8::try_from(*tag).map_err(|_| layout_error())).collect::<Result<Vec<_>>>()?;
-    let offsets = rows.iter().map(|(_, offset)| i32::try_from(*offset).map_err(|_| layout_error())).collect::<Result<Vec<_>>>()?;
-    let children = legs.iter().map(|leg| {
-        if leg.ty == LogicalType::Null { return Ok(Arc::new(NullArray::new(nulls)) as ArrayRef); }
+    let children = legs.iter().zip(&picks).map(|(leg, picks)| {
+        if leg.ty == LogicalType::Null { return Ok(Arc::new(NullArray::new(picks.len())) as ArrayRef); }
         let inputs = leg.inputs.iter().map(|(input, converted)| converted.as_deref().unwrap_or(*input)).collect::<Vec<_>>();
-        crate::copy_selected_cells(&inputs, &leg.picks)
+        crate::copy_selected_cells(&inputs, picks)
     }).collect::<Result<Vec<_>>>()?;
     let array = UnionArray::try_new(fields.clone(), tags.into(), Some(offsets.into()), children).map_err(super::arrow_error)?;
     ListValue::from_scalar_arrow(output, Arc::new(array))
@@ -739,35 +736,26 @@ fn copy_numeric_components(values: &dyn Array) -> Result<ArrayRef> {
     };
 
     let union = downcast::<UnionArray>(values)?;
-    let mut lengths = [0_i32; 128];
+    let ids = crate::parts::id_count(fields);
+    let mut places = crate::UnionPlaces::new(ids);
+    let mut taken = (0..ids).map(|_| CellRanges::new()).collect::<Vec<_>>();
+    let mut tags = Vec::with_capacity(length);
     let mut offsets = Vec::with_capacity(length);
-    for &tag in union.type_ids().iter() {
-        let count = &mut lengths[tag as usize];
-        offsets.push(*count);
-        *count += 1;
+    for row in 0..length {
+        let (tag, at) = crate::parts::union_row(union, row)?;
+        offsets.push(places.place(tag as usize).ok_or_else(layout_error)?);
+        if !taken[tag as usize].push(CellRange::Source { source: 0, start: at, end: at + 1 }) { return Err(layout_error()); }
+        tags.push(tag);
     }
-    let mut positions = [0; 128];
-    let mut children = fields.iter().zip(data.child_data()).enumerate().map(|(position, ((tag, _), child))| {
-        positions[tag as usize] = position;
-        MutableArrayData::new(vec![child], false, lengths[tag as usize] as usize)
-    }).collect::<Vec<_>>();
-    let mut pending = [(0, 0); 128];
-    for (&tag, &offset) in union.type_ids().iter().zip(union.offsets().ok_or_else(layout_error)?.iter()) {
-        let (start, end) = &mut pending[tag as usize];
-        let offset = offset as usize;
-        if offset != *end {
-            if start != end { children[positions[tag as usize]].extend(0, *start, *end); }
-            *start = offset;
+    let children = fields.iter().zip(data.child_data()).map(|((tag, _), child)| {
+        let cells = &taken[tag as usize];
+        let mut copy = MutableArrayData::new(vec![child], false, cells.len());
+        for &span in cells.spans() {
+            if let CellRange::Source { start, end, .. } = span { copy.extend(0, start, end); }
         }
-        *end = offset + 1;
-    }
-    let children = fields.iter().zip(children).map(|((tag, _), mut child)| {
-        let (start, end) = pending[tag as usize];
-        if start != end { child.extend(0, start, end); }
-        make_array(child.freeze())
+        make_array(copy.freeze())
     }).collect();
-    let tags = ScalarBuffer::from(union.type_ids().to_vec());
-    let copied = UnionArray::try_new(fields.clone(), tags, Some(offsets.into()), children).map_err(super::arrow_error)?;
+    let copied = UnionArray::try_new(fields.clone(), tags.into(), Some(offsets.into()), children).map_err(super::arrow_error)?;
     Ok(Arc::new(copied))
 }
 

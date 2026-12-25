@@ -1562,6 +1562,7 @@ The table says what is registered. A run record says what passed.
 | [`under_null`](../verus/under_null/area.json) | 16 | 14 | `rust/crates/columnar/src/under_null.rs` |
 | [`undone_versions`](../verus/undone_versions/area.json) | 7 | 7 | `rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs` |
 | [`unindex_run`](../verus/unindex_run/area.json) | 6 | 6 | `rust/crates/cell-due/src/due_queue/unindex_run.rs` |
+| [`union_legs`](../verus/union_legs/area.json) | 10 | 13 | `rust/crates/columnar/src/union_legs.rs` |
 | [`unit_set`](../verus/unit_set/area.json) | 11 | 2 | `rust/crates/format/src/event/unit_set.rs`, `rust/crates/value/src/big_endian.rs` |
 | [`unmet_condition`](../verus/unmet_condition/area.json) | 5 | 4 | `rust/crates/typed/src/filter/unmet.rs` |
 | [`unnamed_row`](../verus/unnamed_row/area.json) | 22 | 16 | `rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs`, `rust/crates/erasure/src/passes/erasure/searched_step.rs` |

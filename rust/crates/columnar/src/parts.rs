@@ -96,6 +96,14 @@ pub(crate) fn union_row(union: &UnionArray, row: usize) -> Result<(i8, usize)> {
     leg_row(union.type_ids(), union.offsets().map(|offsets| &offsets[..]), row, held).ok_or_else(layout)
 }
 
+/// How many ids lie at or below the greatest id of `legs`.
+pub(crate) fn id_count(legs: &UnionFields) -> usize { legs.iter().map(|(id, _)| id as usize + 1).max().unwrap_or(0) }
+
+/// What stands at the id of each leg, in the order of the legs.
+pub(crate) fn by_leg<T: Default>(legs: &UnionFields, mut by_id: Vec<T>) -> Vec<T> {
+    legs.iter().map(|(id, _)| by_id.get_mut(id as usize).map(std::mem::take).unwrap_or_default()).collect()
+}
+
 /// A cell of a union, seen in its leg.
 pub(crate) struct Leg<'f, 'a> {
     pub(crate) id: i8,

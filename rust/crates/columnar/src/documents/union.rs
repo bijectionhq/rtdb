@@ -8,6 +8,8 @@ use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
 
 use rtdb_budget::allocation::allocation_overflow as overflow;
 
+use crate::union_legs::LegPicks;
+
 use super::{compatible_document_field, normalized_document_array, normalized_field};
 
 #[allow(clippy::indexing_slicing, reason = "Arrow admits only type ids from 0 to 127, and each source and target is a position found in its own list.")]
@@ -75,29 +77,19 @@ pub(super) fn normalize(input: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<
         mappings[*tag as usize] = Some((source, target.ok_or_else(|| invalid("Dense union child is missing from its canonical layout"))?));
     }
 
-    let mut picks = vec![Vec::new(); targets.len()];
-    let mut places = crate::UnionPlaces::new(targets.len());
-    let mut tags = Vec::new();
-    let mut offsets = Vec::new();
-    if targets.len() > 1 {
-        tags.reserve_exact(union.len());
-        offsets.reserve_exact(union.len());
-    }
+    let mut picks = LegPicks::new(targets.len(), union.len());
     for row in 0..union.len() {
-        let (source, target) = mappings[union.type_id(row) as usize].ok_or_else(|| invalid("Dense union row has no child"))?;
+        let (id, offset) = crate::parts::union_row(union, row)?;
+        let (source, target) = mappings[id as usize].ok_or_else(|| invalid("Dense union row has no child"))?;
         let array = &sources[source].2;
-        let offset = union.value_offset(row);
         let (source, target, offset) = if array.data_type() == &DataType::Null || array.is_null(offset) {
             (sources.len(), null_target.ok_or_else(|| invalid("Dense union has no canonical null slot"))?, 0)
         } else {
             (source, target, offset)
         };
-        if targets.len() > 1 {
-            tags.push(target as i8);
-            offsets.push(places.place(target).ok_or_else(overflow)?);
-        }
-        picks[target].push((source, offset));
+        if !picks.push(target as i8, (source, offset)) { return Err(overflow()); }
     }
+    let (mut picks, tags, offsets) = picks.finish();
     let children = targets.into_iter().zip(picks.iter_mut()).map(|(field, picks)| {
         copy_children(field, picks, &sources, memory)
     }).collect::<Result<Vec<_>>>()?;

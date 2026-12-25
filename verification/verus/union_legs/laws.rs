@@ -1,0 +1,53 @@
+// What a union that is built from the cells of others relies on.
+
+use crate::union_legs::{all_read, reads, LegMap, LegPicks};
+use vstd::prelude::*;
+
+verus! {
+
+/// UNION-LEGS-1. A union whose children hold the picked cells reads, row by row, the cells that were told.
+fn a_new_union_reads_its_cells(cells: &[(i8, usize)], legs: usize) -> (out: Option<Vec<usize>>)
+    ensures out matches Some(read) ==> read@.len() == cells@.len()
+        && forall|row: int| 0 <= row < cells@.len() ==> #[trigger] read@[row] == cells@[row].1,
+{
+    let mut all: LegPicks<usize> = LegPicks::new(legs, cells.len());
+    let mut told = 0usize;
+    proof { assert(cells@.take(0) =~= Seq::empty()); }
+    while told < cells.len()
+        invariant told <= cells@.len(), all.holds(cells@.take(told as int)),
+        decreases cells@.len() - told,
+    {
+        let (id, pick) = cells[told];
+        if !all.push(id, pick) { return None; }
+        proof { assert(cells@.take(told as int).push((id, pick)) =~= cells@.take(told + 1)); }
+        told += 1;
+    }
+    proof { assert(cells@.take(told as int) =~= cells@); }
+    let (picks, ids, offsets) = all.finish();
+    let mut read: Vec<usize> = Vec::new();
+    let mut row = 0usize;
+    while row < cells.len()
+        invariant
+            row <= cells@.len(), read@.len() == row, all_read(picks@, ids@, offsets@, cells@),
+            forall|at: int| 0 <= at < row ==> #[trigger] read@[at] == cells@[at].1,
+        decreases cells@.len() - row,
+    {
+        proof { assert(reads(picks@, ids@[row as int], offsets@[row as int], cells@[row as int])); }
+        read.push(picks[ids[row] as usize][offsets[row] as usize]);
+        row += 1;
+    }
+    Some(read)
+}
+
+/// UNION-LEGS-2. A child that is taken over is the one that the cells of its leg were in.
+fn a_leg_is_found_again(map: &LegMap, leg: i8) -> (out: Option<i8>)
+    requires map.well(),
+    ensures out == (if map.goes(leg) is Some { Some(leg) } else { None }),
+{
+    match map.there(leg) {
+        Some(to) => map.back(to),
+        None => None,
+    }
+}
+
+}

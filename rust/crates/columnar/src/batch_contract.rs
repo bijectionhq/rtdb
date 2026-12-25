@@ -409,6 +409,27 @@ fn projections_keep_typed_arrays_when_a_page_lacks_the_column() {
 }
 
 #[test]
+fn a_union_with_two_legs_of_one_layout_is_not_joined_by_its_first() {
+    use rtdb_value::logical::ScalarType;
+
+    let int = LogicalType::Scalar(ScalarType::I64);
+    let text = LogicalType::Scalar(ScalarType::Utf8);
+    let legs = arrow_schema::UnionFields::try_new([0, 1], [
+        ArrowField::new("one", DataType::Int64, false), ArrowField::new("other", DataType::Int64, false),
+    ]).unwrap();
+    let union = UnionArray::try_new(legs, vec![0_i8, 1].into(), Some(vec![0_i32, 0].into()), vec![
+        Arc::new(arrow_array::Int64Array::from(vec![1])), Arc::new(arrow_array::Int64Array::from(vec![2])),
+    ]).unwrap();
+    let field = Arc::new(ArrowField::new("v", union.data_type().clone(), false));
+    let sources = [
+        Some((Arc::new(union) as ArrayRef, field, Some(int), None)),
+        Some((crate::copy_array(&text, &[Value::Utf8("three".into())]).unwrap(),
+            Arc::new(crate::to_field("v", &text).unwrap()), Some(text.clone()), None)),
+    ];
+    assert!(joined_union(&sources, &[(0, 0), (0, 1), (1, 0)], "v").unwrap().is_none());
+}
+
+#[test]
 fn selected_arrow_output_preserves_the_bottom_cell_read_error() {
     let target = LogicalType::from_legs([
         LogicalType::Scalar(rtdb_value::logical::ScalarType::I64),

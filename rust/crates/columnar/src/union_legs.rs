@@ -1,0 +1,271 @@
+//! Which leg of a union a cell goes to, and where it stands there.
+//!
+//! Whoever builds a union from the cells of others answers three questions, and each has one answer here:
+//!
+//! - [`only_one`]: which leg has the layout of a source. Two that fit are none, since the cells would not tell them apart.
+//! - [`LegMap`]: which leg of the new union a leg of an old one becomes. No two become the same, so the children can be taken
+//!   over and a cell found again.
+//! - [`LegPicks`]: the cells that each leg takes, and for each row its leg and its place there.
+//!
+//! `verification/verus/union_legs` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// The most cells of one leg that offsets of 32 bits can name.
+pub const MOST_CELLS: usize = 0x7fff_ffff;
+
+/// How many ids a union has.
+const IDS: usize = 128;
+
+/// The one place below `count` that fits. `None` where none does, and where two do.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|at: usize| at < count ==> #[trigger] call_requires(fits, (at,)),
+    ensures
+        out matches Some(one) ==> {
+            &&& one < count && call_ensures(fits, (one,), true)
+            &&& forall|at: usize| at < count && at != one ==> #[trigger] call_ensures(fits, (at,), false)
+        },
+        out is None ==> {
+            ||| forall|at: usize| at < count ==> #[trigger] call_ensures(fits, (at,), false)
+            ||| exists|one: usize, other: usize| one < other && other < count
+                    && #[trigger] call_ensures(fits, (one,), true) && #[trigger] call_ensures(fits, (other,), true)
+        },
+))]
+pub fn only_one<F: Fn(usize) -> bool>(count: usize, fits: F) -> Option<usize> {
+    let mut found: Option<usize> = None;
+    let mut at: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= count,
+            forall|place: usize| place < count ==> #[trigger] call_requires(fits, (place,)),
+            found matches Some(one) ==> one < at && call_ensures(fits, (one,), true)
+                && forall|place: usize| place < at && place != one ==> #[trigger] call_ensures(fits, (place,), false),
+            found is None ==> forall|place: usize| place < at ==> #[trigger] call_ensures(fits, (place,), false),
+        decreases count - at,
+    ))]
+    while at < count {
+        if fits(at) {
+            match found {
+                Some(one) => {
+                    #[cfg(verus_keep_ghost)]
+                    proof! { assert(one < at && call_ensures(fits, (one,), true) && call_ensures(fits, (at,), true)); }
+                    return None;
+                }
+                None => { found = Some(at); }
+            }
+        }
+        at += 1;
+    }
+    found
+}
+
+/// The leg of a new union that each leg of an old one becomes.
+pub struct LegMap { to: Vec<Option<i8>> }
+
+/// The cells of a new union, each in its leg, and the leg and the place of each row.
+pub struct LegPicks<P> { picks: Vec<Vec<P>>, ids: Vec<i8>, offsets: Vec<i32> }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl LegMap {
+    /// The leg that `leg` becomes.
+    pub closed spec fn goes(self, leg: i8) -> Option<i8> {
+        if 0 <= leg < self.to@.len() { self.to@[leg as int] } else { None }
+    }
+
+    /// No two legs become the same.
+    pub closed spec fn well(self) -> bool {
+        &&& self.to@.len() == IDS
+        &&& forall|one: int, other: int| #![trigger self.to@[one], self.to@[other]]
+                0 <= one < IDS && 0 <= other < IDS && one != other && self.to@[one] is Some ==> self.to@[one] != self.to@[other]
+    }
+}
+
+/// The row with the leg `id` and the place `offset` reads the cell that was told with its leg.
+pub open spec fn reads<P>(picks: Seq<Vec<P>>, id: i8, offset: i32, cell: (i8, P)) -> bool {
+    &&& id == cell.0 && 0 <= id < picks.len()
+    &&& 0 <= offset < picks[id as int]@.len()
+    &&& picks[id as int]@[offset as int] == cell.1
+}
+
+/// Each row reads its own cell.
+pub open spec fn all_read<P>(picks: Seq<Vec<P>>, ids: Seq<i8>, offsets: Seq<i32>, cells: Seq<(i8, P)>) -> bool {
+    &&& ids.len() == cells.len() && offsets.len() == cells.len()
+    &&& forall|row: int| 0 <= row < cells.len() ==> reads(picks, #[trigger] ids[row], offsets[row], cells[row])
+}
+
+impl<P> LegPicks<P> {
+    pub closed spec fn legs(self) -> int { self.picks@.len() as int }
+
+    pub closed spec fn taken(self, leg: int) -> int { self.picks@[leg]@.len() as int }
+
+    /// The cells told so far, each with its leg.
+    pub closed spec fn holds(self, cells: Seq<(i8, P)>) -> bool { all_read(self.picks@, self.ids@, self.offsets@, cells) }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl LegMap {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.well(), forall|leg: i8| #[trigger] out.goes(leg) is None))]
+    pub fn new() -> Self {
+        let mut to: Vec<Option<i8>> = Vec::with_capacity(IDS);
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant to@.len() <= IDS, forall|leg: int| 0 <= leg < to@.len() ==> #[trigger] to@[leg] is None,
+            decreases IDS - to@.len(),
+        ))]
+        while to.len() < IDS { to.push(None); }
+        Self { to }
+    }
+
+    /// `leg` becomes `to`. `false`, and no change, where `leg` is no id, has been told before, or another leg becomes `to`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).well(),
+        ensures
+            final(self).well(),
+            out == (0 <= leg && old(self).goes(leg) is None && forall|other: i8| #[trigger] old(self).goes(other) != Some(to)),
+            out ==> forall|other: i8| #[trigger] final(self).goes(other) == if other == leg { Some(to) } else { old(self).goes(other) },
+            !out ==> *final(self) == *old(self),
+    ))]
+    pub fn tell(&mut self, leg: i8, to: i8) -> bool {
+        if leg < 0 { return false; }
+        if self.there(leg).is_some() { return false; }
+        if self.back(to).is_some() { return false; }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|other: int| 0 <= other < IDS implies #[trigger] self.to@[other] != Some(to) by {
+                assert(self.goes(other as i8) != Some(to));
+            }
+        }
+        self.to[leg as usize] = Some(to);
+        true
+    }
+
+    /// The leg that `leg` becomes.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires self.well(), ensures out == self.goes(leg)))]
+    pub fn there(&self, leg: i8) -> Option<i8> {
+        if leg < 0 { return None; }
+        self.to[leg as usize]
+    }
+
+    /// The leg that becomes `to`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.well(),
+        ensures
+            out matches Some(leg) ==> self.goes(leg) == Some(to)
+                && forall|other: i8| #[trigger] self.goes(other) == Some(to) ==> other == leg,
+            out is None ==> forall|other: i8| #[trigger] self.goes(other) != Some(to),
+    ))]
+    pub fn back(&self, to: i8) -> Option<i8> {
+        let mut at = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant self.well(), at <= self.to@.len(), forall|leg: int| 0 <= leg < at ==> #[trigger] self.to@[leg] != Some(to),
+            decreases self.to@.len() - at,
+        ))]
+        while at < self.to.len() {
+            if let Some(own) = self.to[at] {
+                if own == to {
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        assert(self.to@[at as int] == Some(to));
+                        assert forall|other: i8| #[trigger] self.goes(other) == Some(to) implies other == at as i8 by {
+                            assert(self.to@[other as int] == Some(to));
+                        }
+                    }
+                    return Some(at as i8);
+                }
+            }
+            at += 1;
+        }
+        None
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<P> LegPicks<P> {
+    /// No row yet, over the ids below `legs`. `rows` is how many rows to hold place for.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.legs() == legs, out.holds(Seq::empty())))]
+    pub fn new(legs: usize, rows: usize) -> Self {
+        let mut picks: Vec<Vec<P>> = Vec::with_capacity(legs);
+        #[cfg_attr(verus_keep_ghost, verus_spec(invariant picks@.len() <= legs, decreases legs - picks@.len()))]
+        while picks.len() < legs { picks.push(Vec::new()); }
+        Self { picks, ids: Vec::with_capacity(rows), offsets: Vec::with_capacity(rows) }
+    }
+
+    /// One more row, whose cell `pick` goes to the leg `id`. `false`, and no change, where there is no such leg or it is full.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            final(self).legs() == old(self).legs(),
+            out == (0 <= id < old(self).legs() && old(self).taken(id as int) < MOST_CELLS),
+            out ==> forall|cells: Seq<(i8, P)>| #[trigger] old(self).holds(cells) ==> final(self).holds(cells.push((id, pick))),
+            !out ==> *final(self) == *old(self),
+    ))]
+    pub fn push(&mut self, id: i8, pick: P) -> bool {
+        if id < 0 || id as usize >= self.picks.len() { return false; }
+        let at = self.picks[id as usize].len();
+        if at >= MOST_CELLS { return false; }
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost before = *self;
+            let ghost cell = (id, pick);
+        }
+        self.picks[id as usize].push(pick);
+        self.ids.push(id);
+        self.offsets.push(at as i32);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|cells: Seq<(i8, P)>| #[trigger] old(self).holds(cells) implies self.holds(cells.push(cell)) by {
+                let all = cells.push(cell);
+                assert forall|row: int| 0 <= row < all.len() implies
+                    reads(self.picks@, #[trigger] self.ids@[row], self.offsets@[row], all[row]) by {
+                    if row < cells.len() {
+                        assert(self.ids@[row] == before.ids@[row] && self.offsets@[row] == before.offsets@[row]);
+                        assert(reads(before.picks@, before.ids@[row], before.offsets@[row], cells[row]));
+                        let own = before.ids@[row] as int;
+                        if own != id as int { assert(self.picks@[own] == before.picks@[own]); }
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    /// The cells of each leg, the leg of each row, and its place there.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.0@.len() == self.legs(),
+            forall|cells: Seq<(i8, P)>| #[trigger] self.holds(cells) ==> all_read(out.0@, out.1@, out.2@, cells),
+    ))]
+    pub fn finish(self) -> (Vec<Vec<P>>, Vec<i8>, Vec<i32>) { (self.picks, self.ids, self.offsets) }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_that_fit_are_none() {
+        assert_eq!([only_one(4, |at| at == 2), only_one(4, |at| at == 4), only_one(4, |at| at % 2 == 0)], [Some(2), None, None]);
+    }
+
+    #[test]
+    fn no_two_legs_become_the_same() {
+        let mut map = LegMap::new();
+        assert!(map.tell(3, 0) && map.tell(0, 7) && map.tell(127, 127));
+        assert!(!map.tell(3, 1) && !map.tell(4, 7) && !map.tell(-1, 5));
+        assert_eq!([map.there(3), map.there(0), map.there(127), map.there(4), map.there(-1)], [Some(0), Some(7), Some(127), None, None]);
+        assert_eq!([map.back(0), map.back(7), map.back(3)], [Some(3), Some(0), None]);
+    }
+
+    #[test]
+    fn each_row_reads_its_own_cell() {
+        let mut all = LegPicks::new(4, 3);
+        for cell in [(3, 'a'), (0, 'b'), (3, 'c')] { assert!(all.push(cell.0, cell.1)); }
+        assert!(!all.push(4, 'd') && !all.push(-1, 'd'));
+        assert_eq!(all.finish(), (vec![vec!['b'], vec![], vec![], vec!['a', 'c']], vec![3, 0, 3], vec![0, 0, 1]));
+    }
+}

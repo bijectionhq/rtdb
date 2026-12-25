@@ -1,0 +1,250 @@
+{
+  "summary": "Which leg of a new union a cell goes to and where it stands there. A layout that two legs have names none. No two legs of an old union become the same, so a child that is taken over is the one of its cells. Each row of the new union reads the cell that was told for it.",
+  "caller_sources": [
+    "rust/crates/columnar/src/batch.rs",
+    "rust/crates/columnar/src/interleave.rs",
+    "rust/crates/columnar/src/values.rs",
+    "rust/crates/columnar/src/float_vector.rs",
+    "rust/crates/columnar/src/conform/physical.rs",
+    "rust/crates/columnar/src/documents/union.rs",
+    "rust/crates/columnar/src/documents/floats.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::union_legs::only_one": "rust/crates/columnar/src/union_legs.rs",
+    "proof::union_legs::LegMap::new": "rust/crates/columnar/src/union_legs.rs",
+    "proof::union_legs::LegMap::tell": "rust/crates/columnar/src/union_legs.rs",
+    "proof::union_legs::LegMap::there": "rust/crates/columnar/src/union_legs.rs",
+    "proof::union_legs::LegMap::back": "rust/crates/columnar/src/union_legs.rs",
+    "proof::union_legs::LegPicks::new": "rust/crates/columnar/src/union_legs.rs",
+    "proof::union_legs::LegPicks::push": "rust/crates/columnar/src/union_legs.rs",
+    "proof::union_legs::LegPicks::finish": "rust/crates/columnar/src/union_legs.rs",
+    "proof::laws::a_new_union_reads_its_cells": "verification/verus/union_legs/laws.rs",
+    "proof::laws::a_leg_is_found_again": "verification/verus/union_legs/laws.rs"
+  },
+  "controls": {
+    "the_first_of_two_is_taken": {
+      "defect": "Where two legs have the layout of a source, the first one is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "call_ensures(fits, (at,), true)); }\n                    return None;",
+          "replace": "call_ensures(fits, (at,), true)); }\n                    return Some(one);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "function": "only_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_legs_become_the_same": {
+      "defect": "Two legs of an old union become the same leg, whose child holds the cells of one of them.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "if self.back(to).is_some() { return false; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "function": "LegMap::tell",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_leg_becomes_another_later": {
+      "defect": "A leg that has been told becomes another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "if self.there(leg).is_some() { return false; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "function": "LegMap::tell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_leg_is_found_for_any": {
+      "defect": "The first leg is found again for every leg of the new union.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "return Some(at as i8);",
+          "replace": "return Some(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "function": "LegMap::back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_stands_in_the_first_leg": {
+      "defect": "Every row is said to stand in the first leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "self.ids.push(id);",
+          "replace": "self.ids.push(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "function": "LegPicks::push",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_row_reads_the_first_cell": {
+      "defect": "Every row reads the first cell of its leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "self.offsets.push(at as i32);",
+          "replace": "self.offsets.push(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "function": "LegPicks::push",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_place_is_refused": {
+      "defect": "A leg is full one cell too early.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "at >= MOST_CELLS {",
+          "replace": "at >= MOST_CELLS - 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "function": "LegPicks::push",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_told_row_is_read_twice": {
+      "defect": "The first cell of a leg is read for each of its rows.",
+      "mutate": [
+        {
+          "file": "verification/verus/union_legs/laws.rs",
+          "find": "[offsets[row] as usize]",
+          "replace": "[0]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/union_legs/laws.rs",
+          "function": "a_new_union_reads_its_cells",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_leg_is_looked_up_by_its_old_id": {
+      "defect": "A leg is looked up in the new union by its old id.",
+      "mutate": [
+        {
+          "file": "verification/verus/union_legs/laws.rs",
+          "find": "Some(to) => map.back(to),",
+          "replace": "Some(_) => map.back(leg),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/union_legs/laws.rs",
+          "function": "a_leg_is_found_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_leg_is_told_before_the_first": {
+      "defect": "Every leg becomes the first one before any is told.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "to.push(None)",
+          "replace": "to.push(Some(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "function": "LegMap::new",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "no_leg_becomes_any": {
+      "defect": "No leg is found, though it has been told.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "if leg < 0 { return None; }\n        self.to[leg as usize]\n",
+          "replace": "if leg < 0 { return None; }\n        None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "function": "LegMap::there",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_new_union_has_no_leg": {
+      "defect": "The new union has no legs.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "Self { picks, ids:",
+          "replace": "Self { picks: Vec::new(), ids:"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "function": "LegPicks::new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_places_are_lost": {
+      "defect": "The places of the rows are left out at the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "(self.picks, self.ids, self.offsets)",
+          "replace": "(self.picks, self.ids, Vec::new())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "function": "LegPicks::finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

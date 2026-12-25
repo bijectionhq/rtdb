@@ -4,7 +4,9 @@ use arrow_buffer::{ArrowNativeType, Buffer, ScalarBuffer};
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use rtdb_value::{logical::{LogicalType as L, RunEndWidth}, error::Result};
+use crate::cell_ranges::{CellRange, CellRanges};
 use crate::interleave::{Padding, undefined_cells};
+use crate::{UnionPlaces, union_legs::LegMap};
 use crate::read_allocation::null_copy_bytes;
 use crate::values::pack_runs as pack_run_values;
 use crate::{copy_nullable_cells, copy_selected_cells, estimate_copy_cell_bytes, estimate_null_copy_cell_bytes, from_field, leg_name, to_field};
@@ -135,8 +137,8 @@ fn collapse_union(array: &ArrayRef, source: &Field, target: &Field, reserve: &dy
         };
         reserve(super::multiply(union.len(), super::add(width, 16)?)?)?;
         let cells = (0..union.len())
-            .map(|row| (union.type_id(row) == leg).then(|| (0, union.value_offset(row))))
-            .collect::<Vec<_>>();
+            .map(|row| crate::parts::union_row(union, row).map(|(id, at)| (id == leg).then_some((0, at))))
+            .collect::<Result<Vec<_>>>()?;
         copy_nullable_cells(&[values.as_ref()], &cells)?
     };
     Ok(Some((child, field.as_ref().clone().with_nullable(true))))
@@ -144,8 +146,12 @@ fn collapse_union(array: &ArrayRef, source: &Field, target: &Field, reserve: &dy
 
 fn contiguous_union(union: &UnionArray, leg: i8) -> Option<usize> {
     if union.is_empty() { return Some(0); }
-    let first = union.value_offset(0);
-    (0..union.len()).all(|row| union.type_id(row) == leg && union.value_offset(row) == first + row).then_some(first)
+    let mut run = CellRanges::new();
+    for row in 0..union.len() {
+        let (id, at) = crate::parts::union_row(union, row).ok()?;
+        if id != leg || !run.push(CellRange::Source { source: 0, start: at, end: at.checked_add(1)? }) || run.spans().len() != 1 { return None; }
+    }
+    match run.spans() { [CellRange::Source { start, .. }] => Some(*start), _ => None }
 }
 
 fn collapsible_union(source: &Field, target: &Field) -> Option<(i8, Arc<Field>)> {
@@ -368,6 +374,7 @@ fn gather_result_union(
     };
     let mut ids = Vec::with_capacity(rows);
     let mut offsets = Vec::with_capacity(rows);
+    let mut places = UnionPlaces::new(legs.len());
     let mut typed_null_bytes = 0;
     for row in 0..rows {
         let cell = crate::ArrowCell { field: source, array: array.as_ref(), row }.physical()?;
@@ -395,7 +402,7 @@ fn gather_result_union(
             typed_null_bytes = super::add(typed_null_bytes, estimate_null_copy_cell_bytes(&output.target)?)?;
         }
         ids.push(*id);
-        offsets.push(i32::try_from(output.picks.len()).map_err(|_| super::fault(crate::errors::PAGE_ALLOCATION_SIZE, "Union child exceeds i32 offsets"))?);
+        offsets.push(places.place(leg).ok_or_else(|| super::fault(crate::errors::PAGE_ALLOCATION_SIZE, "Union child exceeds i32 offsets"))?);
         output.push(cell, absent);
     }
     if targets.is_none() {
@@ -529,13 +536,13 @@ fn union(array: ArrayRef, source: &Field, target: &Field, targets: &UnionFields,
     let valid = array.nulls().filter(|nulls| value_id.is_some() && !inline_nulls && nulls.null_count() > 0);
     let mut fields = Vec::with_capacity(targets.len());
     let mut children = Vec::with_capacity(targets.len());
-    let mut mappings = Vec::with_capacity(targets.len());
+    let mut mappings = LegMap::new();
     let mut null_id = None;
     let takes_nulls = targets.iter().any(|(_, leg)| leg.data_type() == &DataType::Null && leg.is_nullable());
     for (target_id, target_field) in targets.iter() {
         let (source_field, child) = if let Some(matches) = &matches {
             if let Some((_, source_id, field)) = leg_at(matches, target_id) {
-                mappings.push((source_id, target_id));
+                if !mappings.tell(source_id, target_id) { return Err(RelayoutError::Incompatible); }
                 let child = canonical.ok_or(RelayoutError::Incompatible)?.child(source_id);
                 // The leg declares no null, so a result places the rows that hold one in the leg for NULL.
                 if result.is_some() && takes_nulls && !target_field.is_nullable() && child.null_count() != 0 { return Err(RelayoutError::Incompatible); }
@@ -560,20 +567,20 @@ fn union(array: ArrayRef, source: &Field, target: &Field, targets: &UnionFields,
     }
     let mut ids = Vec::with_capacity(array.len());
     let mut offsets = Vec::with_capacity(array.len());
-    let mut value_offset = 0;
+    let too_long = || super::fault(crate::errors::PAGE_ALLOCATION_SIZE, "Union child exceeds i32 offsets");
+    let mut places = UnionPlaces::new(1);
     for row in 0..array.len() {
         let (id, offset) = if let Some(source) = canonical {
-            let id = mappings.iter().find(|(id, _)| *id == source.type_id(row)).map(|(_, target)| *target).ok_or(RelayoutError::Incompatible)?;
-            (id, source.value_offset(row))
+            let (id, at) = crate::parts::union_row(source, row)?;
+            (mappings.there(id).ok_or(RelayoutError::Incompatible)?, at)
         } else if array.data_type() == &DataType::Null || (!inline_nulls && array.is_null(row)) {
             (null_id.ok_or(RelayoutError::Incompatible)?, row)
         } else {
-            let offset = if valid.is_some() { value_offset } else { row };
-            value_offset += 1;
+            let offset = if valid.is_some() { places.place(0).ok_or_else(too_long)? as usize } else { row };
             (value_id.ok_or(RelayoutError::Incompatible)?, offset)
         };
         ids.push(id);
-        offsets.push(i32::try_from(offset).map_err(|_| super::fault(crate::errors::PAGE_ALLOCATION_SIZE, "Union child exceeds i32 offsets"))?);
+        offsets.push(i32::try_from(offset).map_err(|_| too_long())?);
     }
     let fields = UnionFields::try_new(fields.iter().map(|(id, _)| *id), fields.iter().map(|(_, field)| field.clone())).map_err(crate::arrow_error)?;
     let array = Arc::new(UnionArray::try_new(fields.clone(), ScalarBuffer::from(ids), Some(ScalarBuffer::from(offsets)), children).map_err(crate::arrow_error)?);

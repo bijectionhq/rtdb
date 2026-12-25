@@ -147,36 +147,37 @@ fn dense_child(
     let mut f32s = Float32Builder::with_capacity(count);
     let mut f64s = Float64Builder::with_capacity(count);
     let mut nulls = 0;
+    let mut places = crate::UnionPlaces::new(crate::parts::id_count(fields));
     let mut tags = Vec::with_capacity(count);
     let mut offsets = Vec::with_capacity(count);
     for component in components {
-        let (tag, offset) = match component? {
+        let tag = match component? {
             FloatComponent::F32(value) => {
                 f32s.append_value(value);
-                (f32_id, f32s.len() - 1)
+                f32_id
             }
             FloatComponent::F64(value) => {
                 f64s.append_value(value);
-                (f64_id, f64s.len() - 1)
+                f64_id
             }
             FloatComponent::Null => match null_id {
                 Some(null_id) => {
                     nulls += 1;
-                    (null_id, nulls - 1)
+                    null_id
                 }
                 // A null fixed-size row still occupies child slots in the first union leg.
                 None if padding_id == f32_id => {
                     f32s.append_null();
-                    (f32_id, f32s.len() - 1)
+                    f32_id
                 }
                 None => {
                     f64s.append_null();
-                    (f64_id, f64s.len() - 1)
+                    f64_id
                 }
             },
         };
         tags.push(tag);
-        offsets.push(i32::try_from(offset).map_err(|_| Anomaly::from_code(crate::errors::UNION_OFFSET_OVERFLOW, "Union child exceeds i32 offsets"))?);
+        offsets.push(places.place(tag as usize).ok_or_else(|| Anomaly::from_code(crate::errors::UNION_OFFSET_OVERFLOW, "Union child exceeds i32 offsets"))?);
     }
     let children = fields.iter().map(|(_, field)| -> Result<ArrayRef> {
         Ok(match field.data_type() {

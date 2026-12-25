@@ -9,6 +9,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use crate::memory::sole_charge;
 use crate::row_runs::RowRuns;
 use crate::row_window::{repeated_rows, row_below, rows_below};
+use crate::union_legs::{LegMap, LegPicks, only_one};
 use crate::unnest_runs::{UnnestPiece, UnnestRuns};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value};
 
@@ -1344,7 +1345,7 @@ pub(crate) fn joined_nullable(children: &[Option<StoredVector>], cells: &[(usize
 
 #[allow(clippy::indexing_slicing, reason = "The leg tables span the greatest leg id, and each cell names one of the children.")]
 pub(crate) fn joined_union(children: &[Option<StoredVector>], cells: &[(usize, usize)], name: &str) -> Result<Option<Column>> {
-    enum Layout<'a> { Missing, Scalar(i8, &'a dyn Array), Union(&'a UnionArray, Vec<Option<i8>>) }
+    enum Layout<'a> { Missing, Scalar(i8, &'a dyn Array), Union(&'a UnionArray, LegMap) }
     let mut logicals = Vec::with_capacity(children.len());
     for child in children {
         match child {
@@ -1356,10 +1357,10 @@ pub(crate) fn joined_union(children: &[Option<StoredVector>], cells: &[(usize, u
     let logical = LogicalType::join_all(logicals.iter().copied());
     let target = crate::to_field(name, &logical)?;
     let DataType::Union(legs, arrow_schema::UnionMode::Dense) = target.data_type() else { return Ok(None) };
+    let ids = legs.iter().collect::<Vec<_>>();
     let leg_of = |field: &ArrowField| {
-        let mut found = legs.iter().filter(|(_, leg)| leg.data_type() == field.data_type() && leg.metadata() == field.metadata());
-        let (id, _) = found.next()?;
-        found.next().is_none().then_some(id)
+        let one = only_one(ids.len(), |at| ids[at].1.data_type() == field.data_type() && ids[at].1.metadata() == field.metadata())?;
+        Some(ids[one].0)
     };
     let null_leg = legs.iter().find(|(_, leg)| leg.data_type() == &DataType::Null).map(|(id, _)| id);
     let mut layouts = Vec::with_capacity(children.len());
@@ -1368,33 +1369,32 @@ pub(crate) fn joined_union(children: &[Option<StoredVector>], cells: &[(usize, u
         layouts.push(match field.data_type() {
             DataType::Union(source_legs, _) => {
                 let union = array.as_any().downcast_ref::<UnionArray>().ok_or_else(|| invalid(crate::errors::COLUMN_GATHER, "A union source is not a union"))?;
-                let mut map = vec![None; source_legs.iter().map(|(id, _)| id as usize + 1).max().unwrap_or(0)];
+                let mut map = LegMap::new();
                 for (id, leg) in source_legs.iter() {
                     let Some(target) = leg_of(leg) else { return Ok(None) };
-                    map[id as usize] = Some(target);
+                    // Two legs of the source would share one child, which holds the cells of the first alone.
+                    if !map.tell(id, target) { return Ok(None); }
                 }
                 Layout::Union(union, map)
             }
             _ => match leg_of(field) { Some(leg) => Layout::Scalar(leg, array.as_ref()), None => return Ok(None) },
         });
     }
-    let mut picks: Vec<Vec<(usize, usize)>> = vec![Vec::new(); legs.iter().map(|(id, _)| id as usize + 1).max().unwrap_or(0)];
-    let mut places = crate::UnionPlaces::new(picks.len());
-    let mut ids = Vec::with_capacity(cells.len());
-    let mut offsets = Vec::with_capacity(cells.len());
+    let mut picks = LegPicks::new(crate::parts::id_count(legs), cells.len());
     for &(source, row) in cells {
         let (leg, offset) = match &layouts[source] {
             Layout::Scalar(leg, array) if !array.is_null(row) => (*leg, row),
             Layout::Missing | Layout::Scalar(..) => match null_leg { Some(leg) => (leg, row), None => return Ok(None) },
-            Layout::Union(union, map) => match map.get(union.type_id(row) as usize).copied().flatten() {
-                Some(leg) => (leg, union.value_offset(row)),
-                None => return Err(invalid(crate::errors::COLUMN_GATHER, "A union cell names no leg")),
-            },
+            Layout::Union(union, map) => {
+                let (id, offset) = crate::parts::union_row(union, row)?;
+                (map.there(id).ok_or_else(|| invalid(crate::errors::COLUMN_GATHER, "A union cell names no leg"))?, offset)
+            }
         };
-        offsets.push(places.place(leg as usize).ok_or_else(|| invalid(crate::errors::COLUMN_GATHER, "A union leg exceeds i32 offsets"))?);
-        picks[leg as usize].push((source, offset));
-        ids.push(leg);
+        if !picks.push(leg, (source, offset)) {
+            return Err(invalid(crate::errors::COLUMN_GATHER, "A union cell names no leg, or its leg exceeds i32 offsets"));
+        }
     }
+    let (picks, ids, offsets) = picks.finish();
     let children = legs.iter().map(|(id, leg)| -> Result<ArrayRef> {
         let picked = &picks[id as usize];
         if leg.data_type() == &DataType::Null { return Ok(Arc::new(arrow_array::NullArray::new(picked.len()))); }
@@ -1402,7 +1402,7 @@ pub(crate) fn joined_union(children: &[Option<StoredVector>], cells: &[(usize, u
         let arrays: Vec<&dyn Array> = layouts.iter().map(|layout| match layout {
             Layout::Scalar(source, array) if *source == id => *array,
             Layout::Missing | Layout::Scalar(..) => empty.as_ref(),
-            Layout::Union(union, map) => map.iter().position(|target| *target == Some(id)).map_or(empty.as_ref(), |source| union.child(source as i8).as_ref()),
+            Layout::Union(union, map) => map.back(id).map_or(empty.as_ref(), |source| union.child(source).as_ref()),
         }).collect();
         crate::interleave(&arrays, picked).map_err(|error| invalid(crate::errors::COLUMN_GATHER, error.to_string()))
     }).collect::<Result<Vec<_>>>()?;
@@ -1843,7 +1843,7 @@ fn conform_array(array: &ArrayRef, logical: &LogicalType, target: &LogicalType, 
             if structs.num_columns() != fields.len() || children.len() != fields.len() || expected.len() != fields.len() { return None; }
             let mut columns = Vec::with_capacity(fields.len());
             for target_field in fields.iter() {
-                let index = structs.fields().iter().position(|source| source.name() == target_field.name())?;
+                let index = only_one(structs.num_columns(), |at| structs.fields()[at].name() == target_field.name())?;
                 columns.push(conform_array(structs.column(index), children.get(target_field.name())?, expected.get(target_field.name())?, target_field)?);
             }
             StructArray::try_new_with_length(fields.clone(), columns, structs.nulls().cloned(), structs.len())

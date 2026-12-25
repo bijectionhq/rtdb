@@ -4208,6 +4208,20 @@ verification/verus/built_rows/laws.rs	-	verus	keep	r-w4-query	What a column buil
 verification/verus/built_rows/laws.rs	built_rows	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	design	active
 verification/verus/built_rows/proof.rs	-	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	design	active
 verification/verus/built_rows/proof.rs	built_rows	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	design	active
+rust/crates/columnar/src/union_legs.rs	union_legs	verus	keep	r-w4-query	A union that is built from the cells of others reads each of them back (union_legs)	design	active
+rust/crates/columnar/src/batch.rs	union_legs	verus	keep	r-w4-query	A union that is built from the cells of others reads each of them back (union_legs)	inferred	active
+rust/crates/columnar/src/interleave.rs	union_legs	verus	keep	r-w4-query	A union that is built from the cells of others reads each of them back (union_legs)	inferred	active
+rust/crates/columnar/src/values.rs	union_legs	verus	keep	r-w4-query	A union that is built from the cells of others reads each of them back (union_legs)	inferred	active
+rust/crates/columnar/src/float_vector.rs	union_legs	verus	keep	r-w4-query	A union that is built from the cells of others reads each of them back (union_legs)	inferred	active
+rust/crates/columnar/src/conform/physical.rs	union_legs	verus	keep	r-w4-query	A union that is built from the cells of others reads each of them back (union_legs)	inferred	active
+rust/crates/columnar/src/documents/union.rs	union_legs	verus	keep	r-w4-query	A union that is built from the cells of others reads each of them back (union_legs)	inferred	active
+rust/crates/columnar/src/documents/floats.rs	union_legs	verus	keep	r-w4-query	A union that is built from the cells of others reads each of them back (union_legs)	inferred	active
+verification/verus/union_legs/area.json	-	verus	keep	r-w4-query	A union that is built from the cells of others reads each of them back (union_legs)	design	active
+verification/verus/union_legs/area.json	union_legs	verus	keep	r-w4-query	A union that is built from the cells of others reads each of them back (union_legs)	design	active
+verification/verus/union_legs/laws.rs	-	verus	keep	r-w4-query	A union that is built from the cells of others reads each of them back (union_legs)	design	active
+verification/verus/union_legs/laws.rs	union_legs	verus	keep	r-w4-query	A union that is built from the cells of others reads each of them back (union_legs)	design	active
+verification/verus/union_legs/proof.rs	-	verus	keep	r-w4-query	A union that is built from the cells of others reads each of them back (union_legs)	design	active
+verification/verus/union_legs/proof.rs	union_legs	verus	keep	r-w4-query	A union that is built from the cells of others reads each of them back (union_legs)	design	active
 rust/crates/columnar/src/row_runs.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active
 rust/crates/columnar/src/batch.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active
 rust/crates/columnar/src/spans.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active
