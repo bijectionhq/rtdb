@@ -894,6 +894,8 @@ The table says what is registered. A run record says what passed.
 | [`bound_reach`](../verus/bound_reach/area.json) | 4 | 5 | `rust/crates/plan/src/bound_reach.rs` |
 | [`bound_tie`](../verus/bound_tie/area.json) | 4 | 5 | `rust/crates/query-scan/src/bound_tie.rs` |
 | [`box_sides`](../verus/box_sides/area.json) | 5 | 6 | `rust/crates/geometry/src/predicates/box_sides.rs` |
+| [`box_latitudes`](../verus/box_latitudes/area.json) | 12 | 12 | `rust/crates/geometry/src/bounds_generated.rs`, `rust/crates/geometry/src/boxes.rs`, `rust/crates/geometry/src/float.rs`, `rust/crates/geometry/src/predicates/latitudes.rs`, `rust/crates/geometry/src/predicates/places.rs` |
+| [`box_sides`](../verus/box_sides/area.json) | 5 | 6 | `rust/crates/geometry/src/bounds_generated.rs`, `rust/crates/geometry/src/boxes.rs`, `rust/crates/geometry/src/float.rs`, `rust/crates/geometry/src/predicates/box_sides.rs`, `rust/crates/geometry/src/predicates/places.rs` |
 | [`box_tree`](../verus/box_tree/area.json) | 104 | 71 | `rust/crates/geometry/src/boxes.rs`, `rust/crates/geometry/src/float.rs`, `rust/crates/geometry/src/predicates/places.rs`, `rust/crates/geometry/src/spatial_tree/frontier.rs`, `rust/crates/geometry/src/spatial_tree/nodes.rs`, `rust/crates/geometry/src/spatial_tree/tiles.rs`, `rust/crates/geometry/src/spatial_tree/walks.rs` |
 | [`branch_pieces`](../verus/branch_pieces/area.json) | 2 | 4 | `rust/crates/eval/src/pieces.rs` |
 | [`bucket_run`](../verus/bucket_run/area.json) | 6 | 5 | `rust/crates/cell/src/lifecycle/region_recovery/bucket_run.rs` |

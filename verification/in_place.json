@@ -7099,6 +7099,16 @@
         "rtdb_geometry::predicates::box_sides::clip": "rust/crates/geometry/src/predicates/box_sides.rs",
         "rtdb_geometry::predicates::box_sides::keeps": "rust/crates/geometry/src/predicates/box_sides.rs",
         "rtdb_geometry::predicates::box_sides::on_every_turn": "rust/crates/geometry/src/predicates/box_sides.rs",
+        "rtdb_geometry::predicates::latitudes::every_longitude": "rust/crates/geometry/src/predicates/latitudes.rs",
+        "rtdb_geometry::predicates::latitudes::higher": "rust/crates/geometry/src/predicates/latitudes.rs",
+        "rtdb_geometry::predicates::latitudes::holds": "rust/crates/geometry/src/predicates/latitudes.rs",
+        "rtdb_geometry::predicates::latitudes::leaves_its_meridian": "rust/crates/geometry/src/predicates/latitudes.rs",
+        "rtdb_geometry::predicates::latitudes::left_out": "rust/crates/geometry/src/predicates/latitudes.rs",
+        "rtdb_geometry::predicates::latitudes::lower": "rust/crates/geometry/src/predicates/latitudes.rs",
+        "rtdb_geometry::predicates::latitudes::meridian_meets": "rust/crates/geometry/src/predicates/latitudes.rs",
+        "rtdb_geometry::predicates::latitudes::meridian_within": "rust/crates/geometry/src/predicates/latitudes.rs",
+        "rtdb_geometry::predicates::latitudes::overlap": "rust/crates/geometry/src/predicates/latitudes.rs",
+        "rtdb_geometry::predicates::latitudes::shorter_way": "rust/crates/geometry/src/predicates/latitudes.rs",
         "rtdb_geometry::predicates::places::box_has": "rust/crates/geometry/src/predicates/places.rs",
         "rtdb_geometry::predicates::places::in_circle": "rust/crates/geometry/src/predicates/places.rs",
         "rtdb_geometry::predicates::places::in_either": "rust/crates/geometry/src/predicates/places.rs",
@@ -7277,6 +7287,12 @@
           "file": "rust/crates/geometry/src/predicates/answers.rs",
           "find": "!at_most(a, GREATEST)",
           "replace": "!at_most(a, a)"
+        },
+        "an_edge_that_touches_a_parallel_misses_the_box": {
+          "function": "rtdb_geometry::predicates::latitudes::overlap",
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "find": "    !matches!(highest, Ordering::Less) && !matches!(lowest, Ordering::Greater)",
+          "replace": "    matches!(highest, Ordering::Greater) && !matches!(lowest, Ordering::Greater)"
         }
       }
     },

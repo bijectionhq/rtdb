@@ -23,7 +23,14 @@ use std::cmp::Ordering;
 use crate::{
     Coords, Geometry, GeometryRefusal, GeometryWork, Kind, Pos,
     arcs::{self, Vector, direction},
-    predicates::{BoxRegion, box_sides, prepared::PreparedGeometry},
+    predicates::{
+        BoxRegion, box_sides,
+        latitudes::{
+            every_longitude, higher, holds, leaves_its_meridian, left_out, lower, meridian_meets, meridian_within, overlap,
+            shorter_way,
+        },
+        prepared::PreparedGeometry,
+    },
 };
 
 /// Whether `geometry` meets the closed box: a position of it lies in the box,
@@ -128,9 +135,7 @@ impl Lune {
         [if longitude > 180.0 { longitude - 360.0 } else { longitude }, (self.south + self.north) / 2.0]
     }
 
-    fn every_longitude(&self) -> bool {
-        self.east - self.west >= 360.0
-    }
+    fn every_longitude(&self) -> bool { every_longitude(self.sides[0], self.sides[1]) }
 
     fn is_globe(&self) -> bool {
         self.every_longitude() && self.south == -90.0 && self.north == 90.0
@@ -163,14 +168,9 @@ impl Lune {
     /// every longitude leaves a cap at each pole it does not reach; any other
     /// box leaves one connected part.
     fn outside(&self) -> Vec<Pos> {
-        let north = (self.north < 90.0).then_some([0.0, 90.0]);
-        let south = (self.south > -90.0).then_some([0.0, -90.0]);
-        if self.every_longitude() {
-            return north.into_iter().chain(south).collect();
-        }
         // A lune from pole to pole: the meridian halfway round its gap.
         let gap = [wrap(self.east + (360.0 - (self.east - self.west)) / 2.0), 0.0];
-        vec![north.or(south).unwrap_or(gap)]
+        left_out(self.every_longitude(), self.south, self.north, gap)
     }
 }
 
@@ -225,7 +225,7 @@ impl Arc {
     /// The highest latitude of a part of the arc, against `latitude`.
     fn highest(&self, ends: [End; 2], latitude: f64, work: &mut GeometryWork) -> Result<Ordering, GeometryRefusal> {
         let [low, high] = ends;
-        let reached = self.at(low, latitude, work)?.max(self.at(high, latitude, work)?);
+        let reached = higher(self.at(low, latitude, work)?, self.at(high, latitude, work)?);
         if reached == Ordering::Greater || latitude == 90.0
             || arcs::descent(self.west, self.east, low.meridian, work)? >= 0
             || arcs::descent(self.west, self.east, high.meridian, work)? <= 0
@@ -233,20 +233,20 @@ impl Arc {
             return Ok(reached);
         }
         // It climbs at the western end and falls at the eastern one.
-        Ok(reached.max(arcs::summit(self.west, self.east, height(latitude), work)?))
+        Ok(higher(reached, arcs::summit(self.west, self.east, height(latitude), work)?))
     }
 
     /// The lowest latitude of a part of the arc, against `latitude`.
     fn lowest(&self, ends: [End; 2], latitude: f64, work: &mut GeometryWork) -> Result<Ordering, GeometryRefusal> {
         let [low, high] = ends;
-        let reached = self.at(low, latitude, work)?.min(self.at(high, latitude, work)?);
+        let reached = lower(self.at(low, latitude, work)?, self.at(high, latitude, work)?);
         if reached == Ordering::Less || latitude == -90.0
             || arcs::descent(self.west, self.east, low.meridian, work)? <= 0
             || arcs::descent(self.west, self.east, high.meridian, work)? >= 0
         {
             return Ok(reached);
         }
-        Ok(reached.min(arcs::summit(self.west, self.east, -height(latitude), work)?.reverse()))
+        Ok(lower(reached, arcs::summit(self.west, self.east, -height(latitude), work)?.reverse()))
     }
 }
 
@@ -268,16 +268,12 @@ impl Run {
     fn meets(&self, lune: &Lune, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
         Ok(match self {
             &Run::Meridian { west, east, from, to } => {
-                let (low, high) = (from.min(to), from.max(to));
-                (high == 90.0 && lune.north == 90.0)
-                    || (low == -90.0 && lune.south == -90.0)
-                    || (!lune.clip(west, east).is_empty() && low <= lune.north && high >= lune.south)
+                meridian_meets(!lune.clip(west, east).is_empty(), from, to, lune.south, lune.north)
             },
             Run::Arc(arc) => {
                 for ends in lune.parts(arc) {
-                    if arc.highest(ends, lune.south, work)? != Ordering::Less
-                        && arc.lowest(ends, lune.north, work)? != Ordering::Greater
-                    {
+                    let highest = arc.highest(ends, lune.south, work)?;
+                    if highest != Ordering::Less && overlap(highest, arc.lowest(ends, lune.north, work)?) {
                         return Ok(true);
                     }
                 }
@@ -289,16 +285,12 @@ impl Run {
     fn within(&self, lune: &Lune, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
         Ok(match self {
             &Run::Meridian { west, east, from, to } => {
-                let (low, high) = (from.min(to), from.max(to));
-                // A part that is only a pole is a position of every meridian.
-                let longitude_held = lune.keeps(west, east) || low.abs() == 90.0 && low == high;
-                longitude_held && low >= lune.south && high <= lune.north
+                meridian_within(lune.keeps(west, east), from, to, lune.south, lune.north)
             },
             Run::Arc(arc) => {
                 let ends = [End::vertex(arc.west, arc.from.1), End::vertex(arc.east, arc.to.1)];
                 lune.keeps(arc.from.0, arc.to.0)
-                    && arc.lowest(ends, lune.south, work)? != Ordering::Less
-                    && arc.highest(ends, lune.north, work)? != Ordering::Greater
+                    && holds(arc.lowest(ends, lune.south, work)?, arc.highest(ends, lune.north, work)?)
             },
         })
     }
@@ -328,16 +320,9 @@ fn edge(p: Pos, q: Pos, work: &mut GeometryWork) -> Result<Vec<Run>, GeometryRef
     }
     // The far end is taken as written, or a whole turn on, so an arc ends at
     // its vertex exactly.
-    let delta = q[0] - p[0];
-    let far = if delta > 180.0 {
-        q[0] - 360.0
-    } else if delta < -180.0 {
-        q[0] + 360.0
-    } else {
-        q[0]
-    };
+    let far = shorter_way(p[0], q[0]);
     let eastward = arcs::exact_sign(a, b, [0.0, 0.0, 1.0], work)?;
-    if eastward == 0 || (eastward > 0) != (far > p[0]) {
+    if !leaves_its_meridian(eastward, p[0], far) {
         // The ends' longitudes differ by less than their directions resolve.
         return Ok(vec![Run::Meridian { west: p[0].min(far), east: p[0].max(far), from: p[1], to: q[1] }]);
     }
@@ -551,6 +536,19 @@ mod tests {
             let before = prepared(Kind::LineString, Coords::Points(vec![[east - 5.0, 1.0], [east, 1.0]]));
             assert!(box_intersects(&before, area, work)? && box_covers(&before, area, work)?, "{east}");
         }
+        Ok(())
+    }
+
+    /// The two sides are a rounding less than a whole turn apart, and their distance rounds to one.
+    #[test]
+    fn a_box_that_leaves_out_a_sliver_has_not_every_longitude() -> Result<(), GeometryRefusal> {
+        let work = &mut GeometryWork::default();
+        let across = prepared(Kind::LineString, Coords::Points(vec![[179.0, 1.0], [-179.0, 1.0]]));
+        for (west, east) in [(-180.0, 180.0_f64.next_down()), ((-180.0_f64).next_up(), 180.0), ((-180.0_f64).next_up(), -180.0)] {
+            assert!(!box_covers(&across, area(west, -90.0, east, 90.0), work)?, "{west} {east}");
+            assert!(box_intersects(&across, area(west, -90.0, east, 90.0), work)?, "{west} {east}");
+        }
+        assert!(box_covers(&across, area(-180.0, -90.0, 180.0, 90.0), work)?);
         Ok(())
     }
 

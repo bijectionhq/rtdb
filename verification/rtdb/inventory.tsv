@@ -13599,3 +13599,15 @@ verification/verus/session_access/laws.rs	-	verus	keep	r-w4-query	Which access a
 verification/verus/session_access/laws.rs	session_access	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
 verification/verus/session_access/proof.rs	-	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
 verification/verus/session_access/proof.rs	session_access	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
+rust/crates/geometry/src/predicates/latitudes.rs	box_latitudes	verus	keep	r-w4-query	An edge meets a box where their latitudes overlap (box_latitudes)	design	active
+rust/crates/geometry/src/float.rs	box_latitudes	verus	keep	r-w4-query	An edge meets a box where their latitudes overlap (box_latitudes)	design	active
+rust/crates/geometry/src/boxes.rs	box_latitudes	verus	keep	r-w4-query	An edge meets a box where their latitudes overlap (box_latitudes)	design	active
+rust/crates/geometry/src/predicates/places.rs	box_latitudes	verus	keep	r-w4-query	An edge meets a box where their latitudes overlap (box_latitudes)	design	active
+rust/crates/geometry/src/bounds_generated.rs	box_latitudes	verus	keep	r-w4-query	An edge meets a box where their latitudes overlap (box_latitudes)	design	active
+rust/crates/geometry/src/predicates/box_relation.rs	box_latitudes	verus	keep	r-w4-query	An edge meets a box where their latitudes overlap (box_latitudes)	inferred	active
+verification/verus/box_latitudes/area.json	-	verus	keep	r-w4-query	An edge meets a box where their latitudes overlap (box_latitudes)	design	active
+verification/verus/box_latitudes/area.json	box_latitudes	verus	keep	r-w4-query	An edge meets a box where their latitudes overlap (box_latitudes)	design	active
+verification/verus/box_latitudes/laws.rs	-	verus	keep	r-w4-query	An edge meets a box where their latitudes overlap (box_latitudes)	design	active
+verification/verus/box_latitudes/laws.rs	box_latitudes	verus	keep	r-w4-query	An edge meets a box where their latitudes overlap (box_latitudes)	design	active
+verification/verus/box_latitudes/proof.rs	-	verus	keep	r-w4-query	An edge meets a box where their latitudes overlap (box_latitudes)	design	active
+verification/verus/box_latitudes/proof.rs	box_latitudes	verus	keep	r-w4-query	An edge meets a box where their latitudes overlap (box_latitudes)	design	active

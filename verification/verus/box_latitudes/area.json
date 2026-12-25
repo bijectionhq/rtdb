@@ -1,0 +1,233 @@
+{
+  "summary": "Whether a part of an edge meets a box, or lies in it, follows from how its two ends and its summit stand to the box's south and north. A box has every longitude only where its sides are written so, and what it leaves out is named by one position in each part. Premises: the machine compares and rounds as IEEE 754 says (`ieee`), and the highest and the lowest latitude of a part are at an end or at the summit.",
+  "caller_sources": [
+    "rust/crates/geometry/src/predicates/box_relation.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::latitudes::higher": "rust/crates/geometry/src/predicates/latitudes.rs",
+    "proof::latitudes::lower": "rust/crates/geometry/src/predicates/latitudes.rs",
+    "proof::latitudes::overlap": "rust/crates/geometry/src/predicates/latitudes.rs",
+    "proof::latitudes::holds": "rust/crates/geometry/src/predicates/latitudes.rs",
+    "proof::latitudes::meridian_meets": "rust/crates/geometry/src/predicates/latitudes.rs",
+    "proof::latitudes::meridian_within": "rust/crates/geometry/src/predicates/latitudes.rs",
+    "proof::latitudes::every_longitude": "rust/crates/geometry/src/predicates/latitudes.rs",
+    "proof::latitudes::shorter_way": "rust/crates/geometry/src/predicates/latitudes.rs",
+    "proof::latitudes::leaves_its_meridian": "rust/crates/geometry/src/predicates/latitudes.rs",
+    "proof::latitudes::left_out": "rust/crates/geometry/src/predicates/latitudes.rs",
+    "proof::laws::a_part_is_judged_by_its_ends_and_its_summit": "verification/verus/box_latitudes/laws.rs",
+    "proof::laws::what_is_within_is_met": "verification/verus/box_latitudes/laws.rs"
+  },
+  "controls": {
+    "the_higher_of_two_is_the_lower": {
+      "defect": "Of a latitude above and one below, the one below is taken for the higher.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "find": "        (Ordering::Greater, _) | (_, Ordering::Greater) => Ordering::Greater,\n        (Ordering::Equal",
+          "replace": "        (Ordering::Greater, Ordering::Greater) => Ordering::Greater,\n        (Ordering::Less, _) | (_, Ordering::Less) => Ordering::Less,\n        (Ordering::Equal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "function": "higher",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_lower_of_two_is_level": {
+      "defect": "Of a latitude below and a level one, the level one is taken for the lower.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "find": "        (Ordering::Less, _) | (_, Ordering::Less) => Ordering::Less,\n        (Ordering::Equal, _) | (_, Ordering::Equal) => Ordering::Equal,",
+          "replace": "        (Ordering::Equal, _) | (_, Ordering::Equal) => Ordering::Equal,\n        (Ordering::Less, _) | (_, Ordering::Less) => Ordering::Less,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "function": "lower",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_edge_that_touches_a_parallel_misses_the_box": {
+      "defect": "A part whose highest latitude is the box's south doesn't meet it.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "find": "    !matches!(highest, Ordering::Less) && !matches!(lowest, Ordering::Greater)",
+          "replace": "    matches!(highest, Ordering::Greater) && !matches!(lowest, Ordering::Greater)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "function": "overlap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_edge_past_the_north_is_in_the_box": {
+      "defect": "Only the southern parallel is compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "find": "    !matches!(lowest, Ordering::Less) && !matches!(highest, Ordering::Greater)",
+          "replace": "    !matches!(lowest, Ordering::Less)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pole_is_on_one_meridian_alone": {
+      "defect": "An edge that ends at a pole of the box is missed from another meridian.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "find": "    if at_most(POLE, high) && at_most(POLE, north) || at_most(low, pole) && at_most(south, pole) {",
+          "replace": "    if at_most(low, pole) && at_most(south, pole) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "function": "meridian_meets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_end_beside_the_box_is_enough": {
+      "defect": "The far end is not compared with the north.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "find": " && at_most(south, to) && at_most(to, north)\n",
+          "replace": " && at_most(south, to)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "function": "meridian_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_box_has_every_longitude": {
+      "defect": "A box around the earth is told to leave a meridian out.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "find": "    let out = at_most(west, first) && at_most(HALF_TURN, east);",
+          "replace": "    let out = false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "function": "every_longitude",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_edge_goes_the_long_way_round": {
+      "defect": "An edge over the date line is moved a turn the wrong way.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "find": "        lowered(to, TURN)\n",
+          "replace": "        raised(to, TURN)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "function": "shorter_way",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_westward_edge_stays_on_its_meridian": {
+      "defect": "Only an edge that goes east is taken as an arc.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "find": "!at_most(to, from) || eastward < 0 && !at_most(from, to)",
+          "replace": "!at_most(to, from)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "function": "leaves_its_meridian",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_southern_cap_is_forgotten": {
+      "defect": "Of a band around the earth only the northern cap is asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "find": "(whole || has_north)",
+          "replace": "has_north"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "function": "left_out",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_summit_is_not_asked": {
+      "defect": "A part is judged by its ends alone, so a bulge into the box is missed.",
+      "mutate": [
+        {
+          "file": "verification/verus/box_latitudes/laws.rs",
+          "find": "let (highest, lowest) = (higher(ends_high, to_south[2]), lower(ends_low, to_north[2]));",
+          "replace": "let (highest, lowest) = (ends_high, ends_low);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/box_latitudes/laws.rs",
+          "function": "a_part_is_judged_by_its_ends_and_its_summit",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_box_has_not_the_meridian": {
+      "defect": "The law no longer asks that the box has the meridian.",
+      "mutate": [
+        {
+          "file": "verification/verus/box_latitudes/laws.rs",
+          "find": "    requires ieee(), abreast,\n",
+          "replace": "    requires ieee(),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/box_latitudes/laws.rs",
+          "function": "what_is_within_is_met",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
