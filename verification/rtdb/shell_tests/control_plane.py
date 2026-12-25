@@ -2020,7 +2020,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "a counter is judged by every entry that names a row the erase ended",
-            "erases.get_or_insert_default().push(subjects);", ("",),
+            "erases.push(subjects);", ("",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "a place is live only by a row known to be there and under no mask",
