@@ -56,7 +56,7 @@ use serde::{Deserialize, Serialize, de::{DeserializeOwned, IgnoredAny}};
 use tokio::{fs::File, io::AsyncReadExt};
 use url::Url;
 
-use crate::{S3Config, credential_port::S3CredentialPort};
+use crate::{S3Config, acts, credential_port::S3CredentialPort};
 
 const MULTIPART_PART_BYTES: usize = 8 * 1024 * 1024;
 /// S3 assembles the parts before it answers a completion, so this one request waits longer than any other without a body.
@@ -204,7 +204,7 @@ impl S3BlobStore {
         let bytes_hint = range.as_ref().map_or(0, |r| r.end - r.start);
         self.io
             .run_async_sized(ctx, bytes_hint, async move {
-                let mut req = client.get_object().bucket(&bucket).key(physical.as_str());
+                let mut req = acts::get_object(&client).bucket(&bucket).key(physical.as_str());
                 if let Some(r) = &range {
                     req = req.range(format!("bytes={}-{}", r.start, r.end - 1));
                 }
@@ -248,7 +248,7 @@ impl S3BlobStore {
         let key = key.clone();
         let conditional = known.is_some();
         let result = self.io.run_async(ctx, async move {
-            let response = client.get_object().bucket(bucket).key(physical.as_str())
+            let response = acts::get_object(&client).bucket(bucket).key(physical.as_str())
                 .set_if_none_match(known.map(|tag| tag.0))
                 .customize().interceptor(ObjectReadResponse(None))
                 .send().await;
@@ -380,8 +380,7 @@ async fn open_probed(
                 // Probe 1: GetBucketVersioning — the bucket exists in the configured region, and the Versioning dimension.
                 // HeadBucket is not asked. It needs `s3:ListBucket`, which a role may hold under an `s3:prefix` condition
                 // alone, and HeadBucket names no prefix.
-                let versioning_out = client
-                    .get_bucket_versioning()
+                let versioning_out = acts::get_bucket_versioning(&client)
                     .bucket(&config.bucket)
                     .customize().interceptor(CompleteS3Read)
                     .send()
@@ -399,8 +398,7 @@ async fn open_probed(
                 };
 
                 // Probe 2: GetObjectLockConfiguration — establish Holds dimension.
-                let (has_retention, holds_observed) = match client
-                    .get_object_lock_configuration()
+                let (has_retention, holds_observed) = match acts::get_object_lock_configuration(&client)
                     .bucket(&config.bucket)
                     .customize().interceptor(CompleteS3Read)
                     .send()
@@ -425,8 +423,7 @@ async fn open_probed(
                 };
 
                 // Probe 3: GetBucketLifecycleConfiguration — require AbortIncompleteMultipartUpload expiry (Pass L §3.1).
-                let lifecycle = client
-                    .get_bucket_lifecycle_configuration()
+                let lifecycle = acts::get_bucket_lifecycle_configuration(&client)
                     .bucket(&config.bucket)
                     .customize().interceptor(CompleteS3Read)
                     .send()
@@ -725,7 +722,7 @@ async fn list_version_page(
     markers: Option<&VersionMarkers>,
     request_key: &ObjectKey,
 ) -> Result<ListObjectVersionsOutput> {
-    let mut request = client.list_object_versions().bucket(bucket).max_keys(max_keys);
+    let mut request = acts::list_object_versions(client).bucket(bucket).max_keys(max_keys);
     if let Some(prefix) = physical_prefix {
         request = request.prefix(prefix);
     }
@@ -824,8 +821,8 @@ impl BlobStore for S3BlobStore {
         let client = self.client.clone();
         let bucket = self.bucket.clone();
         self.io.run_async(&ReadContext::foreground(), async move {
-            match client.put_object().bucket(bucket).key(physical.as_str())
-                .if_none_match("*").body(ByteStream::from(bytes))
+            match acts::create_object(&client).bucket(bucket).key(physical.as_str())
+                .body(ByteStream::from(bytes))
                 .customize().config_override(single_send()).send().await
             {
                 Ok(out) => Ok(CreateOutcome::Created(require_strong_etag(&key, out.e_tag())?)),
@@ -842,8 +839,8 @@ impl BlobStore for S3BlobStore {
         let client = self.client.clone();
         let bucket = self.bucket.clone();
         self.io.run_async(&ReadContext::foreground(), async move {
-            match client.put_object().bucket(bucket).key(physical.as_str())
-                .if_match(tag.0).body(ByteStream::from(bytes))
+            match acts::replace_object(&client, tag.0).bucket(bucket).key(physical.as_str())
+                .body(ByteStream::from(bytes))
                 .customize().config_override(single_send()).send().await
             {
                 Ok(out) => Ok(ReplaceOutcome::Replaced(require_strong_etag(&key, out.e_tag())?)),
@@ -860,8 +857,7 @@ impl BlobStore for S3BlobStore {
         let client = self.client.clone();
         let bucket = self.bucket.clone();
         self.io.run_async(&ReadContext::foreground(), async move {
-            match client.delete_object().bucket(bucket).key(physical.as_str())
-                .if_match(tag.0)
+            match acts::delete_object_tagged(&client, tag.0).bucket(bucket).key(physical.as_str())
                 .customize().config_override(single_send()).send().await
             {
                 Ok(_) => Ok(DeleteOutcome::Deleted),
@@ -954,7 +950,7 @@ impl BlobStore for S3BlobStore {
         let continuation = continuation.map(|cursor| cursor.as_str().to_owned());
         let _admission = self.io.admit_scheduled(ctx, 0).await?;
         let result = async {
-            let page = self.client.list_objects_v2().bucket(&self.bucket).prefix(&directory)
+            let page = acts::list_objects(&self.client).bucket(&self.bucket).prefix(&directory)
                 .delimiter("/").max_keys(limit.get() as i32)
                 .set_continuation_token(continuation.clone())
                 .customize().interceptor(CompleteS3Read)
@@ -1162,12 +1158,12 @@ impl S3BlobStore {
         let s3_ns = self.s3_namespace.clone();
         self.io
             .run_async(ctx, async move {
-                let out = match client.head_object().bucket(&bucket).key(physical.as_str()).send().await {
+                let out = match acts::head_object(&client).bucket(&bucket).key(physical.as_str()).send().await {
                     Ok(out) => out,
                     // The bucket's versioning says that it is there. HeadBucket needs a listing right without a prefix
                     // (`open_probed`).
                     Err(error) if missing_unnamed(&error) => {
-                        client.get_bucket_versioning().bucket(&bucket).send().await.map_err(|error| Error::Remote {
+                        acts::get_bucket_versioning(&client).bucket(&bucket).send().await.map_err(|error| Error::Remote {
                             key: key_owned.to_string(),
                             message: format!("HeadObject answered 404 and the bucket did not answer: {}", describe_sdk_error(&error)),
                         })?;
@@ -1319,7 +1315,7 @@ async fn allocate_multipart(
     key: &ObjectKey,
     operation_id: UploadOperationId,
 ) -> Result<String> {
-    let created = client.create_multipart_upload()
+    let created = acts::create_multipart_upload(client)
         .bucket(bucket)
         .key(physical.as_str())
         .checksum_algorithm(ChecksumAlgorithm::Sha256)
@@ -1396,12 +1392,10 @@ async fn complete_multipart(
     let multipart = CompletedMultipartUpload::builder()
         .set_parts(Some(completed_parts))
         .build();
-    match client
-        .complete_multipart_upload()
+    match acts::complete_multipart_upload(client)
         .bucket(bucket)
         .key(physical.as_str())
         .upload_id(upload_id)
-        .if_none_match("*")
         .multipart_upload(multipart)
         .customize()
         .config_override(single_send().timeout_config(TimeoutConfig::builder().read_timeout(COMPLETE_LIMIT).build()))
@@ -1431,8 +1425,7 @@ async fn upload_one_part(
     bytes: Bytes,
 ) -> Result<UploadedPart> {
     let sha256 = sha256_b64(&bytes);
-    let out = client
-        .upload_part()
+    let out = acts::upload_part(client)
         .bucket(bucket)
         .key(physical.as_str())
         .upload_id(upload_id)
@@ -1459,8 +1452,7 @@ async fn abort_multipart(
     key: &ObjectKey,
     upload_id: &str,
 ) -> Result<bool> {
-    match client
-        .abort_multipart_upload()
+    match acts::abort_multipart_upload(client)
         .bucket(bucket)
         .key(physical.as_str())
         .upload_id(upload_id)
@@ -1476,8 +1468,7 @@ async fn abort_multipart(
         Err(error) => return Err(map_multipart_error(key, error)),
     }
     // Verify via ListParts that no concurrent UploadPart kept the upload alive on S3.
-    match client
-        .list_parts()
+    match acts::list_parts(client)
         .bucket(bucket)
         .key(physical.as_str())
         .upload_id(upload_id)
@@ -1593,8 +1584,7 @@ impl RetentionHolds for S3BlobStore {
                     .mode(ObjectLockRetentionMode::Compliance)
                     .retain_until_date(retain_date)
                     .build();
-                client
-                    .put_object_retention()
+                acts::put_object_retention(&client)
                     .bucket(&bucket)
                     .key(physical.as_str())
                     .version_id(&ver_id)
@@ -1651,13 +1641,12 @@ impl BlobRetirement for S3BlobStore {
                         targets.push(vid);
                     }
                     for vid in targets {
-                        match client.delete_object().bucket(&bucket).key(physical.as_str()).version_id(vid).send().await {
+                        match acts::delete_object_version(&client, vid).bucket(&bucket).key(physical.as_str()).send().await {
                             Ok(_) => {}
                             Err(error) if sdk_status(&error) == Some(403) => {
                                 // Check whether this 403 is an active Object Lock retention hold.
                                 if vid != "null" {
-                                    if let Ok(ret) = client
-                                        .get_object_retention()
+                                    if let Ok(ret) = acts::get_object_retention(&client)
                                         .bucket(&bucket)
                                         .key(physical.as_str())
                                         .version_id(vid)

@@ -364,7 +364,7 @@ impl HistoryReader {
 #[async_trait]
 impl RecoveryRead for HistoryReader {
     async fn get(&self, locator: &str) -> Result<Vec<u8>> {
-        let error = match self.client.get_object().bucket(&self.bucket).key(locator)
+        let error = match rtdb_s3::acts::get_object(&self.client).bucket(&self.bucket).key(locator)
             .customize().interceptor(logkeeper_net::CompleteS3Read).send().await
         {
             Ok(output) => {

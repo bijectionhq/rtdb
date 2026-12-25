@@ -6,6 +6,7 @@ use bytes::Bytes;
 use logkeeper_net::S3Objects;
 use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Versioning};
 use rtdb_keys::bucket::{BucketPosture, KeyBucket};
+use rtdb_s3::acts;
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result, UnavailableKind};
 
 pub(super) struct CompanionBucket {
@@ -45,9 +46,7 @@ fn object_error(error: RegisterError) -> Anomaly {
 #[async_trait]
 impl KeyBucket for CompanionBucket {
     async fn posture(&self) -> Result<BucketPosture> {
-        let head = self
-            .client
-            .head_bucket()
+        let head = acts::head_bucket(&self.client)
             .bucket(self.objects.name())
             .send()
             .await
@@ -63,9 +62,7 @@ impl KeyBucket for CompanionBucket {
                 )
             })?;
         let versioning = self.objects.versioning().await.map_err(object_error)?;
-        let replication = match self
-            .client
-            .get_bucket_replication()
+        let replication = match acts::get_bucket_replication(&self.client)
             .bucket(self.objects.name())
             .send()
             .await
@@ -74,9 +71,7 @@ impl KeyBucket for CompanionBucket {
             Err(error) if error.code() == Some("ReplicationConfigurationNotFoundError") => false,
             Err(error) => return Err(posture_error(error)),
         };
-        let object_lock = match self
-            .client
-            .get_object_lock_configuration()
+        let object_lock = match acts::get_object_lock_configuration(&self.client)
             .bucket(self.objects.name())
             .send()
             .await

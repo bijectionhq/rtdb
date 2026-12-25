@@ -14,6 +14,8 @@ use aws_sdk_dynamodb::{Client, operation::put_item::PutItemError, primitives::Bl
 use rtdb_keys::family_head::recovery::witness::{Put, Stored, WitnessKey, WitnessRegisters};
 use rtdb_value::error::{Anomaly, Result};
 
+use crate::acts;
+
 const KEY: &str = "key";
 const VERSION: &str = "version";
 const VALUE: &str = "value";
@@ -33,7 +35,7 @@ impl DynamoWitnessRegisters {
 #[async_trait]
 impl WitnessRegisters for DynamoWitnessRegisters {
     async fn get(&self, key: &WitnessKey) -> Result<Option<Stored>> {
-        let output = self.client.get_item()
+        let output = acts::get_item(&self.client)
             .table_name(&self.table)
             .key(KEY, AttributeValue::S(key.as_str().to_owned()))
             .consistent_read(true)
@@ -46,7 +48,7 @@ impl WitnessRegisters for DynamoWitnessRegisters {
     async fn put(&self, key: &WitnessKey, expected: Option<NonZeroU64>, value: &[u8]) -> Result<Put> {
         let next = expected.map_or(Some(NonZeroU64::MIN), |version| version.checked_add(1))
             .ok_or_else(|| Anomaly::from_code(crate::errors::WITNESS_ANSWER, "Witness version exhausted"))?;
-        let request = self.client.put_item()
+        let request = acts::put_item(&self.client)
             .table_name(&self.table)
             .item(KEY, AttributeValue::S(key.as_str().to_owned()))
             .item(VERSION, AttributeValue::N(next.get().to_string()))

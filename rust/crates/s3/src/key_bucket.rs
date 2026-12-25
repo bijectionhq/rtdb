@@ -11,6 +11,8 @@ use rtdb_keys::bucket::{DomainKey, EncryptionContext, KeyPosture};
 use rtdb_value::error::{Anomaly, Code, Result};
 use zeroize::Zeroizing;
 
+use crate::acts;
+
 fn unavailable(code: Code, error: impl fmt::Display) -> Anomaly {
     Anomaly::from_code(code, error.to_string())
 }
@@ -41,9 +43,7 @@ impl KmsDomainKey {
 #[async_trait]
 impl DomainKey for KmsDomainKey {
     async fn posture(&self) -> Result<KeyPosture> {
-        let output = self
-            .client
-            .describe_key()
+        let output = acts::describe_key(&self.client)
             .key_id(&self.key_arn)
             .send()
             .await
@@ -67,9 +67,7 @@ impl DomainKey for KmsDomainKey {
     }
 
     async fn encrypt(&self, plaintext: &[u8], context: &EncryptionContext) -> Result<Vec<u8>> {
-        let output = self
-            .client
-            .encrypt()
+        let output = acts::encrypt(&self.client)
             .key_id(&self.key_arn)
             .plaintext(Blob::new(plaintext.to_vec()))
             .set_encryption_context(Some(Self::context(context)))
@@ -87,9 +85,7 @@ impl DomainKey for KmsDomainKey {
         ciphertext: &[u8],
         context: &EncryptionContext,
     ) -> Result<Zeroizing<Vec<u8>>> {
-        let output = self
-            .client
-            .decrypt()
+        let output = acts::decrypt(&self.client)
             .key_id(&self.key_arn)
             .ciphertext_blob(Blob::new(ciphertext.to_vec()))
             .set_encryption_context(Some(Self::context(context)))
