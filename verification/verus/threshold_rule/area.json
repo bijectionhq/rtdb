@@ -1,0 +1,139 @@
+{
+  "summary": "A root under a k-of-n rule has signed when between k and n signatures are each by a key of the rule and no two by one key.",
+  "caller_sources": [
+    "rust/crates/trust/src/capability.rs",
+    "rust/crates/trust/src/rotation.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::threshold_step::is_rule": "rust/crates/trust/src/capability/threshold_step.rs",
+    "proof::threshold_step::enough": "rust/crates/trust/src/capability/threshold_step.rs",
+    "proof::laws::as_many_keys_as_the_rule_asks": "verification/verus/threshold_rule/laws.rs",
+    "proof::laws::one_key_is_never_two": "verification/verus/threshold_rule/laws.rs"
+  },
+  "controls": {
+    "a_rule_of_one_key_is_a_threshold": {
+      "defect": "One key makes a threshold rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/threshold_step.rs",
+          "find": "n >= 2 &&",
+          "replace": "n >= 1 &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/threshold_step.rs",
+          "function": "is_rule",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rule_asks_for_nobody": {
+      "defect": "A rule is made that needs no signature.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/threshold_step.rs",
+          "find": "k >= 1 && k <= n",
+          "replace": "k <= n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/threshold_step.rs",
+          "function": "is_rule",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rule_nobody_can_satisfy": {
+      "defect": "A rule is made that asks for more signatures than it has keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/threshold_step.rs",
+          "find": "k >= 1 && k <= n",
+          "replace": "k >= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/threshold_step.rs",
+          "function": "is_rule",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rule_names_a_key_twice": {
+      "defect": "A rule is made in which two of the keys are one.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/threshold_step.rs",
+          "find": "k <= n && all_differ\n}",
+          "replace": "k <= n\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/threshold_step.rs",
+          "function": "is_rule",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fewer_than_k_sign": {
+      "defect": "Fewer signatures than the rule asks for are enough.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/threshold_step.rs",
+          "find": "if signers.len() < k || signers.len() > n {",
+          "replace": "if signers.len() > n {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/threshold_step.rs",
+          "function": "enough",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "one_key_signs_twice": {
+      "defect": "A key that signs twice counts as two.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/threshold_step.rs",
+          "find": "if signers[before] == signers[at] {\n                return false;\n            }",
+          "replace": "if false {\n                return false;\n            }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/threshold_step.rs",
+          "function": "enough",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_key_of_no_rule_signs": {
+      "defect": "A signature by a key that the rule does not name counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/threshold_step.rs",
+          "find": "if signers[at] >= n {\n            return false;\n        }",
+          "replace": "if false {\n            return false;\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/threshold_step.rs",
+          "function": "enough",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

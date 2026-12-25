@@ -28,12 +28,17 @@ use crate::{
 mod narrowing;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod chain_step;
+pub(crate) mod root_change;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod threshold_step;
 mod versions;
 pub use chain_step::MAX_CHAIN_BYTES;
 pub use narrowing::{DUE_TICKET_MICROS, MAX_LEAF_MICROS};
+pub use threshold_step::MAX_KEYS;
 pub use versions::RootVersions;
 use chain_step::{Answers, Grant, Labels, Place};
 use narrowing::{Extent, Issuer, Passed};
+use root_change::{Asked, Edit, Standing, Under};
 
 /// The coverage of labels that a cell-wide or a range grant has.
 static EVERY_LABEL: LabelCoverage = LabelCoverage::All;
@@ -51,8 +56,6 @@ pub trait SignerCustody: Send + Sync {
 pub const MAX_DELEGATIONS: usize = 7;
 pub const MAX_LINKS: usize = MAX_DELEGATIONS + 1;
 pub const MAX_COVERAGE_RANGES: usize = 16;
-/// The most keys a threshold rule names, and so the most signatures a root-signed link carries.
-pub const MAX_KEYS: usize = 32;
 const MAX_ROOTS: usize = 32;
 const MAX_LABELS: usize = 256;
 const MAX_LABEL_BYTES: usize = 1024;
@@ -270,7 +273,7 @@ impl ThresholdRule {
     pub fn new(k: usize, mut keys: Vec<PublicKey>) -> Result<Self> {
         keys.sort_by(|a, b| a.spki().cmp(b.spki()));
         let distinct = keys.is_sorted_by(|left, right| left.digest() != right.digest());
-        if !(2..=MAX_KEYS).contains(&keys.len()) || k == 0 || k > keys.len() || !distinct {
+        if !threshold_step::is_rule(k, keys.len(), distinct) {
             return Err(invalid_transition());
         }
         Ok(Self { k, keys })
@@ -291,7 +294,7 @@ impl ThresholdRule {
         if signatures.len() < self.k || signatures.len() > self.keys.len() {
             return None;
         }
-        let mut signers = BTreeSet::new();
+        let mut signers = Vec::with_capacity(signatures.len());
         let mut content: Option<T> = None;
         for signed in signatures {
             let (signer, value) = self
@@ -299,16 +302,14 @@ impl ThresholdRule {
                 .iter()
                 .enumerate()
                 .find_map(|(index, key)| signed.verify(key).ok().map(|value| (index, value)))?;
-            if !signers.insert(signer) {
-                return None;
-            }
+            signers.push(signer);
             match &content {
                 Some(prior) if *prior != value => return None,
                 Some(_) => {}
                 None => content = Some(value),
             }
         }
-        content
+        if threshold_step::enough(&signers, self.k, self.keys.len()) { content } else { None }
     }
 }
 
@@ -569,8 +570,8 @@ impl SignerActivation {
     /// The slot this activation installs after `prior`: the next activation version, under a key `prior` does not hold.
     pub fn after(self, prior: Option<&PoolSignerSlot>) -> Result<PoolSignerSlot> {
         let Self(slot) = self;
-        let expected = prior.map_or(Some(1), |prior| prior.version.checked_add(1));
-        if Some(slot.version) != expected || !slot.valid() || prior.is_some_and(|prior| prior.key == slot.key) {
+        let same_key = prior.is_some_and(|prior| prior.key == slot.key);
+        if !root_change::may_sign_next(prior.map(PoolSignerSlot::version), slot.version, slot.valid(), same_key) {
             return Err(invalid_transition());
         }
         Ok(slot)
@@ -712,7 +713,7 @@ impl RootSet {
     pub fn valid(&self) -> bool {
         self.revocations.is_sorted_by(|left, right| left.principal() < right.principal() && left.cell() == right.cell())
             && self.revocations.iter().all(|row| !row.revocation_id().is_nil())
-            && self.configured_policy.is_none_or(|policy| policy.digest != [0; 32] && policy.version > 0 && policy.version <= self.version)
+            && self.configured_policy.is_none_or(|policy| root_change::policy_stands(policy.digest != [0; 32], policy.version, self.version))
             && self.roots.len() <= MAX_ROOTS
             && self.roots.iter().all(|(id, root)| {
                 let before = root.rotated_from.as_ref()
@@ -729,14 +730,15 @@ impl RootSet {
         next.version = version;
         match transition {
             RootTransition::Register { id, ceiling, rule } => {
-                if self.roots.contains_key(&id) || !ceiling.valid() {
+                if !root_change::may_edit(self.roots.contains_key(&id), Edit::Register { valid: ceiling.valid() }) {
                     return Err(invalid_transition());
                 }
                 next.roots.insert(id, Root { version, ceiling, rule, rotated_from: None });
             }
             RootTransition::Widen { id, ceiling } => {
                 let root = next.roots.get_mut(&id).ok_or_else(invalid_transition)?;
-                if !ceiling.valid() || !ceiling.strictly_wider_than(&root.ceiling) {
+                let edit = Edit::Widen { valid: ceiling.valid(), wider: ceiling.strictly_wider_than(&root.ceiling) };
+                if !root_change::may_edit(true, edit) {
                     return Err(invalid_transition());
                 }
                 root.ceiling = ceiling;
@@ -744,7 +746,9 @@ impl RootSet {
                 root.rotated_from = None;
             }
             RootTransition::Remove { id } => {
-                next.roots.remove(&id).ok_or_else(invalid_transition)?;
+                if !root_change::may_edit(next.roots.remove(&id).is_some(), Edit::Remove) {
+                    return Err(invalid_transition());
+                }
             }
         }
         if !next.valid() {
@@ -766,23 +770,21 @@ impl RootSet {
             crate::errors::ROOT_ROTATION_SIGNATURES, "The grant root's rule did not authorize the rotation",
         );
         let current = current.ok_or_else(&stale)?;
-        if let Some(prior) = &current.rotated_from
-            && rotation.from_version == prior.version
-            && rotation.ceiling == current.ceiling
-            && rotation.rule == current.rule
-        {
-            if !rotation.authorized_by(&prior.rule, cell) {
-                return Err(invalid());
+        let signed_under = |rule: &RootRule| if rotation.authorized_by(rule, cell) { Ok(()) } else { Err(invalid()) };
+        let standing = Standing { version: current.version, before: current.rotated_from.as_ref().map(|prior| prior.version) };
+        let asked = Asked {
+            from: rotation.from_version,
+            same_ceiling: rotation.ceiling == current.ceiling,
+            same_rule: rotation.rule == current.rule,
+        };
+        match (root_change::rotation_under(standing, asked), &current.rotated_from) {
+            (Under::Moved, _) => return Err(stale()),
+            (Under::Before, Some(prior)) => {
+                signed_under(&prior.rule)?;
+                return Ok(RotationDecision::Replay(current.version));
             }
-            return Ok(RotationDecision::Replay(current.version));
-        }
-        if rotation.from_version != current.version {
-            return Err(stale());
-        }
-        if rotation.ceiling != current.ceiling || rotation.rule == current.rule
-            || !rotation.authorized_by(&current.rule, cell)
-        {
-            return Err(invalid());
+            (Under::Refused, _) | (Under::Before, None) => return Err(invalid()),
+            (Under::Current, _) => signed_under(&current.rule)?,
         }
         let version = rtdb_value::counter::next_u64(self.version, invalid_transition)?;
         let mut next = self.clone();

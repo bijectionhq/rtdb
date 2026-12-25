@@ -9,7 +9,7 @@ use rtdb_domain::{
 
 use crate::{
     access::AssignmentRoot,
-    capability::{PoolSignerSlot, RootSet, RootTransition, RotationDecision, SignerActivation, SignerCustody},
+    capability::{root_change::{self, Activation}, PoolSignerSlot, RootSet, RootTransition, RotationDecision, SignerActivation, SignerCustody},
     rotation::Rotation,
 };
 
@@ -81,7 +81,7 @@ impl<R: RootRegisterWrite> TrustRootAdmin<R> {
     /// Applies an operator edit of the cell's grant root set as its version `expected_version`.
     pub async fn apply(&self, expected_version: u64, transition: RootTransition) -> Result<()> {
         let held = self.register.current().await?;
-        if held.value.version().checked_add(1) != Some(expected_version) {
+        if !root_change::follows(held.value.version(), expected_version) {
             return Err(invalid_transition());
         }
         let next = held.value.apply(transition);
@@ -172,11 +172,10 @@ impl<R: SignerRegisterWrite> TrustRootAdmin<R> {
         &self, version: u64, custody: &impl SignerCustody, still_home: impl Future<Output = Result<()>> + Send,
     ) -> Result<()> {
         let held = self.register.current().await?;
-        if held.value.as_ref().is_some_and(|slot| slot.version() == version) {
-            return Ok(());
-        }
-        if held.value.as_ref().map_or(0, PoolSignerSlot::version).checked_add(1) != Some(version) {
-            return Err(invalid_transition());
+        match root_change::activation(held.value.as_ref().map(PoolSignerSlot::version), version) {
+            Activation::Installed => return Ok(()),
+            Activation::Refused => return Err(invalid_transition()),
+            Activation::Next => {}
         }
         let staged = custody.stage(version).await?.slot();
         let opened = custody.open(version).await?.slot();

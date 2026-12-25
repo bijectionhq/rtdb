@@ -10005,3 +10005,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - `witness_usable` is the lease of Logkeeper's law, which Logkeeper proves.
   - `evidence_bound`, `last_time` and `expired_upload` read packs and names. The shells `restorable-floor` and `archive-floor-coordinates` bind them.
   - Codecs, keys, names and answers in words.
+- **What may follow a grant root, and when a threshold rule is satisfied, have contracts (trust, 2026-12-25, by reading).** `capability/root_change.rs` decides which edit, rotation, signer activation and recorded policy may follow what stands: a rule that was replaced signs no further change, a root that stands can always be rotated, and the key that follows a pool's signer is another at the next version. `capability/threshold_step.rs` counts the keys that signed, none twice.
+  Owes the new areas `root_change` (11 functions, 10 controls) and `threshold_rule` (4 functions, 7 controls), the shell `threshold-root` with its changed planted errors (`protocols.py`), and the build and the tests of `rtdb-trust` and `rtdb-cell-records`.
+  Open: that a signature is by the key that `Signed::verify` names, and that COSE signs what it says it signs (`rtdb-crypto`).
+  By hand, no contract: `TrustRootAdmin::{apply, genesis, record_policy, record_revocations, rotate, activate_signer}` are async over the register, and ask the steps above.

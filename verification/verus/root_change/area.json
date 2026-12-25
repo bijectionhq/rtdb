@@ -1,0 +1,197 @@
+{
+  "summary": "The cell's grant roots change one version at a time: nothing replaces or narrows a root that stands, a rotation is signed under the rule that it ends, and a pool's signer is followed by the next activation with another key.",
+  "caller_sources": [
+    "rust/crates/trust/src/capability.rs",
+    "rust/crates/trust/src/admin.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::root_change::follows": "rust/crates/trust/src/capability/root_change.rs",
+    "proof::root_change::may_edit": "rust/crates/trust/src/capability/root_change.rs",
+    "proof::root_change::rotation_under": "rust/crates/trust/src/capability/root_change.rs",
+    "proof::root_change::activation": "rust/crates/trust/src/capability/root_change.rs",
+    "proof::root_change::may_sign_next": "rust/crates/trust/src/capability/root_change.rs",
+    "proof::root_change::policy_stands": "rust/crates/trust/src/capability/root_change.rs",
+    "proof::laws::a_rule_that_was_replaced_signs_no_further_change": "verification/verus/root_change/laws.rs",
+    "proof::laws::a_root_that_stands_can_be_rotated": "verification/verus/root_change/laws.rs",
+    "proof::laws::a_rotation_told_twice_is_made_once": "verification/verus/root_change/laws.rs",
+    "proof::laws::a_name_is_registered_or_changed_never_both": "verification/verus/root_change/laws.rs",
+    "proof::laws::the_key_that_follows_is_another": "verification/verus/root_change/laws.rs"
+  },
+  "controls": {
+    "an_edit_names_any_later_version": {
+      "defect": "An editor that did not see the latest version edits all the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "find": "held < u64::MAX && next == held + 1",
+          "replace": "next > held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_registration_replaces_a_root": {
+      "defect": "A registration takes the name of a root that stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "find": "=> !stands && valid,",
+          "replace": "=> valid,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "function": "may_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_edit_narrows_a_root": {
+      "defect": "A new scope is taken that does not contain the old one.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "find": "=> stands && valid && wider,",
+          "replace": "=> stands && valid,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "function": "may_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rotation_of_an_old_version_is_judged": {
+      "defect": "A rotation that names an older version is judged under the rule that stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "find": "} else if asked.from != standing.version {",
+          "replace": "} else if asked.from > standing.version {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "function": "rotation_under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rotation_widens_the_scope": {
+      "defect": "A rotation that changes the maximum scope is judged under the rule that stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "find": "!asked.same_ceiling || asked.same_rule {",
+          "replace": "asked.same_rule {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "function": "rotation_under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ended_rule_signs_again": {
+      "defect": "The rule before signs a rotation to yet another rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "find": "before == asked.from && asked.same_ceiling && asked.same_rule,",
+          "replace": "before == asked.from && asked.same_ceiling,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "function": "rotation_under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_activation_skips_a_version": {
+      "defect": "A later activation than the next is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "find": "else if follows(version, asked)",
+          "replace": "else if asked > version"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "function": "activation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_activation_is_any": {
+      "defect": "The first activation has any version.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "find": "if asked == 1 { Activation::Next }",
+          "replace": "if asked >= 1 { Activation::Next }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "function": "activation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ended_key_signs_on": {
+      "defect": "A new activation keeps the key that it should end.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "find": "Activation::Next => well_formed && !same_key,",
+          "replace": "Activation::Next => well_formed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "function": "may_sign_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_policy_of_a_later_version_stands": {
+      "defect": "A set holds a policy recorded at a version that it has not reached.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "find": "version > 0 && version <= set",
+          "replace": "version > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "function": "policy_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

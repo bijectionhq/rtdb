@@ -13945,3 +13945,21 @@ verification/verus/late_claim/laws.rs	-	verus	keep	r-w1-core	LATE-CLAIM-1..2: no
 verification/verus/late_claim/laws.rs	late_claim	verus	keep	r-w1-core	LATE-CLAIM-1..2: no claim goes before the key that it names, and the pass says no more than it did	design	active
 verification/verus/late_claim/proof.rs	-	verus	keep	r-w1-core	LATE-CLAIM-1..2: no claim goes before the key that it names, and the pass says no more than it did	design	active
 verification/verus/late_claim/proof.rs	late_claim	verus	keep	r-w1-core	LATE-CLAIM-1..2: no claim goes before the key that it names, and the pass says no more than it did	design	active
+rust/crates/trust/src/capability/root_change.rs	root_change	verus	keep	r-w10-system	a rule that was replaced signs no further change, and a root that stands can be rotated [rtdb-trust]	design	active
+rust/crates/trust/src/capability.rs	root_change	verus	keep	r-w10-system	a rule that was replaced signs no further change, and a root that stands can be rotated [rtdb-trust]	design	active
+rust/crates/trust/src/admin.rs	root_change	verus	keep	r-w10-system	a rule that was replaced signs no further change, and a root that stands can be rotated [rtdb-trust]	design	active
+verification/verus/root_change/area.json	-	verus	keep	r-w10-system	a rule that was replaced signs no further change, and a root that stands can be rotated [rtdb-trust]	design	active
+verification/verus/root_change/area.json	root_change	verus	keep	r-w10-system	a rule that was replaced signs no further change, and a root that stands can be rotated [rtdb-trust]	design	active
+verification/verus/root_change/laws.rs	-	verus	keep	r-w10-system	a rule that was replaced signs no further change, and a root that stands can be rotated [rtdb-trust]	design	active
+verification/verus/root_change/laws.rs	root_change	verus	keep	r-w10-system	a rule that was replaced signs no further change, and a root that stands can be rotated [rtdb-trust]	design	active
+verification/verus/root_change/proof.rs	-	verus	keep	r-w10-system	a rule that was replaced signs no further change, and a root that stands can be rotated [rtdb-trust]	design	active
+verification/verus/root_change/proof.rs	root_change	verus	keep	r-w10-system	a rule that was replaced signs no further change, and a root that stands can be rotated [rtdb-trust]	design	active
+rust/crates/trust/src/capability/threshold_step.rs	threshold_rule	verus	keep	r-w10-system	a threshold rule is satisfied by k different keys [rtdb-trust]	design	active
+rust/crates/trust/src/capability.rs	threshold_rule	verus	keep	r-w10-system	a threshold rule is satisfied by k different keys [rtdb-trust]	design	active
+rust/crates/trust/src/rotation.rs	threshold_rule	verus	keep	r-w10-system	a threshold rule is satisfied by k different keys [rtdb-trust]	design	active
+verification/verus/threshold_rule/area.json	-	verus	keep	r-w10-system	a threshold rule is satisfied by k different keys [rtdb-trust]	design	active
+verification/verus/threshold_rule/area.json	threshold_rule	verus	keep	r-w10-system	a threshold rule is satisfied by k different keys [rtdb-trust]	design	active
+verification/verus/threshold_rule/laws.rs	-	verus	keep	r-w10-system	a threshold rule is satisfied by k different keys [rtdb-trust]	design	active
+verification/verus/threshold_rule/laws.rs	threshold_rule	verus	keep	r-w10-system	a threshold rule is satisfied by k different keys [rtdb-trust]	design	active
+verification/verus/threshold_rule/proof.rs	-	verus	keep	r-w10-system	a threshold rule is satisfied by k different keys [rtdb-trust]	design	active
+verification/verus/threshold_rule/proof.rs	threshold_rule	verus	keep	r-w10-system	a threshold rule is satisfied by k different keys [rtdb-trust]	design	active
