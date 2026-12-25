@@ -2180,6 +2180,7 @@
    "rtdb/region-unwitnessed",
    "rtdb/replay-removed",
    "rtdb/replica-closed",
+   "rtdb/replication-differs",
    "rtdb/request-cancelled",
    "rtdb/requirement-failed",
    "rtdb/reservation-backing",

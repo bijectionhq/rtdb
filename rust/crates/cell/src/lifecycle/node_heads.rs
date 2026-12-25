@@ -520,10 +520,11 @@ impl HeadAuthority for NodeHeads {
 
     async fn retire_unborn(&self, child: Db, order: ForkDiscard, expected_feed_key: &[u8]) -> Result<RetireOutcome> {
         self.heads.retire_unborn(child, order, expected_feed_key).await
+            .inspect_err(|refused| self.seats.report_refused_loss(child, refused))
     }
 
     async fn retire_abandoned_unborn(&self, db: Db) -> Result<super::acts::AbandonedUnborn> {
-        self.heads.retire_abandoned_unborn(db).await
+        self.heads.retire_abandoned_unborn(db).await.inspect_err(|refused| self.seats.report_refused_loss(db, refused))
     }
 
     async fn arm_unbound_birth(&self, db: Db) -> Result<Option<rtdb_cell_due::due_queue::ArmedTimer>> {

@@ -645,7 +645,7 @@ pub(crate) async fn keep_parked_fence(
     if *through == Lsn(0) || !matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { genesis, .. } if *through < genesis.base) {
         return Ok(());
     }
-    log.check_head(&head.value).map_err(|_| rtdb_log::fence_refused())?;
+    log.check_head(&head.value).map_err(rtdb_log::basis_refused)?;
     let evidence = FenceBacked { writer_epoch, checkpoint: checkpoint.bytes() };
     keep_parked_seal(registers, cell, Db(log.database()), &ParkedSeal::FenceBacked(evidence)).await
 }

@@ -1486,7 +1486,8 @@ impl DatabaseLog {
             &[], self.verifier.as_ref(),
         ).await {
             Ok(covered) => covered,
-            Err(Refusal::Corrupted) => return Err(crate::log_error(Refusal::Corrupted)),
+            Err(refused @ (Refusal::Corrupted | Refusal::DamagedHead { .. } | Refusal::OtherReplication { .. })) =>
+                return Err(crate::log_error(refused)),
             // A moved head or a needed segment authorizes nothing in this pass.
             Err(_) => return Ok(None),
         };
@@ -2543,6 +2544,7 @@ impl DatabaseLog {
             CheckpointEvidence::Sealed { .. } => Ok(Cow::Borrowed(checkpoint)),
             CheckpointEvidence::Committed { genesis, batch_seal } => {
                 if *genesis != segment.genesis.header() { return Err(Refusal::InvalidBasis); }
+                self.verifier.now().replication().refuse_other(&genesis.members)?;
                 checkpoint.verify_evidence(self.verifier.as_ref()).map_err(|_| Refusal::InvalidBasis)?;
                 let fence = self.checked_quorum_fence(segment).await?;
                 let stands = fence.as_ref().map(|(_, end, chain)| (end.0, *chain == checkpoint.chain));
@@ -2656,6 +2658,7 @@ impl DatabaseLog {
         if !genesis.db.same_database(&self.db) {
             return Ok(None);
         }
+        self.verifier.now().replication().refuse_other(&genesis.members)?;
         checkpoint.verify_evidence(self.verifier.as_ref()).map_err(|_| Refusal::InvalidBasis)?;
         let id = genesis.id();
         if let Some(segment) = self.restore_segment(genesis, checkpoint.through).await? {
@@ -3120,6 +3123,7 @@ fn certified_end(
     verifier: &dyn EvidenceVerifier, segment: &SegmentRef, checked: impl FnOnce(&SegmentRef) -> ReadResult<(Lsn, Digest32, bool)>,
 ) -> Result<(Lsn, Digest32)> {
     let refused = || Anomaly::from_code(crate::errors::FENCE_CERTIFICATE, "The fence's certificate does not hold a quorum of signed replies");
+    crate::same_policy(verifier, segment.members())?;
     if !segment.genesis.well_formed_with_replication(verifier.now().replication())
         || !segment.genesis.verify_kept_writer_binding(verifier)
     {

@@ -18,14 +18,14 @@ pub const OPEN_REFUSED_TOTAL: &str = "rtdb_open_refused_total";
 pub const OPEN_REFUSED: Code = Code::new("rtdb/open-refused", Kind::Fault(FaultKind::Internal));
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 12] = [
+pub const METRICS: [(&str, Code); 13] = [
     (OPEN_REFUSED_TOTAL, rtdb_writer::errors::GENESIS_MISSING), (OPEN_REFUSED_TOTAL, rtdb_cell_records::errors::LOSS_UNCOVERED),
     (OPEN_REFUSED_TOTAL, rtdb_writer::errors::SEGMENT_FORGOTTEN), (OPEN_REFUSED_TOTAL, rtdb_value::errors::BEHIND_SCHEMA),
     (OPEN_REFUSED_TOTAL, rtdb_fold_persisted::errors::FOLD_ENCODER), (OPEN_REFUSED_TOTAL, rtdb_tx::errors::MULTI_REPLAY),
     (OPEN_REFUSED_TOTAL, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED),
     (OPEN_REFUSED_TOTAL, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED),
     (OPEN_REFUSED_TOTAL, rtdb_fold_persisted::errors::INSTALL_REFUSED), (OPEN_REFUSED_TOTAL, rtdb_log::errors::HEAD_DAMAGED),
-    (OPEN_REFUSED_TOTAL, OPEN_REFUSED),
+    (OPEN_REFUSED_TOTAL, rtdb_log::errors::REPLICATION_DIFFERS), (OPEN_REFUSED_TOTAL, OPEN_REFUSED),
     (OPEN_REFUSED_TOTAL, rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED),
 ];
 
@@ -54,7 +54,8 @@ fn says(refused: &Anomaly) -> Says {
     if refused.code.is_one_of(&[rtdb_cell_records::errors::SEAT_REFUSED, rtdb_writer::errors::ROOT_DAMAGED]) {
         return Says::ToldElsewhere;
     }
-    if refused.code == rtdb_cell_records::errors::LOSS_UNCOVERED { return Says::Lasting; }
+    // A node keeps its replication policy, so no later try on it reads what another one wrote.
+    if refused.code.is_one_of(&[rtdb_cell_records::errors::LOSS_UNCOVERED, rtdb_log::errors::REPLICATION_DIFFERS]) { return Says::Lasting; }
     // The step stood over a head, a writer or a segment that another step has replaced since.
     if refused.code.is_one_of(&[
         rtdb_cell_records::errors::PARKED_SEAL_MOVED,
@@ -83,6 +84,8 @@ fn advice(refused: &Anomaly) -> &'static str {
         "Its head contradicts itself, and that says nothing of its records. Do not delete or replace the head, retire none of its keys, \
          keep the disks of its keepers, and contact the developers with this line. A Drop of it is refused for good, because its legal \
          holds are in the same head and can't be checked. Its data can be served again only by a new database under another id"
+    } else if refused.code == rtdb_log::errors::REPLICATION_DIFFERS {
+        "Its records are whole. Only a node with the replication policy that wrote them opens it"
     } else if refused.code == rtdb_value::errors::BEHIND_SCHEMA {
         "Its records are whole. A node of the build that wrote them, or a later one, opens it"
     } else if refused.code == rtdb_fold_persisted::errors::FOLD_ENCODER {
@@ -219,7 +222,7 @@ impl Seats {
         self.tell(self.refused_opens.rolling(db, rolled, self.held(db).is_some(), self.own.monotonic().now()));
     }
 
-    /// Tells an operator when a gap or another build refuses to declare `db` lost.
+    /// Tells an operator when a gap, a damaged head or another build or policy refuses to declare `db` lost or to end it.
     pub(in crate::lifecycle) fn report_refused_loss(&self, db: Db, refused: &Anomaly) {
         self.tell(self.refused_opens.declaring(db, refused, self.own.monotonic().now()));
     }
@@ -382,6 +385,16 @@ mod tests {
         let told = opens.opening(DB, &refused(rtdb_log::errors::HEAD_DAMAGED), now).expect("no later try opens it");
         assert_eq!((told.kind, told.code), (OPEN_REFUSED_TOTAL, rtdb_log::errors::HEAD_DAMAGED.name));
         assert!(told.detail.contains("Do not delete or replace the head"));
+    }
+
+    #[test]
+    fn a_head_of_another_replication_policy_is_told_at_once_and_its_records_are_whole() {
+        let (opens, now) = start();
+        let other = refused(rtdb_log::errors::REPLICATION_DIFFERS);
+        let told = opens.opening(DB, &other, now).expect("no later try on this node opens it");
+        assert_eq!((told.kind, told.code), (OPEN_REFUSED_TOTAL, rtdb_log::errors::REPLICATION_DIFFERS.name));
+        assert!(told.detail.contains("Its records are whole"));
+        assert!(opens.declaring(DB, &other, now.saturating_add(TOLD_AGAIN_AFTER)).is_some(), "a refused retirement of the id is told too");
     }
 
     #[test]

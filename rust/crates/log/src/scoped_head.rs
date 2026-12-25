@@ -47,7 +47,7 @@ use logkeeper::seal_plan::{FenceOutcome, Planned, Recovered, check_planned, succ
 use sha2::{Digest as _, Sha256};
 use logkeeper_contract::{
     BatchSeal, Birth, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Ending, Head, HeadRecord,
-    Heads, HeadSlot, HeadVersion, Lsn, Next, NodeId, Predecessor, ReadResult, Refusal,
+    Heads, HeadSlot, HeadVersion, Lsn, MembersFit, Next, NodeId, Predecessor, ReadResult, Refusal,
     Replication, RetireUnborn, RetireUnbornOutcome, RootBasis, Scope, SealAnnex, Sealed,
     SealEnvelope, SegmentId, SegmentReads, SegmentRef, UnbornFenceReceipt, UnknownCause,
     Versioned, WriteError, WriteResult, annex_conflict, settle_annex_outcome,
@@ -233,9 +233,11 @@ impl PendingRestore<'_> {
         restore::encode([0; HEADER_SIZE], self).map(Bytes::from).ok_or_else(malformed)
     }
 
-    fn heads(&self, db: &DbRef) -> ReadResult<(Versioned<Head>, Versioned<Head>)> {
+    /// Both heads, each judged as a read of the one that is public.
+    fn heads(&self, db: &DbRef, here: Replication) -> ReadResult<(Versioned<Head>, Versioned<Head>)> {
         let (base, _) = self.base(db).ok_or(Refusal::Corrupted)?;
         let (working, ..) = decode(self.working).filter(|(head, ..)| head.db == *db).ok_or(Refusal::Corrupted)?;
+        for head in [&base, &working] { written_under(head, Some(here))?; }
         Ok((base.into(), working.into()))
     }
 
@@ -556,7 +558,7 @@ impl HeadObservation {
                 }
                 let frame = boundary.frame();
                 frame.require_home_cut(cut, at, self.facts()).map_err(|error| {
-                    if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED { error } else { invalid() }
+                    if crate::refusal::read_elsewhere(&error) { error } else { invalid() }
                 })?;
                 if at > through || annex.floor_lsn.is_some_and(|bound| bound > at)
                     || !frame.witness.genesis.db.same_database(source)
@@ -705,11 +707,17 @@ impl HeadCensus {
             })?.0.db,
         };
         if db.cell != *cell || head_key(&db) != key { return Err(Refusal::Corrupted); }
-        self.heads.observe_object(&db, object, HeadView::Current(None)).map(|observed| (db.db, observed))
+        self.observe(&db, object).map(|observed| (db.db, observed))
     }
 
     pub async fn read(&self, db: &DbRef) -> Result<HeadObservation, Refusal> {
-        self.heads.read(db, None).await
+        let object = self.heads.head_object(&head_key(db)).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
+        self.observe(db, object)
+    }
+
+    /// The census recovers fences for a whole cell and runs no log, so it has no replication policy of its own.
+    fn observe(&self, db: &DbRef, object: HeadObject) -> ReadResult<HeadObservation> {
+        self.heads.observe_under(db, object, HeadView::Current(None), None)
     }
 
     pub async fn read_annex(&self, db: &DbRef, bytes: &[u8]) -> ReadResult<HeadAnnex> {
@@ -1124,6 +1132,13 @@ impl ScopedHeadRegisters {
     }
 
     fn observe_object(&self, db: &DbRef, object: HeadObject, view: HeadView<'_>) -> ReadResult<HeadObservation> {
+        self.observe_under(db, object, view, Some(self.replication))
+    }
+
+    /// `here` is the replication policy of the reader, if it has one.
+    fn observe_under(
+        &self, db: &DbRef, object: HeadObject, view: HeadView<'_>, here: Option<Replication>,
+    ) -> ReadResult<HeadObservation> {
         let bytes = object.bytes();
         if let Some(receipt) = UnbornFenceReceipt::decode(bytes) {
             if !receipt.child.same_database(db) { return Err(Refusal::Corrupted); }
@@ -1135,8 +1150,9 @@ impl ScopedHeadRegisters {
             _ => Refusal::Corrupted,
         })?;
         if !record.db.same_database(db) { return Err(Refusal::Corrupted); }
+        let replication = written_under(&record, here)?;
         let register = Some(ObservedRegister { raw: bytes.slice_ref(raw), reads_base, object });
-        Ok(HeadObservation { head: record.into(), writer_epoch: WriterEpoch(writer_epoch), cut, last_seal, register, facts: self.facts, replication: self.replication })
+        Ok(HeadObservation { head: record.into(), writer_epoch: WriterEpoch(writer_epoch), cut, last_seal, register, facts: self.facts, replication })
     }
 
     pub async fn restore_state(&self, db: &DbRef, retry: [u8; 32], predecessor_epoch: u64)
@@ -1147,7 +1163,7 @@ impl ScopedHeadRegisters {
         if !restore::marked(object.bytes()) { return Ok(None); }
         let pending = restore::decode(object.bytes()).ok_or(Refusal::Corrupted)?;
         if !restore::resumes(&pending, &retry, predecessor_epoch) { return Ok(None); }
-        let (base, working) = pending.heads(db)?;
+        let (base, working) = pending.heads(db, self.replication)?;
         Ok(Some((base, working, RestoreClaim { registers: self, object })))
     }
 
@@ -1160,7 +1176,7 @@ impl ScopedHeadRegisters {
         let (parked, ..) = decode(pending.base).ok_or(Refusal::Corrupted)?;
         // The pool that parked the database ends its restores.
         if head_step::parked_elsewhere(parked.db == *db, parked.db.same_database(db)) { return Err(Refusal::Busy); }
-        let (base, working) = pending.heads(db)?;
+        let (base, working) = pending.heads(db, self.replication)?;
         let (_, predecessor_epoch) = pending.base(db).ok_or(Refusal::Corrupted)?;
         let (retry, unstarted) = (pending.retry, restore::untouched(&pending));
         let claim = RestoreClaim { registers: self, object };
@@ -1177,7 +1193,7 @@ impl ScopedHeadRegisters {
         let (parked, ..) = decode(pending.base).ok_or(Refusal::Corrupted)?;
         // The pool that parked the database ends it.
         if head_step::parked_elsewhere(parked.db == *db, parked.db.same_database(db)) { return Err(Refusal::Busy); }
-        let (_, working) = pending.heads(db)?;
+        let (_, working) = pending.heads(db, self.replication)?;
         let turn = RestoreTurn { db: db.clone(), input: Bytes::copy_from_slice(input) };
         let base = self.observe_object(db, object, HeadView::Current(Some(&turn)))?;
         Ok(Some((retry, base, working, turn)))
@@ -1192,11 +1208,12 @@ impl ScopedHeadRegisters {
         let bytes = object.bytes();
         if let Some(pending) = restore::decode(bytes) {
             if !restore::resumes(&pending, &retry, predecessor_epoch) { return Err(Refusal::Busy); }
-            let (base, working) = pending.heads(db)?;
+            let (base, working) = pending.heads(db, self.replication)?;
             HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;
             return Ok(RestoreStart::Pending((base, working, RestoreClaim { registers: self, object })));
         }
         let (base, epoch, _, _, last_seal) = decode(bytes).ok_or(Refusal::Corrupted)?;
+        written_under(&base, Some(self.replication))?;
         let basis = head_step::Basis {
             same_database: base.db == *db, cold: matches!(base.head, Head::Cold(..)), epoch,
             last_seal: last_seal.0, version: base.version.0,
@@ -1247,7 +1264,7 @@ impl ScopedHeadRegisters {
         let Some((bytes, _)) = self.store.get(&head_key(db)).await.map_err(read_error)? else { return Ok(None) };
         if !restore::marked(&bytes) { return Ok(None); }
         let pending = restore::decode(&bytes).ok_or(Refusal::Corrupted)?;
-        let (base, working) = pending.heads(db)?;
+        let (base, working) = pending.heads(db, self.replication)?;
         Ok(Some((base.value, working.value, restore::untouched(&pending))))
     }
 
@@ -1296,6 +1313,7 @@ impl ScopedHeadRegisters {
         let pending = restore::decode(bytes).ok_or_else(corrupt)?;
         let (base, predecessor_epoch) = pending.base(db).ok_or_else(corrupt)?;
         let (working, writer, cut, raw, last_seal) = decode(pending.working).ok_or_else(corrupt)?;
+        for head in [&base, &working] { written_under(head, Some(self.replication)).map_err(crate::log_error)?; }
         if !restore::owns(Some(&pending), Some(&turn.input), working.db == *db)
             || pending.retry != retry || working.version != expected.version || working.db.pool != expected.pool
             || working.head != expected.value || working.annex != expected.annex
@@ -1468,6 +1486,33 @@ fn visible<'a>(bytes: &'a [u8], view: HeadView<'_>) -> Result<(HeadRecord, u64, 
     Ok(observed)
 }
 
+/// The replication policy that wrote `record`, which is `here` for a reader that runs one. RTDB reads the register itself, so it
+/// asks what Logkeeper's own read of a head asks: one policy takes the members of every segment that the head names, and its
+/// parts agree with each other.
+fn written_under(record: &HeadRecord, here: Option<Replication>) -> ReadResult<Replication> {
+    let last = match &record.head {
+        Head::Hot { genesis, .. } => Some(genesis.members.as_slice()),
+        Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } => Some(last.members.as_slice()),
+        _ => None,
+    };
+    let parked = record.head.checkpoint().map(|checkpoint| checkpoint.genesis().members.as_slice());
+    let runs = here.unwrap_or(Replication::Standard);
+    let written = match (last.map(|members| runs.fit(members)), parked.map(|members| runs.fit(members))) {
+        (Some(MembersFit::Nowhere), _) | (_, Some(MembersFit::Nowhere))
+        | (Some(MembersFit::Here), Some(MembersFit::Under(_))) | (Some(MembersFit::Under(_)), Some(MembersFit::Here)) => None,
+        // There are two policies, so two that are not `runs` are one.
+        (Some(MembersFit::Under(written)), _) | (_, Some(MembersFit::Under(written))) => Some(written),
+        (Some(MembersFit::Here) | None, Some(MembersFit::Here) | None) => Some(runs),
+    };
+    let other = here.is_some() && written.is_some_and(|written| written != runs);
+    match (head_step::readable(written.is_some(), record.head.stands(&record.db), other), written) {
+        (head_step::Readable::Yes, Some(written)) => Ok(written),
+        (head_step::Readable::Contradicts, _) => Err(Refusal::DamagedHead { db: record.db.db }),
+        (head_step::Readable::Elsewhere, Some(written)) => Err(Refusal::OtherReplication { written, here: runs }),
+        (head_step::Readable::Unwritten, _) | (_, None) => Err(Refusal::Corrupted),
+    }
+}
+
 fn parked(version: HeadVersion, image: &logkeeper_contract::ColdImage) -> restore::Parked {
     restore::Parked {
         version: version.0, through: image.cut.through.0, masking: image.cut.last_masking.0, chain: image.cut.chain,
@@ -1556,7 +1601,7 @@ fn decode_restores(db: &DbRef, bytes: &[u8], facts: &dyn FrameFacts, replication
 }
 
 fn restore_read_error(error: rtdb_value::error::Anomaly) -> rtdb_value::error::Anomaly {
-    if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED { error } else { crate::log_error(Refusal::Corrupted) }
+    if crate::refusal::read_elsewhere(&error) { error } else { crate::log_error(Refusal::Corrupted) }
 }
 
 /// The caller has already reopened the held chain in this database.

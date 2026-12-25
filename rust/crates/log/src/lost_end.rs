@@ -255,6 +255,7 @@ impl LossRecord {
 
         let RootBasis::Lost { certificate, durable } = basis else { return Err(Refusal::InvalidBasis); };
         let segment = self.segment.open().ok_or(Refusal::Corrupted)?;
+        verifier.now().replication().refuse_other(segment.members())?;
         let unrooted = match durable {
             DurablePoint::Checkpoint(kept) if !kept.has_root() => Some(kept),
             _ => None,

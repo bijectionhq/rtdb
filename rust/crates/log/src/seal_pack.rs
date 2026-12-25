@@ -96,6 +96,7 @@ pub fn encode(genesis: &SegmentGenesis, seals: &[BatchSeal], openings: &[FrameOp
     let first_batch = seals.first().ok_or_else(malformed)?;
     let first = first_batch.previous_last.next().ok_or_else(malformed)?;
     let last = seals.last().ok_or_else(malformed)?.last;
+    replication.refuse_other(&genesis.members).map_err(crate::log_error)?;
     let count = u32::try_from(seals.len()).map_err(|_| malformed())?;
     let frames = rtdb_value::stretch::Stretch::new(first.0, last.0).ok_or_else(malformed)?.len();
     if frames == 0 || first < genesis.base || frames > MAX_RECORDS || frames != openings.len() as u64 || !genesis.well_formed_with_replication(replication) {
@@ -166,6 +167,7 @@ pub fn evidence(
     replication: Replication,
 ) -> Result<Vec<WriterSeal>> {
     let genesis = SegmentGenesis::decode(genesis).ok_or_else(malformed)?;
+    replication.refuse_other(&genesis.members).map_err(crate::log_error)?;
     if !genesis.well_formed_with_replication(replication) || genesis.id().0 != segment || genesis.base > header.first
         || (header.birth && genesis.base != header.first)
         || crate::log_address::database(&genesis.db) != database

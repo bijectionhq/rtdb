@@ -54,6 +54,7 @@ impl FrameProof {
 
     pub fn verify(&self, witness: &WriterSeal, at: Lsn) -> Result<VerifiedOpening> {
         let seal = witness.seal.as_ref().ok_or_else(malformed)?;
+        self.replication.refuse_other(&witness.genesis.members).map_err(crate::log_error)?;
         VerifiedOpening::verify(at, self.opening.clone(), &witness.genesis, seal, &self.path, self.replication)
             .map_err(|_| malformed())
     }
@@ -97,6 +98,7 @@ impl SealedFrames {
     ) -> Result<Self> {
         let seal = batch.seal();
         let genesis = &witness.genesis;
+        replication.refuse_other(&genesis.members).map_err(crate::log_error)?;
         if witness.seal != Some(seal) || !genesis.well_formed_with_replication(replication)
             || VerifiedSeal::verify(genesis, &seal).is_err() || openings.len() != batch.commits().len()
         {
@@ -393,6 +395,7 @@ impl SealedRestore {
         let genesis = &self.sealed.genesis;
         let seal = self.sealed.seal.as_ref().ok_or_else(malformed)?;
         let marker = self.opening.fields.marker_position;
+        self.frame.replication.refuse_other(&genesis.members).map_err(crate::log_error)?;
         if !genesis.db.same_database(db)
             || !genesis.well_formed_with_replication(self.frame.replication)
             || !seal.holds(marker)

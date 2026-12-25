@@ -1,5 +1,5 @@
 {
-  "summary": "Which segment of a chain holds one position (turn). Under the named premise descends the walk stops only at a segment whose positions, up to the end that its successor signed, include it (a_walk_stops_where_the_position_lies). The premise rests on three Logkeeper contracts: before asks for the segment and members that the genesis names, describes takes only an answer with that id and a well formed genesis, and starts_right gives the header of the segment below, with the base and the id that it hashes to, and an end right below the new base. What stays assumed is that one id names one header.",
+  "summary": "Which segment of a chain holds one position (turn). Where descends holds, a law of Logkeeper (next_below, one_down), the walk stops only at a segment whose positions, up to the end that its successor signed, include it (a_walk_stops_where_the_position_lies). That law rests on three Logkeeper contracts: before asks for the segment and members that the genesis names, describes takes only an answer with that id and a well formed genesis, and starts_right gives the header of the segment below, with the base and the id that it hashes to, and an end right below the new base. What stays assumed is that one id names one header.",
   "flags": [
     "--edition",
     "2024",

@@ -45,7 +45,7 @@ pub(in crate::pipeline) fn opened_from(
     ))?;
     if opening.parked() {
         image.basis.check(&log.db, image.through, &image.chain(), image.last_masking, Some(&image.root), log.verifier.as_ref())
-            .map_err(|_| rtdb_log::fence_refused())?;
+            .map_err(rtdb_log::basis_refused)?;
     }
     Ok(opening)
 }

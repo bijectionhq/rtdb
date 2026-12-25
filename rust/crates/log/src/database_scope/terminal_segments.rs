@@ -133,6 +133,7 @@ impl DatabaseLog {
                     break;
                 }
             };
+            self.verifier.now().replication().refuse_other(current.members())?;
             if !current.consistent() || !current.genesis.well_formed_with_replication(self.verifier.now().replication())
                 || !current.db().same_database(&self.db)
                 || through < current.genesis.predecessor_end()

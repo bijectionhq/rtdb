@@ -2491,6 +2491,12 @@ fn error_row(error: Refusal) -> SegmentLogError {
         Refusal::Malformed | Refusal::EnvelopeMismatch { .. } | Refusal::InvalidSegmentKey => SegmentLogError::Malformed,
         Refusal::JudgeRefused { code, detail } => SegmentLogError::JudgeRefused { code, detail },
         Refusal::Corrupted => SegmentLogError::Corrupted,
+        Refusal::DamagedHead { .. } => SegmentLogError::JudgeRefused {
+            code: crate::errors::HEAD_DAMAGED.name.to_owned(), detail: error.to_string(),
+        },
+        Refusal::OtherReplication { .. } => SegmentLogError::JudgeRefused {
+            code: crate::errors::REPLICATION_DIFFERS.name.to_owned(), detail: error.to_string(),
+        },
         Refusal::Equivocated { held, sent } => SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent },
         Refusal::NotSilent { .. }
         | Refusal::FormatUnsupported

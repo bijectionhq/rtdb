@@ -38,6 +38,37 @@ pub(super) fn coherent(head: Stored) -> bool {
     head.epoch <= head.last_seal && head.last_seal <= head.version && within && (head.recorded != 0 || head.bare)
 }
 
+/// What a reader makes of a head that decoded.
+pub(super) enum Readable {
+    Yes,
+    /// No node wrote it: no replication policy takes the members that it names.
+    Unwritten,
+    /// Its parts contradict each other. The database exists all the same.
+    Contradicts,
+    /// It is sound, and another replication policy than the reader's wrote it.
+    Elsewhere,
+}
+
+/// Damage is told before the policy, because every policy sees it. `one_policy`: one takes the members of every segment that the
+/// head names. `other`: it is not the reader's.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Unwritten <==> !one_policy,
+        out is Contradicts <==> one_policy && !stands,
+        out is Elsewhere <==> one_policy && stands && other,
+))]
+pub(super) fn readable(one_policy: bool, stands: bool, other: bool) -> Readable {
+    if !one_policy {
+        Readable::Unwritten
+    } else if !stands {
+        Readable::Contradicts
+    } else if other {
+        Readable::Elsewhere
+    } else {
+        Readable::Yes
+    }
+}
+
 pub(super) enum Over {
     Stands,
     /// The database was split. Its children hold it now.

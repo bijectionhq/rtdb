@@ -1108,6 +1108,7 @@ class ProtocolsShellTests(ShellCase):
         held = "final_seal.is_none_or(|seal| seal.reseals(held))"
         checkpoint = "if !matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. })"
         for law, original, replacements in (
+            ("a recovered fence uses the consistent segment and its own append limit", "crate::same_policy(verifier, segment.members())?;", ("",)),
             ("a recovered fence uses the consistent segment and its own append limit", "if !segment.genesis.well_formed_with_replication(verifier.now().replication())",
              ("if false",)),
             ("a recovered fence uses the consistent segment and its own append limit", "|segment| certificate.check(segment, verifier.now()))",
@@ -1155,6 +1156,7 @@ class ProtocolsShellTests(ShellCase):
             ("recovery requires the shared check before following a predecessor without a root",
              "check_predecessor(log, &segment, &older)?;", ""),
             ("replay checks the declared segment and placement before using a covering root", "check_anchor(log, &current.genesis)?;", ""),
+            ("replay checks the declared segment and placement before using a covering root", "rtdb_log::same_policy(verifier, &cp.genesis().members)?;", ""),
             ("replay checks the declared segment and placement before using a covering root", "if !current.consistent() {", "if false {"),
             ("replay checks the declared segment and placement before using a covering root", "Some(current.genesis.predecessor_end())", "None"),
             ("replay checks the declared segment and placement before using a covering root", "|| cp.verify_evidence(verifier).is_err()", ""),

@@ -72,6 +72,9 @@ impl SegmentContinuation for SegmentGenesis {
         let (last, chain) = carried_end(carried, self.base.0)?;
         let end = BatchEnd { segment: prior_id, last: Lsn(last), chain };
         let replication = verifier.map_or(logkeeper_contract::Replication::Standard, |verifier| verifier.now().replication());
+        if [prior, self].into_iter().any(|genesis| replication.refuse_other(&genesis.members).is_err()) {
+            return Err(OtherReplication);
+        }
         // The header alone omits the checkpoint carried by a wake or handover.
         // A bare terminal or split fence cannot supply either reference.
         if !prior.well_formed_with_replication(replication) || !self.well_formed_with_replication(replication) {

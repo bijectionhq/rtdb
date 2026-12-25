@@ -1907,6 +1907,7 @@ impl Reclamation<'_> {
         {
             return Err(invalid());
         }
+        rtdb_log::same_policy(log.verifier.as_ref(), &checkpoint.genesis().members)?;
         checkpoint.verify_evidence(log.verifier.as_ref()).map_err(|_| invalid())?;
         let cache = crate::storage::page_cache(self.storage.options());
         let held = self.held_by_last_point(db, &cache).await?;

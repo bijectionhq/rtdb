@@ -1,7 +1,7 @@
 //! Logkeeper's refusals, and the outcome of its writes, as the anomalies the control plane reports.
 
 use logkeeper::RegisterError;
-use logkeeper_contract::{EndCause, Head, ObjectOperation, Refusal, WriteError};
+use logkeeper_contract::{EndCause, EvidenceVerifier, Head, Member, ObjectOperation, Refusal, WriteError};
 use rtdb_history::errors::{FRAME_EXTENSION_UNSUPPORTED, FRAME_HEADER, VERSION_UNMAPPED};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Code, Result};
 
@@ -22,7 +22,7 @@ pub(crate) fn proves(refusal: &Refusal) -> Word {
         Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::CursorExpired { .. } => Word::Retired,
         Refusal::Ended { .. } | Refusal::RetiredUnborn { .. } => Word::Ended,
         Refusal::Corrupted | Refusal::InvalidFence | Refusal::InvalidBasis | Refusal::ForkParent
-        | Refusal::ChainMismatch { .. } | Refusal::Equivocated { .. } => Word::Damaged,
+        | Refusal::ChainMismatch { .. } | Refusal::Equivocated { .. } | Refusal::DamagedHead { .. } => Word::Damaged,
         Refusal::JudgeRefused { code, .. } => said(code),
         // Its keepers gave an empty segment up. No checkpoint covers it by that alone, and one above it still may, so it is a
         // loss only for `gone_segment`, which looks there and answers with a refusal of its own.
@@ -31,6 +31,8 @@ pub(crate) fn proves(refusal: &Refusal) -> Word {
         | Refusal::NotFound
         // Another build may read it.
         | Refusal::FormatUnsupported
+        // A node with the policy that wrote it reads it.
+        | Refusal::OtherReplication { .. }
         | Refusal::WallAhead { .. } | Refusal::HeadMoved { .. } | Refusal::Exists | Refusal::RetireUnbornConflict
         | Refusal::Gap { .. } | Refusal::NotFenced | Refusal::Needed { .. } | Refusal::PastEnd { .. } | Refusal::NotLost
         | Refusal::EndMismatch { .. } | Refusal::SegmentKeyConflict | Refusal::Busy | Refusal::Full | Refusal::RootAbsent
@@ -109,10 +111,15 @@ pub fn refused_by_quarantine(error: &WriteError) -> bool {
     matches!(error, WriteError::Definite(Refusal::JudgeRefused { code, .. }) if code == crate::errors::WRITER_QUARANTINED.name)
 }
 
-/// The refusal of evidence on a head that did not decode or verify. A frame that needs an extension is sound: a node that has
-/// the extension reads it, so it is never told as damaged.
+/// Whether evidence is sound and only this node can't judge it. A node that has the extension, or the replication policy, reads it.
+pub fn read_elsewhere(error: &Anomaly) -> bool {
+    error.code.is_one_of(&[FRAME_EXTENSION_UNSUPPORTED, crate::errors::REPLICATION_DIFFERS])
+}
+
+/// The refusal of evidence on a head that did not decode or verify. Sound evidence that this node can't judge is never told
+/// as damaged.
 pub(crate) fn unread_evidence(error: Anomaly) -> Refusal {
-    if error.code != FRAME_EXTENSION_UNSUPPORTED { return Refusal::Corrupted; }
+    if !read_elsewhere(&error) { return Refusal::Corrupted; }
     Refusal::JudgeRefused { code: judge_code(&error.code).to_owned(), detail: error.message.unwrap_or_default() }
 }
 
@@ -125,7 +132,7 @@ pub(crate) fn judge_anomaly(code: &str, detail: String) -> Anomaly {
     }
     let known = CUT_JUDGE_CODES.into_iter()
         .chain([
-            crate::errors::HEAD_DAMAGED, crate::errors::HISTORY_LOST, crate::errors::LOSS_REFUTED, crate::errors::RESUMING, crate::errors::WRITER_QUARANTINED, LOG_MALFORMED_REQUEST, LOG_SCOPE, REFUSED_BUSY, REFUSED_CONFLICT, REFUSED_FORBIDDEN, REFUSED_INCORRECT,
+            crate::errors::HEAD_DAMAGED, crate::errors::REPLICATION_DIFFERS, crate::errors::HISTORY_LOST, crate::errors::LOSS_REFUTED, crate::errors::RESUMING, crate::errors::WRITER_QUARANTINED, LOG_MALFORMED_REQUEST, LOG_SCOPE, REFUSED_BUSY, REFUSED_CONFLICT, REFUSED_FORBIDDEN, REFUSED_INCORRECT,
             REFUSED_NOT_FOUND, REFUSED_UNAVAILABLE,
         ])
         .find(|known| judge_code(known) == code);
@@ -177,6 +184,21 @@ pub fn fence_refused() -> Anomaly {
     )
 }
 
+/// Refuses evidence whose segment has `members` of another replication policy than this node runs. It is sound, so whoever goes
+/// on to call it damaged asks this first.
+pub fn same_policy(verifier: &dyn EvidenceVerifier, members: &[Member]) -> Result<()> {
+    verifier.now().replication().refuse_other(members).map_err(log_error)
+}
+
+/// The basis of a head was refused as `refusal`. All of it says that the evidence is no evidence, but for evidence of another
+/// replication policy.
+pub fn basis_refused(refusal: Refusal) -> Anomaly {
+    match refusal {
+        Refusal::OtherReplication { .. } => log_error(refusal),
+        _ => fence_refused(),
+    }
+}
+
 /// A definite refusal: the call changed nothing it was asked to change.
 /// Logkeeper reduces a keeper's ClockAhead on append or fence as a member fault.
 /// Its public refusal is Unreachable when there is no quorum and the outcome is definite.
@@ -210,6 +232,8 @@ fn error_row(error: Refusal) -> Anomaly {
             return Anomaly::from_code(REFUSED_FAULT, unverified("Corrupted: a record of the log or its evidence did not verify"));
         }
         Refusal::FormatUnsupported => crate::errors::LOG_FORMAT,
+        Refusal::DamagedHead { .. } => crate::errors::HEAD_DAMAGED,
+        Refusal::OtherReplication { .. } => crate::errors::REPLICATION_DIFFERS,
         Refusal::ChainMismatch { .. }
         | Refusal::ForkParent | Refusal::Equivocated { .. } => crate::errors::REFUSED_FAULT,
         Refusal::Exhausted => crate::errors::LOG_EXHAUSTED,
@@ -241,11 +265,13 @@ pub fn write_error(error: WriteError) -> Anomaly {
 ///   declared loss or a minority's anywhere else, or an `Empty` basis off position zero. A head stripped of its basis has none of these to show;
 /// - an `End`'s cause is `Lost` and its basis is not a declared loss's, or the other way round.
 ///
+/// Evidence of another replication policy is sound and refused as [`crate::errors::REPLICATION_DIFFERS`].
+///
 /// A `Hot` value passes: keepers and the genesis walk check its genesis.
 /// Checks `head`, a head of `log`'s database, and settles by it every tail of the database this process served before
 /// its end was recorded ([`crate::served::Revocations::settle`]): only a checked head names a loss's frontier.
 pub fn checked_head(log: &DatabaseLog, head: &Head) -> Result<()> {
-    log.check_head(head).map_err(|_| fence_refused())?;
+    log.check_head(head).map_err(basis_refused)?;
     log.claims().settle(&log.db, head);
     Ok(())
 }
@@ -272,7 +298,7 @@ fn anomaly_row(error: Refusal) -> Anomaly {
         Refusal::EndMismatch { .. } => Anomaly::from_code(crate::errors::END_MISMATCH, "The log recovered an end other than the one the terminal seal expected"),
         Refusal::InvalidFence | Refusal::InvalidBasis => fence_refused(),
         Refusal::ForkParent => Anomaly::from_code(crate::errors::FENCE_CERTIFICATE, "The child's `RootBasis::Fork` does not match the parent root"),
-        Refusal::RootAbsent => crate::log_error(error),
+        Refusal::RootAbsent | Refusal::DamagedHead { .. } | Refusal::OtherReplication { .. } => crate::log_error(error),
         Refusal::RootUnavailable => Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "The fork's parent root could not be read"),
         Refusal::NotLost => Anomaly::from_code(crate::errors::NOT_LOST, "A quorum of the segment answered its fence: nothing is lost, so seal or fail over instead"),
         Refusal::Fenced | Refusal::Expired | Refusal::NotWriter | Refusal::NotSilent { .. } => no_writer(),
@@ -333,6 +359,30 @@ mod tests {
         assert_eq!(told.code, FRAME_EXTENSION_UNSUPPORTED);
         assert_eq!(said(told.code.name), Word::NotKnown);
         assert_eq!(unread_evidence(Anomaly::from_code(FRAME_HEADER, "")), Refusal::Corrupted);
+    }
+
+    #[test]
+    fn a_damaged_head_is_told_as_damaged_and_one_of_another_policy_never_is() {
+        use logkeeper_contract::{DbId, Replication};
+        use rtdb_value::error::UnavailableKind;
+
+        let damaged = Refusal::DamagedHead { db: DbId(1) };
+        assert_eq!(proves(&damaged), Word::Damaged);
+        let other = Refusal::OtherReplication { written: Replication::LocalSingleKeeper, here: Replication::Standard };
+        assert_eq!((proves(&other), said(crate::errors::REPLICATION_DIFFERS.name)), (Word::NotKnown, Word::NotKnown));
+        assert_eq!(crate::errors::REPLICATION_DIFFERS.kind, Kind::Unavailable(UnavailableKind::Unavailable));
+        for (refusal, code) in [(damaged, crate::errors::HEAD_DAMAGED), (other, crate::errors::REPLICATION_DIFFERS)] {
+            assert_eq!(log_error(refusal.clone()).code, code);
+            assert_eq!(log_anomaly(refusal.clone()).code, code);
+            assert_eq!(basis_refused(refusal.clone()).code,
+                if code == crate::errors::HEAD_DAMAGED { FENCE_CERTIFICATE } else { code.clone() });
+            // It stays the same through a writer, and through a register that carries it by its code alone.
+            let told = crate::segment_log::log_error(refusal);
+            assert!(matches!(&told, SegmentLogError::JudgeRefused { code: named, .. } if *named == code.name));
+            assert_eq!(crate::segment_log::segment_log_error(told).code, code);
+        }
+        let evidence = log_error(Refusal::OtherReplication { written: Replication::Standard, here: Replication::LocalSingleKeeper });
+        assert_eq!(log_error(unread_evidence(evidence)).code, crate::errors::REPLICATION_DIFFERS);
     }
 
     #[test]

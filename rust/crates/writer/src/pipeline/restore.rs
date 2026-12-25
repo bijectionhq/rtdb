@@ -2242,7 +2242,7 @@ fn head_moved() -> Anomaly {
 }
 
 fn restore_proof_error(error: Anomaly) -> Anomaly {
-    if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED { error } else { invalid_restore() }
+    if rtdb_log::read_elsewhere(&error) { error } else { invalid_restore() }
 }
 
 fn invalid_restore() -> Anomaly {

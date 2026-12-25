@@ -19,11 +19,10 @@ pub struct Described {
     pub end: u64,
 }
 
-/// PREMISE LK-WALK: `below` is the segment that the genesis at `base` names, and its stated end lies right below that base.
+/// LK-WALK, a law of Logkeeper: `below` is the segment that the genesis at `base` names, and its stated end lies right below that base.
 /// Logkeeper states it as `next_below` (contract/src/genesis_shape.rs), with the law `one_down` in its area `basis_codec`.
-/// That law needs a start of sound shape and segment ids that don't collide. `SegmentReads::genesis` checks the shape. The
-/// read of a hot head, or of an End with a last segment, doesn't, so there the sound shape is a premise of this area.
-/// Logkeeper checks it in `read_slot` since acd8563cf, so the next pin of Logkeeper makes it a fact of the read.
+/// That law needs a start of sound shape, and every read checks it: `SegmentReads::genesis`, Logkeeper's read of a head, and
+/// RTDB's own (`written_under` in scoped_head.rs). PREMISE: segment ids don't collide.
 pub open spec fn descends(base: u64, below: Described) -> bool { below.end + 1 == base }
 
 /// The base of the segment right above the `i`th one that was described.

@@ -1252,6 +1252,7 @@ impl PoolFeedVerifier {
         genesis: &Arc<SegmentGenesis>,
         seal: &BatchSeal,
     ) -> ReadResult<SealStep> {
+        self.log.verifier.now().replication().refuse_other(&genesis.members)?;
         if feed_key != genesis.feed_key.as_bytes() || !self.verify_genesis(genesis) {
             return Err(Refusal::Corrupted);
         }

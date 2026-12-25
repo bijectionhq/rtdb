@@ -15,6 +15,8 @@ pub enum ContinuityRefusal {
     Gap,
     WrongMembers,
     MalformedGenesis,
+    /// Another replication policy than this node's wrote one of the two. It is no damage.
+    OtherReplication,
     WrongEnd,
     BadSignature,
     BadSpan,

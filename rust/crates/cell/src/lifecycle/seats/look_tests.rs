@@ -14,9 +14,9 @@ use uuid::Uuid;
 use super::{*, loss::tests::acknowledge, movement::tests::TestDatabases};
 use crate::{residency::Residency, test_support::hosted_cell::HostedCell};
 
-/// The pinned Logkeeper gives an empty copy up by age, also where it is the only way to records that no root covers. Set this to
-/// `false` with the pin that keeps such a copy until its key is retired.
-const EMPTY_COPY_EXPIRES: bool = true;
+/// Whether a keeper gives an empty copy up by age, also where it is the only way to records that no root covers. The pinned
+/// Logkeeper keeps such a copy until its key is retired.
+const EMPTY_COPY_EXPIRES: bool = false;
 
 /// The keepers' default.
 const EXPIRY: Duration = Duration::from_secs(6 * 60 * 60);
