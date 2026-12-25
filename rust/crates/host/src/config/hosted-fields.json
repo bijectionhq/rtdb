@@ -14,7 +14,7 @@
     "!OpenIdConnect": {
       "issuerUrl": true, "issuerCaCertificate": true, "endpointHosts": true, "audience": true, "clientId": true, "clientSecret": true,
       "maxProofAgeSeconds": true, "acceptedClientCredentialIds": true,
-      "grants": {"*": {"*": {"access": true, "control": true, "labels": {"all": true, "read": [true], "write": [true]}}}},
+      "grants": {"*": {"*": {"access": true, "control": true, "erase": true, "export": true, "labels": {"all": true, "read": [true], "write": [true]}}}},
       "rules": [{"method": true, "user": true, "remoteAddress": true}]
     }
   }},

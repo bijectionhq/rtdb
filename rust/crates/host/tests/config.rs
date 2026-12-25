@@ -358,6 +358,20 @@ fn oidc_requires_a_nonempty_audience_and_refuses_workload_grants() {
 }
 
 #[test]
+fn an_oidc_subject_erases_only_by_a_stated_grant_and_is_never_trusted_without_a_proof() {
+    let oidc = format!("{}{}  audience: cell", oidc_config("https://issuer.example/realm"), issuer_bundle());
+    let config = decode(&format!(
+        "{oidc}\n  grants: {{operator: {{plain: {{access: READ_WRITE, labels: {{all: true}}, control: true}}, erasing: {{access: READ_WRITE, labels: {{all: true}}, erase: true}}}}}}"
+    )).unwrap();
+    let AuthConfig::OpenIdConnect(config) = config.auth else { panic!() };
+    let labelled = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
+    assert_eq!(config.grants["operator"]["plain"], rtdb_auth::PolicyGrant::rights(labelled.with(Right::ReadFootprint)).with_control().unwrap());
+    assert_eq!(config.grants["operator"]["erasing"], rtdb_auth::PolicyGrant::rights(labelled.with(Right::Erase)));
+    let error = decode(&format!("{oidc}\n  rules: [{{method: TRUST, remoteAddress: 127.0.0.1}}]")).unwrap_err();
+    assert!(error.to_string().contains("TRUST"), "{error}");
+}
+
+#[test]
 fn startup_rejects_unknown_fields() {
     assert!(decode("indexer: {logLmit: 5}").is_err());
     assert!(decode("pgwire: {maxConnection: 4}").is_err());

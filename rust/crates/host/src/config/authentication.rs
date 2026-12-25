@@ -91,8 +91,11 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
                 max_proof_age,
                 accepted_client_credentials,
                 rules: rules(fields.sequence("rules")?)?,
-                grants: decode_grants(fields.take("grants"), GrantIssuer::Oidc)?,
+                grants: decode_grants(fields.take("grants"))?,
             };
+            if config.rules.iter().any(|rule| rule.method == Method::Trust) {
+                return Err(invalid("OpenIdConnect cannot have a TRUST rule, because its grants belong to subjects that the issuer proved"));
+            }
             AuthConfig::OpenIdConnect(config)
         }
         _ => return Err(invalid(format!("Unknown authentication configuration tag '{tag}'"))),
@@ -103,6 +106,7 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
 
 /// Refuses a grant or a login rule for a name that is no account of the list. The grant would belong to nobody, or to
 /// whoever a trust rule lets in under that name. A misspelled name in a rule would send the real account to a later rule.
+/// A list of local accounts has no issuer, so a rule for one of its methods lets nobody in, and it is refused too.
 fn names_only_accounts(config: &AuthConfig) -> Result<()> {
     let AuthConfig::UserList { users, rules, grants } = config else { return Ok(()) };
     if let Some(name) = grants.keys().find(|name| !users.contains_key(*name)) {
@@ -110,6 +114,9 @@ fn names_only_accounts(config: &AuthConfig) -> Result<()> {
     }
     if let Some(name) = rules.iter().filter_map(|rule| rule.user.as_ref()).find(|name| !users.contains_key(*name)) {
         return Err(invalid(format!("An authentication rule names '{name}', which is no account in 'users'")));
+    }
+    if rules.iter().any(|rule| matches!(rule.method, Method::DeviceAuth | Method::ClientCredentials)) {
+        return Err(invalid("UserList has the methods PASSWORD and TRUST only"));
     }
     Ok(())
 }
@@ -139,8 +146,8 @@ fn local_account(mut fields: YamlFields) -> Result<LocalAccount> {
 /// Compile the operator's complete membership script before publishing any account policy.
 fn configured_roles(fields: &mut YamlFields, users: &BTreeMap<String, LocalAccount>) -> Result<Grants> {
     use rtdb_sql_syntax::{ParseBudget, ast::Statement, parse_script};
-    let mut grants = decode_grants(fields.take("grants"), GrantIssuer::Local)?;
-    let roles = decode_grants(fields.take("roles"), GrantIssuer::Local)?;
+    let mut grants = decode_grants(fields.take("grants"))?;
+    let roles = decode_grants(fields.take("roles"))?;
     let Some(script) = fields.string("memberships")? else { return Ok(grants); };
     let mut budget = ParseBudget::new(rtdb_budget::memory::MemoryBudget::new(8 << 20));
     let statements = parse_script(&script, &mut budget).map_err(|_| invalid("Invalid role membership SQL"))?;
@@ -172,20 +179,17 @@ fn configured_roles(fields: &mut YamlFields, users: &BTreeMap<String, LocalAccou
     Ok(grants)
 }
 
-#[derive(Clone, Copy)]
-enum GrantIssuer { Local, Oidc }
-
-fn decode_grants(value: Option<Yaml>, issuer: GrantIssuer) -> Result<Grants> {
+fn decode_grants(value: Option<Yaml>) -> Result<Grants> {
     let Some(value) = value else { return Ok(Grants::new()); };
     YamlFields::new(value, "grants")?.into_entries().into_iter().map(|(subject, databases)| {
         let databases = YamlFields::new(databases, "granted databases")?.into_entries().into_iter()
-            .map(|(database, grant)| Ok((database, decode_grant(grant, issuer)?)))
+            .map(|(database, grant)| Ok((database, decode_grant(grant)?)))
             .collect::<Result<_>>()?;
         Ok((subject, databases))
     }).collect()
 }
 
-fn decode_grant(value: Yaml, issuer: GrantIssuer) -> Result<PolicyGrant> {
+fn decode_grant(value: Yaml) -> Result<PolicyGrant> {
     let mut grant = YamlFields::new(value, "database grant")?;
     let access = match grant.required_string("access")?.as_str() {
         "DENY" => Access::Deny,
@@ -197,10 +201,8 @@ fn decode_grant(value: Yaml, issuer: GrantIssuer) -> Result<PolicyGrant> {
     let mut labels = YamlFields::new(grant.require("labels")?, "grant labels")?;
     let all_labels = labels.boolean("all")? == Some(true);
     let control = grant.boolean("control")? == Some(true);
-    let (erase, export) = match issuer {
-        GrantIssuer::Local => (grant.boolean("erase")? == Some(true), grant.boolean("export")? == Some(true)),
-        GrantIssuer::Oidc => (false, false),
-    };
+    let erase = grant.boolean("erase")? == Some(true);
+    let export = grant.boolean("export")? == Some(true);
     grant.finish()?;
     // Beside `all`, a list of labels is a field that nobody asked for, and `finish` refuses it.
     let scope = if all_labels { LabelScope::default() } else {
@@ -241,6 +243,9 @@ fn rules(values: Option<Vec<Yaml>>) -> Result<Vec<MethodRule>> {
             remote_address: fields.nullable_string("remoteAddress")?.as_deref().map(AddressBlock::parse).transpose()?,
         };
         fields.finish()?;
+        if rule.method == Method::Trust && rule.remote_address.is_none() {
+            return Err(invalid("A TRUST rule requires remoteAddress. To let in a name from everywhere without a proof, write 0.0.0.0/0 or ::/0"));
+        }
         Ok::<_, Anomaly>(rule)
     }).collect()
 }
@@ -390,8 +395,10 @@ grants:
             ("", "kernel", "{access: READ, labels: {write: [a]}}", "lists labels.write"),
             ("", "kernel", "{access: READ, labels: {read: [a]}, control: true}", "Control grant requires"),
             ("", "kernal", plain, "'kernal'"),
-            ("{method: TRUST}", "kernal", plain, "'kernal'"),
-            ("{method: PASSWORD, user: kernal}, {method: TRUST}", "kernel", plain, "'kernal'"),
+            ("{method: TRUST, remoteAddress: 127.0.0.1}", "kernal", plain, "'kernal'"),
+            ("{method: TRUST, user: kernel}", "kernel", plain, "TRUST rule requires remoteAddress"),
+            ("{method: CLIENT_CREDENTIALS}", "kernel", plain, "PASSWORD and TRUST only"),
+            ("{method: PASSWORD, user: kernal}, {method: TRUST, remoteAddress: 127.0.0.1}", "kernel", plain, "'kernal'"),
         ] {
             let error = list(rules, subject, grant).unwrap_err();
             assert_eq!(error.code, crate::errors::INVALID_NODE_CONFIG);
