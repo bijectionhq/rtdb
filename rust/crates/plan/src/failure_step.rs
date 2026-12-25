@@ -90,6 +90,9 @@ pub open spec fn incomparable(first: Got, other: Got) -> bool {
 
 /// Whether the operator can fail for a row whose operands gave `gots`. AND, OR, IN and BETWEEN can still have a value where
 /// one of them failed, so this is more than what fails.
+///
+/// Two refusals of the evaluator are not named here. A time outside the calendar is refused where it enters, so no operand has
+/// one. Two sets are compared by IS DISTINCT FROM only where one side is closed, which `no_interval` leaves out.
 pub open spec fn may_fail(asks: Asks, gots: Seq<Got>) -> bool {
     ||| asks is Unknown
     ||| exists|at: int| 0 <= at < gots.len() && refuses(asks, #[trigger] gots[at])
