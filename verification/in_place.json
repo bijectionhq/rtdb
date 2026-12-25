@@ -713,6 +713,10 @@
         "rtdb_value::order::local_time::TimePlace::of_day": "rust/crates/value/src/order/local_time.rs",
         "rtdb_value::order::local_time::day_instant": "rust/crates/value/src/order/local_time.rs",
         "rtdb_value::order::local_time::instants": "rust/crates/value/src/order/local_time.rs",
+        "rtdb_value::order::matching::a_class_names_its_members": "rust/crates/value/src/order/matching.rs",
+        "rtdb_value::order::matching::counted_once_more": "rust/crates/value/src/order/matching.rs",
+        "rtdb_value::order::matching::last_same": "rust/crates/value/src/order/matching.rs",
+        "rtdb_value::order::matching::pair_off": "rust/crates/value/src/order/matching.rs",
         "rtdb_value::order::node::KeyNode::count": "rust/crates/value/src/order/node.rs",
         "rtdb_value::order::node::KeyNode::member": "rust/crates/value/src/order/node.rs",
         "rtdb_value::order::node::decide": "rust/crates/value/src/order/node.rs",
@@ -722,6 +726,9 @@
         "rtdb_value::order::node::same_bytes": "rust/crates/value/src/order/node.rs",
         "rtdb_value::order::settled::bytes": "rust/crates/value/src/order/settled.rs",
         "rtdb_value::order::settled::settled": "rust/crates/value/src/order/settled.rs",
+        "rtdb_value::order::zeros::by_zeros": "rust/crates/value/src/order/zeros.rs",
+        "rtdb_value::order::zeros::list": "rust/crates/value/src/order/zeros.rs",
+        "rtdb_value::order::zeros::one_shape_has_one_length": "rust/crates/value/src/order/zeros.rs",
         "rtdb_value::ordered_hex::fixed::append": "rust/crates/value/src/ordered_hex/fixed.rs",
         "rtdb_value::ordered_hex::fixed::ascii_push": "rust/crates/value/src/ordered_hex/fixed.rs",
         "rtdb_value::ordered_hex::fixed::decode": "rust/crates/value/src/ordered_hex/fixed.rs",
@@ -998,6 +1005,9 @@
         "rtdb_value::unit_digest::stored::UnitDigest::cmp": "rust/crates/value/src/lawful_keys.rs",
         "rtdb_value::unit_digest::stored::UnitDigest::eq": "rust/crates/value/src/lawful_keys.rs",
         "rtdb_value::unit_digest::stored::UnitDigest::partial_cmp": "rust/crates/value/src/lawful_keys.rs",
+        "rtdb_value::value::pairs::half": "rust/crates/value/src/value/pairs.rs",
+        "rtdb_value::value::pairs::member": "rust/crates/value/src/value/pairs.rs",
+        "rtdb_value::value::pairs::members": "rust/crates/value/src/value/pairs.rs",
         "rtdb_value::varint::append": "rust/crates/value/src/varint.rs",
         "rtdb_value::varint::append_u128": "rust/crates/value/src/varint.rs",
         "rtdb_value::varint::canonical": "rust/crates/value/src/varint.rs",
@@ -2070,6 +2080,66 @@
           "file": "rust/crates/value/src/rows.rs",
           "find": "        if !said { return false; }\n",
           "replace": "        if !said { return true; }\n"
+        },
+        "a_member_is_taken_twice": {
+          "function": "rtdb_value::order::matching::pair_off",
+          "file": "rust/crates/value/src/order/matching.rs",
+          "find": "        rest.remove(free - 1);\n",
+          "replace": "        rest.remove(0);\n"
+        },
+        "a_set_pairs_off_with_a_longer_one": {
+          "function": "rtdb_value::order::matching::pair_off",
+          "file": "rust/crates/value/src/order/matching.rs",
+          "find": "if many != right.len() { return false; }",
+          "replace": "if many != right.len() { return true; }"
+        },
+        "the_first_free_member_is_taken": {
+          "function": "rtdb_value::order::matching::last_same",
+          "file": "rust/crates/value/src/order/matching.rs",
+          "find": "if same(member, &members[rest[free - 1]]) { return free; }",
+          "replace": "if !same(member, &members[rest[free - 1]]) { return free; }"
+        },
+        "a_class_need_not_be_symmetric": {
+          "function": "rtdb_value::order::matching::a_class_names_its_members",
+          "file": "rust/crates/value/src/order/matching.rs",
+          "find": "    requires equivalence(same),\n    ensures same(a, b) == (class",
+          "replace": "    requires forall|x: T| #[trigger] same(x, x),\n    ensures same(a, b) == (class"
+        },
+        "the_zeros_of_the_right_side_are_not_read": {
+          "function": "rtdb_value::order::zeros::by_zeros",
+          "file": "rust/crates/value/src/order/zeros.rs",
+          "find": "one.as_slice(), other.as_slice())",
+          "replace": "one.as_slice(), one.as_slice())"
+        },
+        "no_scalar_is_a_negative_zero": {
+          "function": "rtdb_value::order::zeros::list",
+          "file": "rust/crates/value/src/order/zeros.rs",
+          "find": "out.push(*negative);",
+          "replace": "out.push(false);"
+        },
+        "one_shape_may_have_two_lengths": {
+          "function": "rtdb_value::order::zeros::one_shape_has_one_length",
+          "file": "rust/crates/value/src/order/zeros.rs",
+          "find": "            &&& x.len() == y.len()\n",
+          "replace": "            &&& x.len() <= y.len()\n"
+        },
+        "the_halves_of_a_pair_change_places": {
+          "function": "rtdb_value::value::pairs::member",
+          "file": "rust/crates/value/src/value/pairs.rs",
+          "find": "Half::First => &pairs[pair].0,\n        Half::Second => &pairs[pair].1,",
+          "replace": "Half::First => &pairs[pair].1,\n        Half::Second => &pairs[pair].0,"
+        },
+        "every_second_member_is_the_first_half": {
+          "function": "rtdb_value::value::pairs::half",
+          "file": "rust/crates/value/src/value/pairs.rs",
+          "find": "if at % 2 == 0 { Half::First }",
+          "replace": "if at % 2 == 1 { Half::First }"
+        },
+        "a_pair_counts_once": {
+          "function": "rtdb_value::value::pairs::members",
+          "file": "rust/crates/value/src/value/pairs.rs",
+          "find": "{ 2 * pairs } else",
+          "replace": "{ pairs } else"
         }
       }
     },

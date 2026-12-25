@@ -1094,7 +1094,7 @@ class ReadShellTests(ShellCase):
             ("a list or struct compares its members by the null rule of the whole", "node::equal(left, right, nulls,",
              ("node::equal(left, right, truth::NullEquality::Unknown,",)),
             ("a group is SQL equality among values of one kind",
-             "(Self::Set(a), Self::Set(b)) => pairs(a, b, same),", ("(Self::Set(_), Self::Set(_)) => true,",)),
+             "(Self::Set(a), Self::Set(b)) => matching::pair_off(a, b, same),", ("(Self::Set(_), Self::Set(_)) => true,",)),
             ("a vector filter compares floats as SQL equality does", "double_admitted(admits, cell.to_bits(), literal)",
              ("cell.to_bits() == literal", "double_admitted(admits, literal, cell.to_bits())")),
             ("a vector filter compares floats as SQL equality does", "double_admitted(admits, left.to_bits(), right.to_bits())",

@@ -31,9 +31,16 @@ mod key_word;
 mod local_time;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod matching;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod node;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settled;
+#[cfg_attr(not(feature = "arrow"), allow(dead_code, reason = "Only a value shows its zeros."))]
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod zeros;
 pub use interval::Refused;
 pub use key::{DecimalCoeff, OrderKey, TotalF64};
 pub use key_word::Word;
@@ -322,21 +329,11 @@ impl<'a> OrderKey<'a> {
 
     /// Whether two equal keys hold zoned timestamps at the same positions.
     fn same_kind(&self, other: &OrderKey<'a>) -> bool {
-        // Members that tie in the order can be stored either way round, so each is matched with an unused one.
-        fn pairs<T>(left: &[T], right: &[T], same: impl Fn(&T, &T) -> bool) -> bool {
-            let mut used = vec![false; right.len()];
-            let mut first = 0;
-            left.len() == right.len() && left.iter().all(|member| {
-                while used.get(first) == Some(&true) { first += 1; }
-                let found = used.iter_mut().zip(right).skip(first).find(|(used, other)| !**used && same(member, *other));
-                found.is_some_and(|(used, _)| { *used = true; true })
-            })
-        }
         let same = |left: &OrderKey<'a>, right: &OrderKey<'a>| left == right && left.same_kind(right);
         tree::agree(&KeyNode::Key(self), &KeyNode::Key(other), |left, right| {
             node::one_kind(left, right, |left, right| match (left, right) {
-                (Self::Set(a), Self::Set(b)) => pairs(a, b, same),
-                (Self::Map(a), Self::Map(b)) => pairs(a, b, |a, b| same(&a.0, &b.0) && same(&a.1, &b.1)),
+                (Self::Set(a), Self::Set(b)) => matching::pair_off(a, b, same),
+                (Self::Map(a), Self::Map(b)) => matching::pair_off(a, b, |a, b| same(&a.0, &b.0) && same(&a.1, &b.1)),
                 _ => true,
             })
         }) == Some(true)
@@ -597,7 +594,7 @@ pub use arrow_support::{compare_extremum_values, compare_predicate_values, compa
 #[cfg(feature = "arrow")]
 mod arrow_support {
     use super::*;
-    use super::{compared::month_day_key, interval::Interval};
+    use super::{compared::month_day_key, interval::Interval, zeros::Zeros};
     use crate::calendar::MILLIS_PER_DAY;
     use crate::decimal_arrow::decimal_scale;
     use crate::extension::{EXTENSION_NAME_KEY, ExtensionType};
@@ -619,40 +616,31 @@ mod arrow_support {
     }
 
     /// Compares two inputs of MIN, MAX, GREATEST or LEAST: [`compare_values`], and where two values tie, -0.0 below every
-    /// other zero ([`crate::extremum::by_zeros`]). In two collections that tie, the first zero that differs decides.
+    /// other zero ([`zeros::by_zeros`]). In two collections that tie, the first zero that differs decides.
     pub fn compare_extremum_values(left: &Value, right: &Value, zone: ZoneId) -> Result<Ordering> {
         let order = compare_values(left, right, Direction::ASC_NULLS_LAST, zone)?;
         if order.is_ne() { return Ok(order); }
-        let (mut one, mut other) = (Vec::new(), Vec::new());
-        negative_zeros(left, zone, &mut one)?;
-        negative_zeros(right, zone, &mut other)?;
-        Ok(crate::extremum::by_zeros(order.into(), &one, &other).into())
+        Ok(zeros::by_zeros(order.into(), &zeros_of(left, zone)?, &zeros_of(right, zone)?).into())
     }
 
-    /// Says of each scalar in `value` whether it is a negative zero, in the order in which [`OrderKey`] reads them. Members of
-    /// a set or a map that tie are put in the order of their zeros, so the answer does not depend on how they are stored.
-    fn negative_zeros(value: &Value, zone: ZoneId, out: &mut Vec<bool>) -> Result<()> {
-        let mut members: Vec<(OrderKey<'_>, Vec<bool>)> = Vec::new();
-        match value {
+    /// The zeros of `value` in the shape of its [`OrderKey`]. Members of a set or a map that tie are put in the order of
+    /// their zeros, so the answer does not depend on how they are stored.
+    fn zeros_of(value: &Value, zone: ZoneId) -> Result<Zeros> {
+        let entry = |key: &Value, value: &Value| Ok::<_, Anomaly>(Zeros::Members(vec![zeros_of(key, zone)?, zeros_of(value, zone)?]));
+        let mut members: Vec<(OrderKey<'_>, Zeros)> = match value {
             Value::List(values) | Value::FixedSizeList(values) =>
-                return values.iter().try_for_each(|member| negative_zeros(&member, zone, out)),
-            Value::Struct(fields) => return fields.sorted().into_iter().try_for_each(|(_, field)| negative_zeros(field, zone, out)),
-            Value::Set(values) => for member in values {
-                let mut zeros = Vec::new();
-                negative_zeros(member, zone, &mut zeros)?;
-                members.push((OrderKey::from_value(member, zone)?, zeros));
-            },
-            Value::Map { entries, .. } => for (key, value) in entries {
-                let mut zeros = Vec::new();
-                negative_zeros(key, zone, &mut zeros)?;
-                negative_zeros(value, zone, &mut zeros)?;
-                members.push((OrderKey::List(vec![OrderKey::from_value(key, zone)?, OrderKey::from_value(value, zone)?]), zeros));
-            },
-            scalar => out.push(negative_zero(scalar)),
-        }
-        members.sort_by(|a, b| a.0.place(&b.0).then_with(|| crate::extremum::by_zeros(truth::Order::Equal, &a.1, &b.1).into()));
-        out.extend(members.into_iter().flat_map(|(_, zeros)| zeros));
-        Ok(())
+                return Ok(Zeros::Members(values.iter().map(|member| zeros_of(&member, zone)).collect::<Result<_>>()?)),
+            Value::Struct(fields) =>
+                return Ok(Zeros::Members(fields.sorted().into_iter().map(|(_, field)| zeros_of(field, zone)).collect::<Result<_>>()?)),
+            Value::Set(values) => values.iter()
+                .map(|member| Ok((OrderKey::from_value(member, zone)?, zeros_of(member, zone)?))).collect::<Result<_>>()?,
+            Value::Map { entries, .. } => entries.iter()
+                .map(|(key, value)| Ok((OrderKey::List(vec![OrderKey::from_value(key, zone)?, OrderKey::from_value(value, zone)?]),
+                    entry(key, value)?))).collect::<Result<_>>()?,
+            scalar => return Ok(Zeros::Scalar(negative_zero(scalar))),
+        };
+        members.sort_by(|a, b| a.0.place(&b.0).then_with(|| zeros::by_zeros(truth::Order::Equal, &a.1, &b.1).into()));
+        Ok(Zeros::Members(members.into_iter().map(|(_, zeros)| zeros).collect()))
     }
 
     fn negative_zero(value: &Value) -> bool {
