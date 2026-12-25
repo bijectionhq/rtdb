@@ -414,7 +414,8 @@ fn leg_cast_volatility(leg: &LogicalType, target: &CastTarget) -> Result<Volatil
 }
 
 /// `value` in the common type of the arguments that it was picked from. A value that this type holds already, or a type
-/// that only the rows decide, changes nothing.
+/// that only the rows decide, changes nothing. An integer past a common integer type stays the number it is: arithmetic is exact
+/// up to BIGINT, and the type is judged where the value leaves the expression.
 pub(crate) fn in_common_type(value: &Value, common: &LogicalType, ctx: &EvalContext<'_>) -> Result<Value> {
     let common = common.unencoded();
     let actual = value.logical_type();
@@ -425,6 +426,12 @@ pub(crate) fn in_common_type(value: &Value, common: &LogicalType, ctx: &EvalCont
         LogicalType::Maybe(inner) => *inner,
         common => common,
     };
+    if let LogicalType::Scalar(short) = &target
+        && crate::is_signed_integer(&target) && crate::is_signed_integer(&actual)
+        && let Some(number) = rtdb_value::numeric::integer(value)
+    {
+        return Ok(rtdb_value::numeric::integer_value(number, short).unwrap_or_else(|_| value.clone()));
+    }
     apply_cast_value(value, &CastTarget::fixed(target), ctx)
 }
 

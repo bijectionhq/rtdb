@@ -811,6 +811,10 @@ pub fn boolean_type(nullable: bool) -> LogicalType {
     if nullable { base.maybe() } else { base }
 }
 
+pub fn is_signed_integer(ty: &LogicalType) -> bool {
+    matches!(ty, LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64))
+}
+
 pub fn is_integer_scalar(ty: &ScalarType) -> bool {
     matches!(
         ty,

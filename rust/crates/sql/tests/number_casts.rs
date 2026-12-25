@@ -242,3 +242,25 @@ async fn greatest_and_least_give_the_common_type_whichever_argument_wins() {
             expected, "columns of {function}({a}, {b})");
     }
 }
+
+/// (Unrun.)
+#[tokio::test]
+async fn an_integer_is_judged_where_it_leaves_and_within_a_list_and_a_record_too() {
+    let of = |x: i32, expression: &str| format!("SELECT {expression} AS v FROM (VALUES (CAST({x} AS INTEGER)), (CAST({x} AS INTEGER))) AS t (x)");
+    for (expression, expected) in [
+        ("ARRAY[x*x*x*x*x/x]", Value::list(vec![Value::I32(96_059_601)])),
+        ("ARRAY[ARRAY[x*x*x*x*x/x], ARRAY[x]]", Value::list(vec![Value::list(vec![Value::I32(96_059_601)]), Value::list(vec![Value::I32(99)])])),
+        ("CASE WHEN x > 0 THEN x*x*x*x*x/x ELSE 'none' END", Value::I32(96_059_601)),
+        ("GREATEST(x*x*x*x*x, x) / x", Value::I32(96_059_601)),
+        ("LEAST(-x*x*x*x*x, x) / x", Value::I32(-96_059_601)),
+    ] {
+        assert_eq!(first(&of(99, expression), vec![]).await.unwrap(), expected, "{expression}");
+    }
+    for expression in ["ARRAY[x + x]", "CASE WHEN x > 0 THEN x + x ELSE 'none' END", "GREATEST(x + x, x)"] {
+        assert_eq!(first(&of(2_000_000_000, expression), vec![]).await.unwrap_err().code, rtdb_value::errors::OVERFLOW_ERROR, "{expression}");
+    }
+    let grouped = "SELECT COUNT(*) AS v FROM (SELECT x + x AS c FROM (VALUES (CAST(2000000000 AS INTEGER)), (CAST(-147483648 AS INTEGER))) AS t (x) GROUP BY x + x) AS s";
+    assert_eq!(first(grouped, vec![]).await.unwrap(), Value::I64(2));
+    let joined = "SELECT COUNT(*) AS v FROM (SELECT x + x AS c FROM (VALUES (CAST(2000000000 AS INTEGER))) AS t (x)) AS s JOIN (VALUES (CAST(-294967296 AS INTEGER))) AS b (y) ON s.c = b.y";
+    assert_eq!(first(joined, vec![]).await.unwrap(), Value::I64(0));
+}

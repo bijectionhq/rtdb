@@ -1166,6 +1166,8 @@ fn select_leg_handle(
                     got == expected
                         || matches!(got, LogicalType::Null | LogicalType::Nothing)
                         || expected.legs().contains(got)
+                        // Arithmetic can widen an integer past its planned type.
+                        || rtdb_lang::is_signed_integer(got) && expected.legs().iter().any(rtdb_lang::is_signed_integer)
                 })
         {
             return Ok(*handle);

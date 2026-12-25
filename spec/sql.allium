@@ -65,6 +65,7 @@
 ---- Casts and arithmetic
 
 -- Integer arithmetic is exact up to BIGINT, whatever the types of its operands: x*x*x / x over INTEGER has a value where x*x*x is past INTEGER, and so has a column that a subquery computes. The type is judged where a value leaves: a result column, a cast and an aggregate give it in their type or report overflow.
+-- It is judged for an integer within a list, a map or a record too. GREATEST and LEAST yield the number that wins, and a group, a join, a sort and a spill hold it, whatever its size.
 -- So a plan takes a SMALLINT or an INTEGER for a number of up to 64 bits. A cast of one to a type shorter than BIGINT can fail for a row, and is asked only where the answer needs it.
 -- An INTEGER result column returns each final value as INTEGER or reports overflow if it is out of range.
 -- Integer division truncates toward zero, and % (MOD) is the remainder of that quotient, with the dividend's sign: a = b * (a / b) + a % b, so -7 / 2 = -3, -7 % 2 = -1 and 7 % -2 = 1.
