@@ -1,6 +1,8 @@
 use crate::boxes::{Bounds, HALF_TURN, a_turn_on, all_round, boxes_meet, edge_box, meet, one_holds, placed, some_boxes_meet, some_meet, tried, turns, western_end, within};
 use crate::float::{in_order, margin, margins_round_to_their_side, number, one_is_at_most, ordered_are_numbers, rounds_in_order};
 use crate::nodes::{Arranges, Visits, VisitsPairs, leads, pair_passed_over, pair_seen, packed, passed_over};
+use crate::float::order_kept;
+use crate::places::{Classification, POLE, as_written, box_has, in_circle, in_either, spans};
 use vstd::prelude::*;
 
 verus! {
@@ -200,6 +202,51 @@ fn a_join_misses_no_pair<E, A: Arranges<E>, V: VisitsPairs<E>>(boxes: &[Bounds],
         }
     }
     Ok(out)
+}
+
+/// Every longitude is on the way from one eastward to another, or on the way back.
+proof fn a_way_and_the_way_back_go_round(west: f64, east: f64, x: f64)
+    requires number(west), number(east), number(x), !east.ieee_le(west),
+    ensures spans(west, east, x) || spans(east, west, x),
+{
+    one_is_at_most(west, east);
+    one_is_at_most(west, x);
+    one_is_at_most(x, east);
+}
+
+/// A box has each pole that its latitudes reach, whatever longitude the pole is written with.
+fn a_pole_has_no_longitude(area: Bounds, x: f64, other: f64, y: f64)
+    requires POLE.ieee_le(y),
+{
+    let one = box_has(area, x, y);
+    let two = box_has(area, other, y);
+    assert(one == two);
+}
+
+/// Who is nearer to the centre isn't uncertain or outside where the farther one is inside.
+fn nearer_is_inside_too(near: f64, far: f64, accuracy: f64, radius: f64)
+    requires rounds_in_order(), near.ieee_le(far), margin(accuracy),
+{
+    let one = in_circle(near, accuracy, radius);
+    let other = in_circle(far, accuracy, radius);
+    proof {
+        if other is Inside {
+            assert(order_kept(near, far, accuracy));
+            let end = choose|o: f64| #[trigger] crate::float::more(far, accuracy, o) && o.ieee_le(radius);
+            assert forall|o: f64| #[trigger] crate::float::more(near, accuracy, o) implies o.ieee_le(radius) by {
+                in_order(o, end, radius);
+            }
+        }
+    }
+    assert(other is Inside ==> one is Inside);
+}
+
+/// The order in which the parts of a union are asked changes nothing.
+fn parts_have_no_order(a: Classification, b: Classification, c: Classification)
+{
+    let one = in_either(in_either(a, b), c);
+    let other = in_either(b, in_either(c, a));
+    assert(one == other);
 }
 
 }

@@ -1,8 +1,10 @@
 //! Union boundary refinement for uncertain positions on mixed collections.
 use super::{
+    places::{in_either, settled},
     point_relation,
     space_segment_distance,
     within_slack,
+    Classification,
 };
 use crate::{
     topology::{
@@ -46,7 +48,7 @@ pub(super) fn classify(
     geometry: &Geometry,
     members: &[Geometry],
     work: &mut GeometryWork,
-) -> Result<&'static str, GeometryRefusal> {
+) -> Result<Classification, GeometryRefusal> {
     work.scoped(|work| {
         work.allocate(
             members
@@ -54,11 +56,14 @@ pub(super) fn classify(
                 .saturating_mul(std::mem::size_of::<&Geometry>()),
         )?;
         let mut relevant = Vec::new();
+        let mut found = Classification::Outside;
         for member in members {
-            match super::classify(point, Some(accuracy), member, work)? {
-                "inside" => return Ok("inside"),
-                "outside" => {},
-                "uncertain" => {
+            let one = super::classify(point, Some(accuracy), member, work)?;
+            found = in_either(found, one);
+            match one {
+                Classification::Inside => return Ok(found),
+                Classification::Outside => {},
+                Classification::Uncertain => {
                     let mut duplicate = false;
                     for prior in &relevant {
                         work.charge(member.position_count())?;
@@ -71,26 +76,17 @@ pub(super) fn classify(
                         relevant.push(member);
                     }
                 },
-                _ => return Err(crate::invalid("A member has no classification at a known accuracy")),
+                Classification::Unknown => return Err(crate::invalid("A member has no classification at a known accuracy")),
             }
         }
-        if relevant.is_empty() {
-            return Ok("outside");
-        }
-        if relevant.len() == 1 {
-            return Ok("uncertain");
+        if relevant.len() < 2 {
+            return Ok(found);
         }
         let inside = relevant.iter().try_fold(false, |inside, member| {
             Ok::<_, GeometryRefusal>(inside || point_relation(point, member, work)? != Rel::Outside)
         })?;
         let reaches = reaches_boundary(point, accuracy, geometry, &relevant, work)?;
-        Ok(if reaches {
-            "uncertain"
-        } else if inside {
-            "inside"
-        } else {
-            "outside"
-        })
+        Ok(settled(reaches, !inside))
     })
 }
 
@@ -133,7 +129,8 @@ mod tests {
                 Some(accuracy),
                 &geometry,
                 &mut GeometryWork::default()
-            )?,
+            )?
+            .name(),
             expected
         );
         let prepared = super::super::prepared::PreparedGeometry::new(
@@ -142,7 +139,7 @@ mod tests {
             &mut GeometryWork::default(),
         )?;
         assert_eq!(
-            prepared.classify(point, Some(accuracy), &mut GeometryWork::default())?,
+            prepared.classify(point, Some(accuracy), &mut GeometryWork::default())?.name(),
             expected
         );
         Ok(())

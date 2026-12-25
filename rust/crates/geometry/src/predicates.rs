@@ -6,7 +6,9 @@ pub mod box_relation;
 pub(crate) mod collection;
 pub mod evaluation;
 pub mod operation;
+pub(crate) mod places;
 pub mod prepared;
+pub use places::Classification;
 pub use crate::topology::relation::Predicate as TopologyPredicate;
 
 /// Interior and boundary predicates share the exact arc relation owner.
@@ -133,36 +135,41 @@ impl BoxRegion {
     }
 }
 
+impl Classification {
+    /// The word for it in the operators and in SQL.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Inside => "inside",
+            Self::Outside => "outside",
+            Self::Uncertain => "uncertain",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    pub fn of_name(name: &str) -> Option<Self> {
+        [Self::Inside, Self::Outside, Self::Uncertain, Self::Unknown].into_iter().find(|one| one.name() == name)
+    }
+}
+
 pub fn classify_box(
     point: Pos,
     accuracy_m: Option<f64>,
     area: BoxRegion,
     work: &mut GeometryWork,
-) -> Result<&'static str, GeometryRefusal> {
+) -> Result<Classification, GeometryRefusal> {
     work.charge(1)?;
     work.allocate(512)?;
     let Some(accuracy) = accuracy_m else {
-        return Ok("unknown");
+        return Ok(Classification::Unknown);
     };
     if !accuracy.is_finite() || accuracy < 0.0 {
         return Err(crate::invalid(
             "Accuracy must be finite non-negative metres",
         ));
     }
-    let longitude_inside = |longitude| {
-        if area.west > area.east {
-            longitude >= area.west || longitude <= area.east
-        } else {
-            longitude >= area.west && longitude <= area.east
-        }
-    };
-    let inside = point[1] >= area.south
-        && point[1] <= area.north
-        && (longitude_inside(point[0])
-            || point[1].abs() == 90.0
-            || (point[0].abs() == 180.0 && longitude_inside(-point[0])));
+    let inside = places::box_has([area.west, area.south, area.east, area.north], point[0], point[1]);
     if accuracy == 0.0 {
-        return Ok(if inside { "inside" } else { "outside" });
+        return Ok(places::settled(false, !inside));
     }
     // A box's sides along parallels are coordinate ranges, not arcs: the
     // nearest point of one is on the point's own meridian when the range
@@ -202,15 +209,9 @@ pub fn classify_box(
         }
     }
     if sides == 0 {
-        return Ok("inside");
+        return Ok(Classification::Inside);
     }
-    Ok(if within_slack(distance, accuracy) {
-        "uncertain"
-    } else if inside {
-        "inside"
-    } else {
-        "outside"
-    })
+    Ok(places::settled(within_slack(distance, accuracy), !inside))
 }
 
 fn paths(geometry: &Geometry) -> Vec<&[Pos]> {
@@ -302,7 +303,7 @@ pub fn distance_slack(distance: f64) -> f64 {
 /// Whether a computed boundary distance reaches `limit` metres under the
 /// profile's tolerance. [`distance_reach`] is its inverse.
 fn within_slack(distance: f64, limit: f64) -> bool {
-    distance - distance_slack(distance) <= limit
+    places::reaches(distance, distance_slack(distance), limit)
 }
 
 /// The farthest distance [`within_slack`] accepts for `limit`:
@@ -397,7 +398,7 @@ pub fn classify(
     accuracy_m: Option<f64>,
     area: &Geometry,
     work: &mut GeometryWork,
-) -> Result<&'static str, GeometryRefusal> {
+) -> Result<Classification, GeometryRefusal> {
     classify_with(point, accuracy_m, area, None, None, work)
 }
 
@@ -405,7 +406,7 @@ fn classify_with(
     point: Pos, accuracy_m: Option<f64>, area: &Geometry,
     topology: Option<&crate::topology::relation::PreparedTopology>,
     edges: Option<&[(Pos, Pos)]>, work: &mut GeometryWork,
-) -> Result<&'static str, GeometryRefusal> {
+) -> Result<Classification, GeometryRefusal> {
     area.space.validate_kernel()?;
     if !area.space.is_ground() {
         return Err(crate::invalid(
@@ -413,7 +414,7 @@ fn classify_with(
         ));
     }
     let Some(accuracy) = accuracy_m else {
-        return Ok("unknown");
+        return Ok(Classification::Unknown);
     };
     if !accuracy.is_finite() || accuracy < 0.0 {
         return Err(crate::invalid(
@@ -431,11 +432,7 @@ fn classify_with(
         None => point_relation(point, area, work)?,
     };
     if accuracy == 0.0 {
-        return Ok(if relation == Rel::Outside {
-            "outside"
-        } else {
-            "inside"
-        });
+        return Ok(places::settled(false, relation == Rel::Outside));
     }
     let fresh;
     let edges = match edges {
@@ -456,21 +453,16 @@ fn classify_with(
 fn settled(
     point: Pos, accuracy: f64, nearest_edge: f64, relation: Rel, area: &Geometry, edges: &[(Pos, Pos)],
     work: &mut GeometryWork,
-) -> Result<&'static str, GeometryRefusal> {
-    if within_slack(nearest_edge, accuracy) {
+) -> Result<Classification, GeometryRefusal> {
+    let mut near = within_slack(nearest_edge, accuracy);
+    if near {
         work.charge(edges.len())?;
         let cut = area.space.frame.is_geographic()
             && is_area(area)
             && edges.iter().any(|(p, q)| p[0].abs() == 180.0 && q[0].abs() == 180.0);
-        if !cut || collection::reaches_boundary(point, accuracy, area, &[area], work)? {
-            return Ok("uncertain");
-        }
+        near = !cut || collection::reaches_boundary(point, accuracy, area, &[area], work)?;
     }
-    Ok(if relation == Rel::Outside {
-        "outside"
-    } else {
-        "inside"
-    })
+    Ok(places::settled(near, relation == Rel::Outside))
 }
 
 /// A spherical circle is a query region, independent of storage geometry.
@@ -480,13 +472,13 @@ pub fn classify_circle(
     center: Pos,
     radius_m: f64,
     work: &mut GeometryWork,
-) -> Result<&'static str, GeometryRefusal> {
+) -> Result<Classification, GeometryRefusal> {
     work.charge(1)?;
     if !radius_m.is_finite() || radius_m < 0.0 {
         return Err(crate::invalid("Radius must be finite non-negative metres"));
     }
     let Some(accuracy) = accuracy_m else {
-        return Ok("unknown");
+        return Ok(Classification::Unknown);
     };
     if !accuracy.is_finite() || accuracy < 0.0 {
         return Err(crate::invalid(
@@ -494,16 +486,9 @@ pub fn classify_circle(
         ));
     }
     if radius_m >= MAX_POINT_DISTANCE_METRES {
-        return Ok("inside");
+        return Ok(Classification::Inside);
     }
-    let distance = point_distance(point, center);
-    Ok(if distance + accuracy <= radius_m {
-        "inside"
-    } else if distance - accuracy > radius_m {
-        "outside"
-    } else {
-        "uncertain"
-    })
+    Ok(places::in_circle(point_distance(point, center), accuracy, radius_m))
 }
 
 /// Distance in a declared coordinate space. Topology remains coordinate-linear;

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use rtdb_geometry::{
     Coords, Geometry, GeometryDeclaration, GeometryRefusal, GeometrySpace, GeometryWork, Kind as GeometryKind, Size, cells,
     predicates::{
-        BoxRegion, CoverPredicate, box_relation::box_intersects, MAX_POINT_DISTANCE_METRES, MIN_CURVATURE_RADIUS_METRES, classify_box, point_distance,
+        BoxRegion, Classification, CoverPredicate, box_relation::box_intersects, MAX_POINT_DISTANCE_METRES, MIN_CURVATURE_RADIUS_METRES, classify_box, point_distance,
         prepared::{Preparation, PreparedGeometry},
     },
     spatial_read::geometry_error,
@@ -536,7 +536,7 @@ impl Area {
         let position = [lon + 0.0, lat + 0.0];
         let held = match self {
             Self::Empty => false,
-            Self::Box(area) => work.scoped(|work| classify_box(position, Some(0.0), *area, work))? == "inside",
+            Self::Box(area) => work.scoped(|work| classify_box(position, Some(0.0), *area, work))? == Classification::Inside,
             Self::Distance { centre, radius_m, .. } => {
                 let cutoff = lookahead.map_or(*radius_m, |score| score.min(*radius_m));
                 // The meridian's least radius of curvature bounds every path between the two parallels.

@@ -1,10 +1,13 @@
 {
-  "summary": "A search of a packed tree of boxes misses no item whose box meets the one that is sought, and a join misses no pair of items whose boxes meet, but for what the caller itself passes over. The box of a node is around all below it. The box of an edge holds its two ends after rounding, boxes with a common point meet, and a box with NaN for a side meets nothing. Round the earth, two boxes that hold one place meet, whichever turn each is written in, if rounding keeps the order. That the machine compares and rounds as IEEE 754 says is trusted, and that the sort of a level keeps its nodes is a premise.",
+  "summary": "A search of a packed tree of boxes misses no item whose box meets the one that is sought, and a join misses no pair of items whose boxes meet, but for what the caller itself passes over. The box of a node is around all below it. The box of an edge holds its two ends after rounding, boxes with a common point meet, and a box with NaN for a side meets nothing. Round the earth, two boxes that hold one place meet, whichever turn each is written in, if rounding keeps the order. A position that is told as certainly inside a circle or outside it is so itself, and a box has a pole whatever its longitude. That the machine compares and rounds as IEEE 754 says is trusted, and that the sort of a level keeps its nodes is a premise.",
   "caller_sources": [
     "rust/crates/geometry/src/arcs.rs",
     "rust/crates/geometry/src/encounters.rs",
     "rust/crates/geometry/src/lib.rs",
     "rust/crates/geometry/src/planar.rs",
+    "rust/crates/geometry/src/predicates.rs",
+    "rust/crates/geometry/src/predicates/collection.rs",
+    "rust/crates/geometry/src/predicates/prepared.rs",
     "rust/crates/geometry/src/spatial_tree.rs",
     "rust/crates/geometry/src/topology.rs"
   ],
@@ -61,6 +64,16 @@
     "proof::nodes::Nodes::await_own_pairs": "rust/crates/geometry/src/spatial_tree/nodes.rs",
     "proof::nodes::Nodes::split": "rust/crates/geometry/src/spatial_tree/nodes.rs",
     "proof::nodes::Nodes::a_taken_pair_is_settled": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::places::spanned": "rust/crates/geometry/src/predicates/places.rs",
+    "proof::places::box_has": "rust/crates/geometry/src/predicates/places.rs",
+    "proof::places::reaches": "rust/crates/geometry/src/predicates/places.rs",
+    "proof::places::settled": "rust/crates/geometry/src/predicates/places.rs",
+    "proof::places::in_circle": "rust/crates/geometry/src/predicates/places.rs",
+    "proof::places::in_either": "rust/crates/geometry/src/predicates/places.rs",
+    "proof::laws::a_way_and_the_way_back_go_round": "verification/verus/box_tree/laws.rs",
+    "proof::laws::a_pole_has_no_longitude": "verification/verus/box_tree/laws.rs",
+    "proof::laws::nearer_is_inside_too": "verification/verus/box_tree/laws.rs",
+    "proof::laws::parts_have_no_order": "verification/verus/box_tree/laws.rs",
     "proof::laws::a_common_point_is_in_boxes_that_meet": "verification/verus/box_tree/laws.rs",
     "proof::laws::meeting_is_symmetric": "verification/verus/box_tree/laws.rs",
     "proof::laws::a_box_without_a_number_meets_nothing": "verification/verus/box_tree/laws.rs",
@@ -521,8 +534,8 @@
       "mutate": [
         {
           "file": "verification/verus/box_tree/laws.rs",
-          "find": "    Ok(out)\n}\n\n}\n",
-          "replace": "    { let _ = out; Ok(false) }\n}\n\n}\n"
+          "find": "    Ok(out)\n}\n\n/// Every longitude is",
+          "replace": "    { let _ = out; Ok(false) }\n}\n\n/// Every longitude is"
         }
       ],
       "expect": [
@@ -631,6 +644,176 @@
         {
           "file": "verification/verus/box_tree/laws.rs",
           "function": "in_one_turn_nothing_is_lost",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_box_over_the_date_line_is_empty": {
+      "defect": "A box whose west is the higher number has only what lies between the two.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "else { at_most(west, x) || at_most(x, east) }",
+          "replace": "else { at_most(west, x) && at_most(x, east) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "function": "spanned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pole_needs_its_longitude": {
+      "defect": "The north pole is in a box only by the longitude with which it is written.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "        || at_most(POLE, y)\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "function": "box_has",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_slack_is_added": {
+      "defect": "The slack makes a boundary farther, not nearer.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "let nearest = lowered(distance, slack);",
+          "replace": "let nearest = raised(distance, slack);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "near_the_boundary_is_outside": {
+      "defect": "A position outside is told as certain though the boundary is within its accuracy.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "    if near {\n",
+          "replace": "    if near && !outside {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_uncertain_position_is_outside": {
+      "defect": "A position is told as outside the circle where the farthest place that it can have is.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "} else if !at_most(nearest, radius) {",
+          "replace": "} else if !at_most(farthest, radius) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "function": "in_circle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_part_that_misses_is_enough": {
+      "defect": "A position outside one part of a union is told as outside all.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "        (Classification::Outside, Classification::Outside) =>",
+          "replace": "        (Classification::Outside, _) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "function": "in_either",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_way_back_is_the_way": {
+      "defect": "The way back is told as the way itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "find": "ensures spans(west, east, x) || spans(east, west, x),",
+          "replace": "ensures spans(west, east, x),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "function": "a_way_and_the_way_back_go_round",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pole_beside_the_box": {
+      "defect": "A pole is asked at another latitude the second time.",
+      "mutate": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "find": "let two = box_has(area, other, y);",
+          "replace": "let two = box_has(area, other, other);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "function": "a_pole_has_no_longitude",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_farther_one_is_asked_twice": {
+      "defect": "The nearer position is asked with the smaller circle's radius as its accuracy.",
+      "mutate": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "find": "let one = in_circle(near, accuracy, radius);",
+          "replace": "let one = in_circle(near, radius, radius);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "function": "nearer_is_inside_too",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_part_is_left_out": {
+      "defect": "One part of the union is asked in one order alone.",
+      "mutate": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "find": "let other = in_either(b, in_either(c, a));",
+          "replace": "let other = in_either(b, c);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "function": "parts_have_no_order",
           "category": "assertion failed"
         }
       ]

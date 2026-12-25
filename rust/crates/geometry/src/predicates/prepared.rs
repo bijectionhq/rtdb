@@ -338,7 +338,7 @@ impl PreparedGeometry {
 
     pub fn classify_exact(
         &self, point: Pos, accuracy_m: Option<f64>, work: &mut GeometryWork,
-    ) -> Result<&'static str, GeometryRefusal> {
+    ) -> Result<super::Classification, GeometryRefusal> {
         super::classify_with(point, accuracy_m, &self.geometry, self.topology.as_ref(),
             self.reference_segments.as_deref(), work)
     }
@@ -416,7 +416,7 @@ impl PreparedGeometry {
         point: Pos,
         accuracy_m: Option<f64>,
         work: &mut GeometryWork,
-    ) -> Result<&'static str, GeometryRefusal> {
+    ) -> Result<super::Classification, GeometryRefusal> {
         if !self.space.is_ground() {
             return Err(crate::invalid(
                 "Classification requires explicit ground projection",
@@ -426,7 +426,7 @@ impl PreparedGeometry {
             return super::classify(point, accuracy_m, &self.geometry, work);
         }
         let Some(accuracy) = accuracy_m else {
-            return Ok("unknown");
+            return Ok(super::Classification::Unknown);
         };
         if !accuracy.is_finite() || accuracy < 0.0 {
             return Err(crate::invalid(
@@ -447,11 +447,7 @@ impl PreparedGeometry {
             }
             return super::settled(point, accuracy, boundary, relation, &self.geometry, self.edges(), work);
         }
-        Ok(if relation == Rel::Outside {
-            "outside"
-        } else {
-            "inside"
-        })
+        Ok(super::places::settled(false, relation == Rel::Outside))
     }
 }
 
@@ -644,7 +640,7 @@ mod tests {
             for x in [-1e-12, -tiny, 0., tiny, 1e-12] {
                 let point = [x, 0.5];
                 let mut work = GeometryWork::default();
-                let expected = if x < 0. { "outside" } else { "inside" };
+                let expected = if x < 0. { super::super::Classification::Outside } else { super::super::Classification::Inside };
                 assert_eq!(prepared.classify(point, Some(0.), &mut work)?, expected);
                 assert_eq!(
                     super::super::classify(point, Some(0.), &area, &mut work)?,

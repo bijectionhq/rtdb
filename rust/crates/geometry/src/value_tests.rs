@@ -128,7 +128,7 @@ fn empty_topology_is_known_and_has_no_distance() -> anyhow::Result<()> {
         )?;
         assert_eq!(
             prepared.classify([0.0, 0.0], Some(0.0), &mut work)?,
-            "outside"
+            predicates::Classification::Outside
         );
         assert!(!prepared.intersects_box([-1.0, -1.0, 1.0, 1.0], &mut work)?);
     }

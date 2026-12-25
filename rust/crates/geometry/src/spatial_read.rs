@@ -69,13 +69,7 @@ pub enum Predicate {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Classification {
-    Inside,
-    Outside,
-    Uncertain,
-    Unknown,
-}
+pub use crate::predicates::Classification;
 
 impl Predicate {
     pub fn parse(name: &str, radius_m: Option<f64>, reported_center: bool) -> Result<Self> {
@@ -105,17 +99,17 @@ impl Predicate {
                     radius_m.ok_or_else(|| invalid("Distance requires a radius"))?,
                 ));
             }
-            "inside" => return Ok(Self::Classification(Classification::Inside)),
-            "outside" => return Ok(Self::Classification(Classification::Outside)),
-            "uncertain" => return Ok(Self::Classification(Classification::Uncertain)),
-            "unknown" => return Ok(Self::Classification(Classification::Unknown)),
             "nearest" => {
                 return Ok(Self::Nearest {
                     radius_m,
                     reported_center,
                 });
             }
-            _ => return Err(invalid("Unknown spatial predicate")),
+            _ => {
+                return Classification::of_name(name)
+                    .map(Self::Classification)
+                    .ok_or_else(|| invalid("Unknown spatial predicate"));
+            }
         }))
     }
 
@@ -218,15 +212,7 @@ impl Predicate {
                         Some(prepared) => prepared.classify_exact(*point, accuracy, work),
                         None => predicates::classify(*point, accuracy, region, work),
                     }
-                    .map(|actual| {
-                        actual
-                            == match expected {
-                                Classification::Inside => "inside",
-                                Classification::Outside => "outside",
-                                Classification::Uncertain => "uncertain",
-                                Classification::Unknown => "unknown",
-                            }
-                    }),
+                    .map(|actual| actual == expected),
                     _ => return Ok(None),
                 }
             }

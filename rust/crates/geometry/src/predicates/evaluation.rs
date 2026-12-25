@@ -22,7 +22,7 @@ pub enum Operand<'a> {
 pub enum SpatialResult {
     Boolean(bool),
     Distance(Option<f64>),
-    Classification(&'static str),
+    Classification(crate::predicates::Classification),
 }
 
 impl From<SpatialResult> for serde_json::Value {
@@ -30,7 +30,7 @@ impl From<SpatialResult> for serde_json::Value {
         match value {
             SpatialResult::Boolean(value) => value.into(),
             SpatialResult::Distance(value) => serde_json::json!(value),
-            SpatialResult::Classification(value) => value.into(),
+            SpatialResult::Classification(value) => value.name().into(),
         }
     }
 }
@@ -77,7 +77,7 @@ pub fn evaluate(
     }
     if matches!(left, Operand::Absent) || matches!(right, Operand::Absent) {
         return Ok(match operation {
-            Classify => SpatialResult::Classification("unknown"),
+            Classify => SpatialResult::Classification(predicates::Classification::Unknown),
             Distance | CenterDistance => SpatialResult::Distance(None),
             Intersects | Equals | Disjoint | CoveredBy | Covers | Contains | Within | Touches
             | Crosses | Overlaps => SpatialResult::Boolean(false),
