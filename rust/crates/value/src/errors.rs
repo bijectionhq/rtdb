@@ -99,6 +99,11 @@ pub const STRUCTURAL_EPOCHS_ANCESTRY: Code = Code::new("rtdb.epochs/ancestor-era
 /// take; nothing was applied, and no domain is ever defaulted.
 pub const STRUCTURAL_EPOCHS_UNDECLARED: Code = Code::new("rtdb.epochs/undeclared-domain", Kind::Unsupported(UnsupportedKind::Unsupported));
 
+/// A vector component that is no finite number.
+pub const VECTOR_COMPONENT: Code = Code::new("rtdb.vector/component", Kind::Incorrect(IncorrectKind::Invalid));
+/// A vector without a direction where a cosine distance to it is asked for, now or by an index.
+pub const VECTOR_ZERO_NORM: Code = Code::new("rtdb.vector/zero-norm", Kind::Incorrect(IncorrectKind::Invalid));
+
 impl crate::coercion::Refusal {
     /// The one code of a refusal, whichever door gives it.
     pub fn code(self) -> Code {

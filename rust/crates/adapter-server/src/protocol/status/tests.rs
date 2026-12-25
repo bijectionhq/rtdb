@@ -130,6 +130,7 @@ fn all_reasons() -> Vec<Reason> {
             predecessor: 1,
         }),
         Reason::CounterType(refusal::CounterType { mutation_index: 0 }),
+        Reason::ZeroVector(refusal::ZeroVector { mutation_index: 0, code: "rtdb.vector/zero-norm".into() }),
         Reason::EpochExhausted(Empty {}),
         Reason::Overloaded(Overloaded {
             dimension: OverloadDimension::Connections.into(),

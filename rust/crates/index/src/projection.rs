@@ -133,7 +133,7 @@ pub enum Kind {
     SqlText { column: String, analyzer: Analyzer },
     /// Spatial postings keyed by the declared cell or cover encoding.
     Spatial { column: String, encoding: SpatialEncoding },
-    /// One entry per version holding a finite nonzero vector, keyed by its router generation and cell path.
+    /// One entry per version that holds a vector, which is finite and not all zero ([`Projection::unindexed`]), keyed by its router generation and cell path.
     /// The declared column width and the cell and code recipe are part of the projection's identity.
     Vector { column: String, dimensions: u16, encoding: VectorEncoding, router: RouterScheme },
 }
@@ -562,7 +562,8 @@ impl Projection {
                         }
                     }
                 };
-                // A typed vector without a direction has no distance to any probe, so no search answers it.
+                // A typed vector without a direction has no distance to any probe. No write puts one under an index, and the build
+                // of an index stops at one ([`Self::unindexed`]), so none is missing from an index that answers.
                 if vector.len() != usize::from(*dimensions) || !routable(&vector) { return Derived::default(); }
                 let mut body = routing.generation().to_be_bytes().to_vec();
                 let path = routing.route(&vector);
@@ -572,6 +573,15 @@ impl Projection {
             }
         }
         Derived { entries }
+    }
+
+    /// Why this index cannot hold `row`, so that its build stops there: the row has a vector, and no distance to any probe.
+    /// `None` where the index holds the row, or holds nothing of it because its vector is null. An index of SQL has an entry
+    /// for each row, and its search refuses one without a distance.
+    pub fn unindexed(&self, row: &dyn RowImage) -> Option<Anomaly> {
+        let Kind::Vector { column, dimensions, encoding: VectorEncoding::Typed { .. }, .. } = &self.kind else { return None };
+        let FieldValue::Vector(vector) = row.field(column) else { return None };
+        crate::router::undirected(vector.iter().copied(), usize::from(*dimensions))
     }
 
     /// The signed entries a commit at position `at` and system time `time` writes for one row: the retraction of every
@@ -638,7 +648,7 @@ impl Projection {
 
 /// Whether a router can place a vector: its components are finite and not all zero.
 fn routable(vector: &[f32]) -> bool {
-    vector.iter().all(|component| component.is_finite()) && vector.iter().any(|component| *component != 0.0)
+    matches!(crate::router::direction_of(vector.iter().copied()), crate::direction::Direction::Given)
 }
 
 /// The document length and term frequencies shared by stored and staged text versions.

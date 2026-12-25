@@ -5,8 +5,9 @@
 //! enter this operator.
 //!
 //! Guarantees:
-//! * Uses RTDB's exact `rtdb_index::router::cosine_distance` per-row normalization (zero-norm,
-//!   non-finite, or wrong-dimension vectors are excluded from both `examined` and top-k).
+//! * Uses RTDB's exact `rtdb_index::router::cosine_distance` per-row normalization. A zero-norm,
+//!   non-finite, or wrong-dimension vector ends the maintenance with [`RefillReason::UndirectedVector`],
+//!   and the native search then refuses it, so no answer leaves its row out in silence.
 //! * Post-filter lookahead (`C06-4` + `F13-Q12`): row predicate and `within` distance ceiling
 //!   are applied BEFORE entering `MaintainedTopK`, so selective filters cannot starve lookahead.
 //! * Tie-breaking matches RTDB `RankOrder::Ascending` (`score asc`, then `(id, place) asc`).
@@ -31,7 +32,7 @@ use super::top_k::{
 /// Post-filter exact vector evaluation state of a single row version.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VectorRowState {
-    /// Failed row predicate or lacked a valid finite non-zero vector of matching dimension.
+    /// Failed row predicate or has no vector.
     /// Does not contribute to `examined`, `beyond`, or top-`k`.
     Excluded,
     /// Passed row predicate and cosine normalization, but `distance > within`.
@@ -49,9 +50,9 @@ pub fn exact_vector_state(
     query: &[f32],
     within: Option<F64>,
     row_matches: impl Fn(&Row) -> bool,
-) -> VectorRowState {
+) -> Result<VectorRowState, RefillReason> {
     if !row_matches(row) {
-        return VectorRowState::Excluded;
+        return Ok(VectorRowState::Excluded);
     }
     let stored = match row.columns.get(column) {
         Some(Value::Vector(stored)) => Some(stored.as_slice()),
@@ -67,21 +68,19 @@ pub fn exact_vector_state_from_stored(
     query: &[f32],
     within: Option<F64>,
     row_matches: bool,
-) -> VectorRowState {
+) -> Result<VectorRowState, RefillReason> {
     if !row_matches {
-        return VectorRowState::Excluded;
+        return Ok(VectorRowState::Excluded);
     }
     let Some(stored) = stored else {
-        return VectorRowState::Excluded;
+        return Ok(VectorRowState::Excluded);
     };
-    let Some(distance) = exact_cosine_distance(stored, query) else {
-        return VectorRowState::Excluded;
-    };
-    if crate::query::beyond_ceiling(distance, within) {
+    let distance = exact_cosine_distance(stored, query).ok_or(RefillReason::UndirectedVector)?;
+    Ok(if crate::query::beyond_ceiling(distance, within) {
         VectorRowState::Beyond(distance)
     } else {
         VectorRowState::Candidate(distance)
-    }
+    })
 }
 
 /// Compute exact cosine distance between a stored `Value::Vector` and a fixed query vector.
@@ -452,23 +451,23 @@ mod tests {
         let within = Some(F64(0.5));
         let filter = |row: &Row| matches!(row.columns.get("tag"), Some(Value::Utf8(t)) if t == "ok");
 
-        // Unnormalized vector [5.0, 0.0] normalizes to exact distance 0.0; zero-norm and filtered rows are Excluded.
+        // Unnormalized vector [5.0, 0.0] normalizes to exact distance 0.0; a zero vector is refused and a filtered row is Excluded.
         let r_a = mk_row("a", "p2", Some(&[5.0, 0.0]), "ok");
         let r_b = mk_row("b", "p1", Some(&[1.0, 0.0]), "ok");
         let r_c = mk_row("c", "p1", Some(&[1.0, 1.0]), "ok"); // distance ~0.2929 <= 0.5
         let r_far = mk_row("far", "p1", Some(&[0.0, 1.0]), "ok"); // distance 1.0 > 0.5 -> Beyond
-        let r_zero = mk_row("zero", "p1", Some(&[0.0, 0.0]), "ok"); // zero-norm -> Excluded
+        let r_zero = mk_row("zero", "p1", Some(&[0.0, 0.0]), "ok"); // no direction -> refused
         let r_filtered = mk_row("filt", "p1", Some(&[1.0, 0.0]), "skip"); // filtered out -> Excluded
 
-        let s_a = exact_vector_state(&r_a, "emb", &query, within, filter);
-        let s_b = exact_vector_state(&r_b, "emb", &query, within, filter);
-        let s_c = exact_vector_state(&r_c, "emb", &query, within, filter);
+        let s_a = exact_vector_state(&r_a, "emb", &query, within, filter).unwrap();
+        let s_b = exact_vector_state(&r_b, "emb", &query, within, filter).unwrap();
+        let s_c = exact_vector_state(&r_c, "emb", &query, within, filter).unwrap();
         assert_eq!(s_a, VectorRowState::Candidate(F64(0.0)));
         assert_eq!(s_b, VectorRowState::Candidate(F64(0.0)));
         assert!(matches!(s_c, VectorRowState::Candidate(d) if d.0 > 0.29 && d.0 < 0.30));
-        assert_eq!(exact_vector_state(&r_far, "emb", &query, within, filter), VectorRowState::Beyond(F64(1.0)));
-        assert_eq!(exact_vector_state(&r_zero, "emb", &query, within, filter), VectorRowState::Excluded);
-        assert_eq!(exact_vector_state(&r_filtered, "emb", &query, within, filter), VectorRowState::Excluded);
+        assert_eq!(exact_vector_state(&r_far, "emb", &query, within, filter), Ok(VectorRowState::Beyond(F64(1.0))));
+        assert_eq!(exact_vector_state(&r_zero, "emb", &query, within, filter), Err(RefillReason::UndirectedVector));
+        assert_eq!(exact_vector_state(&r_filtered, "emb", &query, within, filter), Ok(VectorRowState::Excluded));
 
         let VectorRowState::Candidate(d_c) = s_c else { unreachable!() };
         // Tie between ("a", "p2") and ("b", "p1") both at 0.0 MUST order by id before place: "a" < "b"!

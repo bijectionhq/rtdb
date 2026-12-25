@@ -29,7 +29,7 @@ impl RefusalClass {
             refusal if refusal.bound_denial().is_some() => Some(Self::Capacity),
             Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } | Refusal::NotAfterPredecessor { .. } | Refusal::LeadsTooFar
             | Refusal::BasisRetired { .. } | Refusal::BasisAfterPredecessor { .. } | Refusal::AssertFailed { .. }
-            | Refusal::CounterBound { .. } | Refusal::CounterType { .. } | Refusal::RowDeadline { .. } | Refusal::Expired { .. }
+            | Refusal::CounterBound { .. } | Refusal::CounterType { .. } | Refusal::ZeroVector { .. } | Refusal::RowDeadline { .. } | Refusal::Expired { .. }
             | Refusal::RowAbsent { .. } | Refusal::UnknownTable { .. } | Refusal::IndexBuilding { .. } | Refusal::StageHeld { .. }
             | Refusal::InvalidMutation { .. } | Refusal::IncompatibleDefinition { .. } | Refusal::RetryUnverifiable { .. }
             | Refusal::KeyConflict | Refusal::KeyExpired | Refusal::InvalidKey | Refusal::Erased { .. }

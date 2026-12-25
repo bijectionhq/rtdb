@@ -2205,7 +2205,7 @@ impl RankedInner {
             }
             Self::Vector { leg, query_f32, retained_projection, operator } => {
                 let batch = row_changes(
-                    &leg.predicate, events, |row| Ok(eval_vector_row(leg, query_f32, row)),
+                    &leg.predicate, events, |row| eval_vector_row(leg, query_f32, row),
                     |_, after, _| projected(retained_projection, after),
                 )?;
                 if batch.is_empty() {
@@ -2239,7 +2239,7 @@ impl RankedInner {
                     match leg {
                         FusedLegRuntime::Vector { leg, query_f32, retained_projection } => {
                             let batch = row_changes(
-                                &leg.predicate, events, |row| Ok(eval_vector_row(leg, query_f32, row)),
+                                &leg.predicate, events, |row| eval_vector_row(leg, query_f32, row),
                                 |ordinal, after, _| shared.entry(&leg.predicate.table, ordinal, retained_projection, after),
                             )?;
                             if !batch.is_empty() {
@@ -3110,7 +3110,7 @@ fn ingest_ranked_page_inner(
                     Some(Value::Vector(v)) => Some(v.as_slice()),
                     _ => None,
                 };
-                match exact_vector_state_from_stored(stored, query_f32, leg.within, row_matches) {
+                match exact_vector_state_from_stored(stored, query_f32, leg.within, row_matches)? {
                     VectorRowState::Candidate(distance) if distance == page_score => {}
                     _ => return Err(RefillReason::InvalidSeed),
                 }
@@ -4022,7 +4022,7 @@ pub fn partner_table_identity(def: &TableDef, right_index: Option<&str>) -> Opti
     partner_schema_identity(&described, right_index)
 }
 
-fn eval_vector_row(leg: &VectorLegSpec, query_f32: &[f32], row: &Row) -> VectorRowState {
+fn eval_vector_row(leg: &VectorLegSpec, query_f32: &[f32], row: &Row) -> Result<VectorRowState, RefillReason> {
     let row_matches = leg.predicate.matches(row);
     let stored = match row.columns.get(&leg.column) {
         Some(Value::Vector(stored)) => Some(stored.as_slice()),
@@ -4045,9 +4045,14 @@ fn check_fused_ceilings(
     table: &TableName,
     row: &Row,
 ) -> Result<bool, RefillReason> {
-    Ok(ceilings.iter().filter(|ceiling| &ceiling.table == table).all(|ceiling| {
-        crate::query::meets_ceiling(row, &ceiling.column, ceiling.query.iter().copied(), ceiling.within)
-    }))
+    for ceiling in ceilings.iter().filter(|ceiling| &ceiling.table == table) {
+        if !crate::query::meets_ceiling(row, &ceiling.column, ceiling.query.iter().copied(), ceiling.within)
+            .map_err(|_| RefillReason::UndirectedVector)?
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn eval_partner_key(partner: &JoinedPartnerSpec, row: &Row) -> Result<Option<WrittenValue>, RefillReason> {

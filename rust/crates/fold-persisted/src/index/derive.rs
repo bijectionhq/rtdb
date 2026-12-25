@@ -51,6 +51,11 @@ pub fn derive_event<I: ProjectableImage>(
 
 /// Derives the signed effects of one file's events, using retained history to resolve their before-images.
 /// Preceding events in other files establish the versions those effects retract.
+///
+/// It stops at a row of `file` that stands in the history and that the index cannot hold ([`IndexTarget::unindexed`]): a search
+/// would leave the row out in silence. Only the rows of `file` are judged, so that whoever derives one row at a time finds the
+/// one to blame, though the histories hold others. A version that a later one replaced stops nothing, or a row that was put
+/// right could never be indexed.
 pub fn derive_file<'a, I: ProjectableImage>(
     target: &IndexTarget<'_, I::Backfill>,
     file: &[StoredEvent],
@@ -63,7 +68,7 @@ pub fn derive_file<'a, I: ProjectableImage>(
     for event in file {
         if owned.insert(piece(event), Some(event)).is_some() { return Err(inconsistent()); }
     }
-    let mut derived = derive_events(
+    let (mut derived, standing) = replay(
         std::slice::from_ref(target), histories.values().flatten(),
         |event| {
             let slot = owned.get_mut(&piece(event));
@@ -83,6 +88,10 @@ pub fn derive_file<'a, I: ProjectableImage>(
         image,
     )?;
     if owned.values().any(Option::is_some) { return Err(inconsistent()); }
+    for event in file {
+        let versions = standing.get(&event.iid).into_iter().flatten();
+        if let Some(error) = versions.filter_map(|version| target.unindexed(&version.image)).next() { return Err(error); }
+    }
     Ok(Section::new(derived.remove(&target.key).unwrap_or_default()))
 }
 
@@ -90,11 +99,22 @@ pub fn derive_file<'a, I: ProjectableImage>(
 pub fn derive_events<'a, I: ProjectableImage, E: EncodedEvent + 'a>(
     indexes: &[IndexTarget<'_, I::Backfill>],
     events: impl IntoIterator<Item = &'a E>,
-    mut emit: impl FnMut(&E) -> Result<bool>,
+    emit: impl FnMut(&E) -> Result<bool>,
     image: impl Fn(&'a E) -> Result<Option<I>>,
 ) -> Result<IndexDelta> {
+    replay(indexes, events, emit, image).map(|(delta, _)| delta)
+}
+
+/// As [`derive_events`], with the versions of each row that stand after the last event.
+#[allow(clippy::type_complexity)]
+fn replay<'a, I: ProjectableImage, E: EncodedEvent + 'a>(
+    indexes: &[IndexTarget<'_, I::Backfill>],
+    events: impl IntoIterator<Item = &'a E>,
+    mut emit: impl FnMut(&E) -> Result<bool>,
+    image: impl Fn(&'a E) -> Result<Option<I>>,
+) -> Result<(IndexDelta, BTreeMap<Iid, Vec<Asserted<I>>>)> {
     let mut delta: IndexDelta = indexes.iter().map(|target| (target.key.clone(), Vec::new())).collect();
-    if indexes.is_empty() { return Ok(delta); }
+    if indexes.is_empty() { return Ok((delta, BTreeMap::new())); }
     let events = replay_events(events)?;
     let mut rows: BTreeMap<Iid, Vec<Asserted<I>>> = BTreeMap::new();
     for event in events {
@@ -104,5 +124,5 @@ pub fn derive_events<'a, I: ProjectableImage, E: EncodedEvent + 'a>(
         let held = rows.entry(header.iid).or_default();
         derive_event(held, event, image(event)?, stamp, indexes, &mut delta);
     }
-    Ok(delta)
+    Ok((delta, rows))
 }

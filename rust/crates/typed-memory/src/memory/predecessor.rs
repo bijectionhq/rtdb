@@ -744,7 +744,7 @@ impl Predecessor for PredecessorView<'_> {
     fn has_open_ancestor(&self) -> bool { self.family.has_open_ancestor(DatabaseId(self.db.id)) }
     fn coverage(&self, table: &TableName, identity: &[u8; 32]) -> Result<SectionCoverage, Refusal> {
         let table = self.db.state.tables.get(table).ok_or(Refusal::EvidenceUnavailable)?;
-        Ok(table.coverage(identity, self.db.cut().system_time.0))
+        Ok(table.coverage(identity, self.db.cut().system_time.0, self.erased))
     }
     fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<HeldDeadline>, Refusal> {
         let rows = self.db.state.tables.get(table).map(|held| &held.rows);

@@ -186,7 +186,7 @@ impl SectionSource for MemorySections<'_> {
             Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A staged section names an invalid typed table")
         })?;
         let table = self.state.tables.get(&table).ok_or_else(|| rtdb_typed::read::unknown_table(&table))?;
-        Ok(rtdb_typed::read::StageProgress { coverage: table.coverage(&key.identity, self.cut.system_time.0), failure: None })
+        Ok(rtdb_typed::read::StageProgress { coverage: table.coverage(&key.identity, self.cut.system_time.0, self.erased), failure: None })
     }
 
     fn generation(&self, table: &TableRef) -> u64 {

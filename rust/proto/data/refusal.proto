@@ -250,6 +250,15 @@ message Refusal {
     // Diagnostic index within the ordered condition or the selected mutation arm.
     uint32 mutation_index = 1;
   }
+  // DEFINITE (NOT_APPLIED): the mutation puts a vector whose components are all zero into a column that an index searches by
+  // cosine distance, active or staged, or it defines such an index over one. Such a vector has no distance to any probe, so no
+  // search could answer its row. Write no vector (null) for a row that has none, or drop the index.
+  message ZeroVector {
+    // Diagnostic index within the ordered condition or the selected mutation arm.
+    uint32 mutation_index = 1;
+    // `rtdb.vector/zero-norm`, the code by which SQL refuses a distance to such a vector.
+    string code = 2;
+  }
   // DEFINITE (NOT_APPLIED): the request writes a row whose units include
   // unit, which an erase at or before the request's position closed. An
   // erased unit is never written again, so the same request is refused again.
@@ -1048,6 +1057,7 @@ message Refusal {
     // none, an operator has to act. The effect says what became of a write. After MAY_HAVE_APPLIED keep its key, and resolve it
     // on such a node.
     Empty replication_differs = 178;
+    ZeroVector zero_vector = 179;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

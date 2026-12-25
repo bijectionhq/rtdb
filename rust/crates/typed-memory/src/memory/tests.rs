@@ -14656,3 +14656,54 @@ fn full_snapshot_rejects_materialized_frames_wrong_key_and_tampering() {
     assert_eq!(child_restored.cut(), child_forked.cut());
     assert_eq!(hits(&child_restored, None), hits(&child_forked, None));
 }
+
+/// (Unrun.) A search by cosine distance cannot answer a zero vector, so none stands under such an index.
+#[test]
+fn a_zero_vector_stands_only_where_no_index_searches_by_its_direction() {
+    use rtdb_typed::model::F32;
+    let submit = |db: &mut MemoryDatabase, time: u8, ops: Vec<Mutation>| {
+        let request = Submit {
+            fence_lineage: None, blinding: None,
+            database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+            guards: Vec::new(), alternative: None, within: None, ops,
+        };
+        db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+    };
+    let refused = |outcome: Result<Evidence, Refusal>| match outcome {
+        Err(cause) | Ok(Evidence::Refused(cause)) => cause.site_and_cause().1.clone(),
+        Ok(other) => panic!("not refused: {other:?}"),
+    };
+    let vector = |id: u8, components: [f32; 2]| {
+        let Mutation::Put { table, mut row } = put(id, "fox", b"unit/subject") else { unreachable!() };
+        row.columns.insert("vector".into(), Term::Value(Value::Vector(components.map(F32).to_vec())));
+        Mutation::Put { table, row }
+    };
+    let Mutation::Define(mut plain) = definition() else { unreachable!() };
+    plain.columns.push(ColumnDef { name: "vector".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
+    plain.indexes.clear();
+    let mut indexed = plain.clone();
+    indexed.indexes = vec![IndexDef {
+        name: "by_vector".into(),
+        kind: IndexKind::Vector { column: "vector".into(), filter_fields: Vec::new(), model: None, recall: None, router: Default::default() },
+    }];
+    let stage = |owner: &[u8]| Mutation::PrepareIndex {
+        def: indexed.clone(), lease: rtdb_index::lifecycle::StageLease { owner: owner.to_vec(), expires_at_micros: 100 },
+    };
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![Mutation::Define(plain.clone())]);
+    assert!(matches!(refused(submit(&mut db, 2, vec![vector(1, [1.0, f32::NAN])])), Refusal::InvalidMutation { .. }));
+    assert!(matches!(apply(&mut db, 3, vec![vector(1, [0.0, -0.0])]), Evidence::Applied { .. }), "no index asks for a direction");
+
+    let batch = vec![vector(2, [0.0, 0.0]), stage(b"builder")];
+    assert_eq!(refused(submit(&mut db, 4, batch)), Refusal::ZeroVector { mutation: 1 }, "put before the stage, in one batch");
+    assert!(matches!(apply(&mut db, 5, vec![stage(b"builder")]), Evidence::Applied { .. }));
+    assert_eq!(refused(submit(&mut db, 6, vec![vector(2, [0.0, 0.0])])), Refusal::ZeroVector { mutation: 0 }, "under a stage");
+    assert!(matches!(refused(submit(&mut db, 7, vec![Mutation::Define(indexed.clone())])),
+        Refusal::IndexBuilding { coverage: SectionCoverage { missing: 1, .. }, .. }), "the build stops at the row from before the stage");
+
+    assert!(matches!(apply(&mut db, 8, vec![vector(1, [1.0, 0.0])]), Evidence::Applied { .. }));
+    assert!(matches!(apply(&mut db, 9, vec![Mutation::Define(indexed.clone())]), Evidence::Applied { .. }), "the row was put right");
+    assert_eq!(refused(submit(&mut db, 10, vec![vector(2, [-0.0, 0.0])])), Refusal::ZeroVector { mutation: 0 }, "under the index");
+    assert!(matches!(apply(&mut db, 11, vec![put(2, "fox", b"unit/subject")]), Evidence::Applied { .. }), "a row without a vector");
+}

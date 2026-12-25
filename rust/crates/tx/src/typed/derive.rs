@@ -1548,6 +1548,40 @@ mod tests {
         event(iid, at, StoredOperation::Put(stored))
     }
 
+    /// (Unrun.) The build of a vector index names the row that it cannot hold, and goes on once the row was put right.
+    #[test]
+    fn the_build_of_a_vector_index_stops_at_the_row_of_a_zero_vector() {
+        use rtdb_typed::model::F32;
+        let table = TableName::new("app", "docs").unwrap();
+        let defined = Defined::fresh(TableDef {
+            table: table.clone(),
+            columns: vec![ColumnDef { name: "vector".to_owned(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None }],
+            indexes: vec![IndexDef { name: "by_vector".to_owned(), kind: IndexKind::Vector {
+                column: "vector".into(), filter_fields: Vec::new(), model: None, recall: None, router: Default::default(),
+            } }],
+            valid_mode: false.into(), expires: false, place_by: None, domain: None,
+        });
+        let derivation = TypedDerivation { cut_time: Timestamp(100), definitions: [(table, defined.clone())].into() };
+        let (_, _, key) = section_keys(&defined.def, 0).next().unwrap();
+        let vector = |id: &[u8], components: Option<[f32; 2]>| Row {
+            columns: components.map(|components| ("vector".to_owned(), Value::Vector(components.map(F32).to_vec()))).into_iter().collect(),
+            ..row(id, b"")
+        };
+        let good = put(1, 1, &vector(b"a", Some([1.0, 0.0])));
+        let zero = put(2, 2, &vector(b"b", Some([0.0, -0.0])));
+        let none = put(3, 3, &vector(b"c", None));
+        let mut histories: BTreeMap<Iid, Vec<StoredEvent>> =
+            [&good, &zero, &none].into_iter().map(|event| (event.iid, vec![event.clone()])).collect();
+        let file = [good.clone(), zero.clone(), none.clone()];
+        let error = derivation.derive(&key, &file, &histories).unwrap_err();
+        assert_eq!(error.code.name, rtdb_value::errors::VECTOR_ZERO_NORM.name);
+        assert!(derivation.derive(&key, &[good], &histories).is_ok(), "only the rows of the file are to blame");
+        assert!(derivation.derive(&key, &[none], &histories).is_ok(), "a row without a vector is no answer of a search");
+        assert!(derivation.derive(&key, &[zero.clone()], &histories).is_err());
+        histories.insert(zero.iid, vec![put(2, 4, &vector(b"b", Some([0.0, 1.0]))), zero]);
+        assert!(derivation.derive(&key, &file, &histories).is_ok(), "a later version put the row right");
+    }
+
     fn hits(sections: &[Section], cut: u64, part: &[u8]) -> Vec<Vec<u8>> {
         let mask = EraseMask::default();
         let range = ordered_prefix(b"home", &[Value::Binary(part.to_vec())]).unwrap();

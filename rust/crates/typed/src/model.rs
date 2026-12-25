@@ -6,7 +6,7 @@
 //! Every value has one total order: `Null` first, then by variant, then by contents, with floats ordering signed
 //! zeros apart and all NaNs equal and last.
 
-use rtdb_index::projection::RouterScheme;
+use rtdb_index::{direction::Direction, projection::RouterScheme};
 
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}};
 
@@ -363,6 +363,9 @@ pub fn canonical_geometry(wkb: &[u8]) -> bool {
         && rtdb_index::spatial::stored_shape(wkb).is_some_and(|geometry| geometry.wkb() == wkb)
 }
 
+/// What the components of a stored vector say of its direction.
+pub fn direction(vector: &[F32]) -> Direction { rtdb_index::router::direction_of(vector.iter().map(|component| component.0)) }
+
 /// One field of a struct column.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FieldType {
@@ -381,14 +384,17 @@ impl ColumnType {
         scale == declared && self.valid() && unscaled.unsigned_abs() < 10u128.pow(u32::from(precision))
     }
 
-    /// Whether a non-null `value` has this type, and its geometries are valid: what a write needs.
-    pub fn admits(&self, value: &Value) -> bool { self.fits(value, canonical_geometry) }
+    /// Whether a non-null `value` has this type, its geometries are valid and its vectors finite: what a write needs.
+    pub fn admits(&self, value: &Value) -> bool {
+        self.fits(value, canonical_geometry, |vector| !matches!(direction(vector), Direction::NotFinite))
+    }
 
-    /// Whether a non-null `value` that a row holds has this type. A geometry is taken as its bytes: whoever carries a row
-    /// on does not judge the shape again, or one that was admitted by an earlier rule would stop it for good.
-    pub fn holds(&self, value: &Value) -> bool { self.fits(value, |_| true) }
+    /// Whether a non-null `value` that a row holds has this type. A geometry is taken as its bytes, and a vector as its
+    /// components: whoever carries a row on does not judge them again, or one that was admitted by an earlier rule would stop
+    /// it for good.
+    pub fn holds(&self, value: &Value) -> bool { self.fits(value, |_| true, |_| true) }
 
-    fn fits(&self, value: &Value, shape: fn(&[u8]) -> bool) -> bool {
+    fn fits(&self, value: &Value, shape: fn(&[u8]) -> bool, numbers: fn(&[F32]) -> bool) -> bool {
         match (self, value) {
             (Self::Bool, Value::Bool(_))
             | (Self::Int64, Value::Int64(_))
@@ -400,8 +406,8 @@ impl ColumnType {
             | (Self::Point, Value::Point { .. }) => true,
             (Self::Geometry, Value::Geometry(wkb)) => shape(wkb),
             (Self::Decimal { .. }, Value::Decimal { scale, unscaled }) => self.admits_decimal(*unscaled, *scale),
-            (Self::Vector { dims }, Value::Vector(vector)) => vector.len() == usize::from(*dims),
-            (Self::List(item), Value::List(items)) => items.iter().all(|value| !value.is_null() && item.fits(value, shape)),
+            (Self::Vector { dims }, Value::Vector(vector)) => vector.len() == usize::from(*dims) && numbers(vector),
+            (Self::List(item), Value::List(items)) => items.iter().all(|value| !value.is_null() && item.fits(value, shape, numbers)),
             (Self::Struct(fields), Value::Struct(values)) => {
                 values.keys().all(|key| fields.iter().any(|field| &field.name == key))
                     && fields.iter().all(|field| match values.get(&field.name) {
@@ -409,7 +415,7 @@ impl ColumnType {
                         // survives opening a nullable child as the same typed map.
                         None => field.nullable,
                         Some(Value::Null) => false,
-                        Some(value) => field.ty.fits(value, shape),
+                        Some(value) => field.ty.fits(value, shape, numbers),
                     })
             }
             _ => false,
@@ -497,8 +503,9 @@ pub enum IndexKind {
         #[serde(default)]
         filter_fields: Vec<String>,
     },
-    /// Cosine distance over one fixed-width vector column. A vector that is all zero or not finite has no distance, so neither the
-    /// index nor an exact search answers its row, and the answer does not say so.
+    /// Cosine distance over one fixed-width vector column. A zero vector has no distance to any probe, so no search could answer
+    /// its row: a write of one is refused while the index is declared or staged ([`IndexDef::undirected`]), the build of the
+    /// index stops at one, and a search that still finds one refuses. A row without a vector is no answer of a search.
     Vector {
         column: String,
         #[serde(default)]
@@ -589,6 +596,12 @@ impl IndexDef {
     /// Whether this index orders by the version filled at commit ([`WRITTEN_COLUMN`]).
     pub fn reads_written(&self) -> bool {
         matches!(&self.kind, IndexKind::Ordered { columns } if columns.iter().any(|column| column == WRITTEN_COLUMN))
+    }
+
+    /// Whether this index searches by the direction of a vector that is zero in the column that `value` gives.
+    pub fn undirected<'v>(&self, value: impl Fn(&str) -> Option<&'v Value>) -> bool {
+        matches!(&self.kind, IndexKind::Vector { column, .. }
+            if matches!(value(column), Some(Value::Vector(vector)) if matches!(direction(vector), Direction::Zero)))
     }
 
     pub fn fields(&self) -> impl Iterator<Item = &str> {

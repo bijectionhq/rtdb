@@ -1591,6 +1591,10 @@ pub enum Refusal {
     },
     CounterBound { mutation: usize },
     CounterType { mutation: usize },
+    /// Mutation `mutation` puts a zero vector into a column that an index searches by cosine distance, active or staged, or
+    /// defines such an index over one that this batch puts or a column fills in. A zero vector has no distance to anything, so
+    /// a search would leave its row out. A column without such an index takes it.
+    ZeroVector { mutation: usize },
     RowDeadline { mutation: usize },
     /// Operation `mutation` of the selected arm writes a row already expired at the batch's commit time: a put whose
     /// `_expires` or an add whose resulting expiry is at or before it. Inside `Condition::Adds` the same case is false.

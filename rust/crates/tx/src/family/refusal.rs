@@ -47,6 +47,7 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
         Refusal::AssertFailed { guard, .. } => Kind::AssertFailed(guard as u64),
         Refusal::CounterBound { mutation } => Kind::CounterBound(mutation as u64),
         Refusal::CounterType { mutation } => Kind::CounterType(mutation as u64),
+        Refusal::ZeroVector { mutation } => Kind::ZeroVector(mutation as u64),
         Refusal::Expired { mutation } => Kind::Expired(mutation as u64),
         Refusal::IndexBuilding { mutation, coverage } => Kind::IndexBuilding(IndexBuilding {
             mutation: Some(mutation as u64), held: Some(coverage.held), missing: Some(coverage.missing), owners: Some(coverage.owners),
@@ -136,6 +137,7 @@ pub(crate) fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refus
         Kind::AssertFailed(guard) => Refusal::AssertFailed { guard: index(guard, "failed assertion")?, competitor: None },
         Kind::CounterBound(mutation) => Refusal::CounterBound { mutation: index(mutation, "refused mutation")? },
         Kind::CounterType(mutation) => Refusal::CounterType { mutation: index(mutation, "refused mutation")? },
+        Kind::ZeroVector(mutation) => Refusal::ZeroVector { mutation: index(mutation, "refused mutation")? },
         Kind::Expired(mutation) => Refusal::Expired { mutation: index(mutation, "refused mutation")? },
         Kind::IndexBuilding(building) => Refusal::IndexBuilding {
             mutation: index(required(building.mutation, "a building index's mutation")?, "refused mutation")?,

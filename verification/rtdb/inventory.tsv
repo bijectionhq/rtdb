@@ -15740,3 +15740,10 @@ rust/crates/maintenance/src/jobs.rs	stated_length	verus	keep	r-w1-core	A length 
 rust/crates/net/src/lib.rs	stated_length	verus	keep	r-w1-core	A length that came from outside is a size only up to the bytes that are there or arrive (stated_length)	design	active
 rust/crates/pgwire/src/wire.rs	stated_length	verus	keep	r-w1-core	A length that came from outside is a size only up to the bytes that are there or arrive (stated_length)	design	active
 verification/rtdb/shells/stated-lengths.json	-	shell	keep	r-w1-core	memory is made for a stated number only through its door [rtdb-net, rtdb-cell-membership, rtdb-host, rtdb-maintenance, rtdb-pgwire, rtdb-unit-store, rtdb-catalog]	design	active
+rust/crates/index/src/direction.rs	vector_direction	verus	keep	r-w4-query	A vector is refused as not finite, or as zero, exactly where it is (vector_direction)	design	active
+rust/crates/index/src/router.rs	vector_direction	verus	keep	r-w4-query	A vector is refused as not finite, or as zero, exactly where it is (vector_direction)	design	active
+rust/crates/typed/src/model.rs	vector_direction	verus	keep	r-w4-query	A vector is refused as not finite, or as zero, exactly where it is (vector_direction)	design	active
+verification/verus/vector_direction/area.json	-	verus	keep	r-w4-query	A vector is refused as not finite, or as zero, exactly where it is (vector_direction)	design	active
+verification/verus/vector_direction/area.json	vector_direction	verus	keep	r-w4-query	A vector is refused as not finite, or as zero, exactly where it is (vector_direction)	design	active
+verification/verus/vector_direction/proof.rs	-	verus	keep	r-w4-query	A vector is refused as not finite, or as zero, exactly where it is (vector_direction)	design	active
+verification/verus/vector_direction/proof.rs	vector_direction	verus	keep	r-w4-query	A vector is refused as not finite, or as zero, exactly where it is (vector_direction)	design	active

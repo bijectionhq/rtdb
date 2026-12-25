@@ -911,6 +911,8 @@ fn resolve_put(put: &PutRow, time: Timestamp, position: Version, valid: ValidTim
 struct Overlay<'v, V> {
     view: &'v AtCommit<'v, V>,
     defs: BTreeMap<TableName, Option<TableDef>>,
+    /// The indexes that each table of `defs` stages.
+    staged: BTreeMap<TableName, Vec<StagedIndex>>,
     visibility: BTreeMap<TableName, String>,
     /// Tables this batch dropped or defined anew, which start empty.
     fresh: BTreeSet<TableName>,
@@ -922,7 +924,7 @@ struct Overlay<'v, V> {
 
 impl<'v, V: Predecessor> Overlay<'v, V> {
     fn new(view: &'v AtCommit<'v, V>) -> Self {
-        Self { view, defs: BTreeMap::new(), visibility: BTreeMap::new(), fresh: BTreeSet::new(), put: BTreeSet::new(),
+        Self { view, defs: BTreeMap::new(), staged: BTreeMap::new(), visibility: BTreeMap::new(), fresh: BTreeSet::new(), put: BTreeSet::new(),
             rows: BTreeMap::new(), reaction_keys: BTreeMap::new() }
     }
 
@@ -969,6 +971,30 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
         self.view.live_row(self.label_column(table), stored)
     }
 
+    /// Refuses `row`, which `mutation` puts, where an index of its table searches by the direction of a vector that is zero.
+    /// A staged index counts from its stage on: the sections of later writes are its own, and its build does not see them.
+    fn searchable(&self, table: &TableName, def: &TableDef, row: &Row, mutation: usize) -> Result<(), Refusal> {
+        let zero = |index: &IndexDef| index.undirected(|column| row.columns.get(column));
+        let live = |staged: &[StagedIndex]| staged.iter()
+            .any(|stage| stage_live_at(self.view.time, stage.expires_at_micros) && zero(&stage.index));
+        let staged = match self.staged.get(table) {
+            Some(staged) => live(staged),
+            None => self.view.definition(table)?.is_some_and(|defined| live(&defined.staged)),
+        };
+        if staged || def.indexes.iter().any(zero) { return Err(Refusal::ZeroVector { mutation }); }
+        Ok(())
+    }
+
+    /// Refuses a definition with an index that searches by the direction of a zero vector, which this batch put into the table
+    /// before or which a column has for the rows from before it. The build of an index stops at the rows of earlier batches.
+    fn builds(&self, def: &TableDef, mutation: usize) -> Result<(), Refusal> {
+        let filled = |column: &str| def.column(column).and_then(|column| column.backfill.as_ref());
+        let zero = |index: &IndexDef| index.undirected(filled) || self.rows.iter().filter(|((table, _), _)| *table == def.table)
+            .flat_map(|(_, rows)| rows).any(|row| index.undirected(|column| row.columns.get(column)));
+        if def.indexes.iter().any(zero) { return Err(Refusal::ZeroVector { mutation }); }
+        Ok(())
+    }
+
     fn label_column(&self, table: &TableName) -> Option<&str> {
         self.visibility.get(table).map(String::as_str).or_else(|| self.view.view.label_column(table))
     }
@@ -1008,12 +1034,17 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
                     self.fresh.insert(table.clone());
                     self.put.remove(&table);
                 }
+                self.staged.insert(table.clone(), match lineage {
+                    Lineage::Fresh => Vec::new(),
+                    Lineage::Evolves { staged, .. } => staged.clone(),
+                });
                 self.defs.insert(table, Some(def.clone()));
             }
             Write::Drop(table) => {
                 self.rows.retain(|(name, _), _| name != table);
                 self.fresh.insert(table.clone());
                 self.put.remove(table);
+                self.staged.remove(table);
                 self.defs.insert(table.clone(), None);
             }
             Write::Put { table, row } => {
@@ -1804,6 +1835,7 @@ fn materialize<'v, V: Predecessor>(
                 if uncovered_fields.iter().any(|field| def.column(field).is_none()) { return Err(invalid()); }
                 if crate::index_projection::reads_erased_field(def, &uncovered_fields) { return Err(Refusal::ErasedAggregateField); }
                 def.validate().map_err(|_| invalid())?;
+                overlay.builds(def, mutation)?;
                 match (op, committed) {
                     (Mutation::PrepareIndex { lease, .. }, committed) => {
                         if !lease.valid_at(identity.time.0) { return Err(invalid()); }
@@ -1900,6 +1932,7 @@ fn materialize<'v, V: Predecessor>(
                 let column = overlay.label_column(table);
                 judged.require_row_write(column, &row)?;
                 judged.require_replaced_writes(column, &row, || Ok(overlay.slices(table, &row.key())?.into_owned()))?;
+                overlay.searchable(table, &def, &row, mutation)?;
                 let mut row = row;
                 if let Mutation::PutBound { bindings, .. } = op && !defer_bindings {
                     bind_carrier(&overlay, table, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, &mut binding_verdicts, mutation, identity.position)?;

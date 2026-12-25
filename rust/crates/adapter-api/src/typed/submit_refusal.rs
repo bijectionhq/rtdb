@@ -63,6 +63,12 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
             .map_or(Reason::IncompleteHistory(Empty {}), |mutation_index| {
                 Reason::CounterType(refusal::CounterType { mutation_index })
             }),
+        tx::Refusal::ZeroVector { mutation } => index(mutation)
+            .map_or(Reason::IncompleteHistory(Empty {}), |mutation_index| {
+                Reason::ZeroVector(refusal::ZeroVector {
+                    mutation_index, code: rtdb_value::errors::VECTOR_ZERO_NORM.name.into(),
+                })
+            }),
         tx::Refusal::Expired { mutation } => Reason::Expired(refusal::Expired { mutation_index: index(mutation) }),
         tx::Refusal::RowDeadline { .. } => Reason::InvalidRequest(Default::default()),
         tx::Refusal::RowAbsent { mutation } => Reason::RowAbsent(refusal::RowAbsent { mutation_index: index(mutation) }),

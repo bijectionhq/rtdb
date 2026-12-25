@@ -18,6 +18,8 @@ pub mod activation_step;
 mod answer_rules;
 pub mod coverage;
 pub mod derive;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub mod direction;
 pub mod encoding;
 pub mod errors;
 pub mod generation;

@@ -1,0 +1,83 @@
+{
+  "summary": "Whether a vector points somewhere, read from the bits of its components: it is refused as not finite exactly where a component is an infinity or no number, and it is zero exactly where each component is a zero of either sign. Writes, the builds of indexes and searches ask it before they take a cosine distance.",
+  "caller_sources": [
+    "rust/crates/index/src/router.rs",
+    "rust/crates/typed/src/model.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::direction::direction": "rust/crates/index/src/direction.rs"
+  },
+  "controls": {
+    "an_infinity_is_a_number": {
+      "defect": "A component that is infinite passes as a number.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/direction.rs",
+          "find": "if size >= 0x7f80_0000 {",
+          "replace": "if size > 0x7f80_0000 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/direction.rs",
+          "function": "direction",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_negative_zero_points_somewhere": {
+      "defect": "A zero with a sign counts as a component that is not zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/direction.rs",
+          "find": "let size = components[at] % 0x8000_0000;",
+          "replace": "let size = components[at];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/direction.rs",
+          "function": "direction",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_component_decides": {
+      "defect": "A vector is zero where its last component is.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/direction.rs",
+          "find": "if size != 0 { all_zero = false; }",
+          "replace": "all_zero = size == 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/direction.rs",
+          "function": "direction",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_zero_vector_points_somewhere": {
+      "defect": "A vector of zeros is taken for one that has a direction.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/direction.rs",
+          "find": "if all_zero { Direction::Zero } else { Direction::Given }",
+          "replace": "{ let _ = all_zero; Direction::Given }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/direction.rs",
+          "function": "direction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

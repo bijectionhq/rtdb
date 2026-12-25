@@ -208,10 +208,7 @@ pub const UNSUPPORTED: Code = Code::new(
     "rtdb.spatial/unsupported",
     Kind::Unsupported(UnsupportedKind::Unsupported),
 );
-pub const COMPONENT: Code = Code::new(
-    "rtdb.vector/component",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub use rtdb_value::errors::VECTOR_COMPONENT as COMPONENT;
 pub const RANK_BOUND: Code = Code::new(
     "rtdb/rank-bound",
     Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)),
@@ -224,10 +221,7 @@ pub const TYPE: Code = Code::new(
     "rtdb.vector/type",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const ZERO_NORM: Code = Code::new(
-    "rtdb.vector/zero-norm",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub use rtdb_value::errors::VECTOR_ZERO_NORM as ZERO_NORM;
 pub const CANCELLED: Code = Code::new(
     "rtdb/cancelled",
     Kind::Interrupted(InterruptedKind::Cancelled),

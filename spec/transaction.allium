@@ -2124,6 +2124,8 @@ rule ApplyFieldDelta {
     -- It never creates a row or changes its expiry, erasure units, validity or other fields.
     -- Missing rows, arithmetic overflow and results outside either inclusive endpoint refuse this submission with CounterBound.
     -- An absent, null or non-Int64 field on a live row refuses with CounterType for a declared Int64 column.
+    -- A put of a vector that is all zero into a column that an active or a live staged index searches by cosine distance refuses with ZeroVector, and so does a definition of such an index over one that the same batch put.
+    -- A vector with a component that is not finite refuses in every column.
     -- Each reached field or counter mutation incurs one mutation check per materialization pass, including the refusing step.
     -- An overflowing intermediate value refuses before any compensating later mutation can run.
     -- A missing endpoint extends to the corresponding Int64 limit.

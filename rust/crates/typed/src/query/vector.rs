@@ -226,7 +226,8 @@ impl<R: Clone> VectorRanking<'_, R> {
     pub fn add(&mut self, row: &Row, extra: &R, version: Option<(Version, u64)>, budget: &mut impl Admission) -> Result<()> {
         if !self.predicate.matches(row) { return Ok(()); }
         let Some(Value::Vector(stored)) = row.columns.get(self.column) else { return Ok(()) };
-        let Some(distance) = self.probe.distance(stored.iter().map(|value| value.0)) else { return Ok(()) };
+        let components = || stored.iter().map(|value| value.0);
+        let distance = self.probe.distance(components()).ok_or_else(|| self.probe.no_distance(components()))?;
         if !(0.0..=2.0).contains(&distance) {
             return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid cosine distance"));
         }

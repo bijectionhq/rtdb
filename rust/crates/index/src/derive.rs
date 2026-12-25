@@ -110,6 +110,16 @@ impl<'a, B> IndexTarget<'a, B> {
     }
 }
 
+impl<B> IndexTarget<'_, B> {
+    /// Why the index cannot hold the row of `image` ([`Projection::unindexed`]). The router of one place says nothing of the
+    /// rows of another.
+    pub fn unindexed<I: ProjectableImage<Backfill = B>>(&self, image: &I) -> Option<rtdb_value::error::Anomaly> {
+        let projected = image.project(self.added);
+        if self.router.is_some_and(|router| router.generation.id().scope.place != projected.place()) { return None; }
+        self.projection.unindexed(&projected)
+    }
+}
+
 /// One version's entries for the valid-time slices that an event asserts or ends.
 pub fn signed<I: ProjectableImage>(
     target: &IndexTarget<'_, I::Backfill>, stamp: (u64, i64), image: &I, sign: Sign, slices: &[(i64, i64)], whole: bool,

@@ -41,6 +41,7 @@ impl RefillReason {
             Self::PartnerKeyUncached => "partner-key-uncached",
             Self::MissingPriorImage => "missing-prior-image",
             Self::InvalidJoinKey => "invalid-join-key",
+            Self::UndirectedVector => "undirected-vector",
             Self::InvalidSeed => "invalid-seed",
             Self::Poisoned => "poisoned",
         }

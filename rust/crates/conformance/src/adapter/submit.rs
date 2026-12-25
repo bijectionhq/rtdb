@@ -263,6 +263,9 @@ fn cause(reason: Reason) -> Result<Refusal> {
         Reason::CounterType(reason) => Refusal::CounterType {
             mutation: reason.mutation_index as usize,
         },
+        Reason::ZeroVector(reason) => Refusal::ZeroVector {
+            mutation: reason.mutation_index as usize,
+        },
         Reason::Expired(reason) => Refusal::Expired {
             mutation: ordinal(reason.mutation_index)?,
         },

@@ -1475,7 +1475,7 @@ mod tests {
         assert_eq!(page.rows.len(), 1);
         assert_eq!(report.beyond, 0);
         assert_eq!(exact_vector_state(&visible[0].0, "v", &rounded, leg.within, |_| true),
-            VectorRowState::Candidate(page.rows[0].1));
+            Ok(VectorRowState::Candidate(page.rows[0].1)));
         for near in [None, Some(Nearness::Approximate { recall: F64(0.9) })] {
             let read = vector_query(near);
             assert!(read.check(&vector_def()).is_ok());

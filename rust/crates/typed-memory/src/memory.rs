@@ -29,7 +29,7 @@ use rtdb_history::change_positions::HashRangeIndex;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
     changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, WhyEnded, feed_end, erase_notice, ExpiredFeed, FeedWindow, IntervalErase, IntervalErases, KeySelector, KeyedSelection, LastRestore, PastRestore, PriorImage, PutOrigin, ReceiptedChange, RemovalSeen, Replaced, RowChange, Selected, change_before_images, envelope, feed_window, group_limit, lanes::Lane, may_hold_erased, prior_images, range_completeness, retain_latest_rows, span, surviving_slices, names_series},
-    index_projection::{Image, index_targets, maintained_keys},
+    index_projection::{Image, index_targets, maintained_keys, staged_projections},
     erase::ErasedUnits,
     filter::{NamedPlaces, Predicate, ValidSelect, WitnessSelection},
     interest::{IndexedSelection, PlaceFamilyRows, Selection, WitnessInterest},
@@ -2520,9 +2520,15 @@ fn row_erased(row: &Row, erased: &BTreeSet<UnitDigest>) -> bool {
 }
 
 impl Table {
-    fn coverage(&self, identity: &[u8; 32], time: i64) -> SectionCoverage {
+    /// A stage over a zero vector never covers its table, because the build of the index stops at the row. This model gives no row
+    /// an id of the store, so it cannot name the row as the reason.
+    fn coverage(&self, identity: &[u8; 32], time: i64, erased: &BTreeSet<UnitDigest>) -> SectionCoverage {
         let has_rows = !self.rows.is_empty();
-        let maintained = maintained_keys(&self.def, self.generation, time).any(|(.., key)| key.identity == *identity);
+        let stops = self.def.live_staged(time)
+            .filter(|stage| staged_projections(&self.def.def, stage).any(|projection| projection.identity() == *identity))
+            .any(|stage| self.rows.values().any(|events| self.row_versions(events, erased).iter()
+                .any(|row| stage.index.undirected(|column| row.columns.get(column)))));
+        let maintained = !stops && maintained_keys(&self.def, self.generation, time).any(|(.., key)| key.identity == *identity);
         SectionCoverage { held: u64::from(has_rows && maintained), missing: u64::from(has_rows && !maintained), owners: 1 }
     }
 

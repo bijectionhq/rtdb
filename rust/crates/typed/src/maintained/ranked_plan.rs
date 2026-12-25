@@ -44,6 +44,8 @@ pub enum RefillReason {
     MissingPriorImage,
     /// A ranked equality key has no valid representation in the partner index.
     InvalidJoinKey,
+    /// A row of the search holds a vector without a direction. The native search refuses it, so no maintained answer omits it.
+    UndirectedVector,
     /// The initial seed had duplicate keys or an invalid cutoff ordering.
     InvalidSeed,
     /// The operator was already poisoned by an earlier refill/refusal and must be discarded.

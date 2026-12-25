@@ -554,6 +554,7 @@ rule RankFlatVectorsAtCut {
     -- Flat entries at the pinned cut derive from eligible vector versions and carry declared filter fields, valid slices, expiry and a one-bit code.
     -- Signed retractions, erasure, staged edits and the row visibility policy apply before exact rescoring.
     -- A scope on the structural place label opens only the selected places it admits, and routes them as an unrestricted read of those places would.
+    -- No flat entry is missing in silence: the build of a vector index stops at a standing row whose vector has no direction, and a search that meets one refuses with rtdb.vector/zero-norm or rtdb.vector/component.
     -- Covered filters are checked in the sections before point reads, and examined counts only vectors with a defined score that pass the entire predicate.
     -- The statistics phase counts inspected and covered candidates per place before the scoring phase reads candidates from those same pinned sections.
     -- Only a successful count of zero covered candidates permits omitting that flat place from the second pass.

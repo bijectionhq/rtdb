@@ -70,13 +70,16 @@ impl FuseComponent {
 }
 
 /// Every component ceiling applies to all hits of the same physical table,
-/// even if this row did not enter the vector window.
+/// even if this row did not enter the vector window. A row without a vector meets none, and one whose vector has no distance
+/// to the probe is refused.
 pub(crate) fn meets_ceiling(
     row: &Row, column: &str, probe: impl ExactSizeIterator<Item = f32>, within: F64,
-) -> bool {
-    let Some(crate::model::Value::Vector(stored)) = row.columns.get(column) else { return false };
-    cosine_distance(stored.iter().map(|value| value.0), probe)
-        .is_some_and(|distance| !super::beyond_ceiling(F64(distance), Some(within)))
+) -> Result<bool> {
+    let Some(crate::model::Value::Vector(stored)) = row.columns.get(column) else { return Ok(false) };
+    let (components, dimensions) = (|| stored.iter().map(|value| value.0), probe.len());
+    let distance = cosine_distance(components(), probe)
+        .ok_or_else(|| rtdb_index::router::no_distance(components(), dimensions))?;
+    Ok(!super::beyond_ceiling(F64(distance), Some(within)))
 }
 
 pub(crate) fn valid_weights(weights: impl Iterator<Item = F64>) -> bool {
@@ -199,9 +202,12 @@ impl Query {
     ) -> Result<Answer<(Row, R)>> {
         let Shape::Fuse { components, limit, after } = &self.shape else { return Err(super::other_shape()) };
         let ceilings = Self::fuse_ceilings(components, column)?;
-        let within_ceilings = |table: &TableName, row: &Row| ceilings.iter()
-            .filter(|(bounded, ..)| *bounded == table)
-            .all(|(_, column, probe, within)| meets_ceiling(row, column, probe.iter().map(|value| value.0), *within));
+        let within_ceilings = |table: &TableName, row: &Row| -> Result<bool> {
+            for (_, column, probe, within) in ceilings.iter().filter(|(bounded, ..)| *bounded == table) {
+                if !meets_ceiling(row, column, probe.iter().map(|value| value.0), *within)? { return Ok(false); }
+            }
+            Ok(true)
+        };
         // The component owners keep the complete images for observation recording.
         // Borrow both the key and the image, comparing values even for disabled legs.
         type Key<'a> = (&'a TableName, &'a [u8], &'a [u8], i64);
@@ -257,10 +263,14 @@ impl Query {
         }
         if answers.next().is_some() { return Err(invalid()); }
         let candidates: Vec<_> = candidates.into_iter().filter_map(|(key, (image, ranks))| {
-            if !within_ceilings(key.0, &image.0) { return None; }
+            match within_ceilings(key.0, &image.0) {
+                Ok(true) => {}
+                Ok(false) => return None,
+                Err(error) => return Some(Err(error)),
+            }
             let score = fusion_score(components.iter().zip(&ranks).map(|(component, rank)| (component.weight, *rank)))?;
-            Some((key, image, score, ranks))
-        }).collect();
+            Some(Ok((key, image, score, ranks)))
+        }).collect::<Result<_>>()?;
         // A byte cutoff retains a position even if the heap copies no row.
         if max_page_bytes.is_some() {
             let largest = candidates.iter().map(|((table, place, id, _), ..)| {
@@ -353,6 +363,9 @@ mod tests {
         let edge = row(b"edge", Some([0.0, 1.0]));
         let far = row(b"far", Some([-1.0, 0.0]));
         let missing = row(b"missing", None);
+        for unread in [[0.0, -0.0], [f32::NAN, 1.0]] {
+            assert!(meets_ceiling(&row(b"damaged", Some(unread)), "v", [1.0, 0.0].into_iter(), F64(1.0)).is_err());
+        }
         let text_window = Answer::Ranked(RankedPage {
             rows: [&far, &missing, &edge, &near].into_iter().map(|row| ((row.clone(), ()), F64(1.0))).collect(),
             resume: None, footprint: (&predicate).into(), meta: None,
