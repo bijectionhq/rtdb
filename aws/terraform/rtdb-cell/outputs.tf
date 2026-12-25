@@ -78,6 +78,7 @@ output "pool_contract" {
     aws_lambda_permission.member_url,
     aws_lambda_permission.member_invoke,
     aws_s3_bucket_policy.registers,
+    aws_s3_bucket_lifecycle_configuration.data,
     aws_s3_bucket_policy.primary,
     aws_s3_bucket_policy.replica,
   ]

@@ -72,7 +72,6 @@
 
 locals {
   data_objects  = "${aws_s3_bucket.data.arn}/${local.data_root}/*"
-  data_prefixes = [local.data_root, "${local.data_root}/*"]
   # An S3 ARN follows from the bucket's name, which a plan knows before the bucket exists. A plan can then measure the key
   # bucket policies (`key_policy_bytes`).
   key_bucket_arns = {
@@ -108,17 +107,20 @@ locals {
     Resource = local.issuer_arn
   }
 
+  # Not narrowed by prefix: the bucket holds only this domain's objects, and S3 answers a read of a missing name with 404
+  # only to a caller that may list the bucket.
   data_list = {
-    Sid       = "DataList"
-    Effect    = "Allow"
-    Action    = ["s3:ListBucket", "s3:ListBucketVersions"]
-    Resource  = aws_s3_bucket.data.arn
-    Condition = { StringLike = { "s3:prefix" = local.data_prefixes } }
+    Sid      = "DataList"
+    Effect   = "Allow"
+    Action   = ["s3:ListBucket", "s3:ListBucketVersions"]
+    Resource = aws_s3_bucket.data.arn
   }
+  # What opening the bucket asks (rust/crates/s3/src/blob_store.rs, `open_probed`), and each answer must come: its
+  # versioning, its Object Lock and its lifecycle rules, one of which must end incomplete uploads (storage.tf).
   data_bucket = {
     Sid      = "DataBucketPosture"
     Effect   = "Allow"
-    Action   = ["s3:GetBucketLocation", "s3:GetBucketVersioning", "s3:ListBucketMultipartUploads"]
+    Action   = ["s3:GetBucketVersioning", "s3:GetBucketObjectLockConfiguration", "s3:GetLifecycleConfiguration"]
     Resource = aws_s3_bucket.data.arn
   }
   data_read = {

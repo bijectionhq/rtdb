@@ -134,7 +134,7 @@
       ],
       "require": {
         "a 404 is an absence only under a code that names the thing": "fn\\s+missing_response<[^>]*>\\([^{]*\\{\\s+match\\s+[^{]*\\{\\s+\\(Some\\(400\\s+\\|\\s+404\\),\\s+Some\\(code\\)\\)\\s+=>\\s+absent_codes\\.contains\\(&code\\),\\s+_\\s+=>\\s+false,",
-        "a HEAD that finds nothing asks whether the bucket is there": "Err\\(error\\)\\s+if\\s+missing_unnamed\\(&error\\)\\s+=>\\s+\\{\\s+client\\.head_bucket\\(\\)\\.bucket\\(&bucket\\)\\.send\\(\\)\\.await\\.map_err\\([\\s\\S]*?\\}\\)\\?;\\s+return\\s+Err\\(Error::MissingObject\\("
+        "a HEAD that finds nothing asks whether the bucket is there": "Err\\(error\\)\\s+if\\s+missing_unnamed\\(&error\\)\\s+=>\\s+\\{\\s+client\\.get_bucket_versioning\\(\\)\\.bucket\\(&bucket\\)\\.send\\(\\)\\.await\\.map_err\\([\\s\\S]*?\\}\\)\\?;\\s+return\\s+Err\\(Error::MissingObject\\("
       }
     }
   ]

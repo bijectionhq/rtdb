@@ -73,7 +73,7 @@ async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces(
     let hint = zone_root("c1");
     let enrollments = ControlFamily::FenceEnrollment.declaration();
     let enrollment = enrollments.key("c1", &["ns", "ledger", "database"]).unwrap();
-    let requests = capture(&db, &annex, &hint, enrollment.as_str(), REGION).await;
+    let requests = capture(&db, &annex, &hint, enrollment.as_str()).await;
     for request in &requests {
         request.assert_signing_region(REGION);
     }
@@ -142,33 +142,12 @@ async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces(
     assert!(hint.starts_with("hint/c1/"));
 }
 
-#[tokio::test]
-async fn the_register_and_logkeeper_mounts_can_sign_for_different_regions_of_the_same_bucket() {
-    let db = fixture_db();
-    let annex = control_record_key(&db, [0; 32]);
-    let hint = zone_root("c1");
-    let enrollment = ControlFamily::FenceEnrollment.declaration().key("c1", &["ns", "ledger", "database"]).unwrap();
-    let ambient_region = "eu-west-1";
-    let requests = capture(&db, &annex, &hint, enrollment.as_str(), ambient_region).await;
-    let [register_read, list_family, list_namespace, logkeeper_requests @ ..] = requests.as_slice() else {
-        panic!("missing mounted register requests");
-    };
-    register_read.assert_object("GET", &format!("registers/{enrollment}"));
-    logkeeper_requests.first().unwrap().assert_object("PUT", &head_key(&db));
-    for request in [register_read, list_family, list_namespace] {
-        request.assert_signing_region(REGION);
-    }
-    for request in logkeeper_requests {
-        request.assert_signing_region(ambient_region);
-    }
-}
-
 /// The zone trie root a node's refresh reads first; a member lookup reads no keeper presence.
 fn zone_root(cell: &str) -> String {
     logkeeper::locator::hint_members_key(cell, &logkeeper_contract::Zone::new("euw1-az1").unwrap(), logkeeper_proto::HintBucket::ROOT)
 }
 
-async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str, sdk_region: &str) -> Vec<SignedRequest> {
+async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str) -> Vec<SignedRequest> {
     let timeout = Duration::from_secs(10);
     let effects = rtdb_effects::system::effects();
     let authority = LocalAuthority::serving(
@@ -191,10 +170,10 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str, sdk_regi
         NonZeroTimeout::new(timeout).unwrap(), NonZeroUsize::new(1 << 20).unwrap(),
     );
     let credentials = SharedCredentialsProvider::new(Credentials::new("fixture", "test-secret", None, None, "test"));
-    let aws_scope = rtdb_outbound::AwsScope::new(http.clone(), sdk_region.to_owned(), credentials.clone());
+    let aws_scope = rtdb_outbound::AwsScope::new(http.clone(), REGION.to_owned(), credentials.clone());
     let sdk = aws_config::SdkConfig::builder()
         .behavior_version(aws_config::BehaviorVersion::latest())
-        .region(aws_config::Region::new(sdk_region.to_owned()))
+        .region(aws_config::Region::new(REGION.to_owned()))
         .credentials_provider(credentials)
         .endpoint_url(ORIGIN)
         .http_client(http.clone())
@@ -209,7 +188,6 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str, sdk_regi
     let serve = async {
         let mut connection = listener.accept().await.unwrap().secure_server(&acceptance, timeout).await.unwrap();
         let replies = [
-            ("200 OK", "x-amz-bucket-region: eu-north-1\r\n", ""),
             ("200 OK", "", "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>"),
             ("200 OK", "", "<ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled></ObjectLockConfiguration>"),
             ("200 OK", "", LIFECYCLE),
@@ -255,12 +233,11 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str, sdk_regi
             );
             connection.write_all(response.as_bytes()).await.unwrap();
         }
-        let [bucket_probe, versioning, lock, lifecycle, ..] = requests.as_slice() else { panic!("missing register probes") };
-        bucket_probe.assert_signing_region(sdk_region);
+        let [versioning, lock, lifecycle, ..] = requests.as_slice() else { panic!("missing register probes") };
         for request in [versioning, lock, lifecycle] {
             request.assert_signing_region(REGION);
         }
-        requests.into_iter().skip(4).collect()
+        requests.into_iter().skip(3).collect()
     };
     let exercise = async {
         let (registers, media) = register_spaces(&location, &effects, &aws_scope, &sdk).await.unwrap();

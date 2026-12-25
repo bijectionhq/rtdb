@@ -88,7 +88,6 @@ async fn probe_and_exercise_registers(reply: Lifecycle) {
             Lifecycle::Partial => ("206 Partial Content", lifecycle),
         };
         let mut replies = vec![
-            ("HEAD /test-bucket", "200 OK", "x-amz-bucket-region: us-east-1\r\n", "", None),
             ("GET /test-bucket?versioning", "200 OK", "", versioning, None),
             ("GET /test-bucket?object-lock", "200 OK", "", lock, None),
             ("GET /test-bucket?lifecycle", status, "", lifecycle, None),

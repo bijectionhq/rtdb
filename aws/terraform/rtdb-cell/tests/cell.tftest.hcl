@@ -1733,6 +1733,29 @@ run "the_assignment_root_must_be_a_signing_key" {
   expect_failures = [data.aws_kms_public_key.assignment]
 }
 
+# RTDB asks these when it opens the data bucket, and it refuses to start without an answer to each.
+run "every_process_can_open_the_data_bucket" {
+  command = apply
+  assert {
+    condition = alltrue([for role in ["node", "worker", "follower"] :
+      length([for statement in jsondecode(output.pool_contract.grants[role]) : statement
+        if statement.Sid == "DataBucketPosture" && statement.Effect == "Allow" && !can(statement.Condition) &&
+        toset(statement.Action) == toset(["s3:GetBucketVersioning", "s3:GetBucketObjectLockConfiguration", "s3:GetLifecycleConfiguration"])
+      ]) == 1 &&
+      length([for statement in jsondecode(output.pool_contract.grants[role]) : statement
+        if statement.Sid == "DataList" && statement.Effect == "Allow" && !can(statement.Condition)
+      ]) == 1
+    ])
+    error_message = "Every process reads the data bucket's versioning, Object Lock and lifecycle rules, and may list it."
+  }
+  assert {
+    condition = one([for rule in aws_s3_bucket_lifecycle_configuration.data.rule :
+      rule.abort_incomplete_multipart_upload[0].days_after_initiation if rule.status == "Enabled"
+    ]) == 1
+    error_message = "The data bucket ends incomplete uploads after one day."
+  }
+}
+
 run "a_read_follower_is_granted_the_nodes_reads_and_no_write" {
   command = apply
   assert {

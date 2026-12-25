@@ -503,6 +503,7 @@ Every pool shares the cell's one storage domain, `storage.domain` (`storage.tf`)
 * the primary key bucket, `<name>-keys-<account>-<region>`, and the replica key bucket of the same form in the recovery region.
 
 Each bucket encrypts by default with SSE-KMS under the domain key of its own region, blocks all public access, enforces bucket ownership, and has a policy that denies requests without TLS and uploads that ask for any other encryption or key.
+The data bucket and the registers bucket have one lifecycle rule each, which ends uploads that did not complete within a day. RTDB refuses to open either bucket without it, so apply this module before you start a process of a new version.
 Every bucket's policy denies enabling S3 replication: replication requires versioning and does not carry a permanent version delete to the replica, so a purged or punctured copy would stay readable in a region no erase reaches.
 The key buckets are never versioned, and their policies also deny enabling versioning or Object Lock: a key overwritten by a tombstone must leave no readable copy.
 Only RTDB's own server roles write a key object, each on its own paths. Both policies refuse a put from every principal except three roles of this cell, whatever IAM grants it:

@@ -576,6 +576,20 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "replica" {
   }
 }
 
+# RTDB refuses to open the data bucket without a rule that ends incomplete uploads. The rule removes only the parts of an
+# upload that never completed, never an object.
+resource "aws_s3_bucket_lifecycle_configuration" "data" {
+  bucket = aws_s3_bucket.data.id
+  rule {
+    id     = "abort-incomplete-multipart-uploads"
+    status = "Enabled"
+    filter {}
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
+}
+
 resource "aws_s3_bucket_policy" "primary" {
   for_each   = local.primary_buckets
   bucket     = each.value.bucket.id

@@ -361,38 +361,25 @@ async fn open_probed(
     }
     let prefix = config.object_prefix(&StorageRoot::root())?;
     let endpoint = validate_endpoint(config.endpoint.as_deref())?;
-    let initial_region = config
+    let region = config
         .region
         .as_deref()
         .filter(|r| !r.is_empty())
         .ok_or_else(|| Error::probe_refused("s3", "S3 region must be explicitly configured (no us-east-1 default)"))?;
     let config_owned = config.clone();
-    let initial_region_owned = initial_region.to_owned();
+    let region = region.to_owned();
+    let region_probe = region.clone();
     let endpoint_for_probe = endpoint.clone();
     let io_probe = Arc::clone(&io);
-    let (client, probed_region, is_versioned, versioning_observed, has_retention, holds_observed, stage_expiry) =
+    let (client, is_versioned, versioning_observed, has_retention, holds_observed, stage_expiry) =
         io_probe
             .run_async(&ReadContext::foreground(), async move {
                 let config = &config_owned;
-                let initial_region = initial_region_owned.as_str();
-                let client = build_sdk_client(config, http.clone(), initial_region, endpoint_for_probe.as_ref(), Arc::clone(&credentials));
+                let client = build_sdk_client(config, http, &region_probe, endpoint_for_probe.as_ref(), credentials);
 
-                // Probe 1: HeadBucket — confirm bucket exists and discover exact bucket region.
-                let head = client.head_bucket().bucket(&config.bucket).send().await.map_err(|error| {
-                    Error::probe_refused("s3", format!("HeadBucket failed for {}: {}", config.bucket, describe_sdk_error(&error)))
-                })?;
-                let probed_region = head
-                    .bucket_region()
-                    .filter(|r| !r.is_empty())
-                    .unwrap_or(initial_region)
-                    .to_owned();
-                let client = if probed_region != initial_region {
-                    build_sdk_client(config, http, &probed_region, endpoint_for_probe.as_ref(), credentials)
-                } else {
-                    client
-                };
-
-                // Probe 2: GetBucketVersioning — establish Versioning dimension.
+                // Probe 1: GetBucketVersioning — the bucket exists in the configured region, and the Versioning dimension.
+                // HeadBucket is not asked. It needs `s3:ListBucket`, which a role may hold under an `s3:prefix` condition
+                // alone, and HeadBucket names no prefix.
                 let versioning_out = client
                     .get_bucket_versioning()
                     .bucket(&config.bucket)
@@ -411,7 +398,7 @@ async fn open_probed(
                     None => "s3:versioning:never-enabled".to_owned(),
                 };
 
-                // Probe 3: GetObjectLockConfiguration — establish Holds dimension.
+                // Probe 2: GetObjectLockConfiguration — establish Holds dimension.
                 let (has_retention, holds_observed) = match client
                     .get_object_lock_configuration()
                     .bucket(&config.bucket)
@@ -437,7 +424,7 @@ async fn open_probed(
                     }
                 };
 
-                // Probe 4: GetBucketLifecycleConfiguration — require AbortIncompleteMultipartUpload expiry (Pass L §3.1).
+                // Probe 3: GetBucketLifecycleConfiguration — require AbortIncompleteMultipartUpload expiry (Pass L §3.1).
                 let lifecycle = client
                     .get_bucket_lifecycle_configuration()
                     .bucket(&config.bucket)
@@ -474,20 +461,20 @@ async fn open_probed(
                     observed: format!("s3:abort-incomplete-multipart:{max_abort_days}d"),
                     max_age: Duration::from_secs(max_abort_days as u64 * 86_400),
                 };
-                Ok((client, probed_region, is_versioned, versioning_observed, has_retention, holds_observed, stage_expiry))
+                Ok((client, is_versioned, versioning_observed, has_retention, holds_observed, stage_expiry))
             })
             .await?;
 
     let endpoint_str = endpoint.map(|u| u.to_string());
     let ns_text = match &endpoint_str {
-        Some(ep) => format!("s3:{ep}:{probed_region}:{}", config.bucket),
-        None => format!("s3:aws:{probed_region}:{}", config.bucket),
+        Some(ep) => format!("s3:{ep}:{region}:{}", config.bucket),
+        None => format!("s3:aws:{region}:{}", config.bucket),
     };
     let namespace = NamespaceId::from_probe(ns_text);
     let s3_namespace = ObjectNamespace {
         bucket: config.bucket.clone(),
         endpoint: endpoint_str,
-        region: Some(probed_region),
+        region: Some(region),
     };
 
     let store = Arc::new(S3BlobStore {
@@ -1177,8 +1164,10 @@ impl S3BlobStore {
             .run_async(ctx, async move {
                 let out = match client.head_object().bucket(&bucket).key(physical.as_str()).send().await {
                     Ok(out) => out,
+                    // The bucket's versioning says that it is there. HeadBucket needs a listing right without a prefix
+                    // (`open_probed`).
                     Err(error) if missing_unnamed(&error) => {
-                        client.head_bucket().bucket(&bucket).send().await.map_err(|error| Error::Remote {
+                        client.get_bucket_versioning().bucket(&bucket).send().await.map_err(|error| Error::Remote {
                             key: key_owned.to_string(),
                             message: format!("HeadObject answered 404 and the bucket did not answer: {}", describe_sdk_error(&error)),
                         })?;
@@ -1771,8 +1760,7 @@ pub(crate) mod tests {
     }
 
     /// The requests and answers of one admitted [`open_probed`].
-    const PROBES: [(&str, &str, &str); 4] = [
-        ("HEAD /test-bucket", "", ""),
+    const PROBES: [(&str, &str, &str); 3] = [
         ("GET /test-bucket?versioning", "", "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>"),
         ("GET /test-bucket?object-lock", "", "<ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled></ObjectLockConfiguration>"),
         ("GET /test-bucket?lifecycle", "", concat!(
@@ -2553,9 +2541,9 @@ pub(crate) mod tests {
                 .secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();
             let replies = PROBES.into_iter().map(|(request, _, body)| (request, "200 OK", body)).chain([
                 ("HEAD /test-bucket/one", "404 Not Found", ""),
-                ("HEAD /test-bucket", "200 OK", ""),
+                ("GET /test-bucket?versioning", "200 OK", "<VersioningConfiguration/>"),
                 ("HEAD /test-bucket/one", "404 Not Found", ""),
-                ("HEAD /test-bucket", "404 Not Found", ""),
+                ("GET /test-bucket?versioning", "404 Not Found", "<Error><Code>NoSuchBucket</Code></Error>"),
             ]);
             for (request, status, body) in replies {
                 let mut head = Vec::new();
