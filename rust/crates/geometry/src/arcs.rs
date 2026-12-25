@@ -1160,7 +1160,7 @@ fn ring_edge_pair_intersects(
     let n = vertices.len();
     let (a, b) = (Point::vertex(vertices[i]), Point::vertex(vertices[arc_step::ring_next_vertex(i, n)]));
     let (c, d) = (Point::vertex(vertices[j]), Point::vertex(vertices[arc_step::ring_next_vertex(j, n)]));
-    if !arc_step::ring_edges_adjacent(i, j, n) && signs::crossing(&a, &b, &c, &d, work, &orient_ops())?.1 > 0 {
+    if !arc_step::ring_edges_adjacent(i, j, n) && signs::crossing(&a, &b, &c, &d, &mut *work, &orient_ops())?.1 > 0 {
         return Ok(true);
     }
     for (p, (e, f)) in [(&c, (&a, &b)), (&d, (&a, &b)), (&a, (&c, &d)), (&b, (&c, &d))] {

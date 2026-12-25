@@ -314,10 +314,10 @@ pub trait CellTarget {
 /// boundary cells first, breaking ties by ID. A split that does not fit keeps
 /// its parent while other cells can still refine. Only the target and the
 /// budget determine the sorted cover; population statistics never change it.
-pub fn cover(
+pub fn cover<'a>(
     target: &dyn CellTarget,
     max_cells: usize,
-    work: &mut GeometryWork,
+    work: &'a mut GeometryWork,
 ) -> Result<Vec<CellId>, GeometryRefusal> {
     if max_cells < 6 {
         return Err(crate::invalid(
@@ -331,12 +331,12 @@ pub fn cover(
         work,
         max_cells,
         CoverOps {
-            relate: |work: &mut GeometryWork, id: CellId| {
+            relate: |work: &'a mut GeometryWork, id: CellId| {
                 let cell = work.scoped(|work| Cell::new(id, work))?;
                 let rel = work.scoped(|work| target.relate(&cell, work))?;
                 Ok((work, rel))
             },
-            chosen: |work: &mut GeometryWork, waiting: usize| {
+            chosen: |work: &'a mut GeometryWork, waiting: usize| {
                 work.charge(1 + (usize::BITS - waiting.leading_zeros()) as usize)?;
                 Ok(work)
             },

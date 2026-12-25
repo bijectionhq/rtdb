@@ -979,7 +979,13 @@ fn js_json_scalar(value: &Gv, out: &mut String) -> bool {
         Gv::Null => out.push_str("null"),
         Gv::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
         Gv::Int64(i) => js_json_int(*i, out),
-        Gv::Float(f) => out.push_str(if f.is_finite() { &json::number(*f) } else { "null" }),
+        Gv::Float(f) => {
+            if f.is_finite() {
+                out.push_str(&json::number(*f));
+            } else {
+                out.push_str("null");
+            }
+        }
         Gv::String(s) => json::string(s, out),
         _ => return false,
     }
