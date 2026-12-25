@@ -40,6 +40,10 @@ pub use entry::{PAGE_ZONE_MAP_LEN, PageZoneMap};
 mod lattice;
 pub(crate) use lattice::CompiledLabelLattice;
 use lattice::{read_lattice, write_lattice};
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod question;
+pub use question::{LabelDomain, ValidTimeRange, ZoneMapQuery};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod summaries;
 use summaries::read_summaries;
@@ -118,25 +122,6 @@ pub fn salted_unit_tag(zone_map_salt: &[u8; 32], unit_digest: &[u8; 32]) -> [u8;
     tag
 }
 
-/// Half-open valid-time query window `[from, to)` in microseconds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ValidTimeRange {
-    pub from: i64,
-    pub to: i64,
-}
-
-impl ValidTimeRange {
-    /// Constructs a half-open range `[from, to)`. Returns `None` when `from >= to`.
-    pub const fn half_open(from: i64, to: i64) -> Option<Self> {
-        if from < to {
-            Some(Self { from, to })
-        } else {
-            None
-        }
-    }
-
-}
-
 /// Closed erasure-unit criteria passed to [`PageZoneMap::evaluate`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ClosedUnitsFilter<'a> {
@@ -211,71 +196,22 @@ impl<'a> ZoneMapFilter<'a> {
     }
 }
 
-/// Which label namespace a [`ZoneMapQuery`]'s clearance labels belong to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LabelDomain {
-    /// Matches any [`PageZoneMap`] regardless of `FLAG_PLACE_LABELS` (used by direct callers & time-series blocks).
-    Any,
-    /// Matches only [`PageZoneMap`]s built over `_place` (`FLAG_PLACE_LABELS` set); others conservatively match.
-    Place,
-    /// Matches only [`PageZoneMap`]s built over an IFC visibility column (`FLAG_PLACE_LABELS` clear); others conservatively match.
-    VisibilityLabel,
-}
-
-impl LabelDomain {
-    #[inline]
-    pub const fn matches_flags(self, flags: u8) -> bool {
-        match self {
-            Self::Any => true,
-            Self::Place => (flags & FLAG_PLACE_LABELS) != 0,
-            Self::VisibilityLabel => (flags & FLAG_PLACE_LABELS) == 0,
-        }
-    }
-}
-
-/// Salt-independent zone-map pruning query constructed from a read's place/clearance scope,
-/// bitemporal valid-time window, and active closed erasure units.
-///
-/// Materialized once per persisted directory against that directory's per-run `zone_map_salt`
-/// via [`ZoneMapQuery::compile`], so one query safely prunes across multiple independently salted runs.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ZoneMapQuery {
-    /// Optional clearance labels (`None` = unrestricted).
-    pub labels: Option<(LabelDomain, Vec<Vec<u8>>)>,
-    /// Optional half-open valid-time query window `[from, to)`.
-    pub valid_range: Option<ValidTimeRange>,
-    /// Optional erasure epoch (`all_erased_before_epoch <= epoch`).
-    pub erasure_epoch: Option<u64>,
-    /// Closed erasure-unit 32-byte digests.
-    pub closed_unit_digests: Vec<[u8; 32]>,
-    /// Whether closed-unit pruning is enabled for this phase (safe for nomination/direct scans;
-    /// cleared by [`Self::for_history_resolution`] so redacted newer versions still cover older versions).
-    pub prune_closed_units: bool,
-}
-
 impl ZoneMapQuery {
     pub fn unrestricted() -> Self {
         Self::default()
     }
 
-    pub fn is_unrestricted(&self) -> bool {
-        self.labels.is_none()
-            && self.valid_range.is_none()
-            && self.erasure_epoch.is_none()
-            && (!self.prune_closed_units || self.closed_unit_digests.is_empty())
+    pub fn with_places(self, places: impl IntoIterator<Item = Vec<u8>>) -> Self {
+        self.with_labels(LabelDomain::Place, places)
     }
 
-    pub fn with_places(mut self, places: impl IntoIterator<Item = Vec<u8>>) -> Self {
-        self.labels = Some((LabelDomain::Place, places.into_iter().collect()));
-        self
+    pub fn with_visibility_labels(self, labels: impl IntoIterator<Item = Vec<u8>>) -> Self {
+        self.with_labels(LabelDomain::VisibilityLabel, labels)
     }
 
-    pub fn with_visibility_labels(mut self, labels: impl IntoIterator<Item = Vec<u8>>) -> Self {
-        self.labels = Some((LabelDomain::VisibilityLabel, labels.into_iter().collect()));
-        self
-    }
-
+    /// The labels ascend, so that a [`ZoneMapQuery::union`] has each of them once.
     pub fn with_labels(mut self, domain: LabelDomain, labels: impl IntoIterator<Item = Vec<u8>>) -> Self {
+        let labels: BTreeSet<Vec<u8>> = labels.into_iter().collect();
         self.labels = Some((domain, labels.into_iter().collect()));
         self
     }
@@ -300,68 +236,6 @@ impl ZoneMapQuery {
     pub fn with_closed_unit_pruning(mut self, enabled: bool) -> Self {
         self.prune_closed_units = enabled;
         self
-    }
-
-    /// Derives the sound pruning query for history-coverage resolution (Pass 2):
-    /// - Retains `LabelDomain::Place` (an entity's `_place` is immutable across all its versions).
-    /// - Drops `valid_range`: a newer version outside the range covers no instant of it, but still ends or starts the
-    ///   slice an older version shows there, and that slice is answered with its whole extent.
-    /// - Drops `LabelDomain::VisibilityLabel`, `closed_unit_digests` and `erasure_epoch` so newer higher-label, unit-redacted or
-    ///   erased puts still cover older puts.
-    pub fn for_history_resolution(&self) -> Self {
-        let labels = match &self.labels {
-            Some((LabelDomain::Place, places)) => Some((LabelDomain::Place, places.clone())),
-            _ => None,
-        };
-        Self {
-            labels,
-            valid_range: None,
-            erasure_epoch: None,
-            closed_unit_digests: Vec::new(),
-            prune_closed_units: false,
-        }
-    }
-
-    /// Conservative union of two queries targeting the same table (zero false negatives for both).
-    pub fn union(&self, other: &Self) -> Self {
-        let labels = match (&self.labels, &other.labels) {
-            (Some((d1, l1)), Some((d2, l2))) if d1 == d2 => {
-                let mut merged: BTreeSet<Vec<u8>> = l1.iter().cloned().collect();
-                merged.extend(l2.iter().cloned());
-                Some((*d1, merged.into_iter().collect()))
-            }
-            _ => None,
-        };
-        let valid_range = match (self.valid_range, other.valid_range) {
-            (Some(a), Some(b)) => Some(ValidTimeRange {
-                from: a.from.min(b.from),
-                to: a.to.max(b.to),
-            }),
-            _ => None,
-        };
-        let erasure_epoch = match (self.erasure_epoch, other.erasure_epoch) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            _ => None,
-        };
-        let (prune_closed_units, closed_unit_digests) = if self.prune_closed_units && other.prune_closed_units {
-            let right: BTreeSet<[u8; 32]> = other.closed_unit_digests.iter().copied().collect();
-            let inter: Vec<[u8; 32]> = self
-                .closed_unit_digests
-                .iter()
-                .copied()
-                .filter(|d| right.contains(d))
-                .collect();
-            (!inter.is_empty(), inter)
-        } else {
-            (false, Vec::new())
-        };
-        Self {
-            labels,
-            valid_range,
-            erasure_epoch,
-            closed_unit_digests,
-            prune_closed_units,
-        }
     }
 
     /// Pre-hashes label and closed-unit masks once for a single directory's `zone_map_salt`.
@@ -1253,6 +1127,21 @@ mod tests {
         assert!(bound.may_contain_any_erasure_unit(&salt, &[unit]));
         let tagged = PageZoneMap { single_unit_salted_tag: Some([7; 16]), ..none };
         assert!(tagged.may_contain_any_erasure_unit(&salt, &[unit]));
+    }
+
+    #[test]
+    fn a_union_keeps_what_either_question_keeps() {
+        let range = |from, to| ValidTimeRange::half_open(from, to).unwrap();
+        let question = |labels: &[&[u8]], range, epoch, closed: &[u8]| ZoneMapQuery::unrestricted()
+            .with_visibility_labels(labels.iter().map(|label| label.to_vec())).with_valid_range(range)
+            .with_erasure_epoch(epoch).with_closed_units(closed.iter().map(|unit| [*unit; 32]).collect());
+        let mine = question(&[b"c", b"a"], range(10, 20), 7, &[3, 1, 2]);
+        let theirs = question(&[b"b", b"c"], range(30, 40), 5, &[2, 3, 9]);
+        assert_eq!(mine.union(&theirs), question(&[b"a", b"b", b"c"], range(10, 40), 5, &[3, 2]));
+        assert_eq!(mine.union(&question(&[], range(0, 1), 9, &[4])), question(&[b"a", b"c"], range(0, 20), 7, &[]));
+        let places = ZoneMapQuery::unrestricted().with_places([b"a".to_vec()]);
+        assert!(mine.union(&places).is_unrestricted());
+        assert!(!mine.is_unrestricted());
     }
 
     #[test]

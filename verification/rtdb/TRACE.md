@@ -1337,6 +1337,7 @@ The table says what is registered. A run record says what passed.
 | [`page_cut`](../verus/page_cut/area.json) | 12 | 7 | `rust/crates/format/src/trie/page_cut.rs` |
 | [`page_end`](../verus/page_end/area.json) | 4 | 5 | `rust/crates/log/src/segment_log/page_step.rs` |
 | [`page_facts`](../verus/page_facts/area.json) | 20 | 16 | `rust/crates/format/src/page_facts.rs` |
+| [`zone_question`](../verus/zone_question/area.json) | 16 | 17 | `rust/crates/format/src/zone_map/question.rs` |
 | [`page_fetch`](../verus/page_fetch/area.json) | 14 | 22 | `rust/crates/fold-persisted/src/persisted/page_fetch.rs` |
 | [`page_instants`](../verus/page_instants/area.json) | 7 | 9 | `rust/crates/format/src/page_instants.rs` |
 | [`page_leaves`](../verus/page_leaves/area.json) | 9 | 8 | `rust/crates/format/src/run_index/page_leaves.rs`, `rust/crates/format/src/run_index/prefix.rs` |

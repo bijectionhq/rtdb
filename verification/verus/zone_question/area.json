@@ -1,0 +1,319 @@
+{
+  "summary": "What a read asks of the pages of a table. The union of two questions keeps every row that either keeps, and the question for newer versions keeps every version of a row of which the first one keeps any: labels, window, epoch and closed units each go only the safe way. Read, not proved: that the callers put into a question what the read needs, and that the place of a row never changes.",
+  "caller_sources": [
+    "rust/crates/format/src/lib.rs",
+    "rust/crates/format/src/zone_map.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::question::one_more_label": "rust/crates/format/src/zone_map/question.rs",
+    "proof::question::one_label_further": "rust/crates/format/src/zone_map/question.rs",
+    "proof::question::one_more_digest": "rust/crates/format/src/zone_map/question.rs",
+    "proof::question::copied": "rust/crates/format/src/zone_map/question.rs",
+    "proof::question::either": "rust/crates/format/src/zone_map/question.rs",
+    "proof::question::same_labels": "rust/crates/format/src/zone_map/question.rs",
+    "proof::question::on_both": "rust/crates/format/src/zone_map/question.rs",
+    "proof::question::ValidTimeRange::half_open": "rust/crates/format/src/zone_map/question.rs",
+    "proof::question::ValidTimeRange::around": "rust/crates/format/src/zone_map/question.rs",
+    "proof::question::LabelDomain::matches_flags": "rust/crates/format/src/zone_map/question.rs",
+    "proof::question::LabelDomain::same": "rust/crates/format/src/zone_map/question.rs",
+    "proof::question::ZoneMapQuery::is_unrestricted": "rust/crates/format/src/zone_map/question.rs",
+    "proof::question::ZoneMapQuery::for_history_resolution": "rust/crates/format/src/zone_map/question.rs",
+    "proof::question::ZoneMapQuery::union": "rust/crates/format/src/zone_map/question.rs",
+    "proof::laws::newer_versions_are_kept_for_both": "verification/verus/zone_question/laws.rs",
+    "proof::laws::a_further_read_takes_no_row": "verification/verus/zone_question/laws.rs"
+  },
+  "controls": {
+    "an_empty_range_is_a_range": {
+      "defect": "A range that ends where it starts is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "if from < to { Some(Self",
+          "replace": "if from <= to { Some(Self"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "half_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_union_starts_with_the_later_read": {
+      "defect": "Two reads are asked for from the later start on, so the first one misses rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "if self.from <= other.from { self.from }",
+          "replace": "if self.from >= other.from { self.from }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "around",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_union_ends_with_the_earlier_read": {
+      "defect": "Two reads are asked for up to the earlier end.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "if self.to >= other.to { self.to }",
+          "replace": "if self.to <= other.to { self.to }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "around",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_is_read_as_a_visibility_label": {
+      "defect": "The labels of places are applied to pages with visibility labels.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "Self::Place => (flags & FLAG_PLACE_LABELS) != 0",
+          "replace": "Self::Place => (flags & FLAG_PLACE_LABELS) == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "matches_flags",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_domains_are_one": {
+      "defect": "Places and visibility labels count as one kind of label.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "Self::Place => matches!(other, Self::Place),",
+          "replace": "Self::Place => !matches!(other, Self::Any),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_question_with_a_window_asks_nothing": {
+      "defect": "A question with a window counts as one that asks nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "            && self.valid_range.is_none()\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "is_unrestricted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "newer_versions_are_sought_in_the_window": {
+      "defect": "A newer version outside the window is passed over, and the older one shows beyond its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "Self { labels, valid_range: None,",
+          "replace": "Self { labels, valid_range: self.valid_range,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "for_history_resolution",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "newer_versions_are_sought_below_the_epoch": {
+      "defect": "An erased newer version is passed over, and the older one shows again.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "valid_range: None, erasure_epoch: None,",
+          "replace": "valid_range: None, erasure_epoch: self.erasure_epoch,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "for_history_resolution",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "newer_versions_are_sought_by_visibility": {
+      "defect": "A newer version with a label that the read may not see is passed over, and the older one shows again.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "Some((LabelDomain::Place, places)) => Some((LabelDomain::Place, same",
+          "replace": "Some((_, places)) => Some((LabelDomain::Place, same"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "for_history_resolution",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_union_of_two_kinds_keeps_the_first": {
+      "defect": "One read asks by place and the other by visibility label, and the union keeps the first alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "if domain.same(*another) {",
+          "replace": "if domain.same(*another) || true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "union",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_without_labels_is_bound_by_the_other": {
+      "defect": "A read that sees every label gets the labels of the other.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "                if domain.same(*another) { Some((*domain, either(mine.as_slice(), theirs.as_slice()))) } else { None }\n            }\n            _ => None,",
+          "replace": "                if domain.same(*another) { Some((*domain, either(mine.as_slice(), theirs.as_slice()))) } else { None }\n            }\n            (Some((domain, mine)), None) => Some((*domain, same_labels(mine.as_slice()))),\n            _ => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "union",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_union_takes_the_later_epoch": {
+      "defect": "Rows erased after the epoch of one read are gone for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "if mine <= theirs { mine }",
+          "replace": "if mine >= theirs { mine }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "union",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_union_closes_the_units_of_one_read": {
+      "defect": "The units that one read calls closed are closed for both.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "if self.prune_closed_units && other.prune_closed_units {",
+          "replace": "if self.prune_closed_units || other.prune_closed_units {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "union",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "units_closed_for_one_read_are_closed_for_both": {
+      "defect": "A unit that only one side names is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "if found { out.push(mine[at]); }",
+          "replace": "out.push(mine[at]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "on_both",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_label_of_the_second_read_is_lost": {
+      "defect": "Where both lists go on, a label of the second is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "if from_right { r += 1; }",
+          "replace": "if from_right || l < left.len() { r += 1; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "either",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_label_is_cut_short": {
+      "defect": "A copy of a label has none of its bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "    copy.extend_from_slice(bytes);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "copied",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_first_label_is_lost": {
+      "defect": "The labels are copied from the second on.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "    let mut at = 0usize;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            at <= list@.len(),",
+          "replace": "    let mut at = if list.len() > 0 { 1usize } else { 0usize };\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            at <= list@.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "same_labels",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    }
+  }
+}
