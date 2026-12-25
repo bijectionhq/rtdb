@@ -205,7 +205,7 @@ class ReclamationShellTests(ShellCase):
              "self.erase_ended(store).await.map(Told::Ended)", "Ok(Told::Ended(false))"),
             # An attempt that began before its erase was retired can still put a patch into a file of a relative.
             ("an attempt sends no swap before its intent stands and the erases of its issuer are found open",
-             "\n            || rtdb_erase_ledger::retirement::at(store, self.domain, self.issuer, self.position).await?.is_some())", ")"),
+             "\n            || rtdb_erase_ledger::retirement::is_retired(store, self.domain, self.issuer, self.position).await?)", ")"),
             ("each act that ends the erases of a database is the one that its plan names",
              "Told::Read(self.unread_patches(family, db_id, stored).await?.read)", "Told::Read(false)"),
             ("the erases of a disposed database end once nothing is linked to it and nobody reads a patch of it, and before the sweep lists anything",

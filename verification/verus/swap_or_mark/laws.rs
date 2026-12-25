@@ -9,8 +9,8 @@
 //! No relative comes back once a pass that is about to write the mark found none ([`a_swap_that_lands_keeps_it`]). A relative
 //! comes to read what an erase stored only where a swap lands in a file of it. A pass begins only once every erase of the issuer
 //! is retired or no relative is left. It closes the left swaps before it asks for a reader, and an attempt for a retired erase
-//! sends none. Two things are read: that a retired erase stays retired, and that no relative joins once none is left, because
-//! the database and those that it continues are closed to children by then.
+//! sends none. That a retired erase stays retired, and that no relative joins once none is left, is proved by the area
+//! `erase_relatives`, so `retired` and `alone` never turn back here.
 
 use crate::{contract::Next, end_run, end_run::EndRun, send_run, send_run::SendRun};
 use vstd::prelude::*;

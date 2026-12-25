@@ -198,7 +198,7 @@ impl PunctureIntent<'_> {
     /// that a relative reads, so an attempt that started before has nothing to swap. Neither is ever taken back.
     async fn erase_ended(&self, store: &UnitStore) -> Result<bool> {
         Ok(ending::is_closed(store, self.issuer, WriterKind::EraseJob.ended_by()).await?
-            || rtdb_erase_ledger::retirement::at(store, self.domain, self.issuer, self.position).await?.is_some())
+            || rtdb_erase_ledger::retirement::is_retired(store, self.domain, self.issuer, self.position).await?)
     }
 
     /// The persisted send_until is the generation for closure and claim retention.

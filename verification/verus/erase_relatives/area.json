@@ -1,0 +1,150 @@
+{
+  "summary": "Two answers on which the disposal of an issuer ends its erases are never taken back. A retired erase stays retired, because the head of the journal moves only up. No relative joins once none is left: an attempt judges the parent after its edge stands, an edge goes only once its birth is settled, and an ended or closed parent takes no new one. That each step runs in this order, and that the successor of a loss writes nothing before the lost database ended, stays with the callers.",
+  "caller_sources": [
+    "rust/crates/erase-ledger/src/retirement.rs",
+    "rust/crates/lineage/src/lineage.rs",
+    "rust/crates/cell/src/lifecycle/seats/fork.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::head_step::reached": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+    "proof::head_step::advances": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+    "proof::beside_loss::has_other_reader": "rust/crates/lineage/src/lineage/beside_loss.rs",
+    "proof::laws::a_retired_erase_stays_retired": "verification/verus/erase_relatives/laws.rs",
+    "proof::laws::the_next_entry_retires": "verification/verus/erase_relatives/laws.rs",
+    "proof::laws::a_database_without_an_attempt_is_sound": "verification/verus/erase_relatives/laws.rs",
+    "proof::laws::a_look_beside_a_loss_misses_nobody": "verification/verus/erase_relatives/laws.rs",
+    "proof::laws::a_closed_register_that_is_free_misses_nobody": "verification/verus/erase_relatives/laws.rs",
+    "proof::laws::an_edge_that_opens_keeps_it": "verification/verus/erase_relatives/laws.rs",
+    "proof::laws::a_judgement_of_the_parent_keeps_it": "verification/verus/erase_relatives/laws.rs",
+    "proof::laws::a_link_keeps_it": "verification/verus/erase_relatives/laws.rs",
+    "proof::laws::an_edge_that_goes_keeps_it": "verification/verus/erase_relatives/laws.rs",
+    "proof::laws::an_end_keeps_it": "verification/verus/erase_relatives/laws.rs"
+  },
+  "controls": {
+    "a_retired_erase_is_open_again": {
+      "defect": "The head of the journal moves back, so an erase that was retired swaps again.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "find": "ensures out == !is_retired(observed, next.through)",
+          "replace": "ensures out == true"
+        },
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "find": "    !reached(observed, next.through)\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_relatives/laws.rs",
+          "function": "a_retired_erase_stays_retired",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_retired_erase_still_swaps": {
+      "defect": "The erase at the head itself counts as open.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "find": "    join::reaches(through(head), Some(position))\n",
+          "replace": "    position < u64::MAX && join::reaches(through(head), Some(position + 1))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "function": "reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_relative_is_born_after_the_last_look": {
+      "defect": "A fork that opened its edge after the look is let through, although the parent ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork_admission.rs",
+          "find": "    out is Ended <==> (head matches ParentHead::Ended { moving, keeps_cut } && !moving && !keeps_cut),\n",
+          "replace": "    out is Ended ==> head is Ended,\n"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork_admission.rs",
+          "find": "if moving || keeps_cut { ParentAnswer::Forkable } else { ParentAnswer::Ended }",
+          "replace": "ParentAnswer::Forkable"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_relatives/laws.rs",
+          "function": "a_judgement_of_the_parent_keeps_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_under_way_is_not_seen": {
+      "defect": "The look at a lost database passes over an edge whose child is not linked yet.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/beside_loss.rs",
+          "find": " || editing || edges\n",
+          "replace": " || editing\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/beside_loss.rs",
+          "function": "has_other_reader",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closed_register_takes_an_edge": {
+      "defect": "A fork opens its edge on an issuer after its disposal closed it.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "find": "pub open spec fn opens_spec(spent: bool, closed: bool) -> bool { !spent && !closed }",
+          "replace": "pub open spec fn opens_spec(spent: bool, closed: bool) -> bool { !spent }"
+        },
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "find": "pub fn opens(&self) -> bool { !self.spent && !self.closed }",
+          "replace": "pub fn opens(&self) -> bool { !self.spent }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_relatives/laws.rs",
+          "function": "an_edge_that_opens_keeps_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_edge_goes_before_its_birth_is_settled": {
+      "defect": "The edge of an attempt that can still bear the child goes, and the look then finds nobody.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "find": "ensures out == settled(self.spent, self.birth, self.born is Some && !here)",
+          "replace": "ensures out == true"
+        },
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "find": "        self.spent || !matches!(self.birth, Fate::Open) || (self.born.is_some() && !here)\n",
+          "replace": "        true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_relatives/laws.rs",
+          "function": "an_edge_that_goes_keeps_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

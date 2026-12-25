@@ -21,6 +21,7 @@ use super::{
     purge_archive::ArchivedPurge,
 };
 
+mod head_step;
 mod record;
 pub(crate) mod window;
 
@@ -225,6 +226,12 @@ pub async fn at(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) ->
     }
 }
 
+/// Whether the erase at `position` is retired. Entries retire in order, so each one up to the head is. That stays so, because the head
+/// only moves up.
+pub async fn is_retired(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<bool> {
+    Ok(head_step::reached(frontier(store, domain, issuer).await?, position))
+}
+
 async fn observed_head(store: &UnitStore, key: &ObjectKey) -> Result<Option<(Head, Tag)>> {
     store.get_tagged(key).await?.map(|(bytes, tag)| {
         let head: Head = rtdb_value::cbor_record::decode(format_tag::body(HEAD, &bytes).ok_or_else(invalid)?).map_err(|_| invalid())?;
@@ -371,6 +378,7 @@ pub async fn publish(store: &UnitStore, domain: &str, eligible: EligibleRetireme
         CreateOutcome::Occupied => stored_record(store, domain, issuer, record.through).await?
             .filter(|winner| winner.digest == record.digest).ok_or_else(invalid)?,
     };
+    if !head_step::advances(observed.as_ref().map(|(head, _)| head.retirement), record) { return Err(invalid()); }
     let mut retired_through = Some(keeper_lower);
     if let Some((old, _)) = &observed {
         retired_through = retired_through.max(old.retired_through);

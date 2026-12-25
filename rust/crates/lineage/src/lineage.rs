@@ -22,6 +22,7 @@ use rtdb_value::{lapse::WitnessedLower, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+mod beside_loss;
 mod body;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod chain;
@@ -1742,11 +1743,12 @@ pub async fn read_beside_loss(store: &UnitStore, successor: Uuid) -> Result<bool
         let Some(Parent { database: lost, birth: Birth::DeclaredLoss, .. }) = lineage(store, at).await?.born_of else {
             return Ok(false);
         };
-        let linked = u64::from(has_child(store, lost, at).await?);
+        let linked = has_child(store, lost, at).await?;
         let manifest = lineage(store, lost).await?;
         // The edge of the successor's own birth can outlast the birth. It is no other reader.
         let own = edge_key(at);
-        if manifest.live_children > linked || manifest.has_pending_child_edit() || manifest.edges.keys().any(|child| *child != own) {
+        let others = manifest.edges.keys().any(|child| *child != own);
+        if beside_loss::has_other_reader(manifest.live_children, linked, manifest.has_pending_child_edit(), others) {
             return Ok(true);
         }
         at = lost;

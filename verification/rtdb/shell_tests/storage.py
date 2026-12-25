@@ -327,6 +327,11 @@ class StorageShellTests(ShellCase):
              "pub fn birth_refused(&self) -> bool { self.unlinked }"),
             ("a birth is refused for a spent id and for one whose birth was refused for good",
              "self.birth = next.birth;", ""),
+            ("a lost database has no other reader only where its register shows none",
+             "beside_loss::has_other_reader(manifest.live_children, linked, manifest.has_pending_child_edit(), others)",
+             "beside_loss::has_other_reader(manifest.live_children, linked, false, others)"),
+            ("a lost database has no other reader only where its register shows none",
+             "manifest.edges.keys().any(|child| *child != own)", "false"),
         ):
             self.check_rejected_replacements("lineage-register", law, original, (mutant,))
         for law, original, mutant in (
