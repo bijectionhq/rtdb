@@ -2184,6 +2184,8 @@ async fn a_root_past_the_end_of_a_loss_waits_for_the_hold_decision_and_goes_with
     let release = async || cell.reclamation(CHILD).release_lost(lost).await.unwrap();
 
     assert!(release().await.pending > 0);
+    // This database has no birth record, and its mark is closed all the same.
+    assert!(cell.erasure.masking_marks().unwrap().closed(CHILD).await.unwrap().is_some());
     let written = records.final_retirement(CHILD).await.unwrap().expect("the root past the end blocks no release").retired_keys();
     assert!(written.contains(&root), "{written:?}");
     records.open_loss_holds(lost, FrameCoordinates::default(), 10).await.unwrap();
@@ -3726,34 +3728,38 @@ mod erase_retirement {
         assert_eq!(ledger_shorts(&cell), 1);
     }
 
-    /// The mark of the successor is gone, with its only entry or without one. An end closes a mark even where no erase was ever
-    /// issued, so after the admission a missing one was lost. The wait ends with the fork.
+    /// Unrun. The mark of the successor is gone and its entry stands. The wait ends with the fork.
     #[tokio::test]
     async fn a_lost_mark_beside_a_loss_keeps_the_dropped_successor_until_the_fork_ends() {
-        for issued in [true, false] {
-            let (cell, _, _) = retirement_fixture();
-            let store = cell.store.as_ref();
-            let fork = Uuid::from_u128(110);
-            lineage::record_child(store, DATABASE, fork, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
-            lineage::record_loss(store, DATABASE, CHILD, 2, None, lineage::BornOn::default()).await.unwrap();
-            if issued {
-                // Its mark stands in registers that this cell does not find any more.
-                let gone = MaskingMarks::new(rtdb_log::terminal_register::Registers::in_memory(), DOMAIN.into(),
-                    Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
-                let ledger = EraseLedger::new(Arc::clone(&cell.store), store.clone(), DOMAIN.into(), CHILD, Some(gone));
-                erase_at(&cell, &ledger, CHILD, 8).await;
-                lose_entry(&cell, CHILD, 8).await;
-            }
-            let reclamation = cell.reclamation(CHILD);
-            assert!(!reclamation.owes_beside_loss(CHILD).await.unwrap(), "nothing says yet that it ever had a mark");
-            CollectionRecords::new(store).write_tombstone(CHILD, Some(DATABASE), DisposalEnd::Dropped { end: 9 }).await.unwrap();
+        let (cell, _, _) = retirement_fixture();
+        let store = cell.store.as_ref();
+        let fork = Uuid::from_u128(110);
+        lineage::record_child(store, DATABASE, fork, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
+        lineage::record_loss(store, DATABASE, CHILD, 2, None, lineage::BornOn::default()).await.unwrap();
+        // Its mark stands in registers that this cell does not find any more.
+        let gone = MaskingMarks::new(rtdb_log::terminal_register::Registers::in_memory(), DOMAIN.into(),
+            Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        let ledger = EraseLedger::new(Arc::clone(&cell.store), store.clone(), DOMAIN.into(), CHILD, Some(gone));
+        erase_at(&cell, &ledger, CHILD, 8).await;
 
-            let before = ledger_shorts(&cell);
-            assert!(reclamation.owes_beside_loss(CHILD).await.unwrap());
-            assert!(ledger_shorts(&cell) > before);
-            lineage::forget_child(store, DATABASE, fork).await.unwrap();
-            assert!(!reclamation.owes_beside_loss(CHILD).await.unwrap(), "nobody reads it beside the loss");
+        let reclamation = cell.reclamation(CHILD);
+        assert!(reclamation.owes_beside_loss(CHILD).await.unwrap());
+        assert_eq!(ledger_shorts(&cell), 1);
+        lineage::forget_child(store, DATABASE, fork).await.unwrap();
+        assert!(!reclamation.owes_beside_loss(CHILD).await.unwrap(), "nobody reads it beside the loss");
+    }
+
+    /// Unrun. No disposal is admitted while the mark can still rise. A database that was never born has none.
+    #[tokio::test]
+    async fn no_disposal_is_admitted_over_a_mark_that_the_end_left_open() {
+        let (cell, _, _) = retirement_fixture();
+        let records = CollectionRecords::new(cell.store.as_ref());
+        for ending in [DisposalEnd::Dropped { end: 9 }, DisposalEnd::UnsealedFork { end: 9 }, DisposalEnd::DeclaredLoss] {
+            let refused = cell.reclamation(CHILD).record_disposal(CHILD, ending, true).await.unwrap_err();
+            assert_eq!(refused.code, crate::errors::UNCERTIFIED_COVERAGE, "{ending:?}");
+            assert!(!records.has_final_retirement(CHILD).await.unwrap(), "{ending:?}");
         }
+        cell.reclamation(CHILD).record_disposal(CHILD, DisposalEnd::Unborn, true).await.unwrap();
     }
 
     #[tokio::test]

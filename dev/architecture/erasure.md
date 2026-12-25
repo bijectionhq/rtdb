@@ -1402,8 +1402,10 @@ A child keeps the ledger of the dropped database through its lineage link.
 A fork taken from a lost database before the loss is no child of the successor, although it reads the successor's erases.
 So a dropped successor keeps its ledger and its link while such a fork lives and the ledger holds an entry above its retirement frontier (`Reclamation::owes_beside_loss`).
 A ledger that lost an entry or its masking mark is no answer, so it keeps the successor too, and `rtdb_erasure_ledger_short_total` counts it in each pass.
-An end closes the masking mark before its disposal is admitted, also where no erase was ever issued, and no closed mark is removed. So a mark that is missing after the admission was lost (`ErasureStorage::lost_closed_mark`). Before the admission a missing mark can also mean that none was ever written.
 Nobody can put the mark of an ended database back, and without it nobody can show that the files of such a fork were masked. So this wait ends with the last of these forks.
+A ledger that was lost together with its mark, before the end, looks like one that never held an erase. Nothing that is stored tells them apart.
+
+An end closes the masking mark before its disposal is admitted, also where no erase was ever issued and where the birth record is gone. So a publisher that was delayed adds no erase that the disposal did not judge. `require_ended_mark` holds every end to it: it refuses a mark that is still open, and tells an operator. Only a mark that was lost is let through, because nobody can close it, and the end flagged the relatives for it.
 
 ## Ordered unit bindings
 

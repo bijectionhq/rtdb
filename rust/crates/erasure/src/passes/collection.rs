@@ -3432,6 +3432,7 @@ impl Reclamation<'_> {
         records.close_claims(db_id, ending, false).await?;
         if !records.has_final_retirement(db_id).await? {
             let store = self.storage.store().as_ref();
+            super::owed_erase::require_ended_mark(self.storage, db_id, ending).await?;
             refuse_owner_references(store, db_id).await?;
             let mut retired = self.ended_reach(db_id).await?;
             if include_root_objects {
@@ -3588,6 +3589,8 @@ impl Reclamation<'_> {
                     if !super::owed_erase::record_lost_erases(self.storage, lost).await? {
                         return Err(LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::LineageHoldsRemain));
                     }
+                    // A birth attempt that ended only just now left the mark open at the settlement before.
+                    super::owed_erase::settle_lost_issuer(self.storage, lost).await?;
                     self.record_disposal(plan.database, DisposalEnd::DeclaredLoss, plan.include_root_objects).await?;
                     if let Some(parent) = plan.parent_for_tombstone {
                         records.write_tombstone(plan.database, parent, DisposalEnd::DeclaredLoss).await?;
@@ -3640,14 +3643,12 @@ impl Reclamation<'_> {
     ///
     /// A ledger that lost an entry or its mark is no answer, so it holds the disposal too, and each pass says so. `successor` has
     /// ended, so nobody puts the mark back, and nobody can show that the files of such a fork were masked. The wait then ends
-    /// with the last of these forks.
+    /// with the last of these forks. A ledger that was lost with its mark, before the end, looks like one that never held an erase.
     async fn owes_beside_loss(&self, successor: Uuid) -> Result<bool> {
         let store = self.storage.store().as_ref();
         if !lineage::read_beside_loss(store, successor).await? { return Ok(false); }
         let active = self.storage.active_erases(successor).await?;
-        // Asked in any case, because it tells the operator.
-        let lost = self.storage.lost_closed_mark(successor).await?;
-        Ok(lost || !active.listed.is_empty() || active.short.is_some())
+        Ok(!active.listed.is_empty() || active.short.is_some())
     }
 
     /// Asks for a reader of each of `patches`, which erases of the ended `issuer` stored. A declared loss's successor patches

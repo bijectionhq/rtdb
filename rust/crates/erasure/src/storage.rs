@@ -16,7 +16,7 @@ use rtdb_log::terminal_register::Registers;
 use rtdb_store::{register::Db, fork_upload::staging::ForkStaging};
 use rtdb_keys::{KeyService, StorageDomain};
 use rtdb_unit_store::{cache::BufferPool, retirement::ObjectRetirement, unit_store::UnitStore};
-use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd};
+use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_lineage::{lineage, lineage_secrets::KeyHomeLineageSecrets};
 use rtdb_value::{error::Result, lapse::WitnessedLower, timestamp::Timestamp};
 use uuid::Uuid;
@@ -236,29 +236,6 @@ impl ErasureStorage {
             }.raise(self.incidents());
         }
         Ok(active)
-    }
-
-    /// Whether the masking mark of the ended `issuer` is gone, and raises [`ErasureIncident::LedgerShort`] where it is. Its ledger
-    /// can be gone with it, so [`Self::active_erases`] finds nothing that tells of an erase.
-    ///
-    /// An end closes the mark before its disposal is admitted, also where no erase was ever written, and nothing removes a closed
-    /// mark. So once a disposal is admitted, a missing mark was lost. Before that it may never have been written, and `false` is
-    /// all that can be said. A child that was never born has none.
-    pub(crate) async fn lost_closed_mark(&self, issuer: Uuid) -> Result<bool> {
-        let Some(marks) = self.masking_marks() else { return Ok(false) };
-        let store = self.store.as_ref();
-        let ending = CollectionRecords::new(store).stored_ending(issuer).await?.map(|ended| ended.ending());
-        if ending.is_none_or(|ending| ending == DisposalEnd::Unborn)
-            || marks.is_registered(issuer).await?
-            || ledger_sweep_begun(store, issuer).await?
-        {
-            return Ok(false);
-        }
-        ErasureIncident::LedgerShort {
-            issuer, code: rtdb_erase_ledger::errors::MASKING_MARK_MISSING.name.to_owned(),
-            refusal: "The database ended, and the masking mark that its end closed is gone. Nobody can say which erases it issued".to_owned(),
-        }.raise(self.incidents());
-        Ok(true)
     }
 
     /// Answers a `read` of the ledger of `issuer`, and raises [`ErasureIncident::LedgerShort`] where it met damage or an object

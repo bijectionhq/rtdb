@@ -221,9 +221,9 @@ pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: Lo
     if records.loss_holds(database).await.is_ok_and(|holds| holds.is_some_and(|holds| holds.decided())) {
         records.release_lost_holds(database).await?;
     }
-    // Its disposal has forgotten the family, or its birth record was lost, which the disposal tells.
-    if !lineage_secrets::has_birth(store, database).await? { return Ok(()); }
-    let family = lineage_secrets::lineage_of(store, database).await?;
+    let born = lineage_secrets::has_birth(store, database).await?;
+    // Its disposal closed the mark before it forgot the family.
+    if !born && records.fork_staging_closed(database).await? { return Ok(()); }
     let marks = storage.masking_marks().ok_or_else(|| kept(UnreadWait::MaskingMark))?;
     let closed = match storage.told_of_ledger(database, marks.standing(store, lost).await)? {
         MarkStanding::Closed(closed) => closed,
@@ -235,13 +235,32 @@ pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: Lo
         MarkStanding::Lost => {
             // Its holds have a record too. Otherwise a loss that left none looks like one whose record was lost.
             LostHolds::open(store, database, !lost.sealed_at_end()).await?;
-            if HoldFence::stands(store, family, database).await? {
+            if born && HoldFence::stands(store, lineage_secrets::lineage_of(store, database).await?, database).await? {
                 ErasureIncident::DisposalWaits { database, wait: UnreadWait::HoldInstance }.raise(storage.incidents());
             }
             return Ok(());
         }
     };
-    settle_slot(storage, database, &closed, family).await
+    // Without its birth record nobody can name the slot of its family, which the disposal tells. The mark is closed all the same.
+    if !born { return Ok(()); }
+    settle_slot(storage, database, &closed, lineage_secrets::lineage_of(store, database).await?).await
+}
+
+/// Refuses to admit the disposal of the ended `database` while its masking mark is open, and tells an operator. A publisher that
+/// was delayed since before the end could still raise an open mark, over an erase that the disposal never judged. Each end closes
+/// the mark on its way here, so this meets only one that forgot to. A lost mark cannot be closed, and its end flagged the
+/// relatives. A database that was never born has none.
+pub(super) async fn require_ended_mark(
+    storage: &crate::ErasureStorage, database: Uuid, ending: rtdb_reclaim_ledger::collection::DisposalEnd,
+) -> Result<()> {
+    use rtdb_reclaim_ledger::collection::DisposalEnd;
+    match ending {
+        DisposalEnd::Unborn => return Ok(()),
+        DisposalEnd::Dropped { .. } | DisposalEnd::UnsealedFork { .. } | DisposalEnd::DeclaredLoss => {}
+    }
+    if let Some(marks) = storage.masking_marks() && !marks.is_left_open(storage.store().as_ref(), database).await? { return Ok(()); }
+    ErasureIncident::DisposalWaits { database, wait: UnreadWait::MaskingMark }.raise(storage.incidents());
+    Err(kept(UnreadWait::MaskingMark))
 }
 
 impl Collector {

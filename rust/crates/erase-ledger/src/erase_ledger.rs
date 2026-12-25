@@ -548,9 +548,16 @@ impl MaskingMarks {
         MaskingMarkRegisters::new(self.registers.objects()).restore(&self.domain, lost, proved).await
     }
 
-    /// Whether `db` has a masking mark, open or closed.
-    pub async fn is_registered(&self, db: Uuid) -> Result<bool> {
-        MaskingMarkRegisters::new(self.registers.objects()).is_registered(&self.domain, Db(db)).await
+    /// Whether the ended `db` has a mark that its end still has to close, also one at no position that was never written. A closed
+    /// mark is none, and neither is a lost one, which nobody can close ([`Self::standing`]).
+    pub async fn is_left_open(&self, store: &UnitStore, db: Uuid) -> Result<bool> {
+        let (retired, positions) = retained_positions(store, &self.domain, db).await?;
+        let told = self.had_a_mark(store, db, &positions).await? || retired.is_some();
+        // The register is read last: the first entry follows it, and the second follows its first raise.
+        let registers = MaskingMarkRegisters::new(self.registers.objects());
+        if registers.closed(&self.domain, Db(db)).await?.is_some() { return Ok(false); }
+        let register = registers.masking_mark(&self.domain, Db(db)).await?.map(|mark| mark.value.erase);
+        Ok(is_whole(register, positions.len(), told))
     }
 
     /// The mark of the database that `ended`. One that never wrote an entry has an open mark at no position.

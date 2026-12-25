@@ -67,12 +67,6 @@ impl<'a> MaskingMarkRegisters<'a> {
             .map(|mark| Tagged { value: mark.value.mark(), tag: mark.tag }))
     }
 
-    /// Whether `db` has a register, open or closed. The first erase of a database opens one and its end closes one, and none is
-    /// ever removed.
-    pub async fn is_registered(&self, domain: &str, db: Db) -> Result<bool> {
-        Ok(read::<MarkRegister>(self.store, &Self::masking_mark_key(domain, db)?).await?.is_some())
-    }
-
     /// The mark of `db` and whether it is closed, in one read. A closed mark never moves again.
     pub async fn closing(&self, domain: &str, db: Db) -> Result<(MaskingMark, bool)> {
         Ok(read::<MarkRegister>(self.store, &Self::masking_mark_key(domain, db)?).await?
