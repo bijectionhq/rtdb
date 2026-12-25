@@ -3,7 +3,7 @@ use rtdb_value::{id::{Place, RowIids}, place::{place_key_range, split_key}};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod spans;
+pub(super) mod spans;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window;
 pub use window::FeedWindow;

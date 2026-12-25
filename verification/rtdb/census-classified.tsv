@@ -1018,6 +1018,8 @@ rust/crates/fold-persisted/src/head.rs	with_staged_allocations	shell	gives back 
 rust/crates/fold-persisted/src/head.rs	without_masks	shell	makes the same change on a copy: `with_snapshot`, `snapshot`, `without_masks` with its own arguments
 rust/crates/fold-persisted/src/head/frontier.rs	frontier	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/head_extension.rs	inventory	shell	gives back what `base_inventory` answers for its own arguments and fields
+rust/crates/fold-persisted/src/head_extension.rs	open	shell	refuses a section that `placed` names and opens the checkpoint
+rust/crates/fold-persisted/src/head_extension.rs	checkpoint	shell	refuses an inventory that cannot read the head and writes its base sections
 rust/crates/fold-persisted/src/history.rs	address_coverage	shell	gives back what `coverage`, `signed_from`, `last_reflection` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history.rs	advance_structural_epochs	shell	gives back what `advance`, `version` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history.rs	applied_erase_mask	shell	gives back what `applied_erase_mask` answers for its own arguments and fields
@@ -1142,6 +1144,7 @@ rust/crates/fold-persisted/src/history/scoped_hold.rs	scoped_hold	shell	gives ba
 rust/crates/fold-persisted/src/history/scoped_hold.rs	scoped_hold_address	shell	gives back what `oid`, `iid` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history/settlement.rs	birth	shell	gives back what `fork_edge` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/settlement.rs	held_archive	shell	gives back what `cold_index`, `archived` answer for its own arguments and fields
+rust/crates/fold-persisted/src/history/settlement.rs	record	shell	encodes the one record of the settlement
 rust/crates/fold-persisted/src/history/snapshots.rs	encode_defined	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/history/snapshots.rs	encode_fields	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/history/snapshots.rs	encode_restore	shell	puts each value in the field that names it; every field is written and none has a default
@@ -1159,6 +1162,7 @@ rust/crates/fold-persisted/src/history/text_epochs.rs	text_partial_sum	shell	giv
 rust/crates/fold-persisted/src/index.rs	declarations_at	shell	gives back what `tables_at_version` answers for its own arguments and fields
 rust/crates/fold-persisted/src/index/sql.rs	keys	shell	gives back a field, or the same view of each entry of a field
 rust/crates/fold-persisted/src/index/sql.rs	open_target	shell	gives back what `owner_sections` answers for its own arguments and fields
+rust/crates/fold-persisted/src/index/sql.rs	put_place	shell	refuses a row without an id and hands the rest to `sql_place_key`
 rust/crates/fold-persisted/src/keyed.rs	get	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/keyed.rs	set	shell	gives back what `insert` answers for its own arguments and fields
 rust/crates/fold-persisted/src/live/rows.rs	event	shell	gives back what `view`, `read_event` answer for its own arguments and fields
@@ -1172,6 +1176,12 @@ rust/crates/fold-persisted/src/live/rows.rs	new	shell	gives back what `from_fund
 rust/crates/fold-persisted/src/live/rows.rs	put_field_type	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/live/state.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/live/state/staged.rs	push_binary_uniform	shell	gives back what `push_binaries`, `repeat_n` answer for its own arguments and fields
+rust/crates/fold-persisted/src/live/state/staged.rs	push_i64_uniform	shell	writes one number as often as it is asked and says where
+rust/crates/fold-persisted/src/live/state/staged.rs	push_i64s	shell	writes each number and says where
+rust/crates/fold-persisted/src/live/state/staged.rs	push_positions	shell	writes each position and says where
+rust/crates/fold-persisted/src/live/state/staged.rs	push_binaries	shell	writes the ends that `cell_end` gives, then the bytes of each value
+rust/crates/fold-persisted/src/live/state/staged.rs	column_at	shell	hands on the column and names its absence
+rust/crates/fold-persisted/src/live/state/staged.rs	set_column	shell	replaces the column at the place and names its absence
 rust/crates/fold-persisted/src/live/state/table.rs	batches	shell	gives back a field, or the same view of each entry of a field
 rust/crates/fold-persisted/src/live/transaction.rs	append	shell	gives back what `append_to` answers for its own arguments and fields
 rust/crates/fold-persisted/src/live/transaction.rs	append_assembled_put_batch	shell	gives back what `append_unpositioned_batch` answers for its own arguments and fields
@@ -1266,14 +1276,24 @@ rust/crates/fold-persisted/src/persisted/point_routes.rs	observe	shell	gives bac
 rust/crates/fold-persisted/src/persisted/read_demand.rs	projected	shell	gives back what `new`, `database_id`, `projected_basis` answer for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/read_demand.rs	read_with_limit	shell	gives back what `prefetch`, `read_admission` answer for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/read_set/charge.rs	event	shell	gives back what `hold`, `event_bytes` answer for its own arguments and fields
+rust/crates/fold-persisted/src/persisted/read_set/charge.rs	hold	shell	holds the bytes and counts them
+rust/crates/fold-persisted/src/persisted/read_set/charge.rs	event_bytes	shell	adds the bytes of the parts of an event
+rust/crates/fold-persisted/src/persisted/read_set/charge.rs	feed_event_bytes	shell	adds the bytes of the admission to `event_bytes`
 rust/crates/fold-persisted/src/persisted/read_set/deadlines.rs	reaction_layout	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	record	shell	gives back what `record_at_position` answers for its own arguments and fields
+rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	rebind_table_rows	shell	forgets the rows of the table and touches each given one
+rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	contains	shell	asks the list of rows, and says yes for a whole table
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	admits	shell	gives back what `admits_header`, `header` answer for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	batch_time	shell	gives back what `batch` answers for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	history_files	shell	gives back what `trie_entries` answers for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	may_want	shell	gives back what `meets` answers for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	new	shell	collects the parts of a reader; view_at picks the view; open callees: view_at (fold-persisted/src/persisted/read_set/seek.rs)
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	grow	shell	covers what `room` answers, and refuses a reservation that is shared
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	window	shell	one window for each kind of version
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	section_histories	shell	gives back what `row_histories` answers for its own arguments and fields
+rust/crates/fold-persisted/src/persisted/read_set/scan.rs	above	shell	one answer for each answer of `placed`
+rust/crates/fold-persisted/src/persisted/read_set/scan.rs	small_points	shell	gives the rows of a selection of at most eight
+rust/crates/fold-persisted/src/persisted/read_set/scan.rs	point	shell	gives the row of a selection of one
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	read	shell	gives back what `charge` answers for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	read_persisted	shell	gives back what `charge` answers for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	reading	shell	gives back what `batch_label` answers for its own arguments and fields
@@ -1285,11 +1305,19 @@ rust/crates/fold-persisted/src/persisted/timeseries_store.rs	erased_at	shell	giv
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	may_match	shell	gives back what `may_match` answers for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	series_store	shell	gives back what `get` answers for its own arguments and fields
+rust/crates/fold-persisted/src/persisted/timeseries_store.rs	admit_cut	shell	refuses the cut that `cut_retired` names
+rust/crates/fold-persisted/src/persisted/timeseries_store.rs	reduce_ops	shell	pushes each operation in order
+rust/crates/fold-persisted/src/persisted/timeseries_store.rs	decode_table_ref	shell	refuses an empty name
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	address	shell	gives back what `new`, `table_ref` answer for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/visible.rs	offer_of	shell	gives back what `offered`, `header` answer for its own arguments and fields
+rust/crates/fold-persisted/src/persisted/visible.rs	wants	shell	asks `wanted` unless the closure of the window decides
+rust/crates/fold-persisted/src/persisted/visible.rs	by_valid	shell	gives the valid time of each version; an erase is valid at every time
 rust/crates/fold-persisted/src/read.rs	answered_by	shell	gives back what `read_order_time` answers for its own arguments and fields
 rust/crates/fold-persisted/src/read.rs	definitions	shell	gives back what `definitions`, `tables`, `lookup_basis` answer for its own arguments and fields
 rust/crates/fold-persisted/src/read.rs	into_snapshot	shell	gives back what `into_snapshot` answers for its own arguments and fields
+rust/crates/fold-persisted/src/read.rs	drops_at	shell	gives the drops at the version where there are some
+rust/crates/fold-persisted/src/read.rs	within_floor	shell	refuses the cut that `has_passed` names
+rust/crates/fold-persisted/src/read.rs	check_single_log_floor	shell	hands the version of a database on one log to `check_retained_version`
 rust/crates/fold-persisted/src/read/capture.rs	contains_table	shell	gives back what `snapshot`, `contains_table` answer for its own arguments and fields
 rust/crates/fold-persisted/src/read/capture.rs	cut	shell	3 functions of this name, each: gives back what `cut`, `answered_by` answer for its own arguments and fields
 rust/crates/fold-persisted/src/read/capture.rs	declaration	shell	gives back what `meta`, `definitions`, `index_declaration`, `index_basis` answer for its own arguments and fields
@@ -2574,6 +2602,7 @@ rust/crates/fold-persisted/src/catalog/pages/extension.rs	missing_admission	shel
 rust/crates/fold-persisted/src/catalog/pages/extension.rs	required_extension	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/catalog/pages/extension.rs	retired_layout	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/catalog/roots.rs	rootless	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/catalog/roots.rs	require_whole_reads	shell	refuses the page that `beyond` finds
 rust/crates/fold-persisted/src/census.rs	register_mismatch	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/census.rs	of	shell	gives the four numbers of a sum their fields and names its refusal
 rust/crates/fold-persisted/src/census.rs	plus	shell	hands both totals to `sums::plus`
@@ -2583,6 +2612,7 @@ rust/crates/fold-persisted/src/census/register.rs	late	shell	gives back what `re
 rust/crates/fold-persisted/src/census/register.rs	register_mismatch	shell	gives back what `register_mismatch` answers for its own arguments and fields
 rust/crates/fold-persisted/src/durable_roots/retained.rs	unregistered	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/durable_roots/retained.rs	check_fork_floor	shell	refuses the cut that `floor_above` names a floor for; both functions of the name
+rust/crates/fold-persisted/src/head/sketches.rs	sketch_read_bound	shell	hands the length to `read_bound` and names its refusal
 rust/crates/fold-persisted/src/history.rs	foreign_basis	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/history.rs	invalid_origin	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/history.rs	require_database	shell	refuses the cut that `place` finds on another line
@@ -2665,6 +2695,9 @@ rust/crates/fold-persisted/src/history/text_epochs.rs	fold_corrected_lineage_mas
 rust/crates/fold-persisted/src/history/text_epochs.rs	keeps_in_shares	shell	hands what the place holds to `kept_in_shares`
 rust/crates/fold-persisted/src/history/text_epochs.rs	clear_text_place_epochs	shell	removes each entry of the table at the place from every map
 rust/crates/fold-persisted/src/history/text_sample.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/live/state/index.rs	invalid_order	shell	gives each refusal of an advance its text
+rust/crates/fold-persisted/src/live/transaction/placement.rs	locality_value	shell	reads the id of the locality column and has one arm for each answer of `locality`
+rust/crates/fold-persisted/src/live/transaction/placement.rs	sql_place_key	shell	gives the bytes of the locality, and none for a row at home
 rust/crates/fold-persisted/src/meta/fold_meta.rs	unaddressed	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/meta/fold_meta.rs	unbounded	shell	asks both bounds for their absence
 rust/crates/fold-persisted/src/meta/fold_meta.rs	index_key	shell	gives the bytes of a key, and none for a value that names no entry
@@ -2680,14 +2713,39 @@ rust/crates/fold-persisted/src/meta/fold_meta.rs	incarnation_at	shell	gives the 
 rust/crates/fold-persisted/src/meta/fold_meta.rs	visibility	shell	gives the builtin rule or else the one of the definition at the head
 rust/crates/fold-persisted/src/meta/fold_meta.rs	visibility_at	shell	gives the builtin rule or else the one of the definition at the time
 rust/crates/fold-persisted/src/persisted/history.rs	basis_retired	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/persisted/open_basis.rs	trailing_data_time	shell	one time for each answer of `trailing_time`
 rust/crates/fold-persisted/src/persisted/page_reader.rs	no_path	shell	gives back what `path_too_long` answers for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/page_reader.rs	point_cancelled	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/persisted/read_demand.rs	basis_ahead	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/persisted/read_demand.rs	unknown_number	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/persisted/read_set.rs	miss	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/persisted/read_set/cells.rs	depend_on_units	shell	reads the units that `attached` lists of each column, and any unit where it lists none
+rust/crates/fold-persisted/src/persisted/read_set/cells.rs	listed_units	shell	hands on what `attached` lists and refuses the rest
+rust/crates/fold-persisted/src/persisted/read_set/cells.rs	visible_at	shell	hands the events to `selected_event` and gives its document
+rust/crates/fold-persisted/src/persisted/read_set/cells.rs	extend_events	shell	counts the row of each put
+rust/crates/fold-persisted/src/persisted/read_set/cells.rs	byte_range	shell	makes the range from the two bounds; an empty upper one is open
+rust/crates/fold-persisted/src/persisted/read_set/cells.rs	id_bytes	shell	gives the bytes of each kind of id
+rust/crates/fold-persisted/src/persisted/read_set/cells.rs	time_cell	shell	gives the time of a cell that holds one
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	inconsistent_key	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	missing_source	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/persisted/read_set/feed.rs	owned_iids	shell	checks the range of cells and hands its first and last one to `rows_of`
+rust/crates/fold-persisted/src/persisted/read_set/feed.rs	settle	shell	has one arm for each answer of `fallen`
+rust/crates/fold-persisted/src/persisted/read_set/feed.rs	push_charged	shell	charges the room of the list before it grows, then enters the event
+rust/crates/fold-persisted/src/persisted/read_set/feed.rs	let_go	shell	gives back the bytes that `feed_event_bytes` counted for the event
+rust/crates/fold-persisted/src/persisted/read_set/feed.rs	route	shell	refuses a range that is not open and hands both routes to `common`
+rust/crates/fold-persisted/src/persisted/read_set/feed.rs	selection	shell	a span for one row and a list for any other number
+rust/crates/fold-persisted/src/persisted/read_set/keys.rs	table	shell	gives the table of each kind of read
+rust/crates/fold-persisted/src/persisted/read_set/keys.rs	valid_at	shell	gives the time of each kind of count that has one
+rust/crates/fold-persisted/src/persisted/read_set/keys.rs	visible	shell	hands the events to `selected_event` and the found one to `selected_receipt`
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	row_window_exhausted	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/persisted/read_set/seek.rs	binary_payload	shell	hands the ends of the range to `payload` with the tag of a binary id
+rust/crates/fold-persisted/src/persisted/read_set/seek.rs	restore_order	shell	puts each history that `restored` gives at its place
+rust/crates/fold-persisted/src/persisted/read_set/seek.rs	copy_charged	shell	charges each row before it copies the list
+rust/crates/fold-persisted/src/persisted/read_set/seek.rs	missing_history	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/persisted/read_set/seek.rs	nomination_id	shell	hands on the id and names its absence
+rust/crates/fold-persisted/src/persisted/read_set/seek.rs	ended	shell	asks for both marks of the window
+rust/crates/fold-persisted/src/persisted/read_set/seek.rs	batch_label	shell	hides each label but the unknown one behind the digest of the lineage
+rust/crates/fold-persisted/src/read/partition_share.rs	require_single_log_meta	shell	refuses a placed database
 rust/crates/fold-persisted/src/scoped_hold.rs	id	shell	gives the id of either command
 rust/crates/fold-persisted/src/scoped_hold.rs	owner	shell	gives the owner of either command
 rust/crates/fold-persisted/src/sections/addresses.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
@@ -2696,7 +2754,10 @@ rust/crates/fold-persisted/src/sections/addresses.rs	from_positioned	shell	refus
 rust/crates/fold-persisted/src/sections/addresses.rs	from_local_slots	shell	refuses an empty commit and receipts that do not climb
 rust/crates/fold-persisted/src/sections/addresses.rs	rows	shell	gives the rows of a routed commit, and none of a local one
 rust/crates/fold-persisted/src/sections/addresses.rs	local_slots	shell	gives the slots of a local commit, and none of a routed one
+rust/crates/fold-persisted/src/sections/addresses.rs	table_for_receipt	shell	gives the table at the place that `place_of` finds
 rust/crates/fold-persisted/src/sections/ordered_codec.rs	decode	shell	refuses the bytes that `is_encoding` refuses
 rust/crates/fold-persisted/src/sections/text_erase.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/sections/text_writes.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/typed_cell.rs	stored	shell	one stored form for each form of a value
+rust/crates/fold-persisted/src/typed_cell.rs	stored_type	shell	one stored type for each type of a column
 rust/crates/session/src/serving/multi.rs	write_interrupted	shell	builds one refusal

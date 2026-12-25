@@ -5468,6 +5468,7 @@
         "rtdb_fold_persisted::catalog::readback::shifted": "rust/crates/fold-persisted/src/catalog/readback.rs",
         "rtdb_fold_persisted::catalog::readback::top": "rust/crates/fold-persisted/src/catalog/readback.rs",
         "rtdb_fold_persisted::catalog::readback::valid_count": "rust/crates/fold-persisted/src/catalog/readback.rs",
+        "rtdb_fold_persisted::catalog::roots::page_limit::beyond": "rust/crates/fold-persisted/src/catalog/roots/page_limit.rs",
         "rtdb_fold_persisted::census::counted::census_counts": "rust/crates/fold-persisted/src/census/counted.rs",
         "rtdb_fold_persisted::census::counted::newest_image": "rust/crates/fold-persisted/src/census/counted.rs",
         "rtdb_fold_persisted::census::counted::predates_generation": "rust/crates/fold-persisted/src/census/counted.rs",
@@ -5556,6 +5557,7 @@
         "rtdb_fold_persisted::erasure::read_op::told": "rust/crates/fold-persisted/src/erasure/read_op.rs",
         "rtdb_fold_persisted::head::cold_input::enters": "rust/crates/fold-persisted/src/head/cold_input.rs",
         "rtdb_fold_persisted::head::cold_input::judged_at": "rust/crates/fold-persisted/src/head/cold_input.rs",
+        "rtdb_fold_persisted::head::sketches::read_bound::read_bound": "rust/crates/fold-persisted/src/head/sketches/read_bound.rs",
         "rtdb_fold_persisted::head::tail_sketches::before_tail": "rust/crates/fold-persisted/src/head/tail_sketches.rs",
         "rtdb_fold_persisted::head::tail_sketches::tail_sketches": "rust/crates/fold-persisted/src/head/tail_sketches.rs",
         "rtdb_fold_persisted::history::custody_edep::stamp::at_birth": "rust/crates/fold-persisted/src/history/custody_edep/stamp.rs",
@@ -5815,6 +5817,7 @@
         "rtdb_fold_persisted::meta::clock::latest": "rust/crates/fold-persisted/src/meta/clock.rs",
         "rtdb_fold_persisted::meta::clock::order_time": "rust/crates/fold-persisted/src/meta/clock.rs",
         "rtdb_fold_persisted::meta::clock::predecessor": "rust/crates/fold-persisted/src/meta/clock.rs",
+        "rtdb_fold_persisted::meta::key_bounds::lies_between": "rust/crates/fold-persisted/src/meta/key_bounds.rs",
         "rtdb_fold_persisted::persisted::batch_times::asked::asked": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
         "rtdb_fold_persisted::persisted::first_ids::FirstIds::below": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
         "rtdb_fold_persisted::persisted::first_ids::FirstIds::holds": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
@@ -6023,6 +6026,7 @@
         "rtdb_fold_persisted::read::floor_step::has_passed": "rust/crates/fold-persisted/src/read/floor_step.rs",
         "rtdb_fold_persisted::read::partition_share::share::PartitionShare::of_table": "rust/crates/fold-persisted/src/read/partition_share/share.rs",
         "rtdb_fold_persisted::row_address::last_started_chunk": "rust/crates/fold-persisted/src/row_address.rs",
+        "rtdb_fold_persisted::sections::addresses::receipt_place::place_of": "rust/crates/fold-persisted/src/sections/addresses/receipt_place.rs",
         "rtdb_fold_persisted::sections::catalog::cut::FlushCut::payload": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
         "rtdb_fold_persisted::sections::catalog::cut::FlushCut::read_payload": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
         "rtdb_fold_persisted::sections::catalog::cut::FlushCut::through_tx": "rust/crates/fold-persisted/src/sections/catalog/cut.rs",
@@ -6444,6 +6448,36 @@
           "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
           "find": "            cell_order(id, last);\n        }\n    }\n    out\n",
           "replace": "            cell_order(id, last);\n        }\n    }\n    (out.0, corner(last, 254))\n"
+        },
+        "a_page_over_the_limit_is_passed_over": {
+          "function": "rtdb_fold_persisted::catalog::roots::page_limit::beyond",
+          "file": "rust/crates/fold-persisted/src/catalog/roots/page_limit.rs",
+          "find": "    found\n}",
+          "replace": "    let _ = found;\n    None\n}"
+        },
+        "another_receipt_gives_the_place": {
+          "function": "rtdb_fold_persisted::sections::addresses::receipt_place::place_of",
+          "file": "rust/crates/fold-persisted/src/sections/addresses/receipt_place.rs",
+          "find": "            return Some(at);\n        }\n    }\n",
+          "replace": "            return Some(at);\n        }\n        return Some(at);\n    }\n"
+        },
+        "the_decoded_statistics_are_not_funded": {
+          "function": "rtdb_fold_persisted::head::sketches::read_bound::read_bound",
+          "file": "rust/crates/fold-persisted/src/head/sketches/read_bound.rs",
+          "find": ".times(8)",
+          "replace": ".times(1)"
+        },
+        "a_key_below_the_range_counts": {
+          "function": "rtdb_fold_persisted::meta::key_bounds::lies_between",
+          "file": "rust/crates/fold-persisted/src/meta/key_bounds.rs",
+          "find": "Ordering::Less) { return false; }",
+          "replace": "Ordering::Less) { return true; }"
+        },
+        "the_upper_bound_counts": {
+          "function": "rtdb_fold_persisted::meta::key_bounds::lies_between",
+          "file": "rust/crates/fold-persisted/src/meta/key_bounds.rs",
+          "find": "Some(high) => matches!(lex_native::compare(key, high), Ordering::Less),",
+          "replace": "Some(high) => !matches!(lex_native::compare(key, high), Ordering::Greater),"
         }
       }
     },

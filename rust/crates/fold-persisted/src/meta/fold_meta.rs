@@ -95,10 +95,8 @@ impl CountRange {
         if self.unbounded() {
             return index.columns().all(|column| cells.get(column).is_some_and(|value| !matches!(value, Value::Null | Value::Undefined)));
         }
-        cells.get(&index.column).and_then(index_key).is_some_and(|key| {
-            self.lower.as_ref().is_none_or(|lower| key >= lower.as_slice())
-                && self.upper.as_ref().is_none_or(|upper| key < upper.as_slice())
-        })
+        cells.get(&index.column).and_then(index_key)
+            .is_some_and(|key| super::key_bounds::lies_between(key, self.lower.as_deref(), self.upper.as_deref()))
     }
 }
 

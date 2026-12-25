@@ -38,11 +38,8 @@ impl KeySeek<'_> {
     /// Binary payload bounds `[lo, hi)` when the seek lies strictly within [`EntityId::Binary`];
     /// an empty `hi` is unbounded above within binary ids.
     pub(super) fn binary_payload(&self) -> Option<(&[u8], &[u8])> {
-        let binary_tag = EntityId::Binary(Vec::new()).handle_parts(&mut [0; 8]).0;
-        if self.range.start().first() != Some(&binary_tag) {
-            return None;
-        }
-        self.payload()
+        let binary = EntityId::Binary(Vec::new()).handle_parts(&mut [0; 8]).0;
+        rtdb_format::key_bound::payload(self.range.start(), self.range.end(), binary, binary)
     }
 
     /// The single binary entity id payload when the range selects exactly `[key, key || 0x00)`.
@@ -313,8 +310,7 @@ pub async fn seek_iid_window<T: Send>(
     }
     let reader = Reader::new(head, storage, at, Arc::clone(admission.reservation_mut().budget()))?
         .showing_from(head.shown_from(table, at)).from_valid(valid_from);
-    let lo = Iid((u128::from(cells.start) << 64).to_be_bytes());
-    let hi = Iid(((cells.end_wide() - 1) << 64 | u128::from(u64::MAX)).to_be_bytes());
+    let (lo, hi) = feed::spans::cells(cells.start, cells.end_wide());
     let cold_tries = reader.resolve_cold_files(table, None).await?;
     let tries: Vec<_> = reader.history_files(table)?.into_iter().chain(cold_tries.iter()).filter(|trie| {
         page_choice::file_meets(None, trie.iids.map(|iids| iids.bounds()), &[(lo, hi)])
@@ -327,9 +323,7 @@ pub async fn seek_iid_window<T: Send>(
         let (first, boundary) = (first.cell(), boundary.cell());
         if first == boundary {
             // A dense first cell is indivisible, even when the caller's target is one.
-            let (cell_lo, cell_hi) = (Iid((u128::from(first) << 64).to_be_bytes()),
-                Iid(((u128::from(first) << 64) | u128::from(u64::MAX)).to_be_bytes()));
-            iids = reader.iid_prefix(table, (cell_lo, cell_hi), &tries, &mut keyed, MAX_CELL_ROWS + 1).await?;
+            iids = reader.iid_prefix(table, feed::spans::cells(first, u128::from(first) + 1), &tries, &mut keyed, MAX_CELL_ROWS + 1).await?;
             if iids.len() > MAX_CELL_ROWS {
                 return Err(row_window_exhausted());
             }

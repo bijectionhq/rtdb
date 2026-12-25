@@ -1,5 +1,8 @@
 //! Payload-free row event addresses (SHARD-v2 R61).
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod receipt_place;
+
 use std::collections::BTreeMap;
 
 use prost::Message;
@@ -180,11 +183,11 @@ impl RowAddresses {
     fn table_for_receipt(&self, receipt: [u8; 32]) -> Option<&TableRef> {
         match &self.events {
             Events::Routed(routed) => {
-                let index = routed.writer_receipts.binary_search(&receipt).ok()?;
+                let index = receipt_place::place_of(&routed.writer_receipts, &receipt, |held| *held)?;
                 routed.rows.get(index).map(|row| &row.table)
             }
             Events::Local(slots) => {
-                let index = slots.binary_search_by_key(&receipt, |slot| slot.writer_receipt).ok()?;
+                let index = receipt_place::place_of(slots, &receipt, |slot| slot.writer_receipt)?;
                 slots.get(index).map(|slot| &slot.table)
             }
         }

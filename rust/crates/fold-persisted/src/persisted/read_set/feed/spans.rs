@@ -17,7 +17,7 @@ use vstd::prelude::*;
 verus! {
 
 /// `id` lies in the inclusive `span`.
-pub(super) open spec fn within(span: (Iid, Iid), id: Seq<u8>) -> bool {
+pub(in crate::persisted::read_set) open spec fn within(span: (Iid, Iid), id: Seq<u8>) -> bool {
     !lex::before(id, span.0.0@) && !lex::before(span.1.0@, id)
 }
 
@@ -162,7 +162,7 @@ fn corner(cell: u64, fill: u8) -> Iid {
     requires start < end <= 0x1_0000_0000_0000_0000,
     ensures forall|id: Seq<u8>| id.len() == 16 ==> #[trigger] within(out, id) == (start <= big_endian::value(id) < end),
 ))]
-pub(super) fn cells(start: u64, end: u128) -> (Iid, Iid) {
+pub(in crate::persisted::read_set) fn cells(start: u64, end: u128) -> (Iid, Iid) {
     let last = (end - 1) as u64;
     let out = (corner(start, 0), corner(last, 255));
     #[cfg(verus_keep_ghost)]

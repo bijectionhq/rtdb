@@ -1,5 +1,8 @@
 //! Catalog roots, fork caps and the batch times a catalog serves.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod page_limit;
+
 use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
@@ -493,7 +496,7 @@ pub const ROOT_PAGE_BYTES: usize = rtdb_blob::WHOLE_OBJECT_BYTES / 16 * 15;
 
 /// Refuses a root of which one page is larger than `limit`. The older root stays, and the database opens from it and its log.
 fn require_whole_reads(pages: impl IntoIterator<Item = usize>, limit: usize) -> Result<()> {
-    match pages.into_iter().max().filter(|&largest| largest > limit) {
+    match page_limit::beyond(&pages.into_iter().collect::<Vec<_>>(), limit) {
         None => Ok(()),
         Some(largest) => Err(Anomaly::from_code(crate::errors::ROOT_PAGE_UNREADABLE,
             format!("A page of the new root holds {largest} bytes, and a database opens only with pages of up to {limit}"))),
