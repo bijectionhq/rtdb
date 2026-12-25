@@ -9,9 +9,9 @@
 use vstd::prelude::*;
 
 /// How long a database may be named before an operator is told.
-pub(super) const LASTING_SECONDS: u64 = 600;
+const LASTING_SECONDS: u64 = 600;
 /// How far two namings may lie apart and still be of one trouble. A reader that asks at a steady pace asks more often.
-pub(super) const APART_SECONDS: u64 = 600;
+const APART_SECONDS: u64 = 600;
 
 /// Since when pages name a database without a longer pause, when the last one did, and whether an operator was told.
 #[derive(Clone, Copy)]
@@ -37,10 +37,14 @@ pub(super) fn named_again(before: Option<Named>, now: u64) -> (Named, bool) {
         None => return (begins, false),
     };
     if named.since > now { return (begins, false); }
-    if now > named.last && now - named.last > APART_SECONDS { return (begins, false); }
+    if is_over(named, now) { return (begins, false); }
     let lasts = now - named.since >= LASTING_SECONDS;
     (Named { since: named.since, last: now, told: named.told || lasts }, lasts && !named.told)
 }
+
+/// Whether the trouble of a database that no page named since `named` is over at `now`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> named.last + 600 < now))]
+pub(super) fn is_over(named: Named, now: u64) -> bool { now > named.last && now - named.last > APART_SECONDS }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
@@ -56,5 +60,6 @@ mod tests {
         assert_eq!((third, told), (Named { since: 100, last: 700, told: true }, true));
         assert_eq!(named_again(Some(third), 1300), (Named { since: 100, last: 1300, told: true }, false));
         assert_eq!(named_again(Some(third), 1301), (Named { since: 1301, last: 1301, told: false }, false), "a pause ends the trouble");
+        assert!(!is_over(third, 1300) && is_over(third, 1301));
     }
 }

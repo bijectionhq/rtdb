@@ -1,5 +1,5 @@
 {
-  "summary": "A database that pages of deadlines name as not judged for ten minutes is told to an operator, once for each trouble. A pause of more than ten minutes ends the trouble.",
+  "summary": "A database that pages of deadlines name as not judged for ten minutes is told to an operator, once for each trouble. A pause of more than ten minutes ends the trouble. So does a judgement.",
   "caller_sources": [
     "rust/crates/adapter-server/src/cell/heads/route/unjudged.rs"
   ],
@@ -9,7 +9,8 @@
   "required_functions": {
     "proof::lasting_step::named_again": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
     "proof::laws::a_trouble_is_told_once": "verification/verus/unjudged_lasting/laws.rs",
-    "proof::laws::a_moment_is_no_incident": "verification/verus/unjudged_lasting/laws.rs"
+    "proof::laws::a_moment_is_no_incident": "verification/verus/unjudged_lasting/laws.rs",
+    "proof::lasting_step::is_over": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs"
   },
   "controls": {
     "told_at_once": {
@@ -51,14 +52,14 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
-          "find": "if now > named.last && now - named.last > APART_SECONDS { return (begins, false); }",
-          "replace": ""
+          "find": "now > named.last && now - named.last > APART_SECONDS",
+          "replace": "false"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
-          "function": "named_again",
+          "function": "is_over",
           "category": "postcondition not satisfied"
         }
       ]
