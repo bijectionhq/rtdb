@@ -43,6 +43,10 @@ DST_SEED_RE = re.compile(r"\bRTDB_DST_SEED=(\d+)\b")
 DST_MASK_RE = re.compile(r"\bRTDB_DST_MASK=([^\s]+)")
 ADAPTIVE_RE = re.compile(r"\bRTDB_SIM_ADAPTIVE_STEPS=([^\s]+)")
 SANCOV_WRAPPER = ROOT / "dev" / "sancov-rustc-wrapper.sh"
+DEFAULT_FRONTIER_S3_BUCKET = "bijection-sccache-227022023689-eu-north-1"
+DEFAULT_FRONTIER_S3_REGION = "eu-north-1"
+DEFAULT_FRONTIER_LIMIT = 64
+FRONTIER_RECORDING_HEADER = "bijection/dst-run/1"
 SANCOV_RUSTFLAGS = (
     "-C", "passes=sancov-module",
     "-C", "llvm-args=-sanitizer-coverage-level=3",
@@ -630,6 +634,141 @@ def check_recovery_traces(directory: Path, first: int, count: int, timeout: int 
     return entry
 
 
+def resolve_frontier_s3_config(
+    env: dict[str, str],
+    *,
+    suite_name: str = "rtdb-cluster",
+    enabled: bool = False,
+    uri_override: str | None = None,
+    rw_mode_override: str | None = None,
+    which_fn: Any = shutil.which,
+) -> dict[str, str] | None:
+    """Resolve fail-open S3 frontier sync config for dst-engine suites."""
+    if not enabled and not uri_override:
+        return None
+    aws_bin = which_fn("aws")
+    if not aws_bin:
+        return None
+    bucket = (
+        env.get("DST_FRONTIER_S3_BUCKET")
+        or env.get("SCCACHE_BUCKET")
+        or DEFAULT_FRONTIER_S3_BUCKET
+    ).strip()
+    region = (
+        env.get("DST_FRONTIER_S3_REGION")
+        or env.get("SCCACHE_REGION")
+        or DEFAULT_FRONTIER_S3_REGION
+    ).strip()
+    uri = (uri_override or f"s3://{bucket}/dst-frontier-v1/rtdb/{suite_name}/frontier.txt").strip()
+    raw_mode = (
+        rw_mode_override
+        or env.get("DST_FRONTIER_RW_MODE")
+        or env.get("SCCACHE_S3_RW_MODE")
+        or "READ_ONLY"
+    ).strip().upper()
+    rw_mode = "READ_WRITE" if raw_mode == "READ_WRITE" else "READ_ONLY"
+    return {
+        "aws_bin": aws_bin,
+        "region": region,
+        "uri": uri,
+        "rw_mode": rw_mode,
+    }
+
+
+def split_frontier_recordings(text: str) -> list[str]:
+    """Split concatenated bijection/dst-run/1 recordings into normalized blocks."""
+    blocks: list[list[str]] = []
+    current: list[str] = []
+    for raw in text.splitlines():
+        stripped = raw.strip()
+        if stripped == FRONTIER_RECORDING_HEADER:
+            if current:
+                blocks.append(current)
+            current = [FRONTIER_RECORDING_HEADER]
+        elif current and stripped:
+            current.append(raw.rstrip())
+    if current:
+        blocks.append(current)
+    return ["\n".join(block) + "\n" for block in blocks if len(block) >= 3]
+
+
+def merge_frontier_files(
+    shard_files: list[Path],
+    seed_file: Path | None,
+    out_path: Path,
+    *,
+    limit: int = DEFAULT_FRONTIER_LIMIT,
+) -> int:
+    """Deterministically deduplicate and merge shard frontier files ahead of seed_file."""
+    seen: set[str] = set()
+    merged: list[str] = []
+    sources: list[Path] = list(shard_files)
+    if seed_file is not None and seed_file.is_file():
+        sources.append(seed_file)
+    for src in sources:
+        if not src.is_file():
+            continue
+        try:
+            text = src.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        for block in split_frontier_recordings(text):
+            if block not in seen:
+                seen.add(block)
+                merged.append(block)
+                if len(merged) >= limit:
+                    break
+        if len(merged) >= limit:
+            break
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text("".join(merged), encoding="utf-8")
+    return len(merged)
+
+
+def download_frontier_s3(
+    cfg: dict[str, str],
+    dest: Path,
+    *,
+    runner: Any = subprocess.run,
+) -> bool:
+    """Download the persistent S3 frontier fail-open (returns True when populated)."""
+    try:
+        proc = runner(
+            [cfg["aws_bin"], "--region", cfg["region"], "s3", "cp", cfg["uri"], str(dest), "--only-show-errors"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        return proc.returncode == 0 and dest.is_file() and dest.stat().st_size > 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def upload_frontier_s3(
+    cfg: dict[str, str],
+    src: Path,
+    *,
+    runner: Any = subprocess.run,
+) -> bool:
+    """Upload the merged frontier to S3 when rw_mode is READ_WRITE (fail-open offline)."""
+    if cfg.get("rw_mode") != "READ_WRITE" or not src.is_file() or src.stat().st_size == 0:
+        return False
+    try:
+        proc = runner(
+            [cfg["aws_bin"], "--region", cfg["region"], "s3", "cp", str(src), cfg["uri"], "--only-show-errors"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        return proc.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def run_shard(
     suite: Suite,
     first: int,
@@ -637,6 +776,7 @@ def run_shard(
     directory: Path,
     shrink_mode: str = "unique",
     trace_dir: Path | None = None,
+    frontier_file: Path | None = None,
 ) -> ShardResult:
     """Default only the sweep subprocess to warning-level logging.
 
@@ -664,6 +804,8 @@ def run_shard(
     }
     if trace_dir is not None and suite.name == "sim_model":
         env["RTDB_SIM_RECOVERY_TRACE_DIR"] = str(trace_dir)
+    if frontier_file is not None and suite.name == "sim_tree":
+        env["DST_FRONTIER_FILE"] = str(frontier_file)
     started = time.monotonic()
     ok, _, output = run_test_filter(suite.binary, suite.test, env, nocapture=True, cpu_secs=SEED_CPU_SECS * count)
     finished = time.monotonic()
@@ -911,6 +1053,22 @@ def argument_parser() -> argparse.ArgumentParser:
                         help="Shrink once per distinct panic after the sweep (default), per shard, or never")
     parser.add_argument("--no-sccache", action="store_true", help="Skip automatic sccache detection")
     parser.add_argument("--no-fast-linker", action="store_true", help="Skip automatic mold/lld fast-linker detection")
+    parser.add_argument(
+        "--frontier-s3",
+        action="store_true",
+        help="Warm-start sim_tree from S3 dst-frontier-v1/ and upload merged frontier in READ_WRITE mode",
+    )
+    parser.add_argument(
+        "--frontier-s3-uri",
+        default=None,
+        help="Override S3 URI for persistent dst-frontier-v1/ corpus (implies --frontier-s3)",
+    )
+    parser.add_argument(
+        "--frontier-rw-mode",
+        choices=("READ_ONLY", "READ_WRITE"),
+        default=None,
+        help="S3 frontier access mode (default READ_ONLY unless DST_FRONTIER_RW_MODE/SCCACHE_S3_RW_MODE=READ_WRITE)",
+    )
     return parser
 
 
@@ -1024,29 +1182,89 @@ def main() -> int:
         max_workers=args.workers
     ) as pool:
         tmp_path = Path(tmpdir)
+        frontier_receipt: dict[str, Any] | None = None
+        frontier_cfg = (
+            resolve_frontier_s3_config(
+                os.environ,
+                suite_name="rtdb-cluster",
+                enabled=args.frontier_s3,
+                uri_override=args.frontier_s3_uri,
+                rw_mode_override=args.frontier_rw_mode,
+            )
+            if args.tree_seeds > 0
+            else None
+        )
+        frontier_seed_file: Path | None = None
+        frontier_downloaded = False
+        frontier_loaded = 0
+        tree_shard_frontier_files: list[Path] = []
+        if frontier_cfg is not None:
+            seed_path = tmp_path / "sim_tree-frontier-seed.txt"
+            frontier_downloaded = download_frontier_s3(frontier_cfg, seed_path)
+            if frontier_downloaded:
+                frontier_seed_file = seed_path
+                frontier_loaded = len(split_frontier_recordings(seed_path.read_text(encoding="utf-8")))
+                print(
+                    f"[dst-fleet] sim_tree warm-started {frontier_loaded} frontier recordings from {frontier_cfg['uri']}",
+                    flush=True,
+                )
+
         regression_results = (
             run_regression_corpus(binaries, pool, args.artifacts_dir) if args.regression_corpus else []
         )
         any_failed = any(not r["passed"] for r in regression_results)
         # Submit all ranges before waiting. Workers take the next free task while summaries
         # and failure logs are emitted in declaration order, independent of completion order.
-        pending = {
-            suite: [
-                pool.submit(
-                    run_shard,
-                    suite,
-                    first,
-                    count,
-                    tmp_path,
-                    args.shrink_mode,
-                    args.recovery_traces,
+        pending = {}
+        for suite in suites:
+            if not suite.count:
+                continue
+            jobs = []
+            for idx, (first, count) in enumerate(shard_ranges(args.first_seed, suite.count, args.shards)):
+                shard_frontier: Path | None = None
+                if frontier_cfg is not None and suite.name == "sim_tree":
+                    shard_frontier = tmp_path / f"sim_tree-frontier-shard-{idx}.txt"
+                    if frontier_seed_file is not None:
+                        shutil.copyfile(frontier_seed_file, shard_frontier)
+                    tree_shard_frontier_files.append(shard_frontier)
+                jobs.append(
+                    pool.submit(
+                        run_shard,
+                        suite,
+                        first,
+                        count,
+                        tmp_path,
+                        args.shrink_mode,
+                        args.recovery_traces,
+                        shard_frontier,
+                    )
                 )
-                for first, count in shard_ranges(args.first_seed, suite.count, args.shards)
-            ]
-            for suite in suites if suite.count
-        }
+            pending[suite] = jobs
         # No shrink competes with a sweep worker.
         completed = {suite: [future.result() for future in jobs] for suite, jobs in pending.items()}
+        if frontier_cfg is not None:
+            merged_path = tmp_path / "sim_tree-frontier-merged.txt"
+            limit = int(os.environ.get("DST_FRONTIER_LIMIT", DEFAULT_FRONTIER_LIMIT))
+            merged_count = merge_frontier_files(
+                tree_shard_frontier_files,
+                frontier_seed_file,
+                merged_path,
+                limit=limit,
+            )
+            uploaded = upload_frontier_s3(frontier_cfg, merged_path) if merged_count > 0 else False
+            if uploaded:
+                print(
+                    f"[dst-fleet] sim_tree uploaded {merged_count} frontier recordings to {frontier_cfg['uri']}",
+                    flush=True,
+                )
+            frontier_receipt = {
+                "uri": frontier_cfg["uri"],
+                "rw_mode": frontier_cfg["rw_mode"],
+                "downloaded": frontier_downloaded,
+                "loaded": frontier_loaded,
+                "merged": merged_count,
+                "uploaded": uploaded,
+            }
         for suite, results in completed.items():
             entry = summarize_suite(
                 suite,
@@ -1096,6 +1314,7 @@ def main() -> int:
         "seeds_per_sec": round(fleet_rate, 3),
         "regression_corpus": regression_results,
         "suites": suite_receipts,
+        "frontier_s3": frontier_receipt,
         "recovery_traces": recovery_traces,
         "sometimes_hits": dict(sorted(merged_sometimes.items())),
         "simdisk_stats": simdisk_stats,

@@ -12,18 +12,136 @@ mod history_law;
 #[path = "../../host/tests/support/mod.rs"]
 mod support;
 
+use std::cmp::Reverse;
+use std::collections::btree_map::Entry;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use cluster::{DEPTH, DISKS, MUST, start};
-use dst_engine::{Allowed, Budget, Recording, Report, Strategy, Taken, search, tell};
+use dst_engine::{Allowed, Budget, From, Recording, Region, Report, Strategy, Taken, search, tell};
+
+const FRONTIER_SUITE: &str = "rtdb-cluster";
+const FRONTIER_HEADER: &str = "bijection/dst-run/1";
+const DEFAULT_FRONTIER_LIMIT: usize = 64;
 
 fn number<T: std::str::FromStr>(name: &str, otherwise: T) -> T {
     std::env::var(name).ok().and_then(|value| value.parse().ok()).unwrap_or(otherwise)
 }
 
-fn explore(seed: u64) -> Report {
+fn frontier_path() -> Option<PathBuf> {
+    std::env::var("DST_FRONTIER_FILE")
+        .or_else(|_| std::env::var("RTDB_SIM_TREE_FRONTIER_FILE"))
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+fn parse_recordings(text: &str) -> Vec<Recording> {
+    let starts: Vec<usize> = text
+        .match_indices(FRONTIER_HEADER)
+        .filter(|&(at, _)| at == 0 || text.as_bytes()[at - 1] == b'\n')
+        .map(|(at, _)| at)
+        .collect();
+    let mut out = Vec::with_capacity(starts.len());
+    for (idx, &start) in starts.iter().enumerate() {
+        let end = starts.get(idx + 1).copied().unwrap_or(text.len());
+        if let Ok(rec) = text[start..end].trim().parse::<Recording>()
+            && rec.suite == FRONTIER_SUITE
+            && rec.plants.is_empty()
+        {
+            out.push(rec);
+        }
+    }
+    out
+}
+
+fn load_frontier(path: &Path) -> Vec<From> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    parse_recordings(&text)
+        .into_iter()
+        .map(|rec| From { choices: rec.choices, step: rec.steps })
+        .collect()
+}
+
+fn merge_map(all: &mut Report, other: std::collections::BTreeMap<Vec<&'static str>, Region>) {
+    for (marks, region) in other {
+        match all.map.entry(marks) {
+            Entry::Vacant(free) => {
+                free.insert(region);
+            }
+            Entry::Occupied(mut known) => {
+                let known = known.get_mut();
+                known.states += region.states;
+                known.visits += region.visits;
+                known.tried += region.tried;
+                known.moments += region.moments;
+                known.new += region.new;
+                if (region.nearest.step, region.nearest.choices.len())
+                    < (known.nearest.step, known.nearest.choices.len())
+                {
+                    known.nearest = region.nearest;
+                }
+            }
+        }
+    }
+}
+
+fn save_frontier(report: &Report, path: &Path, limit: usize) -> std::io::Result<usize> {
+    let mut regions: Vec<_> = report
+        .map
+        .iter()
+        .filter(|(_, region)| region.nearest.step > 0 || !region.nearest.choices.is_empty())
+        .collect();
+    regions.sort_by(|(marks_a, a), (marks_b, b)| {
+        (Reverse(marks_a.len()), a.visits, a.nearest.step, a.nearest.choices.len(), *marks_a)
+            .cmp(&(Reverse(marks_b.len()), b.visits, b.nearest.step, b.nearest.choices.len(), *marks_b))
+    });
+    let mut merged: Vec<Recording> = Vec::with_capacity(limit);
+    for (_, region) in regions {
+        let rec = Recording::new(FRONTIER_SUITE, region.nearest.step, region.nearest.choices.clone());
+        if !merged.contains(&rec) {
+            merged.push(rec);
+            if merged.len() >= limit {
+                break;
+            }
+        }
+    }
+    if merged.len() < limit
+        && let Ok(text) = std::fs::read_to_string(path)
+    {
+        for rec in parse_recordings(&text) {
+            if !merged.contains(&rec) {
+                merged.push(rec);
+                if merged.len() >= limit {
+                    break;
+                }
+            }
+        }
+    }
+    let mut content = String::new();
+    for rec in &merged {
+        let _ = write!(content, "{rec}");
+    }
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent)?;
+    }
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("frontier");
+    let tmp = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    std::fs::write(&tmp, content)?;
+    if let Err(err) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err);
+    }
+    Ok(merged.len())
+}
+
+fn explore(seed: u64, known: Vec<From>) -> Report {
     let steps = number("RTDB_SIM_TREE_BUDGET", 9);
-    search(start, Strategy::Map, seed, Budget { steps, depth: DEPTH, states: 64, ..Budget::default() })
+    search(start, Strategy::Map, seed, Budget { steps, depth: DEPTH, states: 64, known, ..Budget::default() })
 }
 
 #[test]
@@ -43,10 +161,13 @@ fn the_same_choices_give_the_same_cluster() {
 fn sim_tree_seeded_fleet_sweep() {
     let first: u64 = number("RTDB_SIM_TREE_FIRST", 1);
     let seeds: Vec<u64> = (first..first + number("RTDB_SIM_TREE_SEEDS", 1u64)).collect();
+    let frontier = frontier_path();
+    let known = frontier.as_deref().map(load_frontier).unwrap_or_default();
+    let frontier_loaded = known.len();
     let began = Instant::now();
     let (mut all, mut failures) = (Report::default(), Vec::new());
     for &seed in &seeds {
-        let found = explore(seed);
+        let found = explore(seed, known.clone());
         all.steps += found.steps;
         all.runs += found.runs;
         all.forks += found.forks;
@@ -55,6 +176,7 @@ fn sim_tree_seeded_fleet_sweep() {
         for (mark, runs) in found.marks {
             *all.marks.entry(mark).or_default() += runs;
         }
+        merge_map(&mut all, found.map);
         for failure in found.failures {
             let recording = Recording::new("rtdb-cluster", failure.steps, failure.choices);
             let signature = format!("{}: {}", failure.broken.law, failure.broken.told());
@@ -64,6 +186,19 @@ fn sim_tree_seeded_fleet_sweep() {
             eprintln!("seed {seed} breaks {signature}\nstack dst replay takes this run:\n{recording}");
         }
     }
+    let frontier_saved = match frontier.as_deref() {
+        Some(path) => {
+            let limit = number("DST_FRONTIER_LIMIT", DEFAULT_FRONTIER_LIMIT);
+            match save_frontier(&all, path, limit) {
+                Ok(count) => count,
+                Err(error) => {
+                    eprintln!("[sim_tree] failed to save frontier {}: {error}", path.display());
+                    0
+                }
+            }
+        }
+        None => 0,
+    };
     let elapsed = began.elapsed().as_secs_f64();
     if let Ok(path) = std::env::var("RTDB_SIM_TREE_RECEIPT_PATH") {
         let sites: serde_json::Map<_, _> = all.sites.clone().with_known().sites.iter().map(|(site, counts)| {
@@ -83,6 +218,8 @@ fn sim_tree_seeded_fleet_sweep() {
             "runs": all.runs,
             "cow_forks": all.forks,
             "states": all.states,
+            "frontier_loaded": frontier_loaded,
+            "frontier_saved": frontier_saved,
             "sometimes_hits": all.marks,
             "coverage_min_seeds": 1,
             "required_gates": MUST,

@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -301,3 +302,57 @@ class FleetTests(unittest.TestCase):
             entry = summary(sites)
             self.assertFalse(entry["passed"])
             self.assertIn("FAULT SITES NOT MEASURED in sim", entry["receipt"]["failures"][0]["signature"])
+
+
+class TestFrontierS3(unittest.TestCase):
+    SAMPLE_A = "bijection/dst-run/1\nsuite rtdb-cluster\nsteps 4\n1 0 1 fault\n"
+    SAMPLE_B = "bijection/dst-run/1\nsuite rtdb-cluster\nsteps 6\n2 0 2 fault\n"
+
+    def test_resolve_frontier_s3_config(self) -> None:
+        self.assertIsNone(fleet.resolve_frontier_s3_config({}, enabled=False))
+        cfg = fleet.resolve_frontier_s3_config(
+            {"SCCACHE_BUCKET": "my-bucket", "SCCACHE_REGION": "eu-north-1"},
+            enabled=True,
+            which_fn=lambda _: "/usr/bin/aws",
+        )
+        assert cfg is not None
+        self.assertEqual(cfg["uri"], "s3://my-bucket/dst-frontier-v1/rtdb/rtdb-cluster/frontier.txt")
+        self.assertEqual(cfg["rw_mode"], "READ_ONLY")
+
+        cfg_rw = fleet.resolve_frontier_s3_config(
+            {},
+            uri_override="s3://custom/rtdb.txt",
+            rw_mode_override="READ_WRITE",
+            which_fn=lambda _: "/usr/bin/aws",
+        )
+        assert cfg_rw is not None
+        self.assertEqual(cfg_rw["uri"], "s3://custom/rtdb.txt")
+        self.assertEqual(cfg_rw["rw_mode"], "READ_WRITE")
+
+    def test_merge_and_upload_fail_open(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            s1 = root / "s1.txt"
+            s2 = root / "s2.txt"
+            seed = root / "seed.txt"
+            out = root / "merged.txt"
+            s1.write_text(self.SAMPLE_A, encoding="utf-8")
+            s2.write_text(self.SAMPLE_B + self.SAMPLE_A, encoding="utf-8")
+            seed.write_text(self.SAMPLE_A, encoding="utf-8")
+            count = fleet.merge_frontier_files([s1, s2], seed, out, limit=2)
+            self.assertEqual(count, 2)
+            self.assertEqual(fleet.split_frontier_recordings(out.read_text(encoding="utf-8")), [self.SAMPLE_A, self.SAMPLE_B])
+
+            cfg_ro = {
+                "aws_bin": "/usr/bin/aws",
+                "region": "eu-north-1",
+                "uri": "s3://b/dst-frontier-v1/rtdb/rtdb-cluster/frontier.txt",
+                "rw_mode": "READ_ONLY",
+            }
+            miss = subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr="404")
+            self.assertFalse(fleet.download_frontier_s3(cfg_ro, root / "dl.txt", runner=lambda *a, **k: miss))
+            self.assertFalse(fleet.upload_frontier_s3(cfg_ro, out, runner=lambda *a, **k: self.fail("RO must not upload")))
+
+            cfg_rw = {**cfg_ro, "rw_mode": "READ_WRITE"}
+            ok = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+            self.assertTrue(fleet.upload_frontier_s3(cfg_rw, out, runner=lambda *a, **k: ok))

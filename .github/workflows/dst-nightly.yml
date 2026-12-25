@@ -170,7 +170,7 @@ jobs:
             sim_tree)
               tree_seeds=$(( SEEDS_PER_SHARD / 4 ))
               (( tree_seeds < 4 )) && tree_seeds=4
-              suite_args=(--sim-seeds 0 --model-seeds 0 --wire-seeds 0 --tree-seeds "$tree_seeds")
+              suite_args=(--sim-seeds 0 --model-seeds 0 --wire-seeds 0 --tree-seeds "$tree_seeds" --frontier-s3 --frontier-rw-mode READ_WRITE)
               ;;
             *)
               echo "Unknown DST suite: $SUITE" >&2
