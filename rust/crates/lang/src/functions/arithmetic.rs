@@ -417,6 +417,9 @@ fn mod_column(args: &[Operand<'_>], len: usize, result_type: &LogicalType, ctx: 
     division_column(args, len, ctx, true, result_type)
 }
 
+/// The sign bit of a half float, which a value holds as its bits.
+const HALF_SIGN: u16 = 0x8000;
+
 fn eval_negate(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [a] = args else {
         return Err(type_mismatch("Negation expects 1 argument"));
@@ -431,6 +434,7 @@ fn eval_negate(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         Value::I16(v) => v.checked_neg().map(Value::I16).ok_or_else(overflow),
         Value::I32(v) => v.checked_neg().map(Value::I32).ok_or_else(overflow),
         Value::I64(v) => v.checked_neg().map(Value::I64).ok_or_else(overflow),
+        Value::F16(bits) => Ok(Value::F16(bits ^ HALF_SIGN)),
         Value::F32(v) => Ok(Value::F32(-v)),
         Value::F64(v) => Ok(Value::F64(-v)),
         Value::Decimal(v) => crate::value_ops::decimal_sign(v, false).map(Value::Decimal),
@@ -452,6 +456,7 @@ fn eval_abs(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         Value::I16(v) => v.checked_abs().map(Value::I16).ok_or_else(overflow),
         Value::I32(v) => v.checked_abs().map(Value::I32).ok_or_else(overflow),
         Value::I64(v) => v.checked_abs().map(Value::I64).ok_or_else(overflow),
+        Value::F16(bits) => Ok(Value::F16(bits & !HALF_SIGN)),
         Value::F32(v) => Ok(Value::F32(v.abs())),
         Value::F64(v) => Ok(Value::F64(v.abs())),
         Value::Decimal(v) => crate::value_ops::decimal_sign(v, true).map(Value::Decimal),

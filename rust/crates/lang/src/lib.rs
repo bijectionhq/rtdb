@@ -199,6 +199,29 @@ mod tests {
         assert_ne!(v1, v2);
     }
 
+    /// (Unrun.)
+    #[test]
+    fn the_sign_of_a_half_float_leaves_it_a_half_float() {
+        let catalog = FunctionCatalog::builtins();
+        let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let half = LogicalType::Scalar(ScalarType::F16);
+        for (id, bits, expected) in [
+            (ScalarId::Abs, 0xbe00, 0x3e00), (ScalarId::Abs, 0x8000, 0x0000), (ScalarId::Abs, 0xfc00, 0x7c00),
+            (ScalarId::Negate, 0x3e00, 0xbe00), (ScalarId::Negate, 0x0000, 0x8000),
+        ] {
+            let Selected::Compute { dispatch: ComputeDispatch::Single(handle), result_type } =
+                catalog.select_scalar(id, std::slice::from_ref(&half)).unwrap()
+            else { panic!("a sign must be compute") };
+            let kernel = catalog.compute_overload(handle).unwrap().kernel;
+            assert_eq!(result_type, half);
+            assert_eq!(kernel.eval_row(&[Value::F16(bits)], &result_type, &ctx).unwrap(), Value::F16(expected), "{id:?} {bits:x}");
+        }
+    }
+
     #[test]
     fn the_logarithms_have_the_same_bits_on_every_platform() {
         let catalog = FunctionCatalog::builtins();

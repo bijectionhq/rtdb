@@ -554,3 +554,19 @@ fn typed_result_writes_a_packed_component_null_under_its_numeric_tag() {
     assert!(values.is_null(0));
     assert_eq!(values.value(0).to_bits(), expected.child(0).as_primitive::<arrow_array::types::Float32Type>().value(0).to_bits());
 }
+
+/// (Unrun.)
+#[test]
+fn a_real_beside_a_widened_integer_leaves_as_a_real() {
+    let memory = MemoryBudget::new(1 << 20);
+    let (column, charge) = rtdb_columnar::pack_evaluated_column(&[Value::F64(4_000_000_000.5), Value::F32(1.5), Value::Null], &memory).unwrap();
+    let input = rtdb_columnar::ColumnBatch::settled(vec![column], 3, charge).unwrap();
+    let schema = Schema::new(vec![rtdb_plan::Field {
+        id: rtdb_plan::ColumnId(0), name: "v".into(), qualifier: None,
+        qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::F32).maybe(),
+    }]).unwrap();
+    let output = column_batch(&schema, &memory, input).unwrap();
+    let field = output.as_record_batch().schema_ref().field(0).clone();
+    let read = |row| rtdb_columnar::read_value(&field, output.as_record_batch().column(0).as_ref(), row).unwrap();
+    assert_eq!([read(0), read(1), read(2)], [Value::F32(4_000_000_000.0), Value::F32(1.5), Value::Null]);
+}
