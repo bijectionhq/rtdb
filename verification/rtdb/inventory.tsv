@@ -13937,3 +13937,11 @@ rust/crates/value/src/timestamp.rs	pin_opens	verus	keep	r-w1-core	A version that
 rust/crates/writer/src/pipeline/backup.rs	pin_opens	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	inferred	active
 rust/crates/writer/src/retention.rs	pin_opens	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	inferred	active
 rust/crates/history/src/basis.rs	pin_opens	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	inferred	active
+rust/crates/reclaim-ledger/src/collection/late_claim.rs	late_claim	verus	keep	r-w1-core	LATE-CLAIM-1..2: no claim goes before the key that it names, and the pass says no more than it did	design	active
+rust/crates/reclaim-ledger/src/collection/late_writes.rs	late_claim	verus	keep	r-w1-core	LATE-CLAIM-1..2: no claim goes before the key that it names, and the pass says no more than it did	design	active
+verification/verus/late_claim/area.json	-	verus	keep	r-w1-core	LATE-CLAIM-1..2: no claim goes before the key that it names, and the pass says no more than it did	design	active
+verification/verus/late_claim/area.json	late_claim	verus	keep	r-w1-core	LATE-CLAIM-1..2: no claim goes before the key that it names, and the pass says no more than it did	design	active
+verification/verus/late_claim/laws.rs	-	verus	keep	r-w1-core	LATE-CLAIM-1..2: no claim goes before the key that it names, and the pass says no more than it did	design	active
+verification/verus/late_claim/laws.rs	late_claim	verus	keep	r-w1-core	LATE-CLAIM-1..2: no claim goes before the key that it names, and the pass says no more than it did	design	active
+verification/verus/late_claim/proof.rs	-	verus	keep	r-w1-core	LATE-CLAIM-1..2: no claim goes before the key that it names, and the pass says no more than it did	design	active
+verification/verus/late_claim/proof.rs	late_claim	verus	keep	r-w1-core	LATE-CLAIM-1..2: no claim goes before the key that it names, and the pass says no more than it did	design	active

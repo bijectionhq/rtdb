@@ -1,0 +1,123 @@
+{
+  "summary": "What becomes of a claim that stands after the disposal swept its database. A claim of the cut-off writer that names a keyring goes only after that keyring is destroyed, and the pass says that no key is left only if none failed and none is damaged. Premise: late_key says when a keyring counts as destroyed.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/reclaim-ledger/src/collection/late_writes.rs"
+  ],
+  "required_functions": {
+    "proof::late_claim::step": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+    "proof::late_claim::told": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+    "proof::laws::a_claim_goes_after_its_key": "verification/verus/late_claim/laws.rs",
+    "proof::laws::no_key_is_left_only_if_each_was_settled": "verification/verus/late_claim/laws.rs"
+  },
+  "controls": {
+    "a_late_upload_is_released_with_its_key": {
+      "defect": "The claim of a late upload goes and its keyring stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+          "find": "By::Writer => if ringed { Step::Destroy } else { Step::Release },",
+          "replace": "By::Writer => Step::Release,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_claim_of_a_running_erase_is_released": {
+      "defect": "The claim of an erase job goes while the job can still store under it.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+          "find": "By::EraseJob => if erases_ended { Step::Release } else { Step::Keep },",
+          "replace": "By::EraseJob => Step::Release,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_damaged_key_counts_as_destroyed": {
+      "defect": "The pass says that no key is left though one is damaged.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+          "find": "(false, true) => Told::Damaged,",
+          "replace": "(false, true) => Told::Destroyed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_key_counts_as_destroyed": {
+      "defect": "The pass says that no key is left though one was not settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+          "find": "(true, _) => Told::Again,",
+          "replace": "(true, true) => Told::Again,\n        (true, false) => Told::Destroyed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_releases_what_it_keeps": {
+      "defect": "A claim that stays counts as released.",
+      "mutate": [
+        {
+          "file": "verification/verus/late_claim/laws.rs",
+          "find": "    matches!(step(by, ringed, erases_ended), Step::Release)\n",
+          "replace": "    matches!(step(by, ringed, erases_ended), Step::Release | Step::Keep)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/late_claim/laws.rs",
+          "function": "a_claim_goes_after_its_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_forgets_a_failure": {
+      "defect": "The pass ends as if nothing had failed.",
+      "mutate": [
+        {
+          "file": "verification/verus/late_claim/laws.rs",
+          "find": "told(failed, damaged)",
+          "replace": "told(false, damaged)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/late_claim/laws.rs",
+          "function": "no_key_is_left_only_if_each_was_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

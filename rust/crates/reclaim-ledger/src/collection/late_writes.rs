@@ -10,7 +10,7 @@ use rtdb_value::error::{Anomaly, FaultKind, Kind, Result, UnavailableKind};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
-use super::{Claim, CollectionRecords, DisposalSettled, late_key::{Cut, Regions, is_gone}};
+use super::{Claim, CollectionRecords, DisposalSettled, late_claim::{self, By, Step, Told}, late_key::{Cut, Regions, is_gone}};
 
 /// How far the writes that landed after the last sweep are destroyed.
 #[derive(Debug)]
@@ -54,20 +54,22 @@ impl CollectionRecords<'_> {
         // erase job that stands here was refused. Its job stored nothing under it.
         let erases_ended = ending::is_closed(self.store, database, EndMark::Erases).await?;
         for claim in claims.into_value().into_values().flatten() {
-            match (claim.claimant, claim.ring) {
-                (Claimant::EraseJob { .. }, _) if erases_ended => self.release_claims(database, &[claim]).await?,
+            let by = match claim.claimant {
+                Claimant::WriterEpoch { .. } | Claimant::Rewrite(_) => By::Writer,
+                Claimant::EraseJob { .. } => By::EraseJob,
+                Claimant::LogTail { .. } => By::LogTail,
+            };
+            match (late_claim::step(by, claim.ring.is_some(), erases_ended), claim.ring) {
                 // An erase job is no writer of this database, and a relative may read its patch.
-                (Claimant::EraseJob { .. }, ring) => others.extend(ring),
-                (Claimant::WriterEpoch { .. } | Claimant::Rewrite(_), Some(ring)) => {
+                (Step::Keep, ring) => others.extend(ring),
+                (Step::Destroy, Some(ring)) => {
                     let (uploads, claims) = rings.entry(ring).or_default();
                     uploads.insert(claim.object.clone());
                     claims.push(claim);
                 }
                 // An upload without a keyring holds no row. The log can name a payload that a relative staged, and one of this
                 // writer has its custody record.
-                (Claimant::WriterEpoch { .. } | Claimant::Rewrite(_), None) | (Claimant::LogTail { .. }, _) => {
-                    self.release_claims(database, &[claim]).await?;
-                }
+                (Step::Release, _) | (Step::Destroy, None) => self.release_claims(database, &[claim]).await?,
             }
         }
         for (ring, (uploads, claims)) in rings {
@@ -77,8 +79,11 @@ impl CollectionRecords<'_> {
                 Err(error) => sort_failure(object.clone(), error, &mut damaged, &mut failed),
             }
         }
-        if let Some(error) = failed { return Err(error); }
-        Ok(if damaged.is_empty() { LateWrites::Destroyed(unread) } else { LateWrites::Damaged(damaged) })
+        match (late_claim::told(failed.is_some(), !damaged.is_empty()), failed) {
+            (_, Some(error)) => Err(error),
+            (Told::Destroyed, None) => Ok(LateWrites::Destroyed(unread)),
+            (Told::Damaged | Told::Again, None) => Ok(LateWrites::Damaged(damaged)),
+        }
     }
 
     /// Destroys the keyring that the claims of `uploads` name, whether or not an upload landed. A writer claims an upload

@@ -255,7 +255,7 @@
         "rust/crates/reclaim-ledger/src/collection/late_writes.rs"
       ],
       "require": {
-        "the claim of an erase job is released after a disposal only under the mark that refused it": "let erases_ended = ending::is_closed\\(self\\.store, database, EndMark::Erases\\)\\.await\\?;[\\s\\S]*?\\(Claimant::EraseJob \\{ \\.\\. \\}, _\\) if erases_ended => self\\.release_claims\\(database, \\&\\[claim\\]\\)\\.await\\?,"
+        "the claim of an erase job is released after a disposal only under the mark that refused it": "let erases_ended = ending::is_closed\\(self\\.store, database, EndMark::Erases\\)\\.await\\?;[\\s\\S]*?Claimant::EraseJob\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*By::EraseJob,[\\s\\S]*?match\\s*\\(late_claim::step\\(by,\\s*claim\\.ring\\.is_some\\(\\),\\s*erases_ended\\),\\s*claim\\.ring\\)\\s*\\{[\\s\\S]*?\\(Step::Release,\\s*_\\)\\s*\\|\\s*\\(Step::Destroy,\\s*None\\)\\s*=>\\s*self\\.release_claims\\(database,\\s*&\\[claim\\]\\)\\.await\\?,"
       }
     }
   ]

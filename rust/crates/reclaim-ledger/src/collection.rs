@@ -860,6 +860,7 @@ mod key_sweep;
 pub use key_leases::LeaseScope;
 #[cfg(test)]
 use key_leases::MAX_RETIRED_KEY_LEASES;
+mod late_claim;
 mod late_key;
 mod late_writes;
 mod lease_edit_run;
