@@ -1,0 +1,262 @@
+{
+  "summary": "What a restore says of a cut and of a stored receipt. A cut goes without its frame only where the birth, the beginning or the head itself proves it, and a cut of another database's log is refused with its reason. A hidden restore is told as lost only where no finisher can ever read its receipt. The key of an order is written once, so an order that was given up never takes effect.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/restore.rs"
+  ],
+  "required_functions": {
+    "proof::judge_step::evidence": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+    "proof::judge_step::kept": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+    "proof::judge_step::hidden": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+    "proof::laws::a_cut_without_a_frame_stands_alone": "verification/verus/restore_judge/laws.rs",
+    "proof::laws::a_word_stays": "verification/verus/restore_judge/laws.rs",
+    "proof::laws::a_given_up_order_never_takes_effect": "verification/verus/restore_judge/laws.rs",
+    "proof::laws::a_repeat_finds_the_same_receipt": "verification/verus/restore_judge/laws.rs"
+  },
+  "controls": {
+    "any_floor_is_proven_by_the_birth": {
+      "defect": "A cut above the floor goes with the proof of the birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "find": "if at_floor && cut.floor_proof {",
+          "replace": "if cut.floor_proof {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "function": "evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_inherited_beginning_is_genesis": {
+      "defect": "Position 0 of a database that took history over is told as its beginning.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "find": "} else if cut.position == 0 && !cut.at_birth {",
+          "replace": "} else if cut.position == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "function": "evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_birth_evidence_is_the_head": {
+      "defect": "The evidence of the birth is missing, and the restore goes on without a proof.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "find": "} else if at_floor && cut.at_head {",
+          "replace": "} else if at_floor {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "function": "evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_foreign_cut_is_looked_for_here": {
+      "defect": "A cut of the parent's log is looked for in this database's own.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "find": "} else if !cut.at_birth {",
+          "replace": "} else if !cut.at_birth || !at_floor {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "function": "evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_below_the_floor_is_kept": {
+      "defect": "A cut one position below the floor is told as kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "find": "-> bool { floor <= position }",
+          "replace": "-> bool { floor <= position + 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "function": "kept",
+          "category": "possible arithmetic underflow/overflow"
+        }
+      ]
+    },
+    "a_cut_at_the_floor_is_retired": {
+      "defect": "The lowest position that is kept is told as retired.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "find": "-> bool { floor <= position }",
+          "replace": "-> bool { floor < position }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unwritten_receipt_is_lost": {
+      "defect": "A restore that has no receipt yet is told as one that nobody can finish.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "find": "StoredWord::Absent => if parked { HiddenVerdict::Lost } else { HiddenVerdict::Settles },",
+          "replace": "StoredWord::Absent => HiddenVerdict::Lost,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "function": "hidden",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_damaged_receipt_settles": {
+      "defect": "A receipt that can't be read is told as one that finishes the restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "find": "StoredWord::Damaged => HiddenVerdict::Lost,",
+          "replace": "StoredWord::Damaged => HiddenVerdict::Settles,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "function": "hidden",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stamp_needs_no_keepers": {
+      "defect": "The stamp's segment is open, and whoever settles it is told that it can.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "find": "StoredWord::Stamp => if parked { HiddenVerdict::Settles } else { HiddenVerdict::NeedsKeepers },",
+          "replace": "StoredWord::Stamp => HiddenVerdict::Settles,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "function": "hidden",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_receipt_of_another_end_settles": {
+      "defect": "The receipt names another end than the private segment has, and it is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "find": "StoredWord::Rewind { fits: Some(false) } => if parked { HiddenVerdict::Settles } else { HiddenVerdict::Lost },",
+          "replace": "StoredWord::Rewind { fits: Some(false) } => HiddenVerdict::Settles,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "function": "hidden",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_without_a_proof_stands_alone": {
+      "defect": "A cut at the head needs no proof wherever it lies, says the law's own premise.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "find": "    ||| cut.position == cut.floor && cut.at_birth && cut.at_head\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_judge/laws.rs",
+          "function": "a_cut_without_a_frame_stands_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_word_wins": {
+      "defect": "A later word takes the place of the first.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_judge/laws.rs",
+          "find": "Some(found) => Some(found),",
+          "replace": "Some(found) => Some(word),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_judge/laws.rs",
+          "function": "a_word_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_given_up_order_is_unwritten": {
+      "defect": "The word that gives an order up leaves the key open.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_judge/laws.rs",
+          "find": "requires after(words) == Some(Word::GivenUp),",
+          "replace": "requires after(words) == Some(Word::GivenUp) || after(words) is None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_judge/laws.rs",
+          "function": "a_given_up_order_never_takes_effect",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_receipt_is_asked_of_an_open_key": {
+      "defect": "A repeat is said to find a receipt that nobody wrote.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_judge/laws.rs",
+          "find": "requires after(words) == Some(Word::Receipt(receipt)),",
+          "replace": "requires after(words) == Some(Word::Receipt(receipt)) || after(words) is None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_judge/laws.rs",
+          "function": "a_repeat_finds_the_same_receipt",
+          "category": "precondition not satisfied"
+        }
+      ]
+    }
+  }
+}

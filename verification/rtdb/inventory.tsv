@@ -11765,3 +11765,11 @@ verification/verus/import_end/laws.rs	import_end	verus	keep	r-w1-core	The timer 
 verification/verus/import_end/proof.rs	-	verus	keep	r-w1-core	The timer of an import ends only once the database is published or has ended, and tells of one that nobody can finish (import_end)	design	active
 verification/verus/import_end/proof.rs	import_end	verus	keep	r-w1-core	The timer of an import ends only once the database is published or has ended, and tells of one that nobody can finish (import_end)	design	active
 rust/crates/cell/src/lifecycle/acts/terminal.rs	import_end	verus	keep	r-w1-core	The timer of an import ends only once the database is published or has ended, and tells of one that nobody can finish (import_end)	design	active
+verification/verus/restore_judge/area.json	-	verus	keep	r-w1-core	What a restore says of a cut and of a stored receipt (restore_judge)	design	active
+verification/verus/restore_judge/area.json	restore_judge	verus	keep	r-w1-core	What a restore says of a cut and of a stored receipt (restore_judge)	design	active
+verification/verus/restore_judge/laws.rs	-	verus	keep	r-w1-core	What a restore says of a cut and of a stored receipt (restore_judge)	design	active
+verification/verus/restore_judge/laws.rs	restore_judge	verus	keep	r-w1-core	What a restore says of a cut and of a stored receipt (restore_judge)	design	active
+verification/verus/restore_judge/proof.rs	-	verus	keep	r-w1-core	What a restore says of a cut and of a stored receipt (restore_judge)	design	active
+verification/verus/restore_judge/proof.rs	restore_judge	verus	keep	r-w1-core	What a restore says of a cut and of a stored receipt (restore_judge)	design	active
+rust/crates/writer/src/pipeline/restore/judge_step.rs	restore_judge	verus	keep	r-w1-core	What a restore says of a cut and of a stored receipt (restore_judge)	design	active
+rust/crates/writer/src/pipeline/restore.rs	restore_judge	verus	keep	r-w1-core	What a restore says of a cut and of a stored receipt (restore_judge)	design	active

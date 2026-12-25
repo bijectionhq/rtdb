@@ -72,8 +72,10 @@ pub struct Restored {
 }
 
 mod attempt_run;
+mod judge_step;
 mod order_step;
 mod show_run;
+use judge_step::{CutEvidence, CutFacts, HiddenVerdict, StoredWord};
 use order_step::RestoreOrder;
 
 pub(in crate::pipeline) use attempt::{RestoreAttempt, RestoreStep, Unsent, committed_record};
@@ -2156,26 +2158,33 @@ impl HiddenReceipt {
         let (log, retry) = (&hidden.log, hidden.retry);
         let database = log.database();
         let parked = matches!(hidden.working.value, Head::Cold(..)) && hidden.working.version > hidden.base.head.version;
-        let bytes = match receipt_seals::restore(store, domain, database, &retry).await {
-            Ok(Some(bytes)) => bytes,
-            Ok(None) => return Ok(if parked { Self::Unreadable } else { Self::Settles }),
+        let word = match receipt_seals::restore(store, domain, database, &retry).await {
+            Ok(Some(bytes)) => match StoredReceipt::decode(&bytes, database, retry, log.facts(), log.verifier.now().replication()) {
+                Err(_) => StoredWord::Damaged,
+                Ok(StoredReceipt::GivenUp) => StoredWord::GivenUp,
+                Ok(StoredReceipt::Saved(SavedRestore::Stamp(_))) => StoredWord::Stamp,
+                Ok(StoredReceipt::Saved(SavedRestore::Rewind(recorded))) => {
+                    // A private head without a segment gives nothing to check the receipt against, so nothing is proven.
+                    let fits = match hidden.working.value.segment() {
+                        Some(segment) => {
+                            let through = hidden.base.head.value.recorded();
+                            Some(log.kept_end(&segment, through, next(through)?, &recorded.end).is_some())
+                        }
+                        None => None,
+                    };
+                    StoredWord::Rewind { fits }
+                }
+            },
+            Ok(None) => StoredWord::Absent,
             // The provider's own bytes and the tombstone in the key home decide these two, and neither changes again.
-            Err(error) if [rtdb_blob::error::CORRUPT_UNIT, rtdb_blob::error::UNIT_UNREADABLE].contains(&error.code) =>
-                return Ok(Self::Unreadable),
+            Err(error) if [rtdb_blob::error::CORRUPT_UNIT, rtdb_blob::error::UNIT_UNREADABLE].contains(&error.code) => StoredWord::Damaged,
             Err(error) => return Err(error),
         };
-        let recorded = match StoredReceipt::decode(&bytes, database, retry, log.facts(), log.verifier.now().replication()) {
-            Err(_) => return Ok(Self::Unreadable),
-            Ok(StoredReceipt::GivenUp) => return Ok(Self::Settles),
-            Ok(StoredReceipt::Saved(_)) if parked => return Ok(Self::Settles),
-            Ok(StoredReceipt::Saved(SavedRestore::Stamp(_))) => return Ok(Self::Stamp),
-            Ok(StoredReceipt::Saved(SavedRestore::Rewind(recorded))) => recorded,
-        };
-        // A private head without a segment gives nothing to check the receipt against, so nothing is proven.
-        let Some(segment) = hidden.working.value.segment() else { return Ok(Self::Settles) };
-        let through = hidden.base.head.value.recorded();
-        let kept = log.kept_end(&segment, through, next(through)?, &recorded.end);
-        Ok(if kept.is_some() { Self::Settles } else { Self::Unreadable })
+        Ok(match judge_step::hidden(word, parked) {
+            HiddenVerdict::Settles => Self::Settles,
+            HiddenVerdict::NeedsKeepers => Self::Stamp,
+            HiddenVerdict::Lost => Self::Unreadable,
+        })
     }
 }
 
@@ -2314,7 +2323,7 @@ fn matches_restore(scope: &RestoreScopeChange, to: TerminalCut, position: u64, b
 
 /// Refuses a restore to `position` once the restorable floor stands above it.
 fn require_kept_basis(floor: u64, position: u64) -> Result<()> {
-    if floor > position {
+    if !judge_step::kept(floor, position) {
         return Err(Anomaly::from_code(
             rtdb_fold_persisted::errors::CUT_RETIRED,
             "A concurrent floor raise or trim advanced past the selected restore basis",
@@ -2619,30 +2628,29 @@ impl ForkHistory<'_> {
         let opened = self.open_restore_basis(&observed, floor, BasisRequest::Exact(target)).await?;
         self.require_unretired_basis(position, floor.position).await?;
         let at_birth = self.birth_version().await?.is_some_and(|inherited| target <= inherited);
-        let at_inherited_floor = position == floor.position && (at_birth || inherited.is_some());
         let time = opened.recorded_time();
         if to.time_micros.is_some_and(|asked| time != Some(Timestamp(asked))) {
             return Err(Anomaly::from_code(crate::errors::RESTORE_CUT, "The restore cut's time disagrees with its recorded time"));
         }
-        let proof = if let Some(proof) = inherited.filter(|_| at_inherited_floor) {
-            Some(proof)
-        } else if position == 0 && !at_birth {
-            Some(RestoreCutProof::Genesis)
-        } else if at_inherited_floor && self.at_restore_head(target)? {
-            None
-        } else if at_birth && !at_inherited_floor {
-            return Err(unsealable_restore_cut());
-        } else if at_birth {
-            return Err(missing_restore_evidence());
-        } else {
-            let view = self.database.write_view();
-            let cut = rtdb_value::coord::Cut::new(log.database().into_bytes(), target.0);
-            let evidence = view.original_home_frame(cut, view.cut_lsn(target)?, HomeFrameLookup::Parked(log), None).await?
-                .ok_or_else(|| Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The committed restore cut's seal is pending"))?;
-            Some(RestoreCutProof::Exact(ExactRestoreCut {
-                frame: evidence.frame.encode()?,
-                seal: restore_seal(evidence.digest(), evidence.witness)?,
-            }))
+        let facts = CutFacts {
+            position, floor: floor.position, floor_proof: inherited.is_some(), at_birth, at_head: self.at_restore_head(target)?,
+        };
+        let proof = match judge_step::evidence(facts) {
+            CutEvidence::Floor => inherited,
+            CutEvidence::Genesis => Some(RestoreCutProof::Genesis),
+            CutEvidence::Head => None,
+            CutEvidence::Foreign => return Err(unsealable_restore_cut()),
+            CutEvidence::BirthMissing => return Err(missing_restore_evidence()),
+            CutEvidence::Frame => {
+                let view = self.database.write_view();
+                let cut = rtdb_value::coord::Cut::new(log.database().into_bytes(), target.0);
+                let evidence = view.original_home_frame(cut, view.cut_lsn(target)?, HomeFrameLookup::Parked(log), None).await?
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The committed restore cut's seal is pending"))?;
+                Some(RestoreCutProof::Exact(ExactRestoreCut {
+                    frame: evidence.frame.encode()?,
+                    seal: restore_seal(evidence.digest(), evidence.witness)?,
+                }))
+            }
         };
         Ok((time, proof))
     }
