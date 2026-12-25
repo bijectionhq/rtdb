@@ -17,12 +17,11 @@ impl FailedRead {
     pub fn of(error: &Anomaly) -> Self {
         // The key home is damaged and not the thing. An operator can repair it, and the kind is that of a damaged object.
         if error.code == rtdb_blob::error::KEY_HOME_DAMAGED { return Self::NotKnown; }
-        // An entry of an erase ledger that does not decode, or lost a page.
-        if error.code == crate::errors::ERASE_LEDGER { return Self::Lost; }
         match error.kind {
             Kind::NotFound(NotFoundKind::MissingObject) => Self::Absent,
             Kind::Fault(FaultKind::CorruptObject | FaultKind::KeyLost | FaultKind::PlainCommitment | FaultKind::Regressed) => Self::Lost,
             // `Internal` too: an I/O task that stopped has that kind, and so has a refusal that keepers which are down can cause.
+            // So has every fault of an erase ledger, and that can be an object which a newer build reads.
             _ => Self::NotKnown,
         }
     }
@@ -45,7 +44,7 @@ mod tests {
         for code in [
             blob::TASK, blob::KEY_HOME_DAMAGED, blob::PERMISSION_DENIED, blob::READ_LEASE_EXPIRED, blob::READ_QUEUE_FULL, blob::IO, blob::CLOSED,
             blob::REMOTE, blob::KEY_HOME_BUSY, blob::UNIT_KEY_MISSING, rtdb_keys::errors::KEY_FILE_TASK, rtdb_keys::errors::KEY_HOME_FAULT,
-            rtdb_log::errors::REFUSED_FAULT, rtdb_log::errors::REFUSED_NOT_FOUND, crate::errors::MASKING_MARK_MISSING,
+            rtdb_log::errors::REFUSED_FAULT, rtdb_log::errors::REFUSED_NOT_FOUND, crate::errors::MASKING_MARK_MISSING, crate::errors::ERASE_LEDGER,
         ] {
             assert_eq!(says(code.clone()), FailedRead::NotKnown, "{code:?}");
         }
@@ -54,7 +53,7 @@ mod tests {
     #[test]
     fn only_a_missing_object_is_absent_and_only_damage_or_a_lost_key_is_a_loss() {
         assert_eq!(says(blob::MISSING_OBJECT), FailedRead::Absent);
-        for code in [blob::CORRUPT_UNIT, blob::INVALID_RANGE, blob::UNIT_UNREADABLE, crate::errors::ERASE_LEDGER] {
+        for code in [blob::CORRUPT_UNIT, blob::INVALID_RANGE, blob::UNIT_UNREADABLE] {
             assert_eq!(says(code.clone()), FailedRead::Lost, "{code:?}");
         }
         assert!(FailedRead::Absent.is_final() && FailedRead::Lost.is_final() && !FailedRead::NotKnown.is_final());

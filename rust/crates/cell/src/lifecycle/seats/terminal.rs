@@ -218,9 +218,11 @@ mod tests {
         {
             assert!(passes(kind.code()), "{kind:?}");
         }
-        // A key home that an operator can repair has the kind of a damaged object, and a stopped task that of a fault.
+        // A key home that an operator can repair has the kind of a damaged object, and a stopped task that of a fault. A fault of
+        // the erase ledger can be an object of a newer build. A ledger that lost an entry is asked for before
+        // (`PoolHeads::never_opens`).
         for refused in [rtdb_log::errors::REFUSED_CONFLICT, rtdb_log::errors::REFUSED_FORBIDDEN, rtdb_log::errors::REFUSED_NOT_FOUND,
-            rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::TASK]
+            rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::TASK, rtdb_erase_ledger::errors::ERASE_LEDGER]
         {
             assert!(passes(refused.clone()), "{refused:?}");
         }
@@ -230,8 +232,6 @@ mod tests {
         ] {
             assert!(!passes(lasts.code()), "{lasts:?}");
         }
-        // No writer opens a database that lost an entry of its erase ledger (`PoolHeads::never_opens`).
-        assert!(!passes(rtdb_erase_ledger::errors::ERASE_LEDGER));
     }
 
     #[test]

@@ -55,7 +55,7 @@ A row can name several functions that ask one question.
 | File | Where | Form | Question | Verdict | Why |
 | --- | --- | --- | --- | --- | --- |
 | `log/src/refusal.rs` | `no_head` | `NotFound` as an answer | Is there a database here? | fixed | Only a register that was read and is empty says so (`UNKNOWN_DATABASE`). A log that answers `NotFound` says only that it refused. |
-| `erasure/src/passes/owed_erase.rs` | `named_erases` | `.ok().flatten()` | What of a damaged ledger entry still opens? | fixed | Only an entry lost for good is recorded without its names. A read that can succeed later ends the pass, which runs again. A stopped task and a damaged key home are such reads, although both are faults (`FailedRead`). |
+| `erasure/src/passes/owed_erase.rs` | `named_erases` | `.ok().flatten()` | What of a damaged ledger entry still opens? | fixed | Only an entry lost for good is recorded without its names. A read that can succeed later ends the pass, which runs again. A stopped task, a damaged key home and an entry of another build are such reads, although all are faults (`FailedRead`). |
 | `log/src/database_scope.rs` | `read_loss`, `lost_end`, `loss_chain` | `Err(NotFound) => Ok(None)` | Was this database lost? | fixed | Three answers: lost, not lost, no head. "Not lost" skips the release of the predecessor's roots, so no head refuses. |
 | `writer/src/pipeline/writer/submission.rs` | the archiving task | ended task as "archived" | Did the archive of the seal packs finish? | fixed | A task that stops without an answer is a failed archive (043a3ab5f5). |
 | `writer/src/pipeline/writer.rs` | `reload_writer_fold` | `unwrap_or(false)` | Does this entry change trust? | fixed | An entry that does not decode reloads the fold. |
@@ -72,7 +72,7 @@ A row can name several functions that ask one question.
 | `erasure/src/passes/erasure.rs`, `collection.rs` | `follow_successors`, `visit_catalog_objects` | missing object skipped | Was everything walked? | fixed | The walk is `Gapped` and permits no deletion (d045a03f5f). |
 | `maintenance/src/jobs/domain.rs` | `root_registered` | `Err(NotFound) => None` | Does the register still name this root? | fixed | "No" only when the register was read and names another root (d045a03f5f). |
 | `erase-ledger/src/erase_ledger.rs` | `had_a_mark` | `Ok(_) \| Err(_) => {}` | Had this ledger a masking mark once? | fixed | Only an entry that is gone shows nothing. Any other failed read refuses, also a damaged entry, because its number is not known. |
-| `cell/src/lifecycle/seats/terminal.rs` | `can_pass` | kind of the error alone | Can anybody still tell which counters a dropped database owes? | fixed | A damaged key home has the kind of a damaged object, and an operator can repair it. `FailedRead` tells the two apart, and the refusal names the statement that ends the database without a count. |
+| `cell/src/lifecycle/seats/terminal.rs` | `can_pass` | kind of the error alone | Can anybody still tell which counters a dropped database owes? | fixed | A damaged key home has the kind of a damaged object, and an operator can repair it. `FailedRead` tells the two apart, and the refusal names the statement that ends the database without a count. A fault of the erase ledger is not known either, since it can be an object of a newer build. |
 
 ### Head, loss and birth reads: `log`
 

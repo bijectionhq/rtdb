@@ -46,6 +46,7 @@ fn kept(reason: impl std::fmt::Display) -> Anomaly {
 ///
 /// An entry that is damaged for good is named by its position and by what of it still opens, and raises an incident of its
 /// own. It must not keep the database: the files of the family would then outlive every deadline for one that nobody can read.
+/// An entry that opens and that this build does not understand keeps the database: a newer build can name its erase.
 /// A refusal that can pass ends the reading instead, because the record is stored once and would lack what a later pass finds.
 async fn named_erases(storage: &crate::ErasureStorage, database: Uuid, published: u64) -> Result<Vec<NamedErase>> {
     let (store, domain) = (storage.store().as_ref(), storage.domain_name());
@@ -54,14 +55,15 @@ async fn named_erases(storage: &crate::ErasureStorage, database: Uuid, published
         let (entry, subjects, unread) = match erase_ledger::subjects(store, domain, database, position).await {
             Ok((entry, subjects)) => (Some(entry), Some(subjects), None),
             Err(error) if lost_for_good(&error) => {
-                ErasureIncident::LedgerShort {
-                    issuer: database, code: error.code.name.to_owned(),
-                    refusal: format!("The entry at {position} cannot be read. {}", error.message.clone().unwrap_or_default()),
-                }.raise(storage.incidents());
+                raise_unread(storage, database, position, &error);
                 let entry = still_opens(erase_ledger::written_entry(store, domain, database, position).await)?;
                 (entry, None, Some(error.code.name.to_owned()))
             }
-            Err(error) => return Err(error),
+            Err(error) => {
+                // No retry of this build ends it, so an operator is told that the disposal waits for it.
+                if error.code == rtdb_erase_ledger::errors::ERASE_LEDGER { raise_unread(storage, database, position, &error); }
+                return Err(error);
+            }
         };
         let mut rows: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         for subjects in &subjects {
@@ -79,6 +81,13 @@ async fn named_erases(storage: &crate::ErasureStorage, database: Uuid, published
         });
     }
     Ok(named)
+}
+
+fn raise_unread(storage: &crate::ErasureStorage, database: Uuid, position: u64, error: &Anomaly) {
+    ErasureIncident::LedgerShort {
+        issuer: database, code: error.code.name.to_owned(),
+        refusal: format!("The entry at {position} cannot be read. {}", error.message.clone().unwrap_or_default()),
+    }.raise(storage.incidents());
 }
 
 /// Whether no later read of a ledger entry can end otherwise.
@@ -323,11 +332,11 @@ impl Collector {
 #[test]
 fn an_owed_erase_is_recorded_without_its_names_only_if_they_are_lost_for_good() {
     let refused = |code| Err::<Option<u8>, _>(Anomaly::from_code(code, "refused"));
-    for lost in [rtdb_erase_ledger::errors::ERASE_LEDGER, rtdb_blob::error::CORRUPT_UNIT, rtdb_blob::error::MISSING_OBJECT] {
+    for lost in [rtdb_blob::error::UNIT_UNREADABLE, rtdb_blob::error::CORRUPT_UNIT, rtdb_blob::error::MISSING_OBJECT] {
         assert_eq!(still_opens(refused(lost)).unwrap(), None);
     }
-    // A stopped task and a key home that an operator can repair are faults too.
-    for passes in [crate::errors::SEAL_UNAVAILABLE, rtdb_blob::error::TASK, rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::PERMISSION_DENIED] {
+    // A stopped task, a key home that an operator can repair and a ledger object that a newer build reads are faults too.
+    for passes in [rtdb_erase_ledger::errors::ERASE_LEDGER, crate::errors::SEAL_UNAVAILABLE, rtdb_blob::error::TASK, rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::PERMISSION_DENIED] {
         assert_eq!(still_opens(refused(passes.clone())).unwrap_err().code, passes);
         assert!(!start_is_lost(&Anomaly::from_code(passes, "refused")));
     }

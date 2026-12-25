@@ -1332,6 +1332,7 @@ So `Collector::settle_issuer` judges the log before it closes the mark, whatever
   `rtdb_erasure_owed_erase_total` counts it, and an operator repeats the erase on the flagged relatives.
   The record names every owed erase whose ledger entry was written: its erase ids, its row ids and the digests of its units, all without plaintext.
   An entry that is damaged for good names its erase by position, with the refusal in `unread`, and raises `RtdbErasureLedgerShort` for itself.
+  An entry that opens and that this build does not understand (`rtdb.multi/erase-ledger`) is no damage: a newer build can read it. The record is not written, the disposal waits, and the same alert is raised at each pass. A node of the build that wrote the entry ends it.
   A declared loss records the unnamed range on every relative, but it raises the incident only if an erase is known to be lost.
   The mark names a version and the End of the lost log a log position, so the mark is translated by the version line of the newest root. Without a root that opens, the mark excuses nothing and the incident is raised.
   An owed erase without an entry cannot be described any more. Its caller got no answer, and its erase id would start with a position in the lost range.
