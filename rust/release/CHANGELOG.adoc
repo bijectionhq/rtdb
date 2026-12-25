@@ -196,6 +196,8 @@ Drop, Fork, DiscardFork, Restore, SealTerminal, Suspend, Resume, RetirePool, Cre
 A refusal carries `EFFECT_NOT_APPLIED` only if no attempt at the order was ever recorded, or if the order was decided to do nothing.
 Every other refusal carries `EFFECT_MAY_HAVE_APPLIED`.
 An earlier release said `EFFECT_NOT_APPLIED` to a caller whose chain expired after its Drop or its Restore had been done.
+It also said so where the first `Attach` of a fork failed after its claim was recorded, and where a step after the seal of a Drop or a Suspend failed.
+Control finishes such an attach without its caller, so the fork can be published after that answer. Both are told with `EFFECT_MAY_HAVE_APPLIED`.
 The reasons and the status codes stay the same.
 `appended_nothing` is now also set on an order that was refused before this exchange ordered anything.
 A client that waits for a definite answer repeats the same request under the same key, with a chain that admits it, until it is answered or the key expires.

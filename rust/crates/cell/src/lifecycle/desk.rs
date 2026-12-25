@@ -1010,6 +1010,7 @@ mod refused;
 pub use admission::OwnOrder;
 pub(crate) use admission::FORK_RESERVATION_MILLIS;
 pub use reads::DeskReads;
+pub(crate) use operations::AttachEnd;
 pub use refused::OrderRefused;
 use refused::ReceiptHome;
 pub(crate) use loss::LossDeclaration;

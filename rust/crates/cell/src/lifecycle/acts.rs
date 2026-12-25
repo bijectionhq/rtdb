@@ -20,7 +20,7 @@ use rtdb_format::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_history::{lineage::{BirthTerms, ForkPurpose}, succession::Succession};
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{AfterApply, Anomaly, AnomalyCategory, Result};
 use rtdb_writer::EquivocationReport;
 
 use rtdb_cell_due::due::{Disposition, DueReporter, DueSet, ReportPosition};
@@ -791,44 +791,51 @@ impl LifecycleActs {
         // 2. Execute seal; abort before End on equivocation and record quarantine instead.
         let outcome = self.heads.apply_seal(db, plan.seal).await;
         if outcome.is_err() {
-            self.settle_incident(db, tenancy).await?;
+            // The seal alone says whether it can have landed.
+            self.settle_released_incident(db, tenancy).await;
         }
         let outcome = outcome?;
-        let exact_position = match &outcome {
-            SealOutcome::Sealed { version, lsn, .. } => ReportPosition::sealed(*version, Lsn(*lsn)),
-            SealOutcome::Equivocated(report) => {
-                self.record_equivocation_quarantine(db, tenancy, report).await?;
-                return Ok(outcome);
-            }
-        };
+        // The seal was sent. No failure from here on may tell the caller that its order did nothing.
+        let finished: AfterApply<()> = async {
+            let exact_position = match &outcome {
+                SealOutcome::Sealed { version, lsn, .. } => ReportPosition::sealed(*version, Lsn(*lsn)),
+                SealOutcome::Equivocated(report) => return Ok(self.record_equivocation_quarantine(db, tenancy, report).await?),
+            };
 
-        // Once a Park or End seal has landed, tenancy release is obligatory; exact report and
-        // hygiene failures are retried separately without leaving a seat held on Suspended/Ended.
-        if releases_tenancy {
-            self.release_sealed_tenancy(tenancy).await;
-        }
+            // Once a Park or End seal has landed, tenancy release is obligatory; exact report and
+            // hygiene failures are retried separately without leaving a seat held on Suspended/Ended.
+            if releases_tenancy {
+                self.release_sealed_tenancy(tenancy).await;
+            }
+            self.settle_released_incident(db, tenancy).await;
+
+            // 3. Create-only post-seal record writes.
+            if dropped {
+                let evidence = self.heads.selected_drop(db, exact_position.head_version).await?;
+                post_seal_records.extend(drop_projections(db, evidence));
+            }
+            self.write_post_seal_records(db, post_seal_records).await?;
+
+            // 4. Mandatory post-seal exact report (ALWAYS lands before the request's receipt).
+            if adopted {
+                self.due_reporter.record_adopted(db.0, exact_position, &plan.exact).await?;
+            } else {
+                self.due_reporter.report(db.0, exact_position, &plan.exact).await?;
+            }
+
+            // 5. Hygiene (read errors propagate; I05-07, I05-08).
+            self.heads.run_hygiene(db).await?;
+            Ok(())
+        }.await;
+        finished?;
+        Ok(outcome)
+    }
+
+    /// Records an equivocation of a writer that an act let go. A failure is told of here and changes nothing of the act's end.
+    async fn settle_released_incident(&self, db: Db, tenancy: &Tenancy) {
         if let Err(error) = self.settle_incident(db, tenancy).await {
             tracing::error!(target: "rtdb::incident", %db, code = %error.code.name, "A released writer's equivocation is not recorded yet");
         }
-
-        // 3. Create-only post-seal record writes.
-        if dropped {
-            let evidence = self.heads.selected_drop(db, exact_position.head_version).await?;
-            post_seal_records.extend(drop_projections(db, evidence));
-        }
-        self.write_post_seal_records(db, post_seal_records).await?;
-
-        // 4. Mandatory post-seal exact report (ALWAYS lands before the request's receipt).
-        if adopted {
-            self.due_reporter.record_adopted(db.0, exact_position, &plan.exact).await?;
-        } else {
-            self.due_reporter.report(db.0, exact_position, &plan.exact).await?;
-        }
-
-        // 5. Hygiene (read errors propagate; I05-07, I05-08).
-        self.heads.run_hygiene(db).await?;
-
-        Ok(outcome)
     }
 
     /// Writes the create-only records a confirmed seal carries; a retry finds them written.

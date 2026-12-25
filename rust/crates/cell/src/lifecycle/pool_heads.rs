@@ -1802,7 +1802,7 @@ mod tests {
         } };
         records.put_fork_disposition(&source, db, None, &claim).await.unwrap();
         let claimed = records.fork_disposition(&source, db).await.unwrap().unwrap();
-        records.name_attach(&cell, &source, db, &claimed).await.unwrap().applied().unwrap();
+        assert_eq!(records.name_attach(&cell, &source, db, &claimed).await.unwrap(), rtdb_cell_records::records::AttachName::Taken);
         records.reserve_birth_pool(&cell, &destination, db).await.unwrap();
         let fence = MoveFence {
             database: db, source: source.clone(), destination: destination.clone(), original_digest: None,

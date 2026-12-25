@@ -6,7 +6,7 @@ use crate::lifecycle::placed_caller::Placed;
 use rtdb_store::register::NodeId;
 use rtdb_cell_records::records::check_receipt_admission;
 use rtdb_value::coord::Version;
-use rtdb_value::error::{ConflictKind, ForbiddenKind, Kind, OutcomeEffect};
+use rtdb_value::error::{AfterApply, ConflictKind, ForbiddenKind, Kind, OutcomeEffect};
 
 pub(crate) const FORK_RESERVATION_MILLIS: i64 = 5 * 60 * 1_000;
 
@@ -552,7 +552,10 @@ impl LifecycleDesk {
             let act = if created_fresh && !continued { act } else { act.retried() };
             if let LifecycleRequest::Attach { child, name, placement, reservation_receipt, audience, ceilings, .. } = request_ref {
                 self.claim_attach(caller, pool_ref, *child, name.as_ref(), reservation_receipt, audience, ceilings, placement, export).await?;
-                return self.complete_attach(pool_ref, *child, budget).await;
+                return match self.complete_attach(pool_ref, *child, budget).await? {
+                    AttachEnd::Published(outcome) => Ok(outcome),
+                    AttachEnd::Nothing(why) => Err(why),
+                };
             }
             let claimed = self.dispatch(pool_ref, act, budget).await;
             match (own, claimed) {
@@ -612,20 +615,20 @@ impl LifecycleDesk {
     /// claim ended and the receipt has no outcome, so it would refuse the same fork under every other name. The receipt of
     /// another request goes when it says nothing any more: no claim stands, or the one that stands is this request's own.
     /// The claim alone decides what the fork publishes, so a request that still runs under the deleted receipt either makes
-    /// that claim first, and this one is refused, or finds this one's. True if a receipt went whose claim stands.
+    /// that claim first, and this one is refused, or finds this one's. True if this request's own claim stands already without
+    /// its receipt: then the attach goes on, whatever this attempt says.
     async fn free_attach_receipt(
         &self, pool: &Pool, receipt_key: &ReceiptKey, fingerprint: [u8; 32], child: Db, name: Option<&DatabaseName>, owner: &ReceiptKey,
     ) -> Result<bool> {
-        let Some(held) = self.records.receipts().read(&self.records.receipt_key(pool, receipt_key)?).await? else { return Ok(false) };
-        if held.value.outcome.is_some() || held.value.request_fingerprint == fingerprint { return Ok(false); }
+        let held = self.records.receipts().read(&self.records.receipt_key(pool, receipt_key)?).await?.map(|held| held.value);
+        if held.as_ref().is_some_and(|held| held.outcome.is_some() || held.request_fingerprint == fingerprint) { return Ok(false); }
         let claim = self.records.fork_disposition(pool, child).await?;
-        let free = match &claim {
-            None => true,
-            Some(attach) => attach.value.binding()
-                .is_some_and(|binding| binding.owner == *owner && binding.name.as_deref() == name.map(DatabaseName::as_str)),
-        };
-        if free { self.records.delete_unfinished_receipt(pool, receipt_key, held.value.request_fingerprint).await?; }
-        Ok(free && claim.is_some())
+        let own = claim.as_ref().and_then(|attach| attach.value.binding())
+            .is_some_and(|binding| binding.owner == *owner && binding.name.as_deref() == name.map(DatabaseName::as_str));
+        if let Some(held) = held && (claim.is_none() || own) {
+            self.records.delete_unfinished_receipt(pool, receipt_key, held.request_fingerprint).await?;
+        }
+        Ok(own)
     }
 
     /// The caller presented a pool-lifecycle grant at the control process.
@@ -660,7 +663,8 @@ impl LifecycleDesk {
     }
 
     /// Runs `work` under the receipt of `receipt_key`. The refusal says whether anything was ever recorded under the key
-    /// ([`nothing_recorded`]). Whatever is refused before the receipt was compared leaves that open.
+    /// ([`nothing_recorded`]). Whatever is refused before the receipt was compared leaves that open, and so does a failure to
+    /// record what `work` did ([`AfterApply`]).
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn with_receipt<F, Fut>(
         &self,
@@ -748,13 +752,13 @@ impl LifecycleDesk {
             ReceiptAdmissionStep::Replay(outcome) => return Ok(outcome),
             ReceiptAdmissionStep::Dispatch => {}
         }
+        let key = self.records.receipt_key(pool, receipt_key)?;
         // A concurrent retry may win completion, in which case return the recorded outcome.
         let selected = existing.as_ref().map_or(initial.planned, |record| record.planned);
         let error = match work(created_fresh, selected).await {
             Ok(outcome) => return Ok(self.complete_receipt(pool, receipt_key, now_millis, fingerprint, outcome).await?),
             Err(error) => error,
         };
-        let key = self.records.receipt_key(pool, receipt_key)?;
         let unfinished = match self.records.receipts().read(&key).await {
             Ok(Some(record)) if record.value.request_fingerprint == fingerprint => match record.value.outcome {
                 // Another attempt under the key finished the order.
@@ -796,10 +800,12 @@ impl LifecycleDesk {
         }
     }
 
+    /// Records what an order did, and answers what the receipt says then. The order is done by now, so no failure here may
+    /// tell its caller that it was not.
     pub(super) async fn complete_receipt(
         &self, pool: &Pool, receipt_key: &ReceiptKey, now_millis: i64, fingerprint: [u8; 32],
         outcome: LifecycleOutcome,
-    ) -> Result<LifecycleOutcome> {
+    ) -> AfterApply<LifecycleOutcome> {
         let finish = self
             .records
             .finish_receipt(pool, receipt_key, fingerprint, outcome.clone())
@@ -825,7 +831,7 @@ impl LifecycleDesk {
             FinishReceiptStep::Recorded(recorded) | FinishReceiptStep::ReplayWinner(recorded) => {
                 Ok(recorded)
             }
-            FinishReceiptStep::Conflict => Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "Retry key was already used for a different lifecycle request")),
+            FinishReceiptStep::Conflict => Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "Retry key was already used for a different lifecycle request").into()),
             FinishReceiptStep::Unavailable => {
                 let latest_watermark = self
                     .records
@@ -834,7 +840,7 @@ impl LifecycleDesk {
                     .await?
                     .map_or(i64::MIN, |t| t.value);
                 check_receipt_admission(receipt_key, now_millis, self.max_future_skew_millis, latest_watermark)?;
-                Err(Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Lifecycle receipt could not be finalized or read back"))
+                Err(Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Lifecycle receipt could not be finalized or read back").into())
             }
         }
     }

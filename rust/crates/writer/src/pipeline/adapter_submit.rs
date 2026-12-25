@@ -4,7 +4,7 @@
 //! receipt. It applies only while the writer binding's epoch is this database's writer epoch at the ordered append:
 //! the check runs under the database's lock, and the append itself is fenced by the keepers under that writer epoch.
 
-use crate::after_apply::AfterApply;
+use rtdb_value::error::AfterApply;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_log::{fenced_end, no_writer};
 use rtdb_log::write_anomaly;

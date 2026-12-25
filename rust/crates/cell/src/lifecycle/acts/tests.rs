@@ -2525,7 +2525,7 @@ async fn a_fork_quarantined_before_its_move_is_ended_by_its_attach_or_its_expiry
         } };
         records.put_fork_disposition(&from, child, None, &claim).await.unwrap();
         let claimed = records.fork_disposition(&from, child).await.unwrap().unwrap();
-        records.name_attach(&cell, &from, child, &claimed).await.unwrap().applied().unwrap();
+        assert_eq!(records.name_attach(&cell, &from, child, &claimed).await.unwrap(), rtdb_cell_records::records::AttachName::Taken);
         let moved = LifecycleAct::MovePool { db: child, to_pool: to.clone(), authority: MoveAuthority::PreparedFork(owner.clone()) };
         if expired {
             // Before the attach reserved a pool, it may still publish the fork where it is, as it publishes a marked one there.

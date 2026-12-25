@@ -9,7 +9,7 @@ use rtdb_value::{coord::{DatabaseId, Lsn, Version}, error::{Anomaly, Result}, ti
 use uuid::Uuid;
 
 use super::{AppendAuthority, HeadState, WriterCore};
-use crate::after_apply::AfterApply;
+use rtdb_value::error::AfterApply;
 use cover_step::{Arming, Job};
 use owed_run::{Ask, Refusal, Told};
 

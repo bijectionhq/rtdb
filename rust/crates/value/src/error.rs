@@ -13,6 +13,8 @@ mod diagnostics;
 pub use diagnostics::Diagnostics;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kind;
+mod after_apply;
+pub use after_apply::{AfterApply, MayStand};
 mod facts;
 mod pool_need;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -398,6 +400,12 @@ impl Anomaly {
     /// It names no time after which to try again.
     pub closed spec fn waits_for_nothing(self) -> bool { self.diagnostics.retry_after is None }
 
+    /// Somebody doubts an earlier use of the key.
+    pub closed spec fn is_doubted(self) -> bool { self.diagnostics.prior_use_unknown }
+
+    /// Its reader has to take the attempt, or an earlier one under the key, for one that may have applied.
+    pub closed spec fn leaves_open(self) -> bool { self.diagnostics.prior_use_unknown || self.kind.may_have_applied() }
+
     /// Nobody doubts an earlier use of the key, and no other producer named the refusal.
     pub closed spec fn without_doubt(self) -> bool {
         !self.diagnostics.prior_use_unknown && self.diagnostics.busy_code is None
@@ -648,15 +656,32 @@ impl Anomaly {
         self.kind.retry_under(self.prior_use_unknown())
     }
 
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Anomaly {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.is_doubted()))]
     pub fn prior_use_unknown(&self) -> bool {
         self.diagnostics.prior_use_unknown()
     }
 
     /// Preserves the refusal's reason and marks the outcome of the key indeterminate.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.leaves_open(), out.kind == self.kind, out.code == self.code, out.message == self.message,
+        out.context == self.context, out.waits_for_nothing() == self.waits_for_nothing(),
+    ))]
     pub fn with_prior_use_unknown(mut self) -> Self {
         self.diagnostics.mark_prior_use_unknown();
         self
     }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is MayHaveApplied <==> self.leaves_open()))]
+    pub fn effect(&self) -> OutcomeEffect {
+        self.kind.effect_under(self.prior_use_unknown())
+    }
+}
+
+impl Anomaly {
 
     /// The end of a call that `stop` ended while its write stood at `write`. `told` gives the front end's words.
     pub fn stopped(stop: Stop, write: WriteState, told: impl FnOnce(StopReason) -> Self) -> Self {
@@ -690,10 +715,6 @@ impl Anomaly {
 
     pub fn retry_after(&self) -> Option<Duration> {
         self.diagnostics.retry_after
-    }
-
-    pub fn effect(&self) -> OutcomeEffect {
-        self.kind.effect_under(self.prior_use_unknown())
     }
 
     /// What the error says of its request, where it ended the request.

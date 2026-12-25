@@ -1,6 +1,6 @@
 use rtdb_cell_records::records::LossHolds;
 use rtdb_cell_records::standing::ReceiptKey;
-use rtdb_value::error::{OutcomeEffect, Retry};
+use rtdb_value::error::{BusyKind, Kind, OutcomeEffect, Retry};
 use rtdb_domain::tenant::TenantSelectors;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -119,7 +119,7 @@ async fn a_prepared_fork_is_adopted_before_its_route_and_a_stopped_attach_ends_w
     let open = records.open_attaches_page(&source, None).await.unwrap().attaching;
     assert_eq!(open.iter().map(|(db, claim)| (*db, &claim.placement)).collect::<Vec<_>>(), [(child, &destination)]);
     let budget = DispatchBudget::standard(&rtdb_effects::system::monotonic());
-    let recovered = desk.complete_attach(&source, child, &budget).await.unwrap();
+    let AttachEnd::Published(recovered) = desk.complete_attach(&source, child, &budget).await.unwrap() else { panic!("the attach goes on") };
     assert!(records.open_attaches_page(&source, None).await.unwrap().attaching.is_empty());
     let outcome = desk.admit(&caller, &retry, 1_001, request.clone()).await.unwrap();
     assert_eq!(outcome, recovered, "a client that comes back reads what the recovery finished");
@@ -140,11 +140,15 @@ async fn a_prepared_fork_is_adopted_before_its_route_and_a_stopped_attach_ends_w
     ]);
 }
 
-/// The nodes of a prepared fork's two pools. With `ends_fork` the fork ends while its head is asked to move.
+/// What the source does when the head of a prepared fork is asked to move.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ForkSourceDoes { Moves, EndsFork, Refuses }
+
+/// The nodes of a prepared fork's two pools.
 struct ForkNodes {
     records: ControlRecords,
     cell: Cell,
-    ends_fork: bool,
+    source_does: ForkSourceDoes,
 }
 
 #[async_trait]
@@ -156,7 +160,9 @@ impl ActDispatcher for ForkNodes {
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: &DispatchBudget) -> Result<LifecycleOutcome> {
         let db = act.db().unwrap();
         match act {
-            LifecycleAct::MovePool { .. } if self.ends_fork => {
+            LifecycleAct::MovePool { .. } if self.source_does == ForkSourceDoes::Refuses =>
+                Err(Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(), "the source has no room")),
+            LifecycleAct::MovePool { .. } if self.source_does == ForkSourceDoes::EndsFork => {
                 self.records.end_fork_attach(&self.cell, pool, db).await?;
                 // Another process that carries the same attach reserved for it before it read the end.
                 self.records.reserve_birth_pool(&self.cell, &Pool::new("destination"), db).await?;
@@ -177,7 +183,7 @@ impl ActDispatcher for ForkNodes {
 }
 
 /// A desk with a fork of `db 1` that is prepared in `source`, and the attach of it under a name.
-async fn prepared_fork(ends_fork: bool) -> (LifecycleDesk, ControlRecords, impl Fn(&str) -> LifecycleRequest) {
+async fn prepared_fork(source_does: ForkSourceDoes) -> (LifecycleDesk, ControlRecords, impl Fn(&str) -> LifecycleRequest) {
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let cell = Cell::new("c1");
     let (source, destination) = (Pool::new("source"), Pool::new("destination"));
@@ -209,7 +215,7 @@ async fn prepared_fork(ends_fork: bool) -> (LifecycleDesk, ControlRecords, impl 
         prepared_audience: Some(admin.audience().digest()),
         ..rtdb_cell_records::records::NamedRecord::new("child", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
-    let nodes = Arc::new(ForkNodes { records: records.clone(), cell: cell.clone(), ends_fork });
+    let nodes = Arc::new(ForkNodes { records: records.clone(), cell: cell.clone(), source_does });
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell, records.clone(), HistoryPolicy::default(), 30_000,
         nodes, rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let attach = move |name: &str| LifecycleRequest::Attach {
@@ -231,11 +237,13 @@ fn attach_order() -> (CallerScope, ReceiptKey) {
 
 #[tokio::test]
 async fn a_fork_whose_name_was_taken_attaches_under_another_one_with_the_same_reservation() {
-    let (desk, records, attach) = prepared_fork(false).await;
+    let (desk, records, attach) = prepared_fork(ForkSourceDoes::Moves).await;
     let (caller, order) = attach_order();
     records.reserve_create_name(desk.cell(), &Pool::new("destination"), "taken", Db(Uuid::from_u128(9))).await.unwrap();
-    for _ in 0..2 {
-        assert_eq!(desk.admit(&caller, &order, 1_001, attach("taken")).await.unwrap_err().code, rtdb_cell_records::errors::NAME_TAKEN);
+    for first in [true, false] {
+        let refused = desk.admit(&caller, &order, 1_001, attach("taken")).await.unwrap_err();
+        assert_eq!((refused.code.clone(), refused.effect(), refused.is_without_effect()),
+            (rtdb_cell_records::errors::NAME_TAKEN, OutcomeEffect::NotApplied, first), "the claim went with the name");
     }
     let created = desk.admit(&caller, &order, 1_002, attach("free")).await.unwrap();
     assert!(matches!(&created, LifecycleOutcome::Created { pool, .. } if *pool == Pool::new("destination")));
@@ -243,15 +251,54 @@ async fn a_fork_whose_name_was_taken_attaches_under_another_one_with_the_same_re
     assert_eq!(desk.admit(&caller, &order, 1_004, attach("other")).await.unwrap_err().code, rtdb_cell_records::errors::RETRY_CONFLICT);
 }
 
+/// (Unrun.) The claim stands and Control goes on with it, so the first caller may not hear that nothing was recorded.
+#[tokio::test]
+async fn an_attach_that_fails_behind_its_claim_is_open_and_one_without_a_claim_is_not() {
+    let (desk, records, attach) = prepared_fork(ForkSourceDoes::Refuses).await;
+    let (caller, order) = attach_order();
+    let source = Pool::new("source");
+    let refused = desk.admit(&caller, &order, 1_001, attach("fork")).await.unwrap_err();
+    assert_eq!((refused.effect(), refused.is_without_effect()), (OutcomeEffect::MayHaveApplied, false));
+    assert_eq!(records.open_attaches_page(&source, None).await.unwrap().attaching.len(), 1);
+
+    // The receipt went and the process stopped. The claim says that the attach goes on.
+    let key = records.receipt_key(&source, &order).unwrap();
+    let receipt = records.receipts().read(&key).await.unwrap().unwrap().value;
+    records.delete_unfinished_receipt(&source, &order, receipt.request_fingerprint).await.unwrap();
+    assert!(!desk.admit(&caller, &order, 1_002, attach("fork")).await.unwrap_err().is_without_effect());
+}
+
+/// (Unrun.) The order is done when its receipt turns out to be another request's.
+#[tokio::test]
+async fn an_order_that_is_done_is_never_told_as_not_applied() {
+    use super::admission::ReceiptClaim;
+
+    let pool = Pool::new("p1");
+    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records.clone(), HistoryPolicy::default(), 30_000,
+        Arc::new(CountingDispatcher(AtomicUsize::new(0))), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let key = ReceiptKey { issued_at_millis: 1_000, principal: "caller".into(), key: "done".into() };
+    let refused = desk.with_receipt(&pool, &key, 1_000, [7; 32], ReceiptHome::Pool, ReceiptClaim::Ordinary(None), |_, _| async {
+        records.delete_unfinished_receipt(&pool, &key, [7; 32]).await?;
+        records.begin_receipt(&pool, &key, &ReceiptRecord {
+            request_fingerprint: [8; 32], planned: None, fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None,
+            outcome: None, issued_at_millis: key.issued_at_millis,
+        }).await?.unwrap();
+        Ok(LifecycleOutcome::PoolRetired { pool: pool.clone(), position: rtdb_cell_records::records::RoutePosition(1) })
+    }).await.unwrap_err();
+    assert_eq!((refused.code.clone(), refused.effect(), refused.is_without_effect()),
+        (rtdb_cell_records::errors::RETRY_CONFLICT, OutcomeEffect::MayHaveApplied, false));
+}
+
 #[tokio::test]
 async fn an_attach_whose_fork_ended_leaves_no_reservation() {
-    let (desk, records, attach) = prepared_fork(true).await;
+    let (desk, records, attach) = prepared_fork(ForkSourceDoes::EndsFork).await;
     let (caller, order) = attach_order();
     let child = Db(Uuid::from_u128(2));
-    for first in [true, false] {
+    for _ in 0..2 {
         let refused = desk.admit(&caller, &order, 1_001, attach("fork")).await.unwrap_err();
-        assert_eq!((refused.code.clone(), refused.is_without_effect()), (rtdb_cell_records::errors::FORK_DISCARD_SELECTED, first),
-            "a repeat cannot know whether the fork was published before it ended");
+        assert_eq!((refused.code.clone(), refused.is_without_effect()), (rtdb_cell_records::errors::FORK_DISCARD_SELECTED, false),
+            "the recovery can have published the fork before it ended");
         assert!(records.birth_pool(desk.cell(), child).await.unwrap().is_none());
     }
     records.reserve_create_name(desk.cell(), &Pool::new("destination"), "fork", Db(Uuid::from_u128(9))).await.unwrap();
@@ -262,7 +309,7 @@ async fn an_attach_whose_fork_ended_leaves_no_reservation() {
 async fn an_attach_of_a_fork_that_expired_did_nothing_on_every_repeat() {
     use rtdb_cell_records::errors::{FORK_DISCARD_SELECTED, FORK_NEVER_ADMITTED};
 
-    let (desk, records, attach) = prepared_fork(false).await;
+    let (desk, records, attach) = prepared_fork(ForkSourceDoes::Moves).await;
     let (caller, order) = attach_order();
     let (source, child) = (Pool::new("source"), Db(Uuid::from_u128(2)));
     records.reserve_create_name(desk.cell(), &Pool::new("destination"), "taken", Db(Uuid::from_u128(9))).await.unwrap();
@@ -282,7 +329,7 @@ async fn an_attach_of_a_fork_that_expired_did_nothing_on_every_repeat() {
 async fn an_attach_of_a_fork_that_is_not_prepared_waits_for_its_expiry_and_not_for_its_key() {
     use rtdb_cell_records::errors::{FORK_BIRTH_PENDING, FORK_DISCARD_SELECTED};
 
-    let (desk, records, attach) = prepared_fork(false).await;
+    let (desk, records, attach) = prepared_fork(ForkSourceDoes::Moves).await;
     let (caller, order) = attach_order();
     let (source, child) = (Pool::new("source"), Db(Uuid::from_u128(2)));
     let reservation = ReceiptKey { key: "late".into(), ..order.clone() };
@@ -302,7 +349,7 @@ async fn an_attach_of_a_fork_that_is_not_prepared_waits_for_its_expiry_and_not_f
 
 #[tokio::test]
 async fn an_attach_whose_forked_child_was_disposed_of_claims_nothing() {
-    let (desk, records, attach) = prepared_fork(false).await;
+    let (desk, records, attach) = prepared_fork(ForkSourceDoes::Moves).await;
     let (caller, order) = attach_order();
     let child = Db(Uuid::from_u128(2));
     records.forget_named(desk.cell(), child).await.unwrap();

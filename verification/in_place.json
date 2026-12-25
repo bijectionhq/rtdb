@@ -16,6 +16,7 @@
       "in_part": [
         "rust/crates/value/src/calendar.rs",
         "rust/crates/value/src/error.rs",
+        "rust/crates/value/src/error/after_apply.rs",
         "rust/crates/value/src/lapse.rs",
         "rust/crates/value/src/sql_time.rs",
         "rust/crates/value/src/zone.rs"
@@ -125,10 +126,12 @@
         "rtdb_value::byte_sum::ByteSum::with": "rust/crates/value/src/byte_sum.rs",
         "rtdb_value::calendar::CivilDateTime::new": "rust/crates/value/src/calendar.rs",
         "rtdb_value::calendar::age::age": "rust/crates/value/src/calendar/age.rs",
+        "rtdb_value::calendar::civil_date::CivilDate::day_of_year": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::CivilDate::epoch_day": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::CivilDate::from_epoch_day": "rust/crates/value/src/calendar.rs",
         "rtdb_value::calendar::civil_date::CivilDate::from_ymd": "rust/crates/value/src/calendar.rs",
         "rtdb_value::calendar::civil_date::CivilDate::iso_day_of_week": "rust/crates/value/src/calendar/civil_date.rs",
+        "rtdb_value::calendar::civil_date::CivilDate::iso_week": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::CivilDate::month_length": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::CivilDate::on_date": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::CivilDate::on_day": "rust/crates/value/src/calendar/civil_date.rs",
@@ -138,6 +141,7 @@
         "rtdb_value::calendar::civil_date::date_of": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::day_of": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::leap_year": "rust/crates/value/src/calendar/civil_date.rs",
+        "rtdb_value::calendar::civil_date::year_length": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::invalid": "rust/crates/value/src/calendar.rs",
         "rtdb_value::calendar::overflow": "rust/crates/value/src/calendar.rs",
         "rtdb_value::calendar::two_digits": "rust/crates/value/src/calendar.rs",
@@ -313,8 +317,13 @@
         "rtdb_value::epochs::mask::StructuralMask::erasure": "rust/crates/value/src/epochs/mask.rs",
         "rtdb_value::epochs::mask::StructuralMask::is_empty": "rust/crates/value/src/epochs/mask.rs",
         "rtdb_value::epochs::mask::StructuralMask::new": "rust/crates/value/src/epochs/mask.rs",
+        "rtdb_value::error::Anomaly::effect": "rust/crates/value/src/error.rs",
         "rtdb_value::error::Anomaly::from_code": "rust/crates/value/src/error.rs",
+        "rtdb_value::error::Anomaly::prior_use_unknown": "rust/crates/value/src/error.rs",
         "rtdb_value::error::Anomaly::with_context": "rust/crates/value/src/error.rs",
+        "rtdb_value::error::Anomaly::with_prior_use_unknown": "rust/crates/value/src/error.rs",
+        "rtdb_value::error::after_apply::MayStand::behind": "rust/crates/value/src/error/after_apply.rs",
+        "rtdb_value::error::after_apply::MayStand::into_anomaly": "rust/crates/value/src/error/after_apply.rs",
         "rtdb_value::error::code::Code::is": "rust/crates/value/src/error/code.rs",
         "rtdb_value::error::code::Code::is_one_of": "rust/crates/value/src/error/code.rs",
         "rtdb_value::error::cure::Remedy::repeat": "rust/crates/value/src/error/cure.rs",
@@ -1624,6 +1633,24 @@
           "find": "beside_places(whole, part, left_scale - right_scale)",
           "replace": "beside_places(whole, part, 0)"
         },
+        "after_apply_answers_another_failure": {
+          "function": "rtdb_value::error::after_apply::MayStand::into_anomaly",
+          "file": "rust/crates/value/src/error/after_apply.rs",
+          "find": "        self.0\n    }",
+          "replace": "        Anomaly::from_code(self.0.code, self.0.message.unwrap_or_default())\n    }"
+        },
+        "after_apply_key_conflict_is_told_as_not_applied": {
+          "function": "rtdb_value::error::after_apply::MayStand::behind",
+          "file": "rust/crates/value/src/error/after_apply.rs",
+          "find": "Self(failed.with_prior_use_unknown())",
+          "replace": "if matches!(failed.kind, super::Kind::Conflict(_)) { Self(failed) } else { Self(failed.with_prior_use_unknown()) }"
+        },
+        "after_apply_store_without_room_is_told_as_not_applied": {
+          "function": "rtdb_value::error::after_apply::MayStand::behind",
+          "file": "rust/crates/value/src/error/after_apply.rs",
+          "find": "Self(failed.with_prior_use_unknown())",
+          "replace": "if matches!(failed.kind, super::Kind::Busy(_)) { Self(failed) } else { Self(failed.with_prior_use_unknown()) }"
+        },
         "calendar_from_epoch_day_refuses_as_overflow": {
           "function": "rtdb_value::calendar::civil_date::CivilDate::from_epoch_day",
           "file": "rust/crates/value/src/calendar.rs",
@@ -1671,6 +1698,24 @@
           "file": "rust/crates/value/src/error.rs",
           "find": "self.context.insert(key.worded(), value);",
           "replace": "self.context.insert(key.worded(), value); self.kind = Kind::Fault(FaultKind::Internal);"
+        },
+        "error_doubt_is_not_marked": {
+          "function": "rtdb_value::error::Anomaly::with_prior_use_unknown",
+          "file": "rust/crates/value/src/error.rs",
+          "find": "        self.diagnostics.mark_prior_use_unknown();\n",
+          "replace": ""
+        },
+        "error_doubt_is_read_as_none": {
+          "function": "rtdb_value::error::Anomaly::prior_use_unknown",
+          "file": "rust/crates/value/src/error.rs",
+          "find": "        self.diagnostics.prior_use_unknown()\n",
+          "replace": "        false\n"
+        },
+        "error_effect_forgets_the_doubt": {
+          "function": "rtdb_value::error::Anomaly::effect",
+          "file": "rust/crates/value/src/error.rs",
+          "find": "self.kind.effect_under(self.prior_use_unknown())",
+          "replace": "self.kind.effect()"
         },
         "error_from_code_doubts_an_earlier_use": {
           "function": "rtdb_value::error::Anomaly::from_code",

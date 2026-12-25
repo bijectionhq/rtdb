@@ -7,7 +7,6 @@
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod acknowledged;
-mod after_apply;
 pub mod due;
 pub mod errors;
 pub mod exact_mirror;

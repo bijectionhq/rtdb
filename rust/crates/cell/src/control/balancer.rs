@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use super::*;
-use crate::lifecycle::desk::move_order::{Judge, Settled};
+use crate::lifecycle::desk::{AttachEnd, move_order::{Judge, Settled}};
 use crate::passes::{Due, Job, Unfinished, run_job, ticks};
 use rtdb_cell_records::records::{ControlFamily, ForkPublication, MoveAuthority, Relocation, RouteGeneration, RouteRecord, UnfinishedMove, undecoded};
 use rtdb_cell_records::records::move_claim::{LeftMove, left_move};
@@ -285,13 +285,14 @@ impl ControlPlane {
         }).buffer_unordered(RECOVERED_MOVES);
         while let Some((child, attach)) = finished.next().await {
             let code = match attach {
-                Ok(LifecycleOutcome::Created { .. }) => {
+                Ok(AttachEnd::Published(LifecycleOutcome::Created { .. })) => {
                     tracing::info!(database = %child, "Finished a fork attach that its client left");
                     scan.failing.remove(&child);
                     continue;
                 }
-                Ok(_) => None,
-                Err(error) => Some(error.code),
+                Ok(AttachEnd::Published(_)) => None,
+                Ok(AttachEnd::Nothing(error)) => Some(error.code),
+                Err(error) => Some(error.into_anomaly().code),
             };
             let code = code.as_ref().map_or("not-published", |code| code.name);
             tracing::warn!(database = %child, code, "Could not finish a stopped fork attach yet");

@@ -2330,7 +2330,9 @@ rule AttachPublishesAReservedFork {
     -- ForkNeverAdmitted does not end the fork: the caller's own Fork under the same key can still prepare the child. Its effect is MAY_HAVE_APPLIED for an unknown child and for somebody else's alike, so it does not tell which one it is.
     -- An Attach whose own Fork is not prepared yet is refused as unavailable. The birth record stands behind the reservation's timer, so the fork is prepared or expires.
     -- An Attach of a fork that ended is refused ForkDiscardSelected, for good. It is NOT_APPLIED, also on a repeat, if the expiry or a discard took the fork, because no attach ever published such a fork (fork_step::never_attached).
-    -- Where the fork ended after an attach had claimed it, a repeat hears the same reason with MAY_HAVE_APPLIED.
+    -- Where the fork ended after an attach had claimed it, the caller hears the same reason with MAY_HAVE_APPLIED, because Control can have published the fork before it ended.
+    -- Once the claim of an attach stands, every failure of that attach is MAY_HAVE_APPLIED: Control takes the claim to its end without its client.
+    -- A taken name and a pool that drains end the claim before anything else is written, so only the call that ended it hears NOT_APPLIED.
     -- An attach that holds its name has no such bound. Control finishes it or the end of the fork does, and no answer before that is final.
     -- The caller whose key forked the child hears Forbidden when its grant does not cover the parent.
     -- ForkIdSpent says that no fork exists under the child id of the reply and that none ever will. It is final: every retry, under any key that has not expired, and every replay gets it again (RTDB.Erase.ForkRefusal.a_final_refusal_lasts).
@@ -2409,6 +2411,8 @@ rule CreateChoosesOnePoolInTheRequestedClass {
     -- The refusal of a lifecycle order speaks of every attempt under its key. It is NOT_APPLIED only if RTDB knows that no attempt was ever recorded, or if the recorded decision is that the order did nothing.
     -- No attempt was recorded if this attempt wrote the first receipt of the key, was refused for certain, finds that receipt without an outcome, and no other pool can hold one.
     -- Control also knows it for a birth that was never reserved.
+    -- An order that is done is never told as NOT_APPLIED, also where its receipt cannot be written or belongs to another request by then (LifecycleDesk::complete_receipt).
+    -- A move that has its reservation is MAY_HAVE_APPLIED on every failure, because Control settles it without its client.
     -- Every other refusal is MAY_HAVE_APPLIED with the same reason, also for a caller that lost its grant. A key conflict and an expired key never say that nothing applied.
     -- An order on a database that moved is never told as unrecorded, because its receipt can lie in the former pool.
     -- The order of an installation has a new receipt for every call, so its refusal is always MAY_HAVE_APPLIED.

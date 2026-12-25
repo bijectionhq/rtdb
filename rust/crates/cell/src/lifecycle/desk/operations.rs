@@ -4,7 +4,7 @@ use std::convert::Infallible;
 
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::standing::errors::STANDING_STATE;
-use rtdb_value::error::{ConflictKind, Kind};
+use rtdb_value::error::{AfterApply, ConflictKind, Kind};
 
 use super::*;
 use super::admission::ReceiptClaim;
@@ -13,7 +13,7 @@ use super::move_order::{
     self, CarryAct, CarryTold, Carried, Judge, RouteAct, RouteTold, RouteUnfinished, Settled, Unfinished,
 };
 use rtdb_cell_records::records::fork_step::{AttachStart, AttachStep, Reservation};
-use rtdb_cell_records::records::{MoveAdmission, MoveReservation, NamedMove, NamedRecord, RouteMoveAdmission};
+use rtdb_cell_records::records::{AttachName, MoveAdmission, MoveReservation, NamedMove, NamedRecord, RouteMoveAdmission};
 use rtdb_effects::plan::drive;
 use rtdb_store::register::Tagged;
 
@@ -208,16 +208,20 @@ impl LifecycleDesk {
                 ).await? {
                     MoveReservation::Selected(selected) => {
                         let authority = MoveAuthority::Route(selected);
-                        match self.carry_move(pool, name_ref.clone(), database, to, &authority, judge, budget).await {
-                            Ok(outcome) => Ok(outcome),
-                            Err(error) => {
-                                let key = self.records.receipt_key(pool, receipt)?;
-                                self.records.receipts().read(&key).await?
-                                    .filter(|record| record.value.request_fingerprint == fingerprint)
-                                    .and_then(|record| record.value.outcome)
-                                    .ok_or(error)
+                        // The recovery of the moves takes a selected one to its end, whatever fails here.
+                        let carried: AfterApply<LifecycleOutcome> = async {
+                            match self.carry_move(pool, name_ref.clone(), database, to, &authority, judge, budget).await {
+                                Ok(outcome) => Ok(outcome),
+                                Err(error) => {
+                                    let key = self.records.receipt_key(pool, receipt)?;
+                                    let recorded = self.records.receipts().read(&key).await?
+                                        .filter(|record| record.value.request_fingerprint == fingerprint)
+                                        .and_then(|record| record.value.outcome);
+                                    Ok(recorded.ok_or(error)?)
+                                }
                             }
-                        }
+                        }.await;
+                        Ok(carried?)
                     }
                     MoveReservation::Lost => Ok(LifecycleOutcome::Refused {
                         code: rtdb_cell_records::errors::MOVE_CONFLICT.name.to_owned(),
@@ -579,11 +583,15 @@ impl LifecycleDesk {
     /// source and `ForkDisposition::Attached`. The claim alone says what to do, so a client's retry and the recovery of an
     /// attach that no client came back for take the same steps, in the order of [`attach_run`]. Each of them repeats without
     /// effect or is decided by one compare-and-set, so both may run at the same time.
-    pub(crate) async fn complete_attach(&self, pool: &Pool, child: Db, budget: &DispatchBudget) -> Result<LifecycleOutcome> {
+    ///
+    /// The claim outlives a failure here, and the recovery goes on with it. So a failure leaves the attach open, and only
+    /// [`AttachEnd::Nothing`] says that there is none.
+    pub(crate) async fn complete_attach(&self, pool: &Pool, child: Db, budget: &DispatchBudget) -> AfterApply<AttachEnd> {
         let binding = match self.selected_attach(pool, child).await? {
             SelectedAttach::Open(binding) => binding,
-            SelectedAttach::Published(outcome) => return Ok(outcome),
-            SelectedAttach::Ended => return Err(fork_ended()),
+            SelectedAttach::Published(outcome) => return Ok(AttachEnd::Published(outcome)),
+            SelectedAttach::Ended => return Err(fork_ended().into()),
+            SelectedAttach::Nothing(why) => return Ok(AttachEnd::Nothing(why)),
         };
         let name = binding.name.as_deref().map(DatabaseName::parse).transpose()?;
         let (binding, name) = (&binding, name.as_ref());
@@ -592,7 +600,7 @@ impl LifecycleDesk {
             Ok::<_, Infallible>(told.unwrap_or_else(attach_run::Told::Failed))
         };
         let Ok(end) = drive(attach_run::begin(), port).await;
-        end.map_err(unattached)
+        Ok(AttachEnd::Published(end.map_err(unattached)?))
     }
 
     /// Carries out one act of an attach. An error says nothing of whether the act landed.
@@ -684,8 +692,10 @@ impl LifecycleDesk {
             return Ok(match prior.value {
                 // Whatever the register says after this decides: the name was taken for this attach, or another step came first.
                 ForkDisposition::Claimed { .. } => {
-                    self.records.name_attach(&self.cell, pool, child, &prior).await?;
-                    continue;
+                    match self.records.name_attach(&self.cell, pool, child, &prior).await? {
+                        AttachName::Taken | AttachName::Overtaken => continue,
+                        AttachName::Withdrawn(why) => SelectedAttach::Nothing(why),
+                    }
                 }
                 ForkDisposition::Attached { binding, pool, writer_epoch } => SelectedAttach::Published(LifecycleOutcome::Created {
                     database: child,
@@ -696,7 +706,7 @@ impl LifecycleDesk {
                 ForkDisposition::Attaching { binding } => SelectedAttach::Open(binding),
                 ForkDisposition::Ended { .. } => SelectedAttach::Ended,
                 ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => {
-                    return Err(fork_given_up());
+                    SelectedAttach::Nothing(fork_given_up())
                 }
             });
         }
@@ -728,11 +738,21 @@ struct PublishedFork {
     writer_epoch: u64,
 }
 
+/// How a claimed attach ended.
+#[derive(Debug)]
+pub(crate) enum AttachEnd {
+    Published(LifecycleOutcome),
+    /// The claim is gone and nothing of the attach remains: this call withdrew it, or the fork was given up before it went on.
+    Nothing(Anomaly),
+}
+
 /// Where a call of [`LifecycleDesk::complete_attach`] finds the attach.
 enum SelectedAttach {
     Open(ForkPublication),
     Published(LifecycleOutcome),
+    /// The fork ended over the attach. It can have been published before that.
     Ended,
+    Nothing(Anomaly),
 }
 
 fn fork_given_up() -> Anomaly {

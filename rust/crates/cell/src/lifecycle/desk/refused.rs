@@ -1,7 +1,7 @@
 //! A refused order, and what is known of its key.
 
 use rtdb_store::register::Db;
-use rtdb_value::error::{Anomaly, OutcomeEffect};
+use rtdb_value::error::{Anomaly, MayStand, OutcomeEffect};
 
 /// The refusal of an order. An [`Anomaly`] speaks of one attempt. This also says whether any attempt under the key took
 /// effect or still can. That stays open unless the process knows better, so every anomaly converts into an open refusal.
@@ -33,6 +33,10 @@ impl OrderRefused {
 
 impl From<Anomaly> for OrderRefused {
     fn from(error: Anomaly) -> Self { Self { error, without_effect: false } }
+}
+
+impl From<MayStand> for OrderRefused {
+    fn from(failed: MayStand) -> Self { Anomaly::from(failed).into() }
 }
 
 impl From<OrderRefused> for Anomaly {

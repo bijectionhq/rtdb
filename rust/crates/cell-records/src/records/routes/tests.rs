@@ -272,7 +272,7 @@ async fn a_fork_binding_is_written_once() {
     let first = records.fork_disposition(&pool, child).await.unwrap().unwrap();
     refused(records.put_fork_disposition(&pool, child, Some(&first), &attached("owner")).await);
     refused(records.put_fork_disposition(&pool, child, Some(&first), &ForkDisposition::Attaching { binding: binding("stranger") }).await);
-    records.name_attach(&cell, &pool, child, &first).await.unwrap().applied().unwrap();
+    assert_eq!(records.name_attach(&cell, &pool, child, &first).await.unwrap(), AttachName::Taken);
     let claimed = records.fork_disposition(&pool, child).await.unwrap().unwrap();
     let open = records.open_attaches_page(&pool, None).await.unwrap();
     assert_eq!((open.next, open.attaching), (None, vec![(child, binding("owner"))]));
@@ -306,7 +306,9 @@ async fn an_attach_whose_name_is_taken_gives_its_claim_up_and_holds_no_pool() {
     } };
     records.put_fork_disposition(&reservation, child, None, &claim("taken")).await.unwrap().applied().unwrap();
     let claimed = records.fork_disposition(&reservation, child).await.unwrap().unwrap();
-    assert_eq!(records.name_attach(&cell, &reservation, child, &claimed).await.unwrap_err().code, crate::errors::NAME_TAKEN);
+    let AttachName::Withdrawn(why) = records.name_attach(&cell, &reservation, child, &claimed).await.unwrap() else { panic!("the name is taken") };
+    assert_eq!(why.code, crate::errors::NAME_TAKEN);
+    assert_eq!(records.name_attach(&cell, &reservation, child, &claimed).await.unwrap(), AttachName::Overtaken, "another call ended the claim");
     assert!(records.fork_disposition(&reservation, child).await.unwrap().is_none());
     assert!(records.birth_pool(&cell, child).await.unwrap().is_none());
 
@@ -314,7 +316,7 @@ async fn an_attach_whose_name_is_taken_gives_its_claim_up_and_holds_no_pool() {
     records.put_fork_disposition(&reservation, child, None, &claim("free")).await.unwrap().applied().unwrap();
     let claimed = records.fork_disposition(&reservation, child).await.unwrap().unwrap();
     records.put_fork_disposition(&reservation, child, Some(&claimed), &ForkDisposition::Expired).await.unwrap().applied().unwrap();
-    assert_eq!(records.name_attach(&cell, &reservation, child, &claimed).await.unwrap(), CasOutcome::Conflict);
+    assert_eq!(records.name_attach(&cell, &reservation, child, &claimed).await.unwrap(), AttachName::Overtaken);
 }
 
 /// The attach published the route, and the source is not marked yet, so the head still selects the attach's own move.
@@ -336,7 +338,7 @@ async fn a_fork_does_not_move_before_its_attach_has_ended() {
     }).await.unwrap();
     records.put_fork_disposition(&reservation, child, None, &ForkDisposition::Claimed { binding: binding.clone() }).await.unwrap();
     let claimed = records.fork_disposition(&reservation, child).await.unwrap().unwrap();
-    records.name_attach(&cell, &reservation, child, &claimed).await.unwrap().applied().unwrap();
+    assert_eq!(records.name_attach(&cell, &reservation, child, &claimed).await.unwrap(), AttachName::Taken);
     records.reserve_birth_pool(&cell, &pool, child).await.unwrap();
     records.publish_unnamed_route(&cell, &pool, child).await.unwrap();
     let route = records.read_route(&cell, child).await.unwrap().unwrap().value;
@@ -368,7 +370,7 @@ async fn the_disposal_of_a_fork_gives_up_what_its_unanswered_attach_held() {
     } };
     records.put_fork_disposition(&reservation, child, None, &claim).await.unwrap().applied().unwrap();
     let claimed = records.fork_disposition(&reservation, child).await.unwrap().unwrap();
-    records.name_attach(&cell, &reservation, child, &claimed).await.unwrap().applied().unwrap();
+    assert_eq!(records.name_attach(&cell, &reservation, child, &claimed).await.unwrap(), AttachName::Taken);
     records.reserve_birth_pool(&cell, &pool, child).await.unwrap();
     assert_eq!(records.retire_route_pool(&cell, &reservation).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
     assert!(records.route_pool_draining(&cell, &reservation).await.unwrap().is_none(), "a pool that is in use stays open");
@@ -451,11 +453,12 @@ async fn a_draining_pool_ends_a_claim_and_keeps_an_attach_that_goes_on() {
             .applied().unwrap();
     }
     let claimed = records.fork_disposition(&pool, going).await.unwrap().unwrap();
-    records.name_attach(&cell, &pool, going, &claimed).await.unwrap().applied().unwrap();
+    assert_eq!(records.name_attach(&cell, &pool, going, &claimed).await.unwrap(), AttachName::Taken);
     records.drain_route_pool(&cell, &pool).await.unwrap();
 
     let claimed = records.fork_disposition(&pool, late).await.unwrap().unwrap();
-    assert_eq!(records.name_attach(&cell, &pool, late, &claimed).await.unwrap_err().code, crate::errors::POOL_CLOSED);
+    let AttachName::Withdrawn(why) = records.name_attach(&cell, &pool, late, &claimed).await.unwrap() else { panic!("the pool drains") };
+    assert_eq!(why.code, crate::errors::POOL_CLOSED);
     assert!(records.fork_disposition(&pool, late).await.unwrap().is_none());
 
     assert_eq!(records.reserve_birth_pool(&cell, &pool, going).await.unwrap_err().code, crate::errors::POOL_CLOSED);
@@ -483,7 +486,7 @@ async fn a_declared_loss_ends_the_attach_of_the_lost_fork() {
         }).await.unwrap();
         records.put_fork_disposition(&reservation, child, None, &ForkDisposition::Claimed { binding: binding.clone() }).await.unwrap();
         let claimed = records.fork_disposition(&reservation, child).await.unwrap().unwrap();
-        records.name_attach(&cell, &reservation, child, &claimed).await.unwrap().applied().unwrap();
+        assert_eq!(records.name_attach(&cell, &reservation, child, &claimed).await.unwrap(), AttachName::Taken);
         records.reserve_birth_pool(&cell, &pool, child).await.unwrap();
         records.bind_name(&cell, &pool, "fork", child, RouteClaim::Claim).await.unwrap();
         if finished {

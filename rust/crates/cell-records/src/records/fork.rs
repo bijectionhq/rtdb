@@ -60,6 +60,17 @@ pub enum ForkDisposition {
     Discarded { order: ForkDiscard, target: ForkDiscardTarget, fence: ForkDiscardFence },
 }
 
+/// What became of a claimed attach that asked for its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AttachName {
+    /// The attach holds the name and goes on.
+    Taken,
+    /// Another step on the fork came first, or may have. The register says where the fork stands.
+    Overtaken,
+    /// This call ended the claim before anything else of the attach was written, so nothing of it remains.
+    Withdrawn(Anomaly),
+}
+
 impl ForkDisposition {
     fn phase(&self) -> Phase {
         match self {
@@ -143,13 +154,13 @@ impl ControlRecords {
     /// Takes the name of the claimed attach `claimed` of `db`, and only then lets the attach go on: a name that another
     /// database holds would stop it after its pool was reserved. Such a name ends the claim instead, the fork is as it was
     /// prepared, and the caller learns which name. The register decides between this, the fork's expiry and a second caller,
-    /// so a refusal is only answered by the call that ended the claim. A name taken for an attach that did not go on stays
+    /// so only the call that ended the claim answers [`AttachName::Withdrawn`], and an error says nothing of the claim. A name taken for an attach that did not go on stays
     /// with the fork, whose disposal finds it by its name index.
     ///
     /// A pool that drains ends the claim too. The pool is read after the claim stands, and a retirement scans the claims after
     /// its drain stands ([`ControlRecords::pool_still_needed`]), so one of the two sees the other. An attach that goes on already
     /// holds its pool open until it ends.
-    pub async fn name_attach(&self, cell: &Cell, pool: &Pool, db: Db, claimed: &Tagged<ForkDisposition>) -> Result<CasOutcome> {
+    pub async fn name_attach(&self, cell: &Cell, pool: &Pool, db: Db, claimed: &Tagged<ForkDisposition>) -> Result<AttachName> {
         let ForkDisposition::Claimed { binding } = &claimed.value else {
             return Err(Anomaly::from_code(crate::errors::STANDING_STEP, format!("{db}'s attach has no open claim")));
         };
@@ -163,16 +174,19 @@ impl ControlRecords {
                 return Err(error);
             }
         }
-        self.put_fork_disposition(pool, db, Some(claimed), &ForkDisposition::Attaching { binding: binding.clone() }).await
+        let step = self.put_fork_disposition(pool, db, Some(claimed), &ForkDisposition::Attaching { binding: binding.clone() }).await?;
+        Ok(match step {
+            CasOutcome::Applied(_) => AttachName::Taken,
+            CasOutcome::Conflict => AttachName::Overtaken,
+        })
     }
 
     /// Ends a claim that cannot go on and answers why. The fork is as it was prepared, and its expiry still finds it.
-    async fn withdraw_claim(&self, pool: &Pool, db: Db, claimed: &Tagged<ForkDisposition>, why: Anomaly) -> Result<CasOutcome> {
+    async fn withdraw_claim(&self, pool: &Pool, db: Db, claimed: &Tagged<ForkDisposition>, why: Anomaly) -> Result<AttachName> {
         if !why.code.is_one_of(&[crate::errors::POOL_CLOSED, crate::errors::NAME_TAKEN]) { return Err(why); }
-        match self.fork_dispositions().delete_tagged(&self.fork_disposition_key(pool, db)?, &claimed.tag).await? {
-            rtdb_blob::DeleteOutcome::Conflict => Ok(CasOutcome::Conflict),
-            _ => Err(why),
-        }
+        let ended = self.fork_dispositions().delete_tagged(&self.fork_disposition_key(pool, db)?, &claimed.tag).await?;
+        // Whoever took a claim that is missing can have let the attach go on first.
+        Ok(if ended.is_deleted() { AttachName::Withdrawn(why) } else { AttachName::Overtaken })
     }
 
     /// Refuses a move of a fork whose attach has not ended. Its route is published before its head lets go of the attach's own

@@ -101,7 +101,7 @@ use rtdb_lineage::lineage::hold_fence::HoldGate;
 use rtdb_history::{SectionFamily, frame_header::FrameCoordinates};
 use rtdb_log::append_capacity::AppendKind;
 use crate::acknowledged::{self, Acknowledged};
-use crate::after_apply::AfterApply;
+use rtdb_value::error::AfterApply;
 use rtdb_log::segment_log::{AppendFailure, Claim};
 
 use rtdb_tx::log_entry::RecordLog;
