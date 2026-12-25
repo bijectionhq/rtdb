@@ -860,7 +860,7 @@ impl Seats {
         self.databases.opener().runtime(Arc::new(reader)).await
     }
 
-    async fn open_fork_reader(
+    pub(super) async fn open_fork_reader(
         &self, log: &DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation,
     ) -> Result<WriterHandle> {
         let storage = self.databases.opener();

@@ -276,7 +276,7 @@
         "rust/crates/cell/src/lifecycle/acts/suspension.rs"
       ],
       "require": {
-        "a resume is admitted by the suspension that stands before anything is selected": "current\\.require_unquarantined\\(db\\)\\?;[\\s\\S]*?identity\\.admit_resume\\(db, suspension, \\*relied_on, retired_through, fence, &self\\.pool, &self\\.cell\\)\\?;\\s*let head = stands\\.line\\(\\)\\?\\.version\\(logkeeper_contract::Lsn\\(view\\.position\\)\\)\\?;\\s*if expected_cut !="
+        "a resume is admitted by the suspension that stands before anything is selected": "current\\.require_unquarantined\\(db\\)\\?;[\\s\\S]*?identity\\.admit_resume\\(db, suspension, \\*relied_on, retired_through, fence, &self\\.pool, &self\\.cell\\)\\?;\\s*let head = stands\\.line\\(\\)\\?\\.version\\(logkeeper_contract::Lsn\\(view\\.position\\.0\\)\\)\\?;\\s*if expected_cut !="
       }
     },
     {

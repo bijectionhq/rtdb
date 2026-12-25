@@ -368,6 +368,32 @@ async fn a_fork_at_a_past_cut_equals_its_parent_there_and_never_sees_its_later_w
     node.kill().await;
 }
 
+// 1. P is awake and commits rows 1 and 2 in its current segment. The point of a fork at its head is told, and a child is forked there.
+// 2. P parks and tells the point again.
+// Must NOT happen: a child without row 1 or 2, or a point below the last commit.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fork_at_the_head_holds_every_commit_of_an_awake_and_of_a_parked_parent() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
+    node.put(parent, &[(1, "first")]).await.unwrap();
+    let (last, _) = node.put_recorded(parent, &[(2, "second")]).await.unwrap();
+    for (parked, name) in [(false, "awake-child"), (true, "parked-child")] {
+        if parked {
+            node.checkpoint(parent).await.unwrap();
+        } else {
+            assert!(matches!(head(&node, parent).await, Head::Hot { .. }), "awake");
+        }
+        let LifecycleReadAnswer::ForkPoint(Some(point)) = node.acts().read(LifecycleRead::ForkPoint { db: parent }).await.unwrap() else {
+            panic!("a born database tells its fork point");
+        };
+        assert!(point.0 >= last, "the last commit is in the cut");
+        let (child, _) = node.fork(parent, name, Some(point.0), None).await.unwrap();
+        assert_eq!(node.session(child).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "first"), (2, "second")]));
+    }
+    node.kill().await;
+}
+
 // A parked parent's cut time.
 // Setup: one cell, one node.
 // Actions and assertions:

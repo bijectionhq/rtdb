@@ -8,7 +8,6 @@ use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
 use rtdb_store::register::{CasOutcome, Tagged};
 use rtdb_value::counter::next_u64;
-use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::timestamp::Timestamp;
 use super::*;
@@ -1102,7 +1101,7 @@ impl LifecycleActs {
         if matches!(evidence, DropEvidence::Unbound { .. }) {
             let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
             self.write_post_seal_records(db, super::drop_projections(db, evidence)).await?;
-            self.due_reporter.report(db.0, rtdb_cell_due::due::ReportPosition::sealed(view.version, Lsn(view.position)), &dropped).await?;
+            self.due_reporter.report(db.0, rtdb_cell_due::due::ReportPosition::sealed(view.version, view.position), &dropped).await?;
             self.heads.run_hygiene(db).await?;
         }
         Ok(())

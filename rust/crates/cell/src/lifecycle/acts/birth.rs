@@ -347,7 +347,7 @@ impl LifecycleActs {
             Err(error) => return Err(error),
         }
         let exact = self.heads.derive(db, self.standing_disposition(db)).await?;
-        self.due_reporter.report(db.0, rtdb_cell_due::due::ReportPosition::sealed(view.version, Lsn(view.position)), &exact).await?;
+        self.due_reporter.report(db.0, rtdb_cell_due::due::ReportPosition::sealed(view.version, view.position), &exact).await?;
         self.heads.run_hygiene(db).await?;
         Ok(true)
     }

@@ -414,7 +414,7 @@ impl LifecycleDesk {
                     child: child.clone(),
                     db: *planned,
                     parent: *parent_db,
-                    cut_position: *cut_position,
+                    cut_position: cut_position.0,
                     filter: filter.clone(),
                     window,
                 }

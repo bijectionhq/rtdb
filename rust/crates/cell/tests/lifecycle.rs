@@ -656,7 +656,7 @@ async fn a_resume_whose_ledger_loses_an_entry_before_the_seat_still_ends() {
         x.acts.suspend(db, identity.clone()).await.unwrap();
         let suspended = x.acts.heads().head_view(db).await.unwrap().unwrap();
         let target = ResumeTarget { writer_epoch: identity.writer_epoch, retry_key: identity.retry_key.clone(), by: SuspensionParty::caller("owner") };
-        let cut = TerminalCut { position: suspended.position, time_micros: suspended.time_micros };
+        let cut = TerminalCut { position: suspended.position.0, time_micros: suspended.time_micros };
         let order = ResumeOrder {
             key: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() }, fingerprint: [1; 32], retry_key: vec![1; 16],
         };

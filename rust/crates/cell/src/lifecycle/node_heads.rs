@@ -20,7 +20,7 @@ use rtdb_format::census::CensusRegister;
 use super::acts::{BirthPlan, Born, Handed, HeadAuthority, PreparedFork, RestoreFrontier, SealOp, SealOutcome, Unsealed, VerifiedDiscardBirth, WriterSeat};
 use super::desk::{HeadView, LostErases};
 use rtdb_cell_records::restore_points::RestorePoints;
-use rtdb_value::coord::{TerminalCut, Version};
+use rtdb_value::coord::{Lsn, TerminalCut, Version};
 use super::drop_park_step::{AfterFailedPark, after_failed_park};
 use super::ledger_loss::LedgerReads;
 use super::pool_heads::{PoolHeads, ResumeWrite, RetireOutcome};
@@ -432,7 +432,7 @@ impl HeadAuthority for NodeHeads {
         let read = self.heads.read(db).await.inspect_err(|unread| self.seats.report_refused_loss(db, unread));
         Ok(read?.map(|committed| HeadView {
             version: committed.version(),
-            position: committed.position(),
+            position: Lsn(committed.position()),
             time_micros: committed.time_micros,
             writer_epoch: committed.writer_epoch,
             standing: committed.standing,
@@ -449,7 +449,7 @@ impl HeadAuthority for NodeHeads {
     async fn head_for_attach(&self, db: Db) -> Result<Option<HeadView>> {
         Ok(self.heads.read_for_attach(db).await?.map(|committed| HeadView {
             version: committed.version(),
-            position: committed.position(),
+            position: Lsn(committed.position()),
             time_micros: committed.time_micros,
             writer_epoch: committed.writer_epoch,
             standing: committed.standing,

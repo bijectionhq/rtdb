@@ -1282,7 +1282,7 @@ fn the_request_fingerprint_binds_every_field_that_changes_the_act() {
         custody_edep: None,
         parent: DatabaseName::parse("orders").unwrap(),
         parent_db: Db(Uuid::from_u128(1)),
-        cut_position: 10,
+        cut_position: rtdb_value::coord::Version(10),
         filter: None,
         child: DatabaseName::parse("orders-copy").unwrap(),
         pool: Pool::new("p1"),
@@ -1292,7 +1292,7 @@ fn the_request_fingerprint_binds_every_field_that_changes_the_act() {
     let LifecycleRequest::Fork { parent, parent_db, filter, child, pool, history_window, planned, .. } = base.clone() else {
         unreachable!()
     };
-    let moved_cut = LifecycleRequest::Fork { custody_edep: None, parent, parent_db, cut_position: 11, filter, child, pool, history_window, planned };
+    let moved_cut = LifecycleRequest::Fork { custody_edep: None, parent, parent_db, cut_position: rtdb_value::coord::Version(11), filter, child, pool, history_window, planned };
     assert_ne!(base.fingerprint().unwrap(), moved_cut.fingerprint().unwrap());
     assert_eq!(base.fingerprint().unwrap(), base.clone().fingerprint().unwrap());
 }
@@ -1358,7 +1358,7 @@ async fn a_desk_refuses_a_fork_restore_or_declared_loss_of_a_ledger_before_any_r
         custody_edep: None,
         parent: journal.clone(),
         parent_db: ledger,
-        cut_position: 10,
+        cut_position: rtdb_value::coord::Version(10),
         filter: None,
         child: DatabaseName::parse("journal-copy").unwrap(),
         pool: Pool::new("p1"),
@@ -1532,7 +1532,7 @@ fn losing_desk(unanswered: usize) -> (Arc<LosingPool>, LifecycleDesk, DispatchBu
     let effects = rtdb_effects::system::effects();
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
     let pool = Arc::new(LosingPool { head: parking_lot::Mutex::new(HeadView {
-        version: 7, position: 9, time_micros: None, writer_epoch: 4, standing: Default::default(),
+        version: 7, position: rtdb_value::coord::Lsn(9), time_micros: None, writer_epoch: 4, standing: Default::default(),
     }), asked: Default::default(), unanswered: AtomicUsize::new(unanswered) });
     let desk = LifecycleDesk::new(&effects, Cell::new("c1"), ControlRecords::on(rtdb_store::register::RegisterStore::in_memory()), policy, 30_000,
         pool.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
@@ -1595,7 +1595,7 @@ async fn a_new_loss_key_for_a_sealed_loss_plans_the_sealed_successor() {
     let bound = || async { Ok(Some((Pool::new("p1"), Db(Uuid::from_u128(1))))) };
     let successor = Uuid::from_u128(2);
     *pool.head.lock() = HeadView {
-        version: 8, position: 9, time_micros: None, writer_epoch: 4,
+        version: 8, position: rtdb_value::coord::Lsn(9), time_micros: None, writer_epoch: 4,
         standing: Standing::Ended(TerminalDecision::Lost { successor, end_position: 9 }),
     };
     desk.declare_loss(&operator, &loss_key(6), 1_000, declared_loss(complete_evidence()), bound(), &budget).await.unwrap();
@@ -1882,7 +1882,7 @@ fn an_operators_drop_names_the_quarantine_that_stands_and_a_repetition_names_wha
     use rtdb_cell_records::standing::{Quarantine, Standing, StandingEvent, TerminalDecision};
 
     let db = Db(Uuid::from_u128(61));
-    let view = |standing| HeadView { version: 4, position: 10, time_micros: None, writer_epoch: 2, standing };
+    let view = |standing| HeadView { version: 4, position: rtdb_value::coord::Lsn(10), time_micros: None, writer_epoch: 2, standing };
     let marked = Standing::default()
         .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: [9; 32], verified_through: None })).unwrap();
     let ended = view(marked.step(StandingEvent::End(TerminalDecision::Dropped { end_position: 10 })).unwrap());

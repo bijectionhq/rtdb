@@ -26,7 +26,7 @@ use rtdb_database::attached::TenantAccess;
 use rtdb_identity::issuer_records::accounts::{AccountRecords, CellAccountSource};
 use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountPage, CellAccountState};
 use rtdb_store::register::CasOutcome;
-use rtdb_value::coord::TerminalCut;
+use rtdb_value::coord::{Lsn, TerminalCut, Version};
 use rtdb_store::register::{Cell, Db, Millis, Pool, UpdateOutcome};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
@@ -165,7 +165,8 @@ pub enum LifecycleRequest {
         custody_edep: Option<u64>,
         parent: DatabaseName,
         parent_db: Db,
-        cut_position: u64,
+        /// The last version of the parent that the child takes over.
+        cut_position: Version,
         filter: Option<ForkFilter>,
         child: DatabaseName,
         pool: Pool,
@@ -422,7 +423,7 @@ impl LifecycleRequest {
                 h.update(parent.as_str().as_bytes());
                 h.update([0]);
                 h.update(parent_db.0.as_bytes());
-                h.update(cut_position.to_be_bytes());
+                h.update(cut_position.0.to_be_bytes());
                 json(&mut h, filter)?;
                 h.update(planned.0.as_bytes());
                 window(&mut h, *history_window);
@@ -734,6 +735,9 @@ pub enum LifecycleRead {
     ForkTime { minimum: rtdb_cell_records::timing::ValidatedClockBounds },
     /// The exact cut `db` restores to as of `as_of_micros`, and the writer epoch of the head it read.
     RestoreTime { db: Db, as_of_micros: i64 },
+    /// The version that a fork of `db` at its head is cut at: that of a reader at the latest head, so it holds every commit that
+    /// was acknowledged before the question. It wakes nothing.
+    ForkPoint { db: Db },
     /// Replays whatever terminal decision stands for `db` without mutating state or writing a receipt.
     ReplayTerminal { db: Db },
     /// What became of the restore order `retry_digest`. A restore whose record is committed is finished first. This starts
@@ -774,7 +778,7 @@ impl LifecycleRead {
     /// The database the read is of; `None` for a pool-wide read.
     pub fn db(&self) -> Option<&Db> {
         match self {
-            Self::Head { db } | Self::Basis { db } | Self::RestorePoints { db } | Self::RestoreTime { db, .. }
+            Self::Head { db } | Self::Basis { db } | Self::RestorePoints { db } | Self::RestoreTime { db, .. } | Self::ForkPoint { db }
             | Self::ReplayTerminal { db } | Self::ReplayRestore { db, .. } | Self::Suspension { db } | Self::LostErases { db }
             | Self::Forks { db, .. } | Self::LossHolds { db } => Some(db),
             Self::ForkBirth { child, .. } => Some(child),
@@ -834,7 +838,9 @@ pub enum ForkState {
 #[serde(deny_unknown_fields)]
 pub struct HeadView {
     pub version: u64,
-    pub position: u64,
+    /// Where the register stands in the log. Of a database that is awake this is the end before its current segment, and never the
+    /// version of its last commit.
+    pub position: Lsn,
     pub time_micros: Option<i64>,
     pub writer_epoch: u64,
     pub standing: rtdb_cell_records::standing::Standing,
@@ -862,6 +868,8 @@ pub enum LifecycleReadAnswer {
         effective_bounds: rtdb_cell_records::timing::ValidatedClockBounds,
     },
     RestoreTime { writer_epoch: u64, cut: rtdb_value::coord::TerminalCut },
+    /// `None` before the database's birth.
+    ForkPoint(Option<Version>),
     Terminal(TerminalReplay),
     /// `None` when no head shows a restore by that order.
     Restore(Option<Box<LifecycleOutcome>>),

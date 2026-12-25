@@ -127,7 +127,7 @@ impl HeadAuthority for StubHeads {
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {
         Ok(self.standings.lock().get(&db).cloned().map(|(v, p, s)| HeadView {
             version: v,
-            position: p,
+            position: rtdb_value::coord::Lsn(p),
             time_micros: None,
             writer_epoch: 1,
             standing: s,

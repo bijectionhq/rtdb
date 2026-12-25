@@ -167,7 +167,7 @@ impl LifecycleActs {
                 current.require_unquarantined(db)?;
                 let retired_through = service.retired_through();
                 identity.admit_resume(db, suspension, *relied_on, retired_through, fence, &self.pool, &self.cell)?;
-                let head = stands.line()?.version(logkeeper_contract::Lsn(view.position))?;
+                let head = stands.line()?.version(logkeeper_contract::Lsn(view.position.0))?;
                 if expected_cut != (TerminalCut { position: head.0, time_micros: view.time_micros }) {
                     return Err(Anomaly::head_moved(&MovedHead {
                         database: *db.0.as_bytes(), position: head.0, time_micros: view.time_micros, version: view.version,
@@ -185,7 +185,7 @@ impl LifecycleActs {
                     fence_sealed: fence_sealed.clone(), sealed, due,
                 });
                 let resuming = current.step(StandingEvent::BeginResume {
-                    expected_head: ExpectedHead { position: view.position, version: view.version },
+                    expected_head: ExpectedHead { position: view.position.0, version: view.version },
                     // Every epoch up to the head's, so that no late suspension under one of them freezes the resumed writer.
                     retire_through: retired_through.max(identity.writer_epoch).max(view.writer_epoch),
                     selected,

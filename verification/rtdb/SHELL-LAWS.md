@@ -329,7 +329,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`restore-fork-cut-t-regression`](shells/restore-fork-cut-t-regression.json) | 2 | 0 | - | `fold-persisted` |
 | [`restore-mark-versions`](shells/restore-mark-versions.json) | 4 | 0 | - | `adapter-server`, `cell-records`, `cell`, `log` |
 | [`restore-receipt-coordinates`](shells/restore-receipt-coordinates.json) | 8 | 0 | - | `adapter-server`, `cell-records`, `cell`, `tx`, `writer` |
-| [`restore-scales`](shells/restore-scales.json) | 32 | 2 | - | `catalog`, `cell-records`, `cell`, `fold-persisted`, `history`, `log`, `reclaim-ledger`, `tx`, `writer` |
+| [`restore-scales`](shells/restore-scales.json) | 36 | 2 | - | `catalog`, `cell-records`, `cell`, `fold-persisted`, `history`, `log`, `reclaim-ledger`, `tx`, `writer` |
 | [`resumable-tokens`](shells/resumable-tokens.json) | 8 | 0 | - | `adapter-server`, `cell-records` |
 | [`retained-root-after-purge`](shells/retained-root-after-purge.json) | 3 | 0 | - | `fold-persisted`, `lineage` |
 | [`retained-trust-predecessor`](shells/retained-trust-predecessor.json) | 18 | 0 | - | `erasure`, `fold-persisted`, `log`, `reclaim-ledger`, `tx`, `writer` |

@@ -21,7 +21,7 @@
 //! | `rtdb/head-moved` from a resume or a terminal seal at another cut | `HeadMoved` | with other values | Go on from `head`, if the move is one the caller accepts, under a new retry key. |
 //! | `rtdb/head-moved` from another seal that won | `Busy` with this code | as it is | The order did nothing. Send it again under the same retry key. |
 //! | `rtdb/head-moved` from an operator's restore | `InvalidRequest`, `HOLD_DECISION_OUTDATED` | with other values | Look at the legal holds again, and restore with that decision. |
-//! | `rtdb/basis-ahead` | `Busy` with this code | as it is | A read or a fork names a cut past the head. Wait until the head reaches it. |
+//! | `rtdb/basis-ahead` | `Busy` with this code | as it is | A read or a fork names a cut past the head. Wait until the head reaches it. A restore or a fork as of a time can also meet it where that time is not settled yet: ask again in a second. |
 //! | a read that goes on from an earlier page, whose cut, erase state or index is no longer the one of that page | `RankedContinuationStale` | with other values | Begin the read again, without the cursor. The cause is not told, and only the log of the server has it. |
 //! | `rtdb/page-token-expired` | native service only, `PAGE_TOKEN_EXPIRED` | with other values | Start the walk again, without the token. |
 //! | `rtdb/snapshot-before-floor` | sessions only, `CUT_BEFORE_FLOOR` | with other values | Read at `least_position` or after it. |

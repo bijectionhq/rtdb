@@ -8,7 +8,7 @@ use std::sync::Arc;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_effects::plan::drive;
 use rtdb_store::register::Db;
-use rtdb_value::coord::TerminalCut;
+use rtdb_value::coord::{TerminalCut, Version};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::LifecycleActs;
@@ -65,6 +65,7 @@ impl LifecycleActs {
                 let (writer_epoch, cut) = self.restore_time(db, as_of_micros).await?;
                 LifecycleReadAnswer::RestoreTime { writer_epoch, cut }
             }
+            LifecycleRead::ForkPoint { db } => LifecycleReadAnswer::ForkPoint(self.fork_point(db).await?),
             LifecycleRead::ReplayTerminal { db } => LifecycleReadAnswer::Terminal(self.replay_terminal(db).await?),
             LifecycleRead::ReplayRestore { db, retry_digest } => {
                 LifecycleReadAnswer::Restore(self.replay_restore(db, retry_digest).await?.map(Box::new))
@@ -202,6 +203,17 @@ impl LifecycleActs {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_SEAL, "The terminal decision's kept evidence does not match the head's digest"));
         }
         Ok(evidence)
+    }
+
+    /// Where a fork of `db` at its head is cut. A sealed database answers for as long as its forks are retained, which the fork judges.
+    async fn fork_point(&self, db: Db) -> Result<Option<Version>> {
+        let tenancy = self.residency.tenancy(db);
+        let _turn = tenancy.lock_turn().await;
+        let Some(head) = self.heads.head_view(db).await? else { return Ok(None) };
+        if let Standing::Ended(decision @ (TerminalDecision::Dropped { .. } | TerminalDecision::Lost { .. })) = &head.standing {
+            return Err(over(db, decision));
+        }
+        Ok(Some(self.heads.restore_frontier(db, logkeeper_contract::HeadVersion(head.version)).await?.version))
     }
 
     /// The cut `db` restores to as of `as_of_micros`, under the turn. A suspended database answers too, since a restore can

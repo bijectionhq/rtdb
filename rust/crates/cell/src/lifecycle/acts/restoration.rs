@@ -1,7 +1,7 @@
 //! Restoration to a confirmed point on the database history.
 
 use rtdb_store::register::Db;
-use rtdb_value::coord::Version;
+use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::error::{Anomaly, Remedy, Result};
 use super::*;
 use rtdb_cell_due::due::Disposition;
@@ -17,7 +17,7 @@ use std::convert::Infallible;
 /// The head that an order was admitted over.
 struct Judged {
     version: u64,
-    position: u64,
+    position: Lsn,
     standing: Standing,
     recorded: RestoreFrontier,
     admitted: AdmittedRestore,
@@ -61,7 +61,7 @@ impl OrderPort<'_> {
             Ask::Again => {
                 let judged = self.judged()?;
                 let (now_version, now_lsn, now_standing) = acts.heads.read_standing(db).await?;
-                Told::Same(now_version == judged.version && now_lsn == judged.position && now_standing == judged.standing
+                Told::Same(now_version == judged.version && now_lsn == judged.position.0 && now_standing == judged.standing
                     && acts.heads.restore_frontier(db, logkeeper_contract::HeadVersion(now_version)).await? == judged.recorded)
             }
             Ask::Seal => self.seal().await?,
@@ -192,7 +192,7 @@ impl LifecycleActs {
                 LifecycleOutcome::Restored { database: db, writer_epoch, kept, marker_position, receipt: None }
             }
             Answer::Unchanged => {
-                let Judged { position: marker_position, recorded: RestoreFrontier { writer_epoch, .. }, .. } = *port.judged()?;
+                let Judged { position: Lsn(marker_position), recorded: RestoreFrontier { writer_epoch, .. }, .. } = *port.judged()?;
                 let scope = ServingScope {
                     r#ref: ScopeRef { database_id: db, writer_epoch: writer_epoch.0 },
                     pool: self.pool.clone(),

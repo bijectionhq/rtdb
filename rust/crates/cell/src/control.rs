@@ -69,6 +69,7 @@ use rtdb_cell_records::registers::Registers;
 use rtdb_cell_records::timing::{ACT_TIMEOUT, ForkTimeWitness, TargetClockPolicy, ValidatedClockBounds};
 use rtdb_cell_membership::routing::{CellRouter, RouteControl};
 use rtdb_cell_records::standing::Standing;
+use rtdb_value::coord::Version;
 
 /// How far Control's clock may lie behind true time at least before the keeper time that a node states is disbelieved.
 const WITNESS_CLOCK_LAG: Duration = Duration::from_secs(60);
@@ -1076,7 +1077,10 @@ impl ControlPlane {
                     other => Err(unexpected_outcome(&other)),
                 }
             }
-            Request::Fork { parent, child, as_of_micros, valid_time_micros: _, window_secs } => {
+            Request::Fork { parent, child, as_of_micros, valid_time_micros, window_secs } => {
+                if valid_time_micros.is_some() {
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork takes no `valid_time_micros`: it is cut as of a system time or at the head"));
+                }
                 let parent_name = DatabaseName::parse(&parent)?;
                 let child_name = DatabaseName::parse(&child)?;
                 self.desk.policy().asked(window_secs.map(Duration::from_secs))?;
@@ -1090,19 +1094,19 @@ impl ControlPlane {
                         }, budget)
                         .await?
                     {
-                        LifecycleReadAnswer::RestoreTime { cut, .. } => cut.position,
+                        LifecycleReadAnswer::RestoreTime { cut, .. } => Version(cut.position),
                         other => return Err(unexpected_read(&other)),
                     },
                     None => match self
                         .desk
                         .read_until(caller, LifecycleReadRequest {
                             pool: pool.clone(),
-                            read: LifecycleRead::Head { db: parent_db },
+                            read: LifecycleRead::ForkPoint { db: parent_db },
                         }, budget)
                         .await?
                     {
-                        LifecycleReadAnswer::Head(Some(view)) => view.position,
-                        LifecycleReadAnswer::Head(None) => return Ok(Reply::Gone),
+                        LifecycleReadAnswer::ForkPoint(Some(version)) => version,
+                        LifecycleReadAnswer::ForkPoint(None) => return Ok(Reply::Gone),
                         other => return Err(unexpected_read(&other)),
                     },
                 };

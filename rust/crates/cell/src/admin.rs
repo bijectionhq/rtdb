@@ -55,7 +55,8 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         owed_counters_abandoned: bool,
     },
-    /// A new database `child`, forked from `parent` as of `(as_of_micros, valid_time_micros)` or at its head.
+    /// A new database `child`, forked from `parent` as of `as_of_micros`, or at its head with every commit that was
+    /// acknowledged before. `valid_time_micros` is refused: no fork is cut by it.
     /// `window_secs` defaults to the parent's window. One that is asked for is at least one hour and at most the pool's
     /// `HistoryPolicy::max_window`.
     Fork {

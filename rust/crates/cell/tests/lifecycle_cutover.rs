@@ -341,7 +341,7 @@ impl HeadAuthority for FakeHeads {
         let mut heads = self.heads.lock();
         let view = heads.get(&db).map(|(version, position, writer_epoch, standing)| HeadView {
             version: *version,
-            position: *position,
+            position: Lsn(*position),
             time_micros: None,
             writer_epoch: *writer_epoch,
             standing: standing.clone(),

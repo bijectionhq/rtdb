@@ -113,7 +113,7 @@ impl ActDispatcher for RecordingDispatcher {
             }),
             LifecycleRead::Head { .. } | LifecycleRead::Suspension { .. } => Ok(LifecycleReadAnswer::Head(Some(HeadView {
                 version: 3,
-                position: 5,
+                position: rtdb_value::coord::Lsn(5),
                 time_micros: None,
                 writer_epoch: 2,
                 standing: Standing::default(),
@@ -797,7 +797,7 @@ async fn a_fork_list_names_only_what_its_caller_reaches_and_counts_the_rest() {
         },
         quarantine: None, retired_move: None, unbound: false,
     };
-    let head = |standing: &Standing| HeadView { version: 3, position: 0, time_micros: None, writer_epoch: 2, standing: standing.clone() };
+    let head = |standing: &Standing| HeadView { version: 3, position: rtdb_value::coord::Lsn(0), time_micros: None, writer_epoch: 2, standing: standing.clone() };
     let living = |child| ForkEntry { child: id(child), birth: None, state: ForkState::Living };
     let page = |forks, next| ForksView { head: head(&suspended), growth: ForkGrowth::Paused, forks, next };
     let lost = ForkEntry { state: ForkState::Lost { successor: id(9) }, ..living(4) };

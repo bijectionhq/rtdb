@@ -172,6 +172,11 @@ fn astray() -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::RESTORE_SCOPE, "The restore lost its place; repeat it under its key")
 }
 
+/// A commit can still be timed up to the asked time, so the state as of it is not known yet. Nothing here waits for it.
+fn time_not_settled() -> Anomaly {
+    Anomaly::from_code(rtdb_fold_persisted::errors::BASIS_AHEAD, "The asked time is not settled yet: a commit can still be timed up to it. Ask again in a second, or once that time has passed")
+}
+
 impl Seats {
     pub(in crate::lifecycle) async fn restore_frontier(&self, db: Db, expected: HeadVersion) -> Result<RestoreFrontier> {
         let observed = self.observe(db).await?.ok_or_else(no_head)?;
@@ -187,6 +192,8 @@ impl Seats {
             // committed tail may have appended past that position without CAS.
             let buffers = opener.buffers();
             opener.reader_at_head(log, observed.head, buffers.object_store().as_ref()).await?
+        } else if matches!(&observed.head.value, Head::End { .. }) {
+            self.open_fork_reader(&log, &observed).await?
         } else {
             opener.recorded_reader_at_head(log, observed.head).await?
         };
@@ -307,7 +314,7 @@ impl Seats {
         rtdb_log::checked_head(&log, &observed.head.value)?;
         Ok(HeadView {
             version: observed.head.version.0,
-            position: observed.head.value.recorded().0,
+            position: rtdb_value::coord::Lsn(observed.head.value.recorded().0),
             time_micros: observed.cut.time_micros,
             writer_epoch: observed.writer_epoch.0,
             standing: Standing::read_live(&log, &observed.head).await?,
@@ -444,7 +451,7 @@ impl Seats {
             let mut settled = instant_step::instant_settled(last, as_of_micros, head.meta.census_floor().0);
             if !settled {
                 let now = rtdb_log::KeeperTime::new(&log).witness().await?.lower();
-                let floor = instant_step::settling_floor(as_of_micros, now.0).ok_or_else(rtdb_fold_persisted::persisted::basis_ahead)?;
+                let floor = instant_step::settling_floor(as_of_micros, now.0).ok_or_else(time_not_settled)?;
                 if matches!(observed.head.value, Head::Hot { .. }) {
                     if !marked && let Some(seat) = self.held(db)
                         && seat.advance_idle_owner_time(Version(0), Version(u64::MAX)).await?.is_some()
@@ -462,7 +469,7 @@ impl Seats {
                     settled = instant_step::instant_settled(last, as_of_micros, fence);
                 }
             }
-            if !settled { return Err(rtdb_fold_persisted::persisted::basis_ahead()); }
+            if !settled { return Err(time_not_settled()); }
             return Ok((observed.writer_epoch.0, database.resolve_restore_time(&log, observed, Timestamp(as_of_micros)).await?));
         }
     }

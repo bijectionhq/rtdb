@@ -537,12 +537,12 @@ impl HeadAuthority for Trace {
     async fn head_view(&self, _db: Db) -> Result<Option<HeadView>> {
         self.require_visible_head()?;
         let (version, position, standing) = self.standing.lock().clone();
-        Ok(Some(HeadView { version, position, time_micros: None, writer_epoch: *self.epoch.lock(), standing }))
+        Ok(Some(HeadView { version, position: rtdb_value::coord::Lsn(position), time_micros: None, writer_epoch: *self.epoch.lock(), standing }))
     }
 
     async fn basis_view(&self, _db: Db) -> Result<Option<HeadView>> {
         let (version, position, standing) = self.standing.lock().clone();
-        Ok(Some(HeadView { version, position, time_micros: None, writer_epoch: *self.epoch.lock(), standing }))
+        Ok(Some(HeadView { version, position: rtdb_value::coord::Lsn(position), time_micros: None, writer_epoch: *self.epoch.lock(), standing }))
     }
 
     async fn loss_successor_status(&self, _lost: Db, successor: Db, _seals_at: Option<u64>) -> Result<LossSuccessorStatus> {
@@ -3103,7 +3103,7 @@ async fn reads_answer_from_the_committed_head_and_a_suspended_database_resolves_
     let LifecycleReadAnswer::Head(Some(view)) = acts.read(LifecycleRead::Head { db }).await.unwrap() else {
         panic!("a born database answers its head");
     };
-    assert_eq!((view.version, view.position, view.writer_epoch, view.standing), (4, 10, 3, Standing::default()));
+    assert_eq!((view.version, view.position.0, view.writer_epoch, view.standing), (4, 10, 3, Standing::default()));
     assert_eq!(acts.read(LifecycleRead::fork_time()).await.unwrap(), LifecycleReadAnswer::ForkTime {
         lo_micros: 100,
         hi_micros: 200,
@@ -3116,6 +3116,9 @@ async fn reads_answer_from_the_committed_head_and_a_suspended_database_resolves_
         acts.read(LifecycleRead::RestoreTime { db, as_of_micros: 55 }).await.unwrap(),
         LifecycleReadAnswer::RestoreTime { writer_epoch: 3, cut: TerminalCut { position: 7, time_micros: Some(55) } }
     );
+    *trace.restore_frontier.lock() = Some(Version(50));
+    assert_eq!(acts.read(LifecycleRead::ForkPoint { db }).await.unwrap(), LifecycleReadAnswer::ForkPoint(Some(Version(50))),
+        "the version of a reader at the head, and not the log position 10 of the register");
     assert_eq!(*trace.events.lock(), vec!["restore-time:55"], "a read seals and reports nothing");
 
     let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"read".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };

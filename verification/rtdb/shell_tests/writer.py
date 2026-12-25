@@ -941,8 +941,8 @@ class WriterShellTests(ShellCase):
              "self.heads.release(tenancy.db()).await;\n        }\n        tenancy.swap_state(TenancyState::Released);",
              "self.heads.release(tenancy.db()).await;\n        }"),
             ("a resume checks the requested cut and observed head, retires the suspension epoch, and seats the successor before completing",
-             "expected_head: ExpectedHead { position: view.position, version: view.version },",
-             "expected_head: ExpectedHead { position: view.position, version: view.version.saturating_sub(1) },"),
+             "expected_head: ExpectedHead { position: view.position.0, version: view.version },",
+             "expected_head: ExpectedHead { position: view.position.0, version: view.version.saturating_sub(1) },"),
             ("a resume checks the requested cut and observed head, retires the suspension epoch, and seats the successor before completing",
              "retire_through: retired_through.max(identity.writer_epoch).max(view.writer_epoch),",
              "retire_through: retired_through.max(identity.writer_epoch),"),
@@ -1052,6 +1052,14 @@ class WriterShellTests(ShellCase):
              "Told::Admitted { frontier: frontier.0,", "Told::Admitted { frontier: position,"),
             ("an unchanged restore and its optional kept fork use the recorded frontier version",
              "acts.fork_kept_by(db, *kept, name, frontier.0, None,", "acts.fork_kept_by(db, *kept, name, position, None,"),
+            ("a fork without a time is cut at the version that a reader of the latest head tells",
+             "LifecycleReadAnswer::ForkPoint(Some(version)) => version,", "LifecycleReadAnswer::Head(Some(view)) => Version(view.position.0),"),
+            ("a fork that names a valid time is refused",
+             "if valid_time_micros.is_some() {", "if false {"),
+            ("the point of a fork at the head is the frontier of a reader there",
+             "Ok(Some(self.heads.restore_frontier(db, logkeeper_contract::HeadVersion(head.version)).await?.version))", "Ok(Some(Version(head.position.0)))"),
+            ("a fork is cut at a version, which the log position of a head is not",
+             "    pub position: Lsn,", "    pub position: u64,"),
         ):
             self.check_rejected_replacements("restore-scales", law, original, (mutant,))
 
