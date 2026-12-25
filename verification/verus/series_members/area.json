@@ -1,0 +1,102 @@
+{
+  "summary": "GENERATE_SERIES over integers has exactly the members that a walk from the start by the step meets before the end, with the end where it is inclusive and stepped on. A step of zero and more members than INTEGER counts are refused, and each member is computed without wrapping.",
+  "caller_sources": [
+    "rust/crates/lang/src/series.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::series_members::member_count": "rust/crates/lang/src/series_members.rs",
+    "proof::series_members::member_at": "rust/crates/lang/src/series_members.rs",
+    "proof::laws::a_member_lies_between_the_ends": "verification/verus/series_members/laws.rs",
+    "proof::laws::the_end_is_the_only_difference": "verification/verus/series_members/laws.rs"
+  },
+  "controls": {
+    "a_series_ends_with_a_number_that_it_does_not_reach": {
+      "defect": "GENERATE_SERIES(1, 4, 2) has the member 5.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "if inclusive || rest != 0 { whole + 1 } else { whole };",
+          "replace": "whole + 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/series_members.rs",
+          "function": "member_count",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_member_before_the_end_is_lost": {
+      "defect": "GENERATE_SERIES(1, 4, 2) has one member, and 3 is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "if inclusive || rest != 0 { whole + 1 }",
+          "replace": "if inclusive { whole + 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/series_members.rs",
+          "function": "member_count",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_falling_series_is_empty": {
+      "defect": "GENERATE_SERIES(5, 1, -1) measures the way in the wrong direction and has no member.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "(start as i128 - end as i128, -(step as i128))",
+          "replace": "(end as i128 - start as i128, -(step as i128))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/series_members.rs",
+          "function": "member_count",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_series_past_the_limit_is_told_as_a_shorter_one": {
+      "defect": "A series with more members than INTEGER counts loses its rest without an error.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "Err(Uncounted::TooMany) } else",
+          "replace": "Ok(0x7fff_ffff) } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/series_members.rs",
+          "function": "member_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_series_starts_at_zero": {
+      "defect": "GENERATE_SERIES(5, 7) gives 0 and 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "(start as i128 + step as i128 * index as i128)",
+          "replace": "(step as i128 * index as i128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/series_members.rs",
+          "function": "member_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

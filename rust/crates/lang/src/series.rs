@@ -11,7 +11,7 @@ use rtdb_value::{
     zone::{FixedOffset, ZoneId},
 };
 
-use crate::{EvalContext, errors::{self, overflow}};
+use crate::{EvalContext, errors::{self, overflow}, series_members::{Uncounted, member_at, member_count}};
 
 const MAX_ITEMS: usize = i32::MAX as usize;
 
@@ -124,41 +124,25 @@ fn element(start: &ScalarType, end: &ScalarType, stride: &ScalarType) -> Result<
 pub struct IntegerSeries {
     start: i64,
     step: i64,
-    len: usize,
+    len: u32,
 }
 
 impl IntegerSeries {
     fn new(start: i64, end: i64, step: i64, inclusive: bool) -> Result<Self> {
-        if step == 0 {
-            return Err(Anomaly::from_code(
-                errors::DIVISION_BY_ZERO,
-                "data exception - division by zero",
-            ));
-        }
-        let distance = (i128::from(end) - i128::from(start)) * i128::from(step.signum());
-        let stride = i128::from(step).abs();
-        let count = if distance < 0 {
-            0
-        } else if inclusive {
-            distance / stride + 1
-        } else {
-            (distance + stride - 1) / stride
-        };
-        let len = usize::try_from(count)
-            .ok()
-            .filter(|len| *len <= MAX_ITEMS)
-            .ok_or_else(overflow)?;
+        let len = member_count(start, end, step, inclusive).map_err(|why| match why {
+            Uncounted::NoStep => Anomaly::from_code(errors::DIVISION_BY_ZERO, "data exception - division by zero"),
+            Uncounted::TooMany => overflow(),
+        })?;
         Ok(Self { start, step, len })
     }
 
     pub fn row_count(self) -> usize {
-        self.len
+        self.len as usize
     }
 
     pub fn at(self, index: usize) -> i64 {
-        assert!(index < self.len);
-        // Each value lies between the endpoints, so arithmetic modulo 2^64 gives it exactly.
-        self.start.wrapping_add(self.step.wrapping_mul(index as i64))
+        assert!(index < self.row_count());
+        member_at(self.start, self.step, index as u32)
     }
 }
 

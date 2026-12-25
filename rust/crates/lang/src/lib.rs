@@ -39,6 +39,7 @@ pub mod regex;
 mod row_codes;
 mod row_failure;
 pub mod series;
+mod series_members;
 pub mod text_kernel;
 pub mod types;
 pub mod value_ops;

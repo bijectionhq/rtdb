@@ -12612,3 +12612,11 @@ verification/verus/page_chain/laws.rs	-	verus	keep	r-w1-core	Which events a feed
 verification/verus/page_chain/laws.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
 verification/verus/page_chain/proof.rs	-	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
 verification/verus/page_chain/proof.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
+rust/crates/lang/src/series_members.rs	series_members	verus	keep	r-w4-query	GENERATE_SERIES has exactly the members that a walk meets (series_members).	design	active
+rust/crates/lang/src/series.rs	series_members	verus	keep	r-w4-query	GENERATE_SERIES has exactly the members that a walk meets (series_members).	design	active
+verification/verus/series_members/area.json	-	verus	keep	r-w4-query	GENERATE_SERIES has exactly the members that a walk meets (series_members).	design	active
+verification/verus/series_members/area.json	series_members	verus	keep	r-w4-query	GENERATE_SERIES has exactly the members that a walk meets (series_members).	design	active
+verification/verus/series_members/laws.rs	-	verus	keep	r-w4-query	GENERATE_SERIES has exactly the members that a walk meets (series_members).	design	active
+verification/verus/series_members/laws.rs	series_members	verus	keep	r-w4-query	GENERATE_SERIES has exactly the members that a walk meets (series_members).	design	active
+verification/verus/series_members/proof.rs	-	verus	keep	r-w4-query	GENERATE_SERIES has exactly the members that a walk meets (series_members).	design	active
+verification/verus/series_members/proof.rs	series_members	verus	keep	r-w4-query	GENERATE_SERIES has exactly the members that a walk meets (series_members).	design	active

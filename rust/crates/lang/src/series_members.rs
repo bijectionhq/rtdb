@@ -1,0 +1,123 @@
+//! How many members an integer series has, and which they are.
+//!
+//! Verus area `series_members` checks the code.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::arithmetic::div_mod::lemma_fundamental_div_mod;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Why a series has no count.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Uncounted {
+    /// A step of zero never leaves the start.
+    NoStep,
+    /// More members than a list can hold.
+    TooMany,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The member of a series that comes after `index` others.
+pub open spec fn member(start: int, step: int, index: int) -> int { start + step * index }
+
+/// Whether a series that goes by `step` towards `end` still gives the number `at`.
+pub open spec fn gives(at: int, end: int, step: int, inclusive: bool) -> bool {
+    if at == end { inclusive } else if step > 0 { at < end } else { end < at }
+}
+
+}
+
+/// How many members the series has: those before `end` on the way there, and `end` itself where the series is inclusive and
+/// steps on it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Err::<u32, Uncounted>(Uncounted::NoStep) <==> step == 0,
+    out == Err::<u32, Uncounted>(Uncounted::TooMany) ==> gives(member(start as int, step as int, 0x7fff_ffff), end as int, step as int, inclusive),
+    out matches Ok(count) ==> count <= 0x7fff_ffff && forall|index: int| 0 <= index ==>
+        (gives(#[trigger] member(start as int, step as int, index), end as int, step as int, inclusive) <==> index < count),
+))]
+pub fn member_count(start: i64, end: i64, step: i64, inclusive: bool) -> Result<u32, Uncounted> {
+    if step == 0 { return Err(Uncounted::NoStep); }
+    let (ahead, stride) = if step > 0 { (end as i128 - start as i128, step as i128) } else { (start as i128 - end as i128, -(step as i128)) };
+    if ahead < 0 {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|index: int| 0 <= index implies !gives(#[trigger] member(start as int, step as int, index), end as int, step as int, inclusive) by {
+                assert(stride * index >= 0) by (nonlinear_arith) requires stride >= 1, index >= 0;
+                assert(step > 0 ==> step * index == stride * index);
+                assert(step < 0 ==> step * index == -(stride * index)) by (nonlinear_arith) requires step < 0 ==> step == -stride;
+            }
+        }
+        return Ok(0);
+    }
+    let (ahead, stride) = (ahead as u128, stride as u128);
+    let (whole, rest) = (ahead / stride, ahead % stride);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        lemma_fundamental_div_mod(ahead as int, stride as int);
+        assert(whole <= ahead) by (nonlinear_arith) requires ahead == stride * whole + rest, stride >= 1, rest >= 0, whole >= 0;
+    }
+    let count = if inclusive || rest != 0 { whole + 1 } else { whole };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|index: int| 0 <= index implies
+            (gives(#[trigger] member(start as int, step as int, index), end as int, step as int, inclusive) <==> index < count) by {
+            assert(step > 0 ==> step * index == stride * index);
+            assert(step < 0 ==> step * index == -(stride * index)) by (nonlinear_arith) requires step < 0 ==> step == -stride;
+            if index < whole {
+                assert(stride * index < stride * whole) by (nonlinear_arith) requires index < whole, stride >= 1;
+            } else if index > whole {
+                assert(stride * index >= stride * whole + stride) by (nonlinear_arith) requires index >= whole + 1, stride >= 1;
+            }
+        }
+    }
+    if count > 0x7fff_ffff { Err(Uncounted::TooMany) } else { Ok(count as u32) }
+}
+
+/// The member after `index` others. Each member that [`member_count`] counts lies between the start and the end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires i64::MIN <= member(start as int, step as int, index as int) <= i64::MAX,
+    ensures out == member(start as int, step as int, index as int),
+))]
+pub fn member_at(start: i64, step: i64, index: u32) -> i64 {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(-0x8000_0000_0000_0000_0000_0000 <= step * index <= 0x8000_0000_0000_0000_0000_0000) by (nonlinear_arith)
+            requires -0x8000_0000_0000_0000 <= step <= 0x8000_0000_0000_0000, 0 <= index <= 0x1_0000_0000;
+    }
+    (start as i128 + step as i128 * index as i128) as i64
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    /// (Unrun.)
+    #[test]
+    fn a_series_has_the_members_that_a_walk_meets() {
+        for start in -4..=4 {
+            for end in -4..=4 {
+                for step in [-5, -3, -2, -1, 1, 2, 3, 5] {
+                    for inclusive in [false, true] {
+                        let mut walked = Vec::new();
+                        let mut at: i64 = start;
+                        while (at - end) * step < 0 || (inclusive && at == end) { walked.push(at); at += step; }
+                        let count = member_count(start, end, step, inclusive).unwrap();
+                        let members: Vec<i64> = (0..count).map(|index| member_at(start, step, index)).collect();
+                        assert_eq!(members, walked, "{start} {end} {step} {inclusive}");
+                    }
+                }
+            }
+        }
+        assert_eq!(member_count(1, 5, 0, true), Err(Uncounted::NoStep));
+        assert_eq!(member_count(i64::MIN, i64::MAX, 1, true), Err(Uncounted::TooMany));
+        assert_eq!(member_count(1, i64::from(i32::MAX), 1, true), Ok(i32::MAX as u32));
+        assert_eq!(member_count(i64::MIN, i64::MAX, i64::MAX, true), Ok(3));
+        assert_eq!(member_at(i64::MIN, i64::MAX, 2), i64::MAX - 1);
+        assert_eq!(member_at(i64::MAX, i64::MIN, 1), -1);
+    }
+}
