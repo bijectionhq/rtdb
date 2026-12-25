@@ -705,7 +705,7 @@ theorem a_move_is_retired_only_under_a_quarantine_or_its_own_fence {held next : 
   | ended decision => simp [stepHeld] at accepted
   | live service mark =>
     by_cases allowed : retires mark.isSome id fenced = true
-    · simp only [stepHeld, allowed, if_true, Except.ok.injEq] at accepted
+    · simp only [stepHeld, allowed, ite_true, Except.ok.injEq] at accepted
       exact ⟨⟨service, mark, rfl, allowed⟩, accepted.symm⟩
     · simp [stepHeld, allowed] at accepted
 
