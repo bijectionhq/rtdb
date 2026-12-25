@@ -692,6 +692,24 @@ async fn adbc_prepared_parameters_are_unnamed_and_each_execution_binds_actual_ty
     }
 }
 
+/// The types of the arguments are known before any operator is chosen, so the shift takes the product in its planned type,
+/// where 2147483648 is no INTEGER. (Unrun.)
+#[tokio::test]
+async fn an_untyped_parameter_has_its_type_before_an_operator_reads_it() {
+    let memory = MemoryBudget::new(1 << 26);
+    let context = context(None, &memory);
+    let statement = PreparedSql::prepare("SELECT ($1 * $2) >> 33 AS value", &context, PrepareOptions::default()).unwrap();
+    let arguments = |left| vec![Value::I32(left), Value::I32(2)];
+    let mut cursor = statement.open_query(Arc::clone(&context), arguments(4)).await.unwrap();
+    let page = cursor.next_batch().await.unwrap().unwrap();
+    assert_eq!(read_value(page.as_record_batch().schema().field(0), page.as_record_batch().column(0).as_ref(), 0).unwrap(), Value::I32(4));
+    let error = match statement.open_query(context, arguments(1 << 30)).await {
+        Ok(mut cursor) => cursor.next_batch().await.unwrap_err(),
+        Err(error) => error,
+    };
+    assert_eq!(error.code.name, "rtdb.lang/overflow-error");
+}
+
 #[tokio::test]
 async fn inline_xtql_prepared_query_rebinds_external_parameters_through_sql() {
     let context = context(None,&MemoryBudget::new(1<<26));

@@ -76,7 +76,8 @@ impl CastPlan {
     }
 
     /// Refuses a cast that exists for no value of `source` but NULL. It reads the table that [`Self::apply_value`] reads, so
-    /// what it refuses would fail for every such value. A source of an unknown type refuses nothing.
+    /// what it refuses would fail for every such value. A list is refused by the type of its elements, as in PostgreSQL, so also
+    /// one that is empty or holds NULL alone. A source of an unknown type refuses nothing.
     pub fn check_exists(source: &LogicalType, target: &CastTarget) -> Result<()> {
         match target {
             CastTarget::WithTemporalPrecision { target, .. } | CastTarget::SqlTemporal { target, .. } => return Self::check_exists(source, target),
