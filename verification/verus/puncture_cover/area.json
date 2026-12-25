@@ -1,5 +1,5 @@
 {
-  "summary": "A keyring whose cover passes the check derives no leaf it records as punctured, and its cover nodes are pairwise disjoint, so a later puncture that removes one node removes the leaf. A node derives exactly the leaves of its range, a step down a path splits a subtree in two halves (turn), and the halves that a puncture leaves derive every leaf of the node but the punctured ones.",
+  "summary": "A keyring whose cover passes the check derives no leaf it records as punctured, and its cover nodes are pairwise disjoint, so a later puncture that removes one node removes the leaf. A node derives exactly the leaves of its range, a step down a path splits a subtree in two halves (turn), and the halves that a puncture leaves derive every leaf of the node but the punctured ones. So a whole puncture (cut) leaves exactly the leaves that the cover derived and the punctured subtree does not. Read, not proved: that Cover::puncture gives each half the seed that its step names.",
   "flags": [
     "--no-external-by-default"
   ],
@@ -15,10 +15,13 @@
     "proof::path::holds": "rust/crates/keys/src/keyrings/ggm/path.rs",
     "proof::path::leaves": "rust/crates/keys/src/keyrings/ggm/path.rs",
     "proof::path::turn": "rust/crates/keys/src/keyrings/ggm/path.rs",
-    "proof::laws::two_halves_make_a_subtree": "verification/verus/puncture_cover/laws.rs",
-    "proof::laws::a_puncture_keeps_every_other_leaf": "verification/verus/puncture_cover/laws.rs",
     "proof::laws::a_step_leaves_no_punctured_leaf": "verification/verus/puncture_cover/laws.rs",
-    "proof::laws::a_node_derives_the_leaves_of_its_range": "verification/verus/puncture_cover/laws.rs"
+    "proof::laws::a_node_derives_the_leaves_of_its_range": "verification/verus/puncture_cover/laws.rs",
+    "proof::cut::two_halves_make_a_subtree": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+    "proof::cut::a_puncture_keeps_every_other_leaf": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+    "proof::cut::steps": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+    "proof::cut::cut": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+    "proof::laws::a_puncture_takes_its_subtree_and_nothing_beside_it": "verification/verus/puncture_cover/laws.rs"
   },
   "controls": {
     "accept_overlapping_nodes": {
@@ -134,6 +137,91 @@
         {
           "file": "rust/crates/keys/src/keyrings/ggm/path.rs",
           "function": "leaves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_puncture_takes_a_node_beside_it": {
+      "defect": "A node that does not hold the punctured subtree is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+          "find": "            } else {\n                Some(Part::Whole(at))\n            }\n        } else if",
+          "replace": "            } else {\n                None\n            }\n        } else if"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+          "function": "cut",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_node_inside_the_puncture_stays": {
+      "defect": "A node inside the punctured subtree keeps its seed.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+          "find": "node.prefix) {\n            None\n",
+          "replace": "node.prefix) {\n            Some(Part::Whole(at))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+          "function": "cut",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_first_half_is_left_out": {
+      "defect": "A puncture leaves no seed for the first half beside its path.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+          "find": "    let mut depth = above;\n",
+          "replace": "    let mut depth = if above < gone.depth { above + 1 } else { above };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+          "function": "steps",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "the_halves_share_a_leaf": {
+      "defect": "Both halves of a subtree are taken for the same one.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+          "find": "        !(derives(above + 1, taken, leaf) && derives(above + 1, beside(taken), leaf)),\n",
+          "replace": "        !derives(above + 1, taken, leaf),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+          "function": "two_halves_make_a_subtree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_puncture_loses_the_other_leaves": {
+      "defect": "The halves that a puncture leaves are taken for the whole node.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+          "find": "            <==> derives(depth, prefix, leaf) || kept(prefix, depth, above, leaf),\n        !(",
+          "replace": "            <==> kept(prefix, depth, above, leaf),\n        !("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/cut.rs",
+          "function": "a_puncture_keeps_every_other_leaf",
           "category": "postcondition not satisfied"
         }
       ]

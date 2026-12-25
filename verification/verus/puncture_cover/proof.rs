@@ -4,6 +4,8 @@
 mod production;
 #[path = "../../../rust/crates/keys/src/keyrings/ggm/path.rs"]
 mod path;
+#[path = "../../../rust/crates/keys/src/keyrings/ggm/cut.rs"]
+mod cut;
 mod laws;
 
 use production::Leaves;

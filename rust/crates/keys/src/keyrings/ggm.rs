@@ -8,6 +8,8 @@
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod apart;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod cut;
 mod path;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod tiles;
@@ -18,7 +20,10 @@ use keyhome::{Error, Key32, Result};
 use rtdb_crypto::symmetric::HmacSha256;
 
 use apart::{Leaves, apart};
+use cut::{Part, Step, cut};
 use path::{DEPTH, turn};
+
+pub(crate) use cut::Subtree;
 
 pub use path::{OBJECT_BITS, PAGE_BITS};
 
@@ -36,13 +41,6 @@ impl Leaf {
             Error::Invalid(format!("leaf {self:?} is past the keyring's {OBJECT_BITS}+{PAGE_BITS}-bit widths"))
         })
     }
-}
-
-/// The subtree of the leaves whose top `depth` bits are `prefix`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Subtree {
-    pub(crate) depth: u8,
-    pub(crate) prefix: u64,
 }
 
 impl Subtree {
@@ -224,24 +222,23 @@ impl Cover {
     /// Removes `gone` from the cover; a subtree already outside it changes nothing.
     pub(crate) fn puncture(&mut self, gone: Subtree) {
         self.cache = Arc::new(PrefixCache::new());
-        self.nodes.retain(|node| !gone.contains(node.at));
-        let Some(position) = self.nodes.iter().position(|node| node.at.contains(gone)) else {
-            return;
-        };
-        let Node { at, seed } = self.nodes.swap_remove(position);
-        let mut seed = seed;
-        for depth in at.depth..gone.depth {
-            let path::Turn { bit, left, .. } = turn(gone.prefix, gone.depth, depth);
-            self.nodes.push(Node {
-                at: Subtree {
-                    depth: depth + 1,
-                    prefix: left,
-                },
-                seed: child(&seed, bit ^ 1),
-            });
-            seed = child(&seed, bit);
+        let places: Vec<Subtree> = self.nodes.iter().map(|node| node.at).collect();
+        let mut nodes = Vec::with_capacity(places.len() + usize::from(gone.depth));
+        for part in cut(&places, gone) {
+            match part {
+                Part::Whole(node) => nodes.extend(self.nodes.get(node).cloned()),
+                Part::Split { node, steps } => {
+                    let Some(node) = self.nodes.get(node) else { continue };
+                    let mut seed = node.seed.clone();
+                    for Step { left, bit } in steps {
+                        nodes.push(Node { at: left, seed: child(&seed, bit ^ 1) });
+                        seed = child(&seed, bit);
+                    }
+                }
+            }
         }
-        self.nodes.sort_by_key(|node| node.at);
+        nodes.sort_by_key(|node| node.at);
+        self.nodes = nodes;
     }
 }
 
