@@ -128,7 +128,8 @@ fn an_uncertified_image_keeps_the_writer<P, C, D, F>(again: bool, idle: bool, wh
     run.on(Told::Uncertified(why))
 }
 
-/// **A writer that a roll of this park seated is never left behind.** It serves nobody, so it goes when the park cannot go on.
+/// **A writer that a roll of this park seated is released when the park cannot prepare.** It serves nobody. Where the cut is
+/// refused before any fence it stays seated, and `settle_unparked` or `park_left` takes it up.
 fn an_unserved_writer_is_released<P, C, D, F>(again: bool, reseated: bool, why: F) -> (out: Turn<P, C, D, F>)
     requires again || reseated,
     ensures out == goes::<P, C, D, F>(1, 1, Act::Release, Stage::Releasing(Then::Fail(why))),
