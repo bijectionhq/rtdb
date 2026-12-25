@@ -36,6 +36,7 @@ pub use head_acts::HeadActs;
 use head_acts::Route;
 pub(crate) mod keeper_release;
 mod release_step;
+mod walk_step;
 pub use keeper_release::{MemberReleased, RELEASE_CALL_TIMEOUT, RELEASE_CALLS_PER_MEMBER, SegmentKeepers};
 use keeper_release::OwnKeepers;
 pub use rtdb_log_release::HistoryGivenUp;
@@ -2974,10 +2975,15 @@ pub(crate) async fn resolve_history_holding(
             }
         }
     };
-    while at < segment.genesis.base {
-        let (pred_id, pred_base, pred_end) = match &segment.genesis.predecessor {
-            logkeeper_contract::Predecessor::Segment { id, base, end, .. } => (*id, *base, *end),
-            _ => {
+    loop {
+        let named = match &segment.genesis.predecessor {
+            logkeeper_contract::Predecessor::Segment { id, base, end, .. } => Some((*id, *base, *end)),
+            _ => None,
+        };
+        let (pred_id, pred_base, pred_end) = match (walk_step::turn(at.0, segment.genesis.base.0, named.is_some()), named) {
+            (walk_step::Turn::Here, _) => return Ok(HistoryHolding::Segment { segment, end: segment_end }),
+            (walk_step::Turn::Below, Some(named)) => named,
+            (walk_step::Turn::Below, None) | (walk_step::Turn::BeforeChain, _) => {
                 return Ok(HistoryHolding::Released(HistoryRelease::BeforeChain {
                     through: segment.genesis.predecessor_end(),
                 }));
@@ -3010,7 +3016,6 @@ pub(crate) async fn resolve_history_holding(
             Err(refusal) => return Err(refusal),
         }
     }
-    Ok(HistoryHolding::Segment { segment, end: segment_end })
 }
 
 /// A key-home failure as the log's anomaly, through the one reading of it (`Refusal::from`): a retired or missing key

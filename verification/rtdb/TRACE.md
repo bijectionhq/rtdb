@@ -1423,6 +1423,7 @@ The table says what is registered. A run record says what passed.
 | [`segment_chunks`](../verus/segment_chunks/area.json) | 40 | 24 | `rust/crates/format/src/segment_bitmap/chunks.rs`, `rust/crates/format/src/segment_bitmap/wire.rs` |
 | [`segment_steps`](../verus/segment_steps/area.json) | 3 | 2 | `rust/crates/tx/src/transact/candidate/segment_steps.rs` |
 | [`segment_sweep`](../verus/segment_sweep/area.json) | 15 | 26 | `rust/crates/writer/src/pipeline/flush/segment_sweep.rs` |
+| [`segment_walk`](../verus/segment_walk/area.json) | 2 | 2 | `rust/crates/log/src/database_scope/walk_step.rs` |
 | [`selection_step`](../verus/selection_step/area.json) | 1 | 3 | `rust/crates/plan/src/selection_step.rs` |
 | [`send_drop_run`](../verus/send_drop_run/area.json) | 7 | 10 | `rust/crates/reclaim-ledger/src/collection/send_drop_run.rs` |
 | [`series_walk`](../verus/series_walk/area.json) | 5 | 2 | `rust/crates/typed/src/read/series/step.rs` |

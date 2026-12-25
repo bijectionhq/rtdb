@@ -11453,3 +11453,11 @@ rust/crates/value/src/timestamp.rs	live_cut	verus	keep	r-w2-fold	What a cut take
 rust/crates/value/src/coord/line.rs	live_cut	verus	keep	r-w2-fold	What a cut takes from a live index: the frozen segment holds every live row through the cut, a replayed tail finds the same one, rows leave once, and a batch time that left answers only up to the next batch	design	active
 rust/crates/value/src/coord/cut.rs	live_cut	verus	keep	r-w2-fold	What a cut takes from a live index: the frozen segment holds every live row through the cut, a replayed tail finds the same one, rows leave once, and a batch time that left answers only up to the next batch	design	active
 rust/crates/fold-persisted/src/live/coverage.rs	live_cut	verus	keep	r-w2-fold	What a cut takes from a live index: the frozen segment holds every live row through the cut, a replayed tail finds the same one, rows leave once, and a batch time that left answers only up to the next batch	design	active
+rust/crates/log/src/database_scope/walk_step.rs	segment_walk	verus	keep	r-w1-core	Which segment of a chain holds a position	design	active
+rust/crates/log/src/database_scope.rs	segment_walk	verus	keep	r-w1-core	Which segment of a chain holds a position	design	active
+verification/verus/segment_walk/area.json	-	verus	keep	r-w1-core	Which segment of a chain holds a position	design	active
+verification/verus/segment_walk/area.json	segment_walk	verus	keep	r-w1-core	Which segment of a chain holds a position	design	active
+verification/verus/segment_walk/laws.rs	-	verus	keep	r-w1-core	Which segment of a chain holds a position	design	active
+verification/verus/segment_walk/laws.rs	segment_walk	verus	keep	r-w1-core	Which segment of a chain holds a position	design	active
+verification/verus/segment_walk/proof.rs	-	verus	keep	r-w1-core	Which segment of a chain holds a position	design	active
+verification/verus/segment_walk/proof.rs	segment_walk	verus	keep	r-w1-core	Which segment of a chain holds a position	design	active

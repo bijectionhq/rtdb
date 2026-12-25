@@ -1,0 +1,53 @@
+{
+  "summary": "Which segment of a chain holds one position (turn). Under the named premise descends the walk stops only at a segment whose positions, up to the end that its successor signed, include it (a_walk_stops_where_the_position_lies). The premise rests on three Logkeeper contracts: before asks for the segment and members that the genesis names, describes takes only an answer with that id and a well formed genesis, and starts_right gives the header of the segment below, with the base and the id that it hashes to, and an end right below the new base. What stays assumed is that one id names one header.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/database_scope.rs"
+  ],
+  "required_functions": {
+    "proof::walk_step::turn": "rust/crates/log/src/database_scope/walk_step.rs",
+    "proof::laws::a_walk_stops_where_the_position_lies": "verification/verus/segment_walk/laws.rs"
+  },
+  "controls": {
+    "the_first_segment_holds_everything": {
+      "defect": "The walk stops above the position and reads another segment for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/walk_step.rs",
+          "find": "if base <= at { Turn::Here }",
+          "replace": "if base <= at || !named { Turn::Here }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/walk_step.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_start_is_told_as_found": {
+      "defect": "A position below the chain is told as held by its oldest segment.",
+      "mutate": [
+        {
+          "file": "verification/verus/segment_walk/laws.rs",
+          "find": "Turn::BeforeChain => return None,",
+          "replace": "Turn::BeforeChain => return Some(stand),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_walk/laws.rs",
+          "function": "a_walk_stops_where_the_position_lies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
