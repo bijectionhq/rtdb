@@ -1,0 +1,178 @@
+{
+  "summary": "The acts by which an operator frees a source of a lost region from a replacement that can never be born. The source is freed only when its record names this replacement without a receipt, the id of the replacement is spent, and after that the witness names no replacement. What cannot be read counts as standing against it.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/region_recovery/installer.rs"
+  ],
+  "required_functions": {
+    "proof::release_run::begin": "rust/crates/cell/src/lifecycle/region_recovery/release_run.rs",
+    "proof::release_run::ReleaseRun::on": "rust/crates/cell/src/lifecycle/region_recovery/release_run.rs",
+    "proof::release_run::ReleaseRun::step": "rust/crates/cell/src/lifecycle/region_recovery/release_run.rs",
+    "proof::laws::a_source_is_freed_only_from_a_replacement_that_is_never_born": "verification/verus/release_run/laws.rs",
+    "proof::laws::a_witness_without_an_answer_frees_nothing": "verification/verus/release_run/laws.rs",
+    "proof::laws::a_repeat_goes_on": "verification/verus/release_run/laws.rs",
+    "proof::laws::a_receipt_stands": "verification/verus/release_run/laws.rs"
+  },
+  "controls": {
+    "a_release_begins_with_the_witness": {
+      "defect": "The release does not read the source's record first, so it may free the source of a finished import.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/release_run.rs",
+          "find": "    Next::Ask(Act::Look, ReleaseRun { stage: Stage::Looking })\n",
+          "replace": "    Next::Ask(Act::Look, ReleaseRun { stage: Stage::Returning })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/release_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_source_is_freed_from_an_id_that_can_be_born": {
+      "defect": "The contract and the step ask the witness although the id is not spent, so the replacement and its successor can both be born.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/release_run.rs",
+          "find": "if over { next(Act::Witness(record), Stage::Asking) } else { refuses(Why::Alive) },",
+          "replace": "next(Act::Witness(record), Stage::Asking),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/release_run.rs",
+          "find": "                Next::Done(Err(Unfinished::Refused(Why::Alive)))\n",
+          "replace": "                Next::Ask(Act::Witness(record), ReleaseRun { stage: Stage::Asking })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/release_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/release_run/laws.rs",
+          "function": "a_source_is_freed_only_from_a_replacement_that_is_never_born",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_source_is_freed_that_the_witness_names": {
+      "defect": "The contract and the step free a source for which the witness names a replacement.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/release_run.rs",
+          "find": "if names { refuses(Why::Exposed) } else { next(Act::Free(record), Stage::Freeing) },",
+          "replace": "next(Act::Free(record), Stage::Freeing),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/release_run.rs",
+          "find": "                Next::Done(Err(Unfinished::Refused(Why::Exposed)))\n",
+          "replace": "                Next::Ask(Act::Free(record), ReleaseRun { stage: Stage::Freeing })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/release_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/release_run/laws.rs",
+          "function": "a_source_is_freed_only_from_a_replacement_that_is_never_born",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_silent_witness_is_told_as_written": {
+      "defect": "The contract and the step tell a failed look at the witness as a write that may have landed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/release_run.rs",
+          "find": "wrote: stage is Freeing || stage is Returning }",
+          "replace": "wrote: true }"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/release_run.rs",
+          "find": "(_, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed { why, wrote: false })),",
+          "replace": "(_, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed { why, wrote: true })),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/release_run/laws.rs",
+          "function": "a_witness_without_an_answer_frees_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repeat_refuses_what_it_freed": {
+      "defect": "The contract and the step refuse a source that an earlier release freed, so its claim and route stay.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/release_run.rs",
+          "find": "Found::Freed(record) => next(Act::Return(record), Stage::Returning),",
+          "replace": "Found::Freed(_) => refuses(Why::Unbound),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/release_run.rs",
+          "find": "            (Stage::Looking, Told::Found(Found::Freed(record))) =>\n                Next::Ask(Act::Return(record), ReleaseRun { stage: Stage::Returning }),\n",
+          "replace": "            (Stage::Looking, Told::Found(Found::Freed(_))) => Next::Done(Err(Unfinished::Refused(Why::Unbound))),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/release_run/laws.rs",
+          "function": "a_repeat_goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_finished_import_is_told_as_unbound": {
+      "defect": "The contract and the step tell an import that ended as one that nobody recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/release_run.rs",
+          "find": "Found::Installed => refuses(Why::Installed),",
+          "replace": "Found::Installed => refuses(Why::Unbound),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/release_run.rs",
+          "find": "(Stage::Looking, Told::Found(Found::Installed)) => Next::Done(Err(Unfinished::Refused(Why::Installed))),",
+          "replace": "(Stage::Looking, Told::Found(Found::Installed)) => Next::Done(Err(Unfinished::Refused(Why::Unbound))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/release_run/laws.rs",
+          "function": "a_receipt_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_plan_steps_by_itself": {
+      "defect": "The plan's step ends every release as done.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/release_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Done(Ok(()))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/release_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -17,6 +17,7 @@ service Operator {
   rpc FenceRegionLoss(FenceRegionLossRequest) returns (rtdb.cell.v1.RegionLossReaderGrant);
   rpc ImportRegionLoss(RegionRecoveryImportRequest) returns (rtdb.cell.v1.DeclaredLossBirth);
   rpc RecordDestroyedRegion(RecordDestroyedRegionRequest) returns (DestroyedRegion);
+  rpc ReleaseRegionImport(ReleaseRegionImportRequest) returns (RegionImportReleased);
   rpc SetCellAccount(SetCellAccountRequest) returns (SetCellAccountReply);
   rpc GetCellAccount(GetCellAccountRequest) returns (GetCellAccountReply);
   rpc ListCellAccounts(ListCellAccountsRequest) returns (ListCellAccountsReply);
@@ -303,6 +304,28 @@ message DestroyedRegion {
   // When the cell recorded it, by the keepers' clock.
   sint64 recorded_micros = 6;
   RegionHoldDecision holds = 7;
+}
+
+// ReleaseRegionImport. An import binds a source database of a lost cell to one
+// replacement ID for good. If that ID was spent before the replacement was
+// born, no import of the source can end. This call then frees the source, and
+// it can be imported under another ID.
+//
+// It is refused, and changes nothing, while the ID can still be born, once the
+// witness of the lost cell names a replacement for the source, and when either
+// cannot be read. Repeating it finishes a call that failed.
+message ReleaseRegionImportRequest {
+  string source_cell = 1;
+  // The operation of the declared loss.
+  bytes loss_operation_id = 2;
+  bytes source_database_id = 3;
+  // The replacement that the source is bound to.
+  bytes replacement_database_id = 4;
+}
+
+message RegionImportReleased {
+  // What was read before the source was freed.
+  string looked_at = 1;
 }
 
 // SetCellAccount. Control records the AWS account after provisioning it, or

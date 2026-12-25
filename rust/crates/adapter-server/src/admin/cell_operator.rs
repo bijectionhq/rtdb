@@ -6,6 +6,7 @@ use rtdb_adapter_api::{carried::{self, ImportForm}, operator::v1 as proto, cell:
 use rtdb_adapter_api::evidence::{recovery_certificate, recovery_certificate_read};
 use rtdb_cell::control::ControlPlane;
 use rtdb_keys::family_head::recovery::replaced::RegionHoldDecision;
+use rtdb_cell::lifecycle::region_recovery::installer::ReleaseOrder;
 use rtdb_cell::lifecycle::region_recovery::{DestroyedRegionRequest, ImportRequest, OperatorRecovery, SurvivingCertificateRequest};
 use rtdb_keys::family_head::recovery::{CertificateReadRefusal, cell::AdmittedLoss};
 use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountState};
@@ -94,6 +95,25 @@ impl CellOperatorService {
             recorded_micros: recorded.recorded_at.0,
             holds: Some(encode_holds(destroyed.holds)),
         })
+    }
+
+    pub(super) async fn release_region_import(&self, body: proto::ReleaseRegionImportRequest) -> Result<proto::RegionImportReleased, Status> {
+        let port = self.recovery.service().map_err(not_applied)?;
+        let id = |bytes: &[u8], what: &'static str| uuid::Uuid::from_slice(bytes).map_err(|_| invalid_request_status(what));
+        let order = ReleaseOrder {
+            operation: id(&body.loss_operation_id, "The operation ID of the declared loss is required")?,
+            source: id(&body.source_database_id, "A source database ID is required")?,
+            replacement: id(&body.replacement_database_id, "A replacement database ID is required")?,
+            source_cell: body.source_cell,
+        };
+        port.release_import(order.clone()).await.map_err(edit_refusal)?;
+        let ReleaseOrder { source_cell, source, replacement, .. } = order;
+        let looked_at = format!(
+            "The import record of {source} named {replacement} without a receipt, the ID {replacement} was spent without a birth from \
+             this import, and the witness of {source_cell} named no replacement for {source}",
+        );
+        tracing::warn!(%source, %replacement, source_cell, "An operator freed a source database from its import: {looked_at}");
+        Ok(proto::RegionImportReleased { looked_at })
     }
 }
 

@@ -1,7 +1,7 @@
 //! The acts by which one source of a lost region is bound to its one replacement, without their I/O.
 //!
-//! The record of the source decides which replacement continues it, and it is never written again for another one. So the id of
-//! the replacement is looked at first. Its claim names the source, its route is reserved, and only then is it looked at again and
+//! The record of the source decides which replacement continues it, and only an operator frees it from one that can never be born
+//! (`release_run`). So the id of the replacement is looked at first. Its claim names the source, its route is reserved, and only then is it looked at again and
 //! vouched for. An id that is used is given back, and the source stays free for another one. The claim decides between two
 //! attempts with the same id: one that is vouched for is not given back unless the source went to another replacement.
 //! `verification/verus/import_run` mounts this file.
@@ -55,7 +55,7 @@ pub enum Found<W, P> {
     /// It names this import, which has no receipt yet.
     Bound(W),
     Installed(P),
-    /// It names another replacement.
+    /// It names another replacement, or was freed from this one.
     Elsewhere,
     /// It names this replacement under another fence or cut.
     Otherwise,

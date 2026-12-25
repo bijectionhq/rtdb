@@ -175,6 +175,8 @@ impl ReplacementHistory for ImportedHistory {
         self.records.import_reservation(&self.cell, Db(replacement)).await
     }
 
+    async fn is_spent(&self, replacement: Uuid) -> Result<bool> { self.partner.is_spent(replacement).await }
+
     async fn release(&self, replacement: Uuid, held: &PoolReference) -> Result<()> {
         self.records.release_reserved(&self.cell, Db(replacement), held).await
     }

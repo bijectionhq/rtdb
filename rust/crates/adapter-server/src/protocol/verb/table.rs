@@ -57,6 +57,7 @@ pub enum Verb {
     FenceRegionLoss,
     ImportRegionLoss,
     RecordDestroyedRegion,
+    ReleaseRegionImport,
     SetCellAccount,
     GetCellAccount,
     ListCellAccounts,
@@ -129,7 +130,7 @@ pub(crate) fn work(verb: Verb) -> Work {
         Verb::Submit | Verb::Publish | Verb::PublishPages => Work::ChangesUnderKey,
         Verb::SwapFenceLineage | Verb::AdmitPublicationPart | Verb::Abandon | Verb::PinFeed | Verb::ReleaseFeedPin
         | Verb::Handoff | Verb::RaiseFloor | Verb::FenceRegionLoss | Verb::ImportRegionLoss
-        | Verb::RecordDestroyedRegion | Verb::SetCellAccount | Verb::RebuildFenceRegisters
+        | Verb::RecordDestroyedRegion | Verb::ReleaseRegionImport | Verb::SetCellAccount | Verb::RebuildFenceRegisters
         | Verb::DisposeFenceRebuildMember | Verb::RotateGrantRoot | Verb::DecideLossHolds
         | Verb::RegisterGrantRoot | Verb::RemoveGrantRoot | Verb::WidenGrantRoot | Verb::RevokePrincipal => Work::Changes,
         Verb::RetirePool | Verb::Create | Verb::Drop | Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::Restore

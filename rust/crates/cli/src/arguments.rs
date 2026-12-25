@@ -26,6 +26,7 @@ Usage: rtdb --build-info\n\
        rtdb ended-node-logs --config FILE --cell CELL --pool POOL --node UUID --statement TEXT\n\
        rtdb destroyed-region OPERATOR --control ADDR --db-id DATABASE --lost-cell CELL --loss UUID --statement TEXT\n\
                     --holds none-stand --readings HEX --read-micros N | --holds released --release HEX | --holds no-installation\n\
+       rtdb release-import OPERATOR --control ADDR --lost-cell CELL --loss UUID --source DATABASE --db-id DATABASE\n\
        rtdb bind-pool-domain --config FILE --pool POOL\n\
        rtdb move-domain-media --from FILE --config FILE\n\
        rtdb pool-domains --config FILE --pools POOL[,POOL...]\n\
@@ -188,6 +189,10 @@ The lost cell can hold commits above its certified cut that nobody else has, and
 the legal holds decide BEFORE you destroy anything, and give that decision: none-stand with the SHA-256 of its list of\n\
 readings and the time of the earliest, released with the SHA-256 of the signed release, or no-installation. While a hold\n\
 stands, or nobody can tell, destroy nothing and record nothing: only this statement waits.\n\
+release-import frees the database --source of the lost cell CELL from an import into this cell that can never end, because the\n\
+id --db-id was spent before the import bore it. The source can then be imported under another id. Run it when an import answers\n\
+that its id is spent, and while no import of the source runs. It changes nothing while the id can still be born, once the\n\
+witness of the lost cell names a replacement for the source, and when either cannot be read. It prints what it looked at.\n\
 bind-pool-domain binds the pool to the storage domain of the deployment in FILE. The first pool of a domain also binds the\n\
 names of its object store and both key stores, once for all pools of the domain. A process whose document names others does\n\
 not start. An edit of a document never changes the binding.\n\
@@ -254,6 +259,7 @@ impl Arguments {
             "destroyed-keeper-store" => (&["config", "cell", "keeper", "store", "statement"], false),
             "ended-node-logs" => (&["config", "cell", "pool", "node", "statement"], false),
             "destroyed-region" => (&["control", "db-id", "lost-cell", "loss", "statement", "holds", "readings", "read-micros", "release"], true),
+            "release-import" => (&["control", "lost-cell", "loss", "source", "db-id"], true),
             "bind-pool-domain" => (&["config", "pool"], false),
             "move-domain-media" => (&["config", "from"], false),
             "pool-domains" => (&["config", "pools"], false),

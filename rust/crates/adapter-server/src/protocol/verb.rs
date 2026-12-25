@@ -72,6 +72,7 @@ verbs! {
     FenceRegionLoss,
     ImportRegionLoss,
     RecordDestroyedRegion,
+    ReleaseRegionImport,
     SetCellAccount,
     GetCellAccount,
     ListCellAccounts,

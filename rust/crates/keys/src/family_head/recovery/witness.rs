@@ -1117,6 +1117,15 @@ impl CellRecoveryRead for RecoveryWitness {
         let live = self.live_buckets_of(&manifest.cell, covered_databases(manifest)).await?;
         Ok(record.view(now, live))
     }
+
+    async fn exposed(&self, cell: &str, operation: Uuid, source: Uuid) -> Result<Option<Uuid>> {
+        let Some(stored) = self.registers.get(&WitnessKey::exposure(cell, operation, source)).await? else { return Ok(None) };
+        let record = decode::<ExposureRecord>(&stored.value)?;
+        if record.fence.loss.source_cell != cell || record.fence.loss.operation != operation || record.cut.bucket.database != source {
+            return Err(fault("The witness holds the exposure of another loss or source database"));
+        }
+        Ok(Some(record.replacement))
+    }
 }
 
 #[async_trait]

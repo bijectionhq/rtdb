@@ -122,7 +122,7 @@ pub(crate) fn needs_witness(verb: Verb) -> bool {
         | Verb::Handoff | Verb::EraseStatus | Verb::RetainedFootprint | Verb::RestorableFloors | Verb::RetainedFloor
         | Verb::RaiseFloor | Verb::LogicalCensus | Verb::Capabilities | Verb::ReadCellRecovery
         | Verb::ReadSurvivingRecoveryCertificate | Verb::FenceRegionLoss | Verb::ImportRegionLoss
-        | Verb::RecordDestroyedRegion | Verb::SetCellAccount | Verb::GetCellAccount | Verb::ListCellAccounts
+        | Verb::RecordDestroyedRegion | Verb::ReleaseRegionImport | Verb::SetCellAccount | Verb::GetCellAccount | Verb::ListCellAccounts
         | Verb::ResolveFenceActor | Verb::RebuildFenceRegisters | Verb::ReadFenceRebuild
         | Verb::DisposeFenceRebuildMember | Verb::WatchSession | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain
         | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::RotateGrantRoot | Verb::FeedPosition | Verb::PoolWatch

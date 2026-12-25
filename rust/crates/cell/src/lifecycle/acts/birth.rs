@@ -514,6 +514,9 @@ impl LifecycleActs {
         }
     }
 
+    /// Whether no birth gets the id `db` any more: its head slot is fenced, or a database had it and ended.
+    pub async fn is_spent(&self, db: Db) -> Result<bool> { self.heads.fork_id_spent(db).await }
+
     /// Whether `child` is spent, after fencing it when its parent forks no more. An attempt that still runs under `child`
     /// and this one compete for the create-only head slot: either it has its head and `child` is not spent, or no
     /// attempt gets one any more.
@@ -532,6 +535,8 @@ impl LifecycleActs {
         {
             return Ok(false);
         }
+        // An import from a lost region holds the id, and the fence would refuse the import its birth.
+        if self.records.import_reservation(&self.cell, child).await?.is_some() { return Ok(false); }
         match self.heads.retire_abandoned_unborn(child).await? {
             AbandonedUnborn::Occupied => Ok(false),
             // The timer of an attempt that wrote anything arms the same disposal when this one does not.

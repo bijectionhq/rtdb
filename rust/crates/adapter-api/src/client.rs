@@ -122,6 +122,7 @@ pub mod operator_paths {
     pub const FENCE_REGION_LOSS: &str = "/rtdb.operator.v1.Operator/FenceRegionLoss";
     pub const IMPORT_REGION_LOSS: &str = "/rtdb.operator.v1.Operator/ImportRegionLoss";
     pub const RECORD_DESTROYED_REGION: &str = "/rtdb.operator.v1.Operator/RecordDestroyedRegion";
+    pub const RELEASE_REGION_IMPORT: &str = "/rtdb.operator.v1.Operator/ReleaseRegionImport";
     pub const SET_CELL_ACCOUNT: &str = "/rtdb.operator.v1.Operator/SetCellAccount";
     pub const GET_CELL_ACCOUNT: &str = "/rtdb.operator.v1.Operator/GetCellAccount";
     pub const LIST_CELL_ACCOUNTS: &str = "/rtdb.operator.v1.Operator/ListCellAccounts";
@@ -477,6 +478,7 @@ where
     unary!(fence_region_loss, operator_paths::FENCE_REGION_LOSS, operator::FenceRegionLossRequest, cell::RegionLossReaderGrant);
     unary!(import_region_loss, operator_paths::IMPORT_REGION_LOSS, operator::RegionRecoveryImportRequest, cell::DeclaredLossBirth);
     unary!(record_destroyed_region, operator_paths::RECORD_DESTROYED_REGION, operator::RecordDestroyedRegionRequest, operator::DestroyedRegion);
+    unary!(release_region_import, operator_paths::RELEASE_REGION_IMPORT, operator::ReleaseRegionImportRequest, operator::RegionImportReleased);
     unary!(set_cell_account, operator_paths::SET_CELL_ACCOUNT, operator::SetCellAccountRequest, operator::SetCellAccountReply);
     unary!(get_cell_account, operator_paths::GET_CELL_ACCOUNT, operator::GetCellAccountRequest, operator::GetCellAccountReply);
     unary!(list_cell_accounts, operator_paths::LIST_CELL_ACCOUNTS, operator::ListCellAccountsRequest, operator::ListCellAccountsReply);
@@ -635,6 +637,7 @@ mod tests {
         client.fence_region_loss(operator::FenceRegionLossRequest::default()).await.unwrap_err();
         client.import_region_loss(operator::RegionRecoveryImportRequest::default()).await.unwrap_err();
         client.record_destroyed_region(operator::RecordDestroyedRegionRequest::default()).await.unwrap_err();
+        client.release_region_import(operator::ReleaseRegionImportRequest::default()).await.unwrap_err();
         client.set_cell_account(operator::SetCellAccountRequest::default()).await.unwrap_err();
         client.get_cell_account(operator::GetCellAccountRequest::default()).await.unwrap_err();
         client.list_cell_accounts(operator::ListCellAccountsRequest::default()).await.unwrap_err();
@@ -662,6 +665,7 @@ mod tests {
             operator_paths::FENCE_REGION_LOSS,
             operator_paths::IMPORT_REGION_LOSS,
             operator_paths::RECORD_DESTROYED_REGION,
+            operator_paths::RELEASE_REGION_IMPORT,
             operator_paths::SET_CELL_ACCOUNT,
             operator_paths::GET_CELL_ACCOUNT,
             operator_paths::LIST_CELL_ACCOUNTS,

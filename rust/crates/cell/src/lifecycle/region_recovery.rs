@@ -32,6 +32,7 @@ pub mod history;
 pub(in crate::lifecycle) mod import_end_step;
 mod import_run;
 mod pass_step;
+mod release_run;
 pub mod installer;
 pub mod partner;
 pub mod root;
@@ -76,6 +77,9 @@ pub trait RegionalRecovery: CellCoverageRead {
     /// Sign and record an operator's statement that a Cell this one replaced is destroyed, for a loss the family of
     /// `database` was imported from. The statement that stands is returned, an earlier one included.
     async fn record_destroyed(&self, request: DestroyedRegionRequest) -> Result<RegionDestruction>;
+    /// Free a source database from a replacement whose id was spent before its birth, so that it can be imported under another
+    /// id. It is refused when the witness names a replacement for the source or cannot be asked. A repeat finishes it.
+    async fn release_import(&self, order: installer::ReleaseOrder) -> Result<()>;
 }
 
 /// The words of an operator who saw to the destruction of a lost Cell.
@@ -320,6 +324,10 @@ impl RegionalRecovery for RecoveryLifecycle {
         let DestroyedRegionRequest { database, source_cell, loss, statement, holds } = request;
         let destroyed = DestroyedRegion { source_cell, loss, replacement_cell: self.cell.clone(), statement, holds, carried_from: None };
         self.partner.record_destroyed(database, self.installer.sign_destroyed(destroyed).await?).await
+    }
+
+    async fn release_import(&self, order: installer::ReleaseOrder) -> Result<()> {
+        self.installer.release(&order, self.view.as_ref()).await
     }
 
     async fn import(&self, request: ImportRequest) -> Result<DeclaredLossBirth> {

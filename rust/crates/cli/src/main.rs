@@ -180,6 +180,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         "destroyed-keeper-store" => destroyed_keeper_store(&arguments, &effects).await,
         "ended-node-logs" => ended_node_logs(&arguments, &effects).await,
         "destroyed-region" => destroyed_region(&arguments, &effects).await,
+        "release-import" => release_import(&arguments, &effects).await,
         "bind-pool-domain" => providers::bind_pool_domain(
             &arguments.config()?.deployment, arguments.required("pool")?, &effects,
         ).await,
@@ -432,6 +433,20 @@ async fn destroyed_region(arguments: &Arguments, effects: &rtdb_effects::Effects
         "lost_cell": recorded.source_cell, "loss": arguments.required("loss")?, "recorded_by": recorded.replacement_cell,
         "statement": recorded.statement, "recorded_micros": recorded.recorded_micros,
     }))
+}
+
+/// `release-import`: frees a source database of a lost cell from an import whose id was spent before the birth. Prints what was
+/// looked at.
+async fn release_import(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
+    let id = |flag: &str| Ok::<_, Anomaly>(parse_db_id(arguments.required(flag)?).map_err(|_| usage(format!("--{flag} must be a UUID")))?.0.to_vec());
+    let released = operator_dialer(arguments, effects).await?.release_region_import(arguments.required("control")?,
+        rtdb_adapter_api::operator::v1::ReleaseRegionImportRequest {
+            source_cell: arguments.required("lost-cell")?.to_owned(),
+            loss_operation_id: id("loss")?,
+            source_database_id: id("source")?,
+            replacement_database_id: id("db-id")?,
+        }).await?;
+    print(&serde_json::json!({ "freed": arguments.required("source")?, "from": arguments.required("db-id")?, "looked_at": released.looked_at }))
 }
 
 /// `--ready-file`, an absolute path, for a local cell's process only.

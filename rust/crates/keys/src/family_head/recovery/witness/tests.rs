@@ -508,8 +508,11 @@ async fn a_replayed_exposure_registers_one_replacement_birth_per_loss_and_source
         cut: &certified, region: &region, fence: &fence, observed_family, replacement: Uuid::from_u128(replacement),
         now: round_at(at.load(Ordering::SeqCst)),
     };
+    let exposed = async || recovery.exposed(CELL, fence.loss.operation, certified.bucket.database).await.unwrap();
+    assert_eq!(exposed().await, None);
     table.fault_next_put(RECOVERY, WriteFault::AppliedReplyLost);
     assert_eq!(authority.register_exposure(exposure(40, first)).await.unwrap(), Exposure::Registered);
+    assert_eq!(exposed().await, Some(Uuid::from_u128(40)));
     assert_eq!(authority.register_exposure(exposure(40, first)).await.unwrap(), Exposure::Registered);
     assert!(authority.register_exposure(exposure(41, first)).await.is_err());
 

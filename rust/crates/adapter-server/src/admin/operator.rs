@@ -126,6 +126,8 @@ impl OperatorService {
                 |s, r, permit, peer| s.cell.import_recovery(r.into_inner()).await),
             path::RECORD_DESTROYED_REGION => authorized!(RecordDestroyedRegionRequest, Write, |b| Target::Recovery { source: b.source_cell.clone() },
                 |s, r, permit, peer| s.cell.record_destroyed_region(r.into_inner()).await),
+            path::RELEASE_REGION_IMPORT => authorized!(ReleaseRegionImportRequest, Write, |b| Target::Recovery { source: b.source_cell.clone() },
+                |s, r, permit, peer| s.cell.release_region_import(r.into_inner()).await),
             path::READ_GRANT_ROOTS => reads!(ReadGrantRootsRequest, |b| Target::GrantRoots { root: None },
                 |reads, r| grant_roots::read(reads.grant_roots(), r.into_inner()).await),
             path::REGISTER_GRANT_ROOT => authorized!(RegisterGrantRootRequest, Write, |b| Target::GrantRoots { root: Some(b.root_id.clone()) },

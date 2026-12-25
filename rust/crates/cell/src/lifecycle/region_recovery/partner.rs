@@ -56,6 +56,9 @@ pub trait PartnerNode: Send + Sync {
     /// any more. `attempt` names the timer, so a repeat arms the same one.
     async fn arm_import(&self, replacement: Uuid, attempt: Uuid, at: i64) -> Result<()>;
 
+    /// Whether the id `replacement` is spent, so that no birth gets it any more.
+    async fn is_spent(&self, replacement: Uuid) -> Result<bool>;
+
     /// Restore the fenced source database's checked image and bear `replacement` from it in this Cell's storage plane.
     /// An exact retry returns the first birth's facts; the born replacement serves nothing until Control admits it.
     async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth>;
@@ -155,6 +158,8 @@ pub enum PartnerRequest {
     Bear(PartnerBirthRequest),
     OpenWriter { replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: BirthTerms },
     RecordDestroyed { database: Uuid, statement: SignedDestroyedRegion },
+    /// Whether the id is spent.
+    IsSpent { replacement: Uuid },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -166,6 +171,7 @@ pub enum PartnerAnswer {
     Opened(rtdb_cell_records::records::ServingScope),
     /// The statement that stands, which an earlier request may have recorded.
     Destroyed(RegionDestruction),
+    Spent(bool),
 }
 
 /// The storage plane of this Cell: roots the family at the replacement, wraps the inherited family key under this Cell's
@@ -333,7 +339,15 @@ impl PartnerRecovery {
                 Err(CertificateReadRefusal::Unavailable(refusal)) => PartnerAnswer::CertificateRefused { integrity: false, refusal },
                 Err(CertificateReadRefusal::Integrity(refusal)) => PartnerAnswer::CertificateRefused { integrity: true, refusal },
             }),
-            PartnerRequest::Bear(request) => self.bear(&request).await.map(PartnerAnswer::Born),
+            PartnerRequest::Bear(request) => {
+                // Before the source's image is opened: the witness names the replacement from then on, for good, and no other
+                // import of the source could follow.
+                if node.acts().is_spent(request.replacement.into()).await? {
+                    return Err(spent_replacement(request.replacement));
+                }
+                self.bear(&request).await.map(PartnerAnswer::Born)
+            }
+            PartnerRequest::IsSpent { replacement } => node.acts().is_spent(replacement.into()).await.map(PartnerAnswer::Spent),
             PartnerRequest::RecordDestroyed { database, statement } => {
                 let recorded_at = Timestamp(self.clock.round().await?.latest_begin_us());
                 self.plane.record_destroyed(database, statement, recorded_at).await.map(PartnerAnswer::Destroyed)
@@ -407,6 +421,13 @@ impl PartnerRecovery {
         // The round before the open refuses early; one begun after the open completed admits it.
         Ok((grant.keep_after(self.clock.as_ref(), opening).await?, prefix, expires_at))
     }
+}
+
+fn spent_replacement(replacement: Uuid) -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, format!(
+        "The id {replacement} is spent, so the import can never bear it; free its source with `rtdb release-import` and import it \
+         under another id",
+    ))
 }
 
 impl PartnerRecovery {

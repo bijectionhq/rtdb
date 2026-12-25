@@ -17,7 +17,7 @@ use rtdb_crypto::{PublicKey, Signer};
 use rtdb_effects::plan::drive;
 use rtdb_history::lineage::ForkPoint;
 use rtdb_keys::family_head::recovery::{
-    cell::{CellRecoveryView, DeclaredLossBirth, VerifiedCellCut},
+    cell::{CellRecoveryRead, CellRecoveryView, DeclaredLossBirth, VerifiedCellCut},
     image::{CertifiedImage, ImageBinding},
     replaced::{CertifiedControl, DestroyedRegion, ReplacedRegion, SignedDestroyedRegion},
 };
@@ -31,6 +31,7 @@ use super::{
     ImportIntent,
     history::BornReplacement,
     import_run::{self, Found, Given, Told, Why},
+    release_run,
 };
 
 /// The replacement's birth records in this Cell's Control.
@@ -45,6 +46,9 @@ pub trait ReplacementHistory: Send + Sync {
 
     /// The reservation that an import holds for `replacement`, while its route is not published.
     async fn reserved(&self, replacement: Uuid) -> Result<Option<PoolReference>>;
+
+    /// Whether the id is spent, so that no birth gets it any more.
+    async fn is_spent(&self, replacement: Uuid) -> Result<bool>;
 
     /// Give up exactly the reservation `held` of a `replacement` that no import is bound to. Idempotent.
     async fn release(&self, replacement: Uuid, held: &PoolReference) -> Result<()>;
@@ -98,6 +102,9 @@ pub struct InstalledBirth {
 pub enum ImportRecord {
     Claimed(ImportIntent),
     Installed(InstalledBirth),
+    /// An operator freed the source from the replacement of this intent, whose id was spent before its birth. The next import
+    /// binds the source to another replacement.
+    Released(ImportIntent),
 }
 
 /// The replacement database's one source, which never changes.
@@ -131,7 +138,7 @@ impl ReplacementClaim {
 impl ImportRecord {
     fn replacement(&self) -> Uuid {
         match self {
-            Self::Claimed(held) => held.replacement,
+            Self::Claimed(held) | Self::Released(held) => held.replacement,
             Self::Installed(InstalledBirth { proof, .. }) => proof.binding.replacement_database,
         }
     }
@@ -141,12 +148,13 @@ impl ImportRecord {
             Self::Claimed(held) => held == intent,
             Self::Installed(InstalledBirth { proof, .. }) =>
                 proof.binding == intent.bind_birth(proof.binding.replacement_birth_digest),
+            Self::Released(_) => false,
         }
     }
 
     fn installed(self) -> Option<InstalledBirth> {
         match self {
-            Self::Claimed(_) => None,
+            Self::Claimed(_) | Self::Released(_) => None,
             Self::Installed(installed) => Some(installed),
         }
     }
@@ -237,6 +245,10 @@ impl RegionImports {
         let Some(Tagged { value, tag }) = self.imports.read(&key).await.map_err(Anomaly::with_prior_use_unknown)? else {
             return Ok(Found::Nothing);
         };
+        if let ImportRecord::Released(given) = &value {
+            // The source never comes back to an id that it was freed from.
+            return Ok(if given.replacement == intent.replacement { Found::Elsewhere } else { Found::Nothing });
+        }
         if value.replacement() != intent.replacement { return Ok(Found::Elsewhere); }
         if !value.matches(intent) { return Ok(Found::Otherwise); }
         Ok(match value.installed() {
@@ -312,13 +324,46 @@ impl RegionImports {
         })
     }
 
-    /// Creates the source's record, or reads the one that stands.
+    /// Creates the source's record, or reads the one that stands. A source that was freed from another replacement is bound anew.
     async fn bind(&self, intent: &ImportIntent) -> Result<Found<Tag, InstalledBirth>> {
         let key = self.import_key(&intent.fence.loss.source_cell, intent.source)?;
-        if let CasOutcome::Applied(tag) = self.imports.create(&key, &ImportRecord::Claimed(intent.clone())).await? {
+        let claimed = ImportRecord::Claimed(intent.clone());
+        if let CasOutcome::Applied(tag) = self.imports.create(&key, &claimed).await? {
+            return Ok(Found::Bound(tag));
+        }
+        if let Some(Tagged { value: ImportRecord::Released(given), tag }) = self.imports.read(&key).await?
+            && given.replacement != intent.replacement
+            && let CasOutcome::Applied(tag) = self.imports.cas(&key, Some(&tag), &claimed).await?
+        {
             return Ok(Found::Bound(tag));
         }
         self.look(intent).await
+    }
+
+    /// What the source's record says to an operator who frees it from the replacement of `order`.
+    async fn releasable(&self, order: &ReleaseOrder) -> Result<release_run::Found<Tagged<ImportRecord>>> {
+        use release_run::Found;
+        let Some(record) = self.imports.read(&self.import_key(&order.source_cell, order.source)?).await? else {
+            return Ok(Found::Nothing);
+        };
+        Ok(match &record.value {
+            ImportRecord::Installed(_) => Found::Installed,
+            ImportRecord::Claimed(held) if order.names(held) => Found::Open(record),
+            ImportRecord::Released(held) if order.names(held) => Found::Freed(record),
+            ImportRecord::Claimed(_) | ImportRecord::Released(_) => Found::Other,
+        })
+    }
+
+    /// Frees the source of `record`, if that still stands. `None` says that it changed.
+    async fn free(&self, record: Tagged<ImportRecord>) -> Result<Option<Tagged<ImportRecord>>> {
+        let Tagged { value, tag } = record;
+        let ImportRecord::Claimed(intent) = value else { return Err(unsettled()) };
+        let key = self.import_key(&intent.fence.loss.source_cell, intent.source)?;
+        let value = ImportRecord::Released(intent);
+        Ok(match self.imports.cas(&key, Some(&tag), &value).await? {
+            CasOutcome::Applied(tag) => Some(Tagged { value, tag }),
+            CasOutcome::Conflict => None,
+        })
     }
 
     /// Settle the claimed record with its signed receipt, or return the receipt an earlier attempt settled.
@@ -336,6 +381,22 @@ impl RegionImports {
             Some(_) => Err(another_import()),
             None => Err(outcome.err().unwrap_or_else(unsettled)),
         }
+    }
+}
+
+/// An operator's order to free `source` from `replacement`, to which an import under the loss `operation` bound it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReleaseOrder {
+    pub source_cell: String,
+    pub operation: Uuid,
+    pub source: Uuid,
+    pub replacement: Uuid,
+}
+
+impl ReleaseOrder {
+    fn names(&self, intent: &ImportIntent) -> bool {
+        intent.replacement == self.replacement && intent.source == self.source
+            && intent.fence.loss.operation == self.operation && intent.fence.loss.source_cell == self.source_cell
     }
 }
 
@@ -454,6 +515,60 @@ impl RegionalReplacementInstaller {
             }
         })
     }
+}
+
+impl RegionalReplacementInstaller {
+    /// Frees the source of `order` from a replacement that can never be born, so that it can be imported under another id. `view`
+    /// is the source Cell's witness. The order of the acts is [`release_run`]'s.
+    pub(super) async fn release(&self, order: &ReleaseOrder, view: &dyn CellRecoveryRead) -> Result<()> {
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.release_act(order, view, act).await.unwrap_or_else(release_run::Told::Failed))
+        };
+        let Ok(end) = drive(release_run::begin(), port).await;
+        end.map_err(|unfinished| match unfinished {
+            release_run::Unfinished::Refused(why) => not_released(order, why),
+            release_run::Unfinished::Failed { why, wrote: false } => why,
+            release_run::Unfinished::Failed { why, wrote: true } => why.with_prior_use_unknown(),
+            release_run::Unfinished::Unsettled => unsettled(),
+        })
+    }
+
+    /// Carries out one act of the release. An error says nothing of whether a write landed.
+    async fn release_act(
+        &self, order: &ReleaseOrder, view: &dyn CellRecoveryRead, act: release_run::Act<Tagged<ImportRecord>>,
+    ) -> Result<release_run::Told<Tagged<ImportRecord>, Anomaly>> {
+        use release_run::{Act, Told};
+        Ok(match act {
+            Act::Look => Told::Found(self.imports.releasable(order).await?),
+            Act::Slot(record) => Told::Slot { record, spent: self.history.is_spent(order.replacement).await? },
+            Act::Witness(record) => Told::Witness {
+                record, names: view.exposed(&order.source_cell, order.operation, order.source).await?.is_some(),
+            },
+            Act::Free(record) => self.imports.free(record).await?.map_or(Told::Moved, Told::Freed),
+            Act::Return(record) => {
+                let ImportRecord::Released(intent) = &record.value else { return Err(unsettled()) };
+                self.imports.give_back(self.history.as_ref(), intent, Why::Elsewhere).await?;
+                if let Some(held) = self.imports.given(intent).await? { self.history.release(intent.replacement, &held).await?; }
+                Told::Returned
+            }
+        })
+    }
+}
+
+fn not_released(order: &ReleaseOrder, why: release_run::Why) -> Anomaly {
+    use release_run::Why;
+    let ReleaseOrder { source, replacement, operation, source_cell } = order;
+    let reason = match why {
+        Why::Unbound => format!("no import of {source} from {source_cell} is recorded"),
+        Why::Installed => format!("the import of {source} has its receipt"),
+        Why::Other => format!("{source} is not bound to {replacement} under the loss {operation}"),
+        Why::Alive => format!("{replacement} can still be born or lives; repeat its import instead"),
+        Why::Exposed => format!(
+            "the witness of {source_cell} names a replacement for {source}, so its image was opened for a birth and no other import may follow",
+        ),
+        Why::Moved => format!("the import of {source} went on meanwhile; read it again"),
+    };
+    Anomaly::from_code(rtdb_cell_records::errors::LIFECYCLE_CONFLICT, format!("Nothing was released: {reason}"))
 }
 
 fn used_id(replacement: Uuid) -> Anomaly {

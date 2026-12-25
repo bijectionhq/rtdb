@@ -517,7 +517,7 @@ The verifier needs an independently authenticated replacement signer and birth d
 `OperatorRecovery::commissioned` assembles that lifecycle with `CertifiedImageBuilder` and `RegionalReplacementInstaller` (`rtdb-cell` `lifecycle/region_recovery/installer.rs`).
 The installer refuses an image whose cut disagrees with the certified database cut, then claims the replacement and the source database's import in the `region-import` Control registers.
 `region_recovery/import_run.rs` decides the order of these acts.
-The source's import record names one replacement for good, so it is created last: the replacement's claim names the source, its route is reserved in the recovery pool, its id is looked at once more, and the claim vouches for it.
+The source's import record names one replacement, and only an operator frees it from one that can never be born. So it is created last: the replacement's claim names the source, its route is reserved in the recovery pool, its id is looked at once more, and the claim vouches for it.
 An id that a database of the Cell has or had is refused (`rtdb.multi/claimed-id-taken`), its claim is given back, its route is given up, and the source can be imported under another id.
 The loser of two imports of one source gives its id back in the same way.
 At most one of a birth and an import writes anything under an id (`claim_run.rs`, `verification/verus/id_claim`).
@@ -543,6 +543,20 @@ So an import that went on is on that list, and a refused one adopts nothing.
 The timer of a refused attempt fences its head slot once the images have ended and orders its disposal. A database that was born, but that Control never recorded or whose route was never published, is reported to an operator once the images have ended (`region_recovery/import_end_step.rs`), and keeps the key.
 Until then a repeat of the same import finishes it. After that an operator without a grant suspends it and drops it by its id.
 The disposal of a database gives up a route that was reserved for it and never published, so that its pool can retire.
+
+What an operator does about an import that does not end:
+
+1. Repeat the same import, with the same replacement ID, while the images of the source last. It goes on where it stopped, or returns the receipt that stands.
+2. If it answers that the source is bound to another import, ask which replacement ID the first attempt used, and repeat with that one.
+3. If it answers that the ID is spent, run `rtdb release-import` with the lost cell, the loss, the source and that ID. No other import of the source may run meanwhile. Then import the source under a new ID.
+4. If the release is refused because the witness names a replacement, the source's image was opened for that birth. RTDB opens it for no other one. Only the database that was born from it can continue the source.
+5. If an incident says that an imported database is unfinished after its images have ended, no import can finish it. It has no name, so suspend it by its ID and drop it by its ID, and name its pool in both orders. The suspend seats the first writer where none ever opened. Drop only what nobody needs: with the image gone, this database is the only copy.
+
+`rtdb release-import` (`Operator.ReleaseRegionImport`) frees the source only after three reads in this order: the import record names this replacement without a receipt, the ID is spent, and the witness of the lost cell names no replacement (`region_recovery/release_run.rs`, `verification/verus/release_run`).
+A read that fails counts as a refusal, and the answer says what was looked at. Control logs the operator, and the record keeps the release until the next import binds the source.
+The recovery node looks at the ID before it opens the source's image, so an attempt under a spent ID does not make the witness name it.
+An attempt that looked just before the ID was spent can still be named after the release. Then the source stays closed to the next import, and no second database is born.
+
 Control arms a timer before it makes that reservation (`ImportedHistory::reserve`). It fires after the images have ended. If the import wrote nothing else by then, the timer spends the id, and the disposal gives the route up.
 Before the storage plane bears the replacement, `KeyHomeLineageSecrets::adopt` wraps the key under this Cell's own KMS in its key home (a retry finds the same key; another key or a retired family is refused), and `inherit_birth` records the region the family was taken from, then lists the replacement in the founder's permanent register, then records it as a member of the family whose founder was never born here.
 That replacement is a root of the family in this domain (`family_root`), so disposing the last such root destroys the adopted key and its hold-fence slot like any founder's, and erasure reaches every keyring of the family here.
