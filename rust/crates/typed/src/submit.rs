@@ -2013,6 +2013,9 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<Row>, Refusal>;
     /// Every visible version of a row at the head, one per valid-time segment.
     fn versions(&self, table: &TableName, id: &[u8]) -> Result<Cow<'_, [Row]>, Refusal>;
+    /// The columns that the versions of a row do not tell, because no reader decodes their cells. Only a row that nothing but an
+    /// erase takes has any: its bounds that need such a column stay charged, since no group and no amount is guessed.
+    fn unread_cells(&self, _table: &TableName, _key: &[u8]) -> Option<&BTreeSet<String>> { None }
     /// Physical identity of the predecessor event visible at `time`, even after its expiry.
     fn expiry_version(&self, table: &TableName, key: &[u8], time: i64) -> Result<rtdb_index::projection::VersionId, Refusal>;
     /// Live holders of one complete logical key prefix of a signed ordered index.

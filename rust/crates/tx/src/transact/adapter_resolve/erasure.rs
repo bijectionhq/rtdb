@@ -4,6 +4,7 @@ use super::{*, lowering::{EngineOp, TypedBatch, erase_posted, lower_onto, lowere
 use rtdb_fold_persisted::persisted::{CarrierRead, Carriers, Told};
 use rtdb_typed::{erase::row_ends::Ending, submit::RowEnds};
 use rtdb_value::unit_digest::UnitDigest;
+use crate::typed::derive::RowHistories;
 
 /// What the erases of one batch find: the versions that they name, and how many more a row has than `versions` holds.
 #[derive(Default)]
@@ -364,9 +365,9 @@ impl rtdb_typed::judge::StoredRows for BoundRows {
 
 /// Settles the bounds of the rows a resolution ends, as the commit judge settles an erase by unit.
 fn settle_ended(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, ended: &[(TableName, typed::Row)], at: Timestamp,
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, ended: &[(TableName, typed::Row, BTreeSet<String>)], at: Timestamp,
 ) -> Result<Vec<adapter::Write>> {
-    let ended = ended.iter().map(|(table, row)| Ok((definitions.get(table).ok_or_else(invalid_record)?, row)))
+    let ended = ended.iter().map(|(table, row, lacks)| Ok((definitions.get(table).ok_or_else(invalid_record)?, row, lacks)))
         .collect::<Result<Vec<_>>>()?;
     let mut stored = BoundRows { rows: BTreeMap::new(), at };
     loop {
@@ -385,27 +386,41 @@ fn settle_ended(
 /// to name.
 pub(in crate::transact) fn resolution_ops(
     view: &View<'_>, units: &BTreeSet<[u8; 32]>, cut: Cut, budget: u64,
-) -> Result<(Lowered, bool)> {
+) -> Result<Named> {
     named_ops(view, Names::Units(units), cut, budget)
 }
 
 /// The operations that take about `budget` bytes of the held copies away whose unit has the digest `unit`, with all their
 /// index entries, and whether more are left.
 pub(in crate::transact) fn removal_ops(view: &View<'_>, unit: &[u8; 32], cut: Cut, budget: u64) -> Result<(Lowered, bool)> {
-    named_ops(view, Names::Copies(unit), cut, budget)
+    named_ops(view, Names::Copies(unit), cut, budget).map(|named| (named.ops, named.more))
 }
 
-fn named_ops(view: &View<'_>, names: Names<'_>, cut: Cut, budget: u64) -> Result<(Lowered, bool)> {
+/// What one part of a resolution does.
+pub(in crate::transact) struct Named {
+    pub ops: Lowered,
+    /// Whether a later part has more to name.
+    pub more: bool,
+    /// Each bound that stays charged for good for a row of the part, once for the row ([`rtdb_typed::judge::stays_charged`]).
+    pub charged_for_good: Vec<(TableName, String)>,
+}
+
+fn named_ops(view: &View<'_>, names: Names<'_>, cut: Cut, budget: u64) -> Result<Named> {
     let at = cut.system_time;
     let definitions = definitions(view)?;
     let (rows, more) = part_versions(view, &definitions, names, budget)?;
     let rows = all_read(rows.into_iter().map(|((table, key), (versions, carried, expiries))| {
         // A dropped table shows no row, so nothing visible ends and no bound or expiry is settled.
-        let Some(defined) = definitions.get(&table) else { return Ok((table, key, versions, carried, expiries, false, Vec::new(), Vec::new())) };
+        let Some(defined) = definitions.get(&table) else { return Ok((table, key, versions, carried, expiries, false, Vec::new(), Vec::new(), BTreeSet::new())) };
         let table_ref = table.table_ref();
         let iid = view.reads.entity_iid(&table_ref, &entity_id(&key))?;
         // What the erase ends for a reader stands at the cut. A timeline counts each of its slices.
-        let events = unmasked(view, &table_ref, view.reads.believed(&table_ref, iid, Timestamp::MIN)?);
+        // A cell that no reader decodes keeps no row from its erase, so the row is read without it.
+        let events = unmasked(view, &table_ref, view.reads.standing(&table_ref, iid, Timestamp::MIN)?);
+        let read = |event: &StoredEvent, valid, stored: &_| cells::erased_row(defined, &key, valid, stored, &untold(view, defined, &table_ref, event));
+        let lacks: BTreeSet<String> = events.iter().filter(|event| versions.contains(&VersionAt {
+            system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),
+        })).flat_map(|event| untold(view, defined, &table_ref, event)).collect();
         let ended = rtdb_fold_persisted::persisted::selected_event(&events, at, None)
             .filter(|event| versions.contains(&VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() }))
             .filter(|event| matches!(&event.operation, StoredOperation::Put(_)));
@@ -414,17 +429,18 @@ fn named_ops(view: &View<'_>, names: Names<'_>, cut: Cut, budget: u64) -> Result
         let slices: Option<Vec<typed::Row>> = if defined.def.valid_time()
             && (rtdb_typed::bound::bounded(&defined.def).next().is_some() || defined.staged.iter().any(|stage| stage.seed.is_some()))
         {
-            Some(cells::visible_versions(defined, &key, events.iter().map(Cow::as_ref), |_| true)?.into_iter()
+            Some(cells::visible_versions_as(defined, events.iter().map(Cow::as_ref), |_| true, read)?.into_iter()
                 .filter(|(event, _)| versions.contains(&VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() }))
                 .map(|(_, row)| row).collect())
         } else {
             None
         };
         let row = match ended.map(|event| (event, &event.operation)) {
-            Some((event, StoredOperation::Put(stored))) => Some(cells::row(defined, &key, event.valid_time, stored)?),
+            Some((event, StoredOperation::Put(stored))) => Some(read(event, event.valid_time, stored)?),
             _ => None,
         };
-        if defined.def.expires && let Some(ended) = ended && let Some(event) = expired_put(&key, ended, at)? {
+        // No group of a total is guessed from a row that does not tell a cell.
+        if defined.def.expires && lacks.is_empty() && let Some(ended) = ended && let Some(event) = expired_put(&key, ended, at)? {
             for projection in rtdb_typed::index_projection::expiry_fold_projections(defined, at.0) {
                 let group = expiry_group(defined, projection, at, ended, &event)?;
                 expired.push((projection, ExpiredEvent { group, ..event.clone() }));
@@ -432,16 +448,20 @@ fn named_ops(view: &View<'_>, names: Names<'_>, cut: Cut, budget: u64) -> Result
         }
         let ends_visible = row.is_some();
         let erased = slices.unwrap_or_else(|| row.into_iter().collect());
-        Ok((table, key, versions, carried, expiries, ends_visible, erased, expired))
+        Ok((table, key, versions, carried, expiries, ends_visible, erased, expired, lacks))
     }))?;
     let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
     let mut batch = TypedBatch::new(cut.basis.position());
     let mut folded = BTreeMap::<_, BTreeSet<_>>::new();
     let mut ended = Vec::new();
-    for (table, key, versions, carried, expiries, ends_visible, erased, expired) in rows {
+    let mut charged_for_good = Vec::new();
+    for (table, key, versions, carried, expiries, ends_visible, erased, expired, lacks) in rows {
         let versions: Vec<_> = versions.into_iter().collect();
         batch = erase_posted(batch, &table, &key, carried, &versions, &expiries, None, ends_visible, placed(&table.table_ref()))?;
-        ended.extend(erased.into_iter().map(|row| (table.clone(), row)));
+        if !lacks.is_empty() && !erased.is_empty() && let Some(defined) = definitions.get(&table) {
+            charged_for_good.extend(rtdb_typed::judge::stays_charged(defined, &lacks).into_iter().map(|bound| (table.clone(), bound.to_owned())));
+        }
+        ended.extend(erased.into_iter().map(|row| (table.clone(), row, lacks.clone())));
         for (projection, event) in expired {
             let (place, _) = rtdb_value::place::split_key(&key).ok_or_else(invalid_record)?;
             folded.entry((table.clone(), place.to_vec(), projection)).or_default().insert(event);
@@ -451,7 +471,7 @@ fn named_ops(view: &View<'_>, names: Names<'_>, cut: Cut, budget: u64) -> Result
         batch = batch.other(EngineOp::FoldExpired { table, place, projection, events });
     }
     let settled = settle_ended(view, &definitions, &ended, at)?;
-    Ok((lowered(lower_onto(batch, &settled, at, &placed)?)?, more))
+    Ok(Named { ops: lowered(lower_onto(batch, &settled, at, &placed)?)?, more, charged_for_good })
 }
 
 #[cfg(test)]

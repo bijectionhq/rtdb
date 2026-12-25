@@ -105,9 +105,9 @@ pub(super) use expiry::{expired_event, verify_expiry_transfers};
 use deadlines::{AskedRow, asked_row, deadline_ranges, erase_names_row, held_deadlines};
 use expiry::{expired_put, expiry_group, expiring_rows};
 use rows::{
-    change_basis_time, changed_points, changed_rows, definition_at_or_before, entity_rows, family_members,
+    change_basis_time, changed_points, changed_rows, definition_at_or_before, entity_rows, erased_rows, family_members,
     place_changes, points, prefix_eligible, rows_since, seeks, selected_rows, sought_rows, staged_absence_rows,
-    staged_place_changes, standing, unmasked, unmasked_generation,
+    staged_place_changes, standing, unmasked, unmasked_generation, untold,
 };
 pub use witness::live_witness;
 use witness::{WitnessCheck, witnessed_changes, indexed_guard_selection, answer_changed, inherited_erase_since, ledger_erase_after};

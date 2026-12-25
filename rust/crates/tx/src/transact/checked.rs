@@ -13,7 +13,7 @@
 //! [`Checked::left`] is what folding the record gives. The cuts of both are compared again when the state installs the
 //! records ([`super::held`]).
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_typed::{client_write::posts_units, model::TableName};
@@ -54,6 +54,19 @@ pub(super) fn stored_contradiction(basis: Basis, table: &TableName) -> Anomaly {
         "The stored rows of a table contradict each other. The decision that read them wrote nothing");
     Anomaly::from_code(STORED_CONTRADICTION, format!(
         "Nothing was written. The stored rows of {table} contradict each other, which is a fault of the server and not of the request. Sending the request again does not help"))
+}
+
+/// Tells an operator of each of `bounds` that stays charged for good, because the record at `basis` erases a row whose group or
+/// amount no reader decodes. The caller names a bound once for each such row.
+pub(super) fn bounds_stay_charged(basis: Basis, bounds: Vec<(TableName, String)>) {
+    let mut rows = BTreeMap::<_, u64>::new();
+    for bound in bounds { *rows.entry(bound).or_default() += 1; }
+    for ((table, bound), rows) in rows {
+        tracing::error!(target: "rtdb::incident", database = %DatabaseId(basis.database_id()), position = basis.position(),
+            table = %table, bound = %bound, rows,
+            "An erase took rows of which no reader decodes the group or the amount. The bound stays charged for them for good and \
+             admits that much less, in a group that nobody can name. Declare the bound anew to count the rows that are left");
+    }
 }
 
 /// What the caller hears where the writer did not read a piece of `table` that its decision needs. Nothing was written. The

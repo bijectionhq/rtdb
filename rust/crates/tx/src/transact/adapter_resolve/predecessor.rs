@@ -189,6 +189,8 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     reaction_keys: BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredReactionKey>>,
     label_columns: BTreeMap<TableName, String>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
+    /// The columns that a row of `rows` does not tell. Only an erase takes such a row.
+    unread_cells: BTreeMap<(TableName, Vec<u8>), BTreeSet<String>>,
     bindings: BTreeMap<rtdb_typed::erase::binding::BindingRef, rtdb_typed::erase::binding::BindingEvidence>,
     pub(super) binding_time: rtdb_typed::erase::binding::BindingTime,
     binding_adoption: Option<std::sync::Arc<rtdb_typed::erase::binding::AdoptionEvidence>>,
@@ -273,7 +275,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             global_through: head.cut.through, observed_arm: None,
             family_erasures: view.head.snapshot().lineage_erasures().clone(),
             head, key,
-            definitions: std::sync::Arc::new(BTreeMap::new()), reaction_keys: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(),
+            definitions: std::sync::Arc::new(BTreeMap::new()), reaction_keys: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), unread_cells: BTreeMap::new(), expiry_versions: BTreeMap::new(),
             bindings: BTreeMap::new(),
             binding_time: Default::default(),
             binding_adoption: request.binding_adoption.clone(),
@@ -316,7 +318,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             predecessor.unnamed_versions = found.beyond;
             predecessor.row_ends = found.ends;
             let erased = predecessor.unit_versions.iter().map(|version| (version.table.clone(), version.key.clone())).collect();
-            predecessor.read_rows(erased, assigned)?;
+            predecessor.read_erased_rows(erased, assigned)?;
         }
         let erased_rows = predecessor.unit_versions.iter().map(|version| (version.table.clone(), Some(version.key.clone())));
         let removable: BTreeSet<_> = submit.removable().into_iter().chain(erased_rows)
@@ -457,6 +459,34 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             }
         }
         self.read_rows(ids, assigned)
+    }
+
+    /// Reads those of `keys`, the rows of an erase, that are not read yet. What else the submission names was read before, and
+    /// refused where a cell of it does not decode. A row that only an erase takes is read without such a cell.
+    fn read_erased_rows(&mut self, keys: BTreeSet<(TableName, Vec<u8>)>, assigned: Option<Timestamp>) -> Result<()> {
+        let view = self.view;
+        let mut whole = BTreeSet::new();
+        let read = all_read(keys.into_iter().filter(|key| !self.rows.contains_key(key)).filter_map(|key| {
+            let defined = self.definitions.get(&key.0)?;
+            Some(erased_rows(view, defined, &key.1).map(|read| (key, read)))
+        }))?;
+        for (key, (rows, lacks)) in read {
+            if lacks.is_empty() { whole.insert(key); continue; }
+            self.unread_cells.insert(key.clone(), lacks);
+            self.rows.insert(key, rows);
+        }
+        self.read_rows(whole, assigned)
+    }
+
+    /// Each bound that stays charged for a row that one of `writes` erases, once for the row.
+    pub(super) fn charged_for_good(&self, writes: &[adapter::Write]) -> Vec<(TableName, String)> {
+        writes.iter().filter_map(|write| match write {
+            adapter::Write::Erase { table, key, ends_visible: true, .. } => {
+                let lacks = self.unread_cells.get(&(table.clone(), key.clone()))?;
+                Some(rtdb_typed::judge::stays_charged(self.definitions.get(table)?, lacks).into_iter().map(|bound| (table.clone(), bound.to_owned())))
+            }
+            _ => None,
+        }).flatten().collect()
     }
 
     /// Reads those of `keys` that are not read yet, each with the version that a fold of its expiry at `assigned` names.
@@ -776,6 +806,10 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         if !self.definitions.contains_key(table) { return Ok(Cow::Borrowed(&[])); }
         lookup::at(&self.rows, &(table.clone(), id.to_vec())).map(|rows| Cow::Borrowed(rows.as_slice()))
             .ok_or_else(|| self.lacks(Piece::Rows, table))
+    }
+
+    fn unread_cells(&self, table: &TableName, key: &[u8]) -> Option<&BTreeSet<String>> {
+        self.unread_cells.get(&(table.clone(), key.to_vec()))
     }
 
     fn expiry_version(&self, table: &TableName, key: &[u8], _: i64) -> std::result::Result<rtdb_index::projection::VersionId, Refusal> {

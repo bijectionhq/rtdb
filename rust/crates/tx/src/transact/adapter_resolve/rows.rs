@@ -6,6 +6,7 @@ use rtdb_typed::filter::ErasedAddresses;
 use rtdb_typed::judge::{judge_step, row_history::{self, Kind, Masks, Sought, Stored, changed_slices}};
 
 use super::{basis_held, counted_erase::{self, RowErase}, predecessor_step::{EditAt, edit_at}, whole_change::whole_change, *};
+use crate::typed::derive::RowHistories;
 use rtdb_value::walks;
 
 /// The events of one entity of `table`, newest first, as the lineage's erase ledgers leave them: without the versions
@@ -20,7 +21,9 @@ pub(super) fn unmasked_generation<'e>(view: &View<'_>, table: &TableRef, generat
     let erasures = view.head.snapshot().lineage_erasures();
     events.iter().filter_map(|event| match &event.operation {
         StoredOperation::Erase => Some(Cow::Borrowed(event)),
-        StoredOperation::Put(stored) if rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored)) => None,
+        // Only an erase gets a version whose write position no reader decodes, and it takes it as one of this table.
+        StoredOperation::Put(stored) if rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored))
+            && !view.reads.aside_of(table, std::slice::from_ref(event)).contains(rtdb_format::SystemColumn::WrittenBasis.name()) => None,
         _ => match erasures.slot(table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()) {
             None => Some(Cow::Borrowed(event)),
             Some(Slot::Tombstone) => Some(Cow::Owned(tombstone(event))),
@@ -43,6 +46,27 @@ pub(super) fn entity_rows(view: &View<'_>, defined: &Defined, id: &[u8]) -> Resu
     let table = defined.def.table.table_ref();
     let iid = view.reads.entity_iid(&table, &entity_id(id))?;
     cells::visible_rows(defined, id, unmasked(view, &table, view.reads.believed(&table, iid, view.cut.system_time)?).iter().map(Cow::as_ref))
+}
+
+/// The columns that `event`, a version of a row of the table of `defined`, does not tell ([`cells::untold_columns`]).
+pub(super) fn untold(view: &View<'_>, defined: &Defined, table: &TableRef, event: &StoredEvent) -> BTreeSet<String> {
+    cells::untold_columns(defined, view.reads.aside_of(table, std::slice::from_ref(event)))
+}
+
+/// [`entity_rows`] of a row that an erase takes, and the columns that one of those versions does not tell, because no reader
+/// decodes its cells. No cell keeps a row from its erase.
+pub(super) fn erased_rows(view: &View<'_>, defined: &Defined, id: &[u8]) -> Result<(Vec<typed::Row>, BTreeSet<String>)> {
+    let table = defined.def.table.table_ref();
+    let iid = view.reads.entity_iid(&table, &entity_id(id))?;
+    let events = unmasked(view, &table, view.reads.standing(&table, iid, view.cut.system_time)?);
+    let mut lacks = BTreeSet::new();
+    let rows = cells::visible_versions_as(defined, events.iter().map(Cow::as_ref), |_| true, |event, valid, stored| {
+        let untold = untold(view, defined, &table, event);
+        let row = cells::erased_row(defined, id, valid, stored, &untold)?;
+        lacks.extend(untold);
+        Ok(row)
+    })?.into_iter().map(|(_, row)| row).collect();
+    Ok((rows, lacks))
 }
 
 /// The entries of each of `ranges` of `table`, sought through its key index.

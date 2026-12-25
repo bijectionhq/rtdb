@@ -27,6 +27,8 @@ struct View {
     definitions: BTreeMap<TableName, Defined>,
     reaction_keys: BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredReactionKey>>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<Row>>,
+    /// The columns that a row of `rows` does not tell.
+    unread_cells: BTreeMap<(TableName, Vec<u8>), BTreeSet<String>>,
     changes: BTreeMap<TableName, TableChanges>,
     unit_versions: Vec<UnitVersion>,
     family_cut_unavailable: bool,
@@ -120,6 +122,8 @@ impl Predecessor for View {
         }
         Ok(Cow::Borrowed(self.rows.get(&(table.clone(), id.to_vec())).map_or(&[], Vec::as_slice)))
     }
+
+    fn unread_cells(&self, table: &TableName, key: &[u8]) -> Option<&BTreeSet<String>> { self.unread_cells.get(&(table.clone(), key.to_vec())) }
 
     fn expiry_version(&self, table: &TableName, key: &[u8], _: i64) -> Result<rtdb_index::projection::VersionId, Refusal> {
         self.expiry_versions.get(&(table.clone(), key.to_vec())).copied().ok_or(Refusal::EvidenceUnavailable)

@@ -370,6 +370,10 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
         BatchOutcome::Writes { held_losses, .. } => held_losses.clone(),
         BatchOutcome::Refused(_) => Default::default(),
     };
+    // The decision asks for no more reads from here on, so an operator hears of each erase once.
+    if let BatchOutcome::Writes { writes, .. } = batch.outcome() {
+        super::super::checked::bounds_stay_charged(cut.basis, predecessor.charged_for_good(writes));
+    }
     Ok(Decision::Append {
         tx: ResolvedTransact {
             fingerprint, receipt, metadata, effects, receipt_namespace: None, admitted_at: now, census_moment,

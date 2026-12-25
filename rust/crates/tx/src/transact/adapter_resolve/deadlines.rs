@@ -1,6 +1,7 @@
 //! Prefetched evidence and cancellation for folded deadline slots.
 
 use super::*;
+use crate::typed::derive::RowHistories;
 use rtdb_history::row_deadline::armings::FoldedRow;
 
 /// The folded deadline table's key ranges that hold the deadlines of the row at storage key `key` of `table`, placed by
@@ -18,16 +19,17 @@ pub(super) fn deadline_ranges(
 }
 
 /// The storage key of `row` as a version no erase covers names it, which the decision reads the row for. `None` for an
-/// erased row, whose deadlines ended with it.
+/// erased row, whose deadlines ended with it. Only the names of the versions are asked, so no other cell that a version lacks
+/// keeps the row from its erase.
 fn row_key(view: &View<'_>, row: &FoldedRow) -> Result<Option<Vec<u8>>> {
     let named = |events: &[StoredEvent]| rtdb_fold_persisted::persisted::stored_row_key(
         unmasked_generation(view, &row.table, 0, events).iter().map(|event| &**event));
-    let standing = view.reads.believed(&row.table, row.iid, Timestamp::MIN)?;
+    let standing = view.reads.standing(&row.table, row.iid, Timestamp::MIN)?;
     if standing.is_empty() { return Ok(None); }
     // A delete that settles the row hides the put that names its key.
     match named(standing) {
         Some(key) => Ok(Some(key)),
-        None => Ok(named(view.reads.point(&row.table, row.iid)?)),
+        None => Ok(named(view.reads.retained(&row.table, row.iid)?)),
     }
 }
 
@@ -97,7 +99,7 @@ pub(super) fn asked_row(view: &View<'_>, table: &TableRef, key: &[u8], now: Time
     use rtdb_history::row_deadline::ended_slot::has_ended;
     let (folded, armed_at) = folded_slots(view, table, Some(key))?;
     let Some((row, slots)) = folded.into_iter().find(|(row, _)| row.table == *table) else { return Ok(AskedRow::default()) };
-    let (every, standing) = (view.reads.point(table, row.iid), view.reads.believed(table, row.iid, Timestamp::MIN));
+    let (every, standing) = (view.reads.retained(table, row.iid), view.reads.standing(table, row.iid, Timestamp::MIN));
     let slices = view.head.row_slices(table, every?, view.cut);
     let standing = unmasked(view, table, standing?).iter().filter(|event| matches!(event.operation, StoredOperation::Put(_)))
         .map(|event| EraseMark {

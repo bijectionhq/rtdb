@@ -999,13 +999,48 @@ fn an_erase_no_submit_makes_settles_as_an_erase_by_unit_does() {
     let kept = kept_count(5);
     let row = Row { units: [b"unit/subject".to_vec()].into(), ..seat(b"a", 1) };
     let def = &kept.definitions[&seats()];
-    assert_eq!(rtdb_typed::judge::settle_erased(&Stored(&kept), [(def, &row)]), Ok(Vec::new()));
+    assert_eq!(rtdb_typed::judge::settle_erased(&Stored(&kept), [(def, &row, &BTreeSet::new())]), Ok(Vec::new()));
 
     let view = two_owners_for("amount");
     let def = &view.definitions[&seats()];
     let ended = [seat(b"x", 3), seat(b"y", 1)];
-    let writes = rtdb_typed::judge::settle_erased(&Stored(&view), ended.iter().map(|row| (def, row))).unwrap();
+    let whole = BTreeSet::new();
+    let writes = rtdb_typed::judge::settle_erased(&Stored(&view), ended.iter().map(|row| (def, row, &whole))).unwrap();
     assert_eq!(moved(&writes).1[&0].spent, 0, "both rows' amounts leave the 4 spent at home");
+}
+
+/// A row whose amount no reader decodes leaves its bound charged, and the row beside it is settled as before. A column that the
+/// bound does not need changes nothing.
+#[test]
+fn an_erased_row_without_its_amount_leaves_the_bound_charged() {
+    let view = two_owners_for("amount");
+    let def = &view.definitions[&seats()];
+    let (x, y) = (seat(b"x", 0), seat(b"y", 1));
+    let (lost, whole) = (BTreeSet::from(["amount".to_owned()]), BTreeSet::from(["note".to_owned()]));
+    let writes = rtdb_typed::judge::settle_erased(&Stored(&view), [(def, &x, &lost), (def, &y, &whole)]).unwrap();
+    assert_eq!(moved(&writes).1[&0].spent, 3, "the 3 of the first row stay charged");
+    assert_eq!(rtdb_typed::judge::stays_charged(def, &lost).len(), 1);
+    assert!(rtdb_typed::judge::stays_charged(def, &whole).is_empty());
+}
+
+/// The erase of a submit goes over a row that does not tell its amount or its group. No amount is guessed: the bound stays
+/// charged. A column that the bound does not need is no reason for that.
+#[test]
+fn an_erase_by_unit_goes_over_a_row_that_does_not_tell_its_amount() {
+    let row = Row { units: [b"unit/subject".to_vec()].into(), ..seat(b"x", 3) };
+    let spent = |lost: Option<&str>| {
+        let mut view = two_owners_for("amount");
+        view.rows.insert((seats(), row.key()), vec![row.clone()]);
+        view.unit_versions = vec![UnitVersion { table: seats(), ..super::carrying(row.clone(), 50) }];
+        if let Some(column) = lost { view.unread_cells.insert((seats(), row.key()), [column.to_owned()].into()); }
+        let written = writes(&view, vec![super::erase_of(b"unit/subject")]);
+        assert!(written.iter().any(|write| matches!(write, Write::Erase { ends_visible: true, .. })), "the row goes");
+        moved(&written).1.get(&0).map(|block| block.spent)
+    };
+    assert_eq!(spent(None), Some(1));
+    assert_eq!(spent(Some("note")), Some(1));
+    assert_eq!(spent(Some("amount")), None);
+    assert_eq!(spent(Some("label")), None);
 }
 
 /// `seats` before its bound: the same total without one.
@@ -1639,7 +1674,8 @@ fn an_erase_ends_the_charge_of_every_slice_it_reaches() {
     let def = period(10).definitions.remove(&seats()).unwrap();
     let held = committed_over(period(10), vec![during(b"a", 7, 200, 300), during(b"b", 3, 250, 400)]);
     let row = |id: &[u8], amount, from, to| Row { valid: ValidTime { from, to: Some(to) }, ..seat(id, amount) };
-    let writes = rtdb_typed::judge::settle_erased(&Stored(&held), [(&def, &row(b"a", 7, 200, 260)), (&def, &row(b"a", 7, 260, 300))]).unwrap();
+    let whole = BTreeSet::new();
+    let writes = rtdb_typed::judge::settle_erased(&Stored(&held), [(&def, &row(b"a", 7, 200, 260), &whole), (&def, &row(b"a", 7, 260, 300), &whole)]).unwrap();
     let mut next = View { rows: held.rows.clone(), definitions: held.definitions.clone(), ..View::default() };
     next.rows.remove(&(seats(), seat(b"a", 0).key()));
     assert_eq!(timeline(&after(next, &writes)), [(250, 3), (400, 0)]);

@@ -131,6 +131,19 @@ pub(super) fn quantity(bound: &TotalBound, row: &Row) -> i128 {
     rows::amount(bound.sum.is_empty(), row.columns.get(&bound.sum))
 }
 
+/// Whether nobody can tell what a row adds to `bound`, or to which group, where no reader decodes its columns `lacks`.
+fn is_untold(bound: &TotalBound, lacks: &BTreeSet<String>) -> bool {
+    lacks.contains(&bound.sum) || bound.scope.iter().any(|column| column != crate::model::PLACE && lacks.contains(column))
+}
+
+/// The bounds of a table that stay charged for good for a row that is erased and does not tell its columns `lacks`. Taking a
+/// guessed amount from a guessed group could let that group past its maximum. A bound that admits too little is safe.
+pub fn stays_charged<'d>(defined: &'d Defined, lacks: &BTreeSet<String>) -> Vec<&'d str> {
+    let declared = bounded(&defined.def).into_iter().filter(|total| !total.keeps_erased).map(|total| (total.index, total.bound));
+    let staged = defined.staged.iter().filter(|stage| stage.seed.is_some()).filter_map(|stage| Some((stage.index.name.as_str(), stage.bound()?)));
+    declared.chain(staged).filter(|(_, bound)| is_untold(bound, lacks)).map(|(index, _)| index).collect()
+}
+
 /// The rows a ledger is read from: the state one decision follows, at the instant it commits.
 pub trait StoredRows {
     /// Every visible version of the row at storage key `key`. One not read yet answers [`Refusal::EvidenceUnavailable`].
@@ -592,6 +605,9 @@ impl<'v, V: Predecessor> Plan<'v, V> {
                 .filter(|stage| stage.seed.is_some_and(|generation| generation != self.position)).cloned().collect();
             let mut totals = bounded(&def);
             totals.extend(seeding(view, changed, &row_key, &staged)?);
+            if matches!(write, Write::Erase { .. }) && let Some(lacks) = view.view.unread_cells(changed, &row_key) {
+                totals.retain(|total| !is_untold(total.bound, lacks));
+            }
             if totals.is_empty() { continue; }
             for total in totals.iter().filter(|total| total.seed.is_some()) {
                 if !seeded.iter().any(|(table, index)| table == changed && index == total.index) {
@@ -917,20 +933,21 @@ fn settle<S: StoredRows>(
 }
 
 /// The ledger rows moved by an erase no submit makes, which ends each of `ended`: a stored row over the valid time it ends in, with
-/// its table's definition. A total that keeps erased rows is charged for them still. An erase is never refused for want of room.
+/// its table's definition and the columns that it does not tell. A total that keeps erased rows is charged for them still, and so is
+/// one that needs such a column ([`stays_charged`]). An erase is never refused for want of room.
 pub fn settle_erased<'r, S: StoredRows>(
-    stored: &S, ended: impl IntoIterator<Item = (&'r Defined, &'r Row)>,
+    stored: &S, ended: impl IntoIterator<Item = (&'r Defined, &'r Row, &'r BTreeSet<String>)>,
 ) -> Result<Vec<Write>, Refusal> {
     let mut charges = Charges::new();
     let mut moves = Moves::new();
     let mut definitions = BTreeMap::new();
-    for (defined, row) in ended {
+    for (defined, row, lacks) in ended {
         let def = &defined.def;
         definitions.insert(&def.table, defined);
         let subject = Subject { table: &def.table, period: def.valid_time(), generations: Generations::Stored(&defined.bounds) };
         let mut totals = bounded(def);
         totals.extend(seeding(stored, &def.table, &row.key(), &defined.staged)?);
-        for total in totals.iter().filter(|total| !total.keeps_erased) {
+        for total in totals.iter().filter(|total| !total.keeps_erased && !is_untold(total.bound, lacks)) {
             charges.replace(&mut moves, &subject, total, std::slice::from_ref(row), None)?.ok_or(Refusal::EvidenceUnavailable)?;
         }
     }

@@ -154,12 +154,39 @@ pub fn projected_row(
     columns: Option<&BTreeSet<String>>, admit_default: impl FnMut(u64) -> Result<()>,
 ) -> Result<Row> {
     let place = match cells.get(PLACE) { Some(Stored::Binary(place)) => Some(place.as_slice()), _ => None };
+    placed_row(defined, key, valid, place, cells, columns, admit_default)
+}
+
+fn placed_row(
+    defined: &Defined, key: &[u8], valid: Interval, place: Option<&[u8]>, cells: &StructFields<Stored>,
+    columns: Option<&BTreeSet<String>>, admit_default: impl FnMut(u64) -> Result<()>,
+) -> Result<Row> {
     read_row(defined, key, valid, place,
         || attached_units(cells, &defined.def.table),
         || expiry(cells),
         written_position(cells), columns, admit_default,
         |name, ty| cells.get(name).map_or(Ok(Value::Null), |cell| value(ty, cell)),
     )
+}
+
+/// The columns of a version that nobody can tell, where no reader decodes its cells `aside`. A version without the position of its
+/// write does not say which columns were added after it, so none of those is told either.
+pub fn untold_columns(defined: &Defined, mut aside: BTreeSet<String>) -> BTreeSet<String> {
+    if aside.contains(SystemColumn::WrittenBasis.name()) {
+        aside.extend(defined.added.keys().cloned());
+        aside.insert(rtdb_typed::model::WRITTEN_COLUMN.to_owned());
+    }
+    aside
+}
+
+/// [`row`] of a version that an erase takes, without the columns `untold`. Its key says its place. What an untold column holds
+/// here means nothing.
+pub fn erased_row(
+    defined: &Defined, key: &[u8], valid: Interval, cells: &StructFields<Stored>, untold: &BTreeSet<String>,
+) -> Result<Row> {
+    if !untold.contains(PLACE) { return row(defined, key, valid, cells); }
+    let place = rtdb_value::place::split_key(key).map(|(place, _)| place);
+    placed_row(defined, key, valid, place, cells, None, |_| Ok(()))
 }
 
 pub fn event_row(defined: &Defined, event: &EventRef<'_>, key: &[u8]) -> Result<Row> {
@@ -244,6 +271,14 @@ pub(crate) fn visible_versions<'e>(
     defined: &Defined, id: &[u8], events: impl Iterator<Item = &'e StoredEvent>,
     admits: impl Fn(&StructFields<Stored>) -> bool,
 ) -> Result<Vec<(&'e StoredEvent, Row)>> {
+    visible_versions_as(defined, events, admits, |_, valid, stored| row(defined, id, valid, stored))
+}
+
+/// [`visible_versions`], each put read by `read` over the valid time that it shows.
+pub(crate) fn visible_versions_as<'e>(
+    defined: &Defined, events: impl Iterator<Item = &'e StoredEvent>, admits: impl Fn(&StructFields<Stored>) -> bool,
+    mut read: impl FnMut(&StoredEvent, Interval, &StructFields<Stored>) -> Result<Row>,
+) -> Result<Vec<(&'e StoredEvent, Row)>> {
     let mut timeline = Timeline::new();
     let mut rows = Vec::new();
     for event in events {
@@ -257,7 +292,7 @@ pub(crate) fn visible_versions<'e>(
         });
         if let Some(stored) = stored {
             for (from, to) in shown {
-                rows.push((event, row(defined, id, Interval::from_micros(from, to)?, stored)?));
+                rows.push((event, read(event, Interval::from_micros(from, to)?, stored)?));
             }
         }
         // The rows of a bound hold from their commits on. What an older one still covers has ended, and it is no row.
@@ -289,6 +324,26 @@ mod tests {
             place_by: None,
             domain: None,
         }
+    }
+
+    /// An erase takes a row whose place cell or write position no reader decodes. No other reader does, and a column that was added
+    /// later is then not told as its default.
+    #[test]
+    fn an_erased_row_is_read_without_its_place_cell_and_says_what_it_cannot_tell() {
+        let row_of = Row {
+            id: b"k".to_vec(), place: b"p".to_vec(), units: BTreeSet::new(), valid: ValidTime { from: 10, to: Some(20) },
+            expires: None, columns: BTreeMap::new(),
+        };
+        let defined = Defined { added: BTreeMap::from([("owner".to_owned(), 7)]), ..Defined::fresh(def()) };
+        let mut cells = StructFields::with_capacity(1);
+        cells.insert(UNITS.to_owned(), Stored::List(ListValue::try_from_cells(std::iter::empty()).unwrap()));
+        let valid = Interval::from_micros(10, 20).unwrap();
+        assert!(row(&defined, &row_of.key(), valid, &cells).is_err());
+        let untold = untold_columns(&defined, BTreeSet::from([PLACE.to_owned()]));
+        assert_eq!(untold, BTreeSet::from([PLACE.to_owned()]));
+        assert_eq!(erased_row(&defined, &row_of.key(), valid, &cells, &untold).unwrap().place, b"p");
+        let untold = untold_columns(&defined, BTreeSet::from([SystemColumn::WrittenBasis.name().to_owned()]));
+        assert!(untold.contains("owner") && untold.contains(rtdb_typed::model::WRITTEN_COLUMN) && !untold.contains("at"));
     }
 
     #[test]

@@ -57,7 +57,7 @@ pub use fence::judge_fence_claims;
 mod bounds;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod own_write;
-pub use bounds::{StoredRows, settle_erased};
+pub use bounds::{StoredRows, settle_erased, stays_charged};
 
 use arm::{AfterPass, Checked, Next, Pass, Reach, Together};
 use guard_reads::{Claim, Places, reads, registry_at};
@@ -2553,6 +2553,8 @@ fn folded_expiry<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_, V
         if !defined.def.expires { continue; }
         let mut targets = crate::index_projection::expiry_fold_projections(defined, view.time).peekable();
         if targets.peek().is_none() { continue; }
+        // An erased row that does not tell a cell carries nothing into a total, as no group of it is guessed.
+        if view.view.unread_cells(table, &key).is_some() { continue; }
         let Some(row) = view.stored_row(table, &key)? else { continue; };
         let Some(deadline) = removals::expired_at(row.expires, view.time) else { continue; };
         let event = ExpiredEvent {

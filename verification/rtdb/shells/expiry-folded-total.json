@@ -70,7 +70,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/erasure.rs"
       ],
       "require": {
-        "a family resolution transfers only its current expired event into the same lowered effects": "(?s)let ended = rtdb_fold_persisted::persisted::selected_event\\(.*?\\.filter\\(\\|event\\| versions\\.contains\\(.*?if defined\\.def\\.expires && let Some\\(ended\\) = ended && let Some\\(event\\) = expired_put\\(&key, ended, at\\)\\? \\{\\s*for projection in rtdb_typed::index_projection::expiry_fold_projections\\(defined, at\\.0\\).*?let group = expiry_group\\(defined, projection, at, ended, &event\\)\\?;.*?for \\(projection, event\\) in expired.*?for \\(\\(table, place, projection\\), events\\) in folded \\{\\s*batch = batch\\.other\\(EngineOp::FoldExpired \\{ table, place, projection, events \\}\\);"
+        "a family resolution transfers only its current expired event into the same lowered effects": "(?s)let ended = rtdb_fold_persisted::persisted::selected_event\\(.*?\\.filter\\(\\|event\\| versions\\.contains\\(.*?if defined\\.def\\.expires && lacks\\.is_empty\\(\\) && let Some\\(ended\\) = ended && let Some\\(event\\) = expired_put\\(&key, ended, at\\)\\? \\{\\s*for projection in rtdb_typed::index_projection::expiry_fold_projections\\(defined, at\\.0\\).*?let group = expiry_group\\(defined, projection, at, ended, &event\\)\\?;.*?for \\(projection, event\\) in expired.*?for \\(\\(table, place, projection\\), events\\) in folded \\{\\s*batch = batch\\.other\\(EngineOp::FoldExpired \\{ table, place, projection, events \\}\\);"
       }
     },
     {
@@ -103,7 +103,7 @@
         "rust/crates/tx/src/transact/decide/resolve.rs"
       ],
       "require": {
-        "the family resolution applies the carry at the assigned erase cut": "let \\(ops, more\\) = super::super::adapter_resolve::erasure::resolution_ops\\(view, &resolution\\.erase\\.units, cut, resolution\\.budget\\)\\?;\\s*candidate\\.execute_adapter\\(ops, Engine::writes\\(\\)\\)\\?;\\s*candidate\\.resolve_family\\(&resolution\\.erase, resolution\\.part, more\\);"
+        "the family resolution applies the carry at the assigned erase cut": "let Named \\{ ops, more, charged_for_good \\} = resolution_ops\\(view, &resolution\\.erase\\.units, cut, resolution\\.budget\\)\\?;\\s*candidate\\.execute_adapter\\(ops, Engine::writes\\(\\)\\)\\?;\\s*candidate\\.resolve_family\\(&resolution\\.erase, resolution\\.part, more\\);"
       }
     },
     {

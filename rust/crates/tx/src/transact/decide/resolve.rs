@@ -9,7 +9,7 @@ use rtdb_value::retry_identity::same_slot;
 
 use crate::request::{FamilyResolution, resolution_namespace};
 
-use super::{*, author::Engine};
+use super::{*, super::adapter_resolve::erasure::{Named, resolution_ops}, author::Engine};
 
 /// A resolution's canonical request is this tag, then its `rtdb.tx.ResolutionAdmission` message. 0xff names wire type
 /// 7, which no protobuf key takes, so no client's canonical request begins with it.
@@ -62,7 +62,7 @@ pub(crate) fn decide_resolution<'v>(view: &View<'v>, resolution: &FamilyResoluti
     let census_moment = frame.census_moment.ok_or_else(invalid_record)?;
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: time.time() };
     let mut candidate = Candidate::new(view, cut, None)?;
-    let (ops, more) = super::super::adapter_resolve::erasure::resolution_ops(view, &resolution.erase.units, cut, resolution.budget)?;
+    let Named { ops, more, charged_for_good } = resolution_ops(view, &resolution.erase.units, cut, resolution.budget)?;
     candidate.execute_adapter(ops, Engine::writes())?;
     candidate.resolve_family(&resolution.erase, resolution.part, more);
     let Decided { mut metadata, mut effects, author } = candidate.into_decided();
@@ -105,6 +105,8 @@ pub(crate) fn decide_resolution<'v>(view: &View<'v>, resolution: &FamilyResoluti
         write_admission: None, reaction_retirements: None, opened: Default::default(),
         appended: None,
     };
+    // The decision asks for no more reads from here on, so an operator hears of each part once.
+    super::super::checked::bounds_stay_charged(cut.basis, charged_for_good);
     Ok(Decision::Append { tx, typed: None, author, time, vacant })
 }
 

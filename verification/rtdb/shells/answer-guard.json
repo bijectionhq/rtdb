@@ -181,7 +181,7 @@
         "rust/crates/tx/src/typed/cells.rs"
       ],
       "require": {
-        "a denied or deleted version still covers earlier valid slices during rank hydration": "(?s)fn visible_versions.*?StoredOperation::Put\\(stored\\) => Some\\(stored\\)\\.filter\\(\\|stored\\| admits\\(stored\\)\\),\\s*StoredOperation::Delete\\(_\\) \\| StoredOperation::Redacted \\| StoredOperation::Erase => None,\\s*\\};\\s*let shown = timeline\\.take\\(Edit \\{\\s*lo: event\\.valid_time\\.lower\\(\\)\\.0, hi: event\\.valid_time\\.upper\\(\\)\\.0,\\s*shows: stored\\.is_some\\(\\), erases: matches!\\(event\\.operation, StoredOperation::Erase\\),\\s*\\}\\);\\s*if let Some\\(stored\\) = stored \\{\\s*for \\(from, to\\) in shown \\{\\s*rows\\.push\\(\\(event, row\\(defined, id, Interval::from_micros\\(from, to\\)\\?, stored\\)\\?\\)\\);"
+        "a denied or deleted version still covers earlier valid slices during rank hydration": "(?s)fn visible_versions.*?StoredOperation::Put\\(stored\\) => Some\\(stored\\)\\.filter\\(\\|stored\\| admits\\(stored\\)\\),\\s*StoredOperation::Delete\\(_\\) \\| StoredOperation::Redacted \\| StoredOperation::Erase => None,\\s*\\};\\s*let shown = timeline\\.take\\(Edit \\{\\s*lo: event\\.valid_time\\.lower\\(\\)\\.0, hi: event\\.valid_time\\.upper\\(\\)\\.0,\\s*shows: stored\\.is_some\\(\\), erases: matches!\\(event\\.operation, StoredOperation::Erase\\),\\s*\\}\\);\\s*if let Some\\(stored\\) = stored \\{\\s*for \\(from, to\\) in shown \\{\\s*rows\\.push\\(\\(event, read\\(event, Interval::from_micros\\(from, to\\)\\?, stored\\)\\?\\)\\);"
       }
     },
     {
