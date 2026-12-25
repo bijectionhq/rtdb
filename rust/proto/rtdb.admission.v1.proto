@@ -52,7 +52,8 @@ message AuthorityPosition {
   uint64 epoch = 1;
   bytes source = 2;
   bytes incarnation = 3;
-  uint64 version = 4;
+  // Required: a lost version is never the start of the stream.
+  optional uint64 version = 4;
 }
 
 // Issued by RTDB from the permit that admitted the committed event.

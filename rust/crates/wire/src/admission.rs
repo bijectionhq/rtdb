@@ -123,7 +123,7 @@ impl From<&WriteAdmission> for v1::WriteAdmission {
                 authority: Some(v1::Authority { kind: Some(kind) }),
                 position: Some(v1::AuthorityPosition {
                     epoch: position.epoch(), source: position.source().to_vec(),
-                    incarnation: position.incarnation().to_vec(), version: position.version(),
+                    incarnation: position.incarnation().to_vec(), version: Some(position.version()),
                 }),
             }),
             client_tag: recorded.client_tag.as_ref().map(Into::into),
@@ -145,8 +145,9 @@ fn open_admission_body(wire: &v1::WriteAdmission) -> Result<WriteAdmission> {
     let position = provenance.position.as_ref().ok_or_else(invalid_write_admission)?;
     let actor = provenance.actor.as_ref().ok_or_else(invalid_write_admission)?;
     let authority = provenance.authority.as_ref().and_then(|authority| authority.kind.as_ref()).ok_or_else(invalid_write_admission)?;
+    let version = position.version.ok_or_else(invalid_write_admission)?;
     let position = AuthorityPosition::from_coordinates(
-        position.epoch, fixed(&position.source)?, fixed(&position.incarnation)?, position.version,
+        position.epoch, fixed(&position.source)?, fixed(&position.incarnation)?, version,
     )?;
     let origin = match authority {
         Authority::ConfiguredGrantId(grant) => PermitOrigin::Configured {
@@ -253,6 +254,10 @@ mod tests {
         assert!(open_write_admission(&malformed, &realm).is_err());
         let mut malformed = wire.clone();
         malformed.provenance.as_mut().unwrap().position.as_mut().unwrap().source.pop();
+        assert!(decode_write_admission(&malformed.encode_to_vec()).is_err());
+        assert!(open_write_admission(&malformed, &realm).is_err());
+        let mut malformed = wire.clone();
+        malformed.provenance.as_mut().unwrap().position.as_mut().unwrap().version = None;
         assert!(decode_write_admission(&malformed.encode_to_vec()).is_err());
         assert!(open_write_admission(&malformed, &realm).is_err());
         let mut malformed = wire;
