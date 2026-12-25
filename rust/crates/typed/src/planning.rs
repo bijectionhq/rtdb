@@ -20,7 +20,7 @@ use crate::{
     model::{TableDef, TableName},
     optimizer::{Choice, Reason},
     query::{
-        equijoin::{KeyWithoutOrder, MAX_JOIN_KEYS, Mode},
+        equijoin::{KeyWithoutOrder, Mode},
         join_chain::{self, DagRelationship, MAX_RELATIONSHIPS},
         resumable::{SeekInputs, SeekPlan, plan_group_seek_with_receipt},
     },
@@ -35,6 +35,8 @@ mod disclosed;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod join_runs;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod planning_step;
 
 pub use disclosed::{RejectionReason, SelectionBasis, StatsProvenance, StatsSource};
 pub use join_runs::{JoinStrategy, Run};
@@ -120,78 +122,79 @@ pub enum PhysicalStrategy {
 
 impl PhysicalStrategy {
     pub const fn as_str(self) -> &'static str {
+        match self.domain() {
+            PlanDomain::Scan => self.as_str_scan(),
+            PlanDomain::JoinAccess => self.as_str_join_access(),
+            PlanDomain::JoinProbe | PlanDomain::JoinOrder => self.as_str_join_probe_order(),
+            PlanDomain::Group => self.as_str_group(),
+            PlanDomain::Rank => self.as_str_rank(),
+            PlanDomain::Window => self.as_str_window(),
+        }
+    }
+
+    const fn as_str_scan(self) -> &'static str {
         match self {
-            Self::NoAccess => "no_access",
-            Self::PrimaryKeySeek => "primary_key_seek",
-            Self::OrderedIndexSeek => "ordered_index_seek",
-            Self::UnitsSeek => "units_seek",
-            Self::PrimaryColumnarScan => "primary_columnar_scan",
-            Self::PlaceScan => "place_scan",
-            Self::WholeTableScan => "whole_table_scan",
-            Self::JoinExistence => "join_existence",
-            Self::JoinPoints => "join_points",
-            Self::JoinRuns => "join_runs",
-            Self::JoinBatch => "join_batch",
-            Self::ProbeBatch => "probe_batch",
-            Self::ProbeRun => "probe_run",
-            Self::JoinNested => "join_nested",
-            Self::JoinSeek => "join_seek",
-            Self::JoinMerge => "join_merge",
-            Self::JoinSorted => "join_sorted",
-            Self::JoinOrderCosted => "join_order_costed",
-            Self::JoinOrderStatic => "join_order_static",
-            Self::GroupIndexOnly => "group_index_only",
-            Self::GroupMaintainedDelta => "group_maintained_delta",
-            Self::GroupRetainedPages => "group_retained_pages",
-            Self::GroupOrderedSeek => "group_ordered_seek",
-            Self::GroupMaterializedFold => "group_materialized_fold",
-            Self::RankVectorApproximate => "rank_vector_approximate",
-            Self::RankVectorExact => "rank_vector_exact",
-            Self::RankSpatialRegion => "rank_spatial_region",
-            Self::RankSpatialDistance => "rank_spatial_distance",
-            Self::RankTextBm25 => "rank_text_bm25",
-            Self::RankFused => "rank_fused",
+            Self::NoAccess => "no_access", Self::PrimaryKeySeek => "primary_key_seek",
+            Self::OrderedIndexSeek => "ordered_index_seek", Self::UnitsSeek => "units_seek",
+            Self::PrimaryColumnarScan => "primary_columnar_scan", Self::PlaceScan => "place_scan",
+            Self::WholeTableScan => "whole_table_scan", _ => "",
+        }
+    }
+
+    const fn as_str_join_access(self) -> &'static str {
+        match self {
+            Self::JoinExistence => "join_existence", Self::JoinPoints => "join_points",
+            Self::JoinRuns => "join_runs", Self::JoinBatch => "join_batch",
+            Self::ProbeBatch => "probe_batch", Self::ProbeRun => "probe_run", _ => "",
+        }
+    }
+
+    const fn as_str_join_probe_order(self) -> &'static str {
+        match self {
+            Self::JoinNested => "join_nested", Self::JoinSeek => "join_seek",
+            Self::JoinMerge => "join_merge", Self::JoinSorted => "join_sorted",
+            Self::JoinOrderCosted => "join_order_costed", Self::JoinOrderStatic => "join_order_static", _ => "",
+        }
+    }
+
+    const fn as_str_group(self) -> &'static str {
+        match self {
+            Self::GroupIndexOnly => "group_index_only", Self::GroupMaintainedDelta => "group_maintained_delta",
+            Self::GroupRetainedPages => "group_retained_pages", Self::GroupOrderedSeek => "group_ordered_seek",
+            Self::GroupMaterializedFold => "group_materialized_fold", _ => "",
+        }
+    }
+
+    const fn as_str_rank(self) -> &'static str {
+        match self {
+            Self::RankVectorApproximate => "rank_vector_approximate", Self::RankVectorExact => "rank_vector_exact",
+            Self::RankSpatialRegion => "rank_spatial_region", Self::RankSpatialDistance => "rank_spatial_distance",
+            Self::RankTextBm25 => "rank_text_bm25", Self::RankFused => "rank_fused", _ => "",
+        }
+    }
+
+    const fn as_str_window(self) -> &'static str {
+        match self {
             Self::WindowStreamingIndex => "window_streaming_index",
             Self::WindowTopKPerPartition => "window_top_k_per_partition",
-            Self::WindowMaterializedSort => "window_materialized_sort",
+            Self::WindowMaterializedSort => "window_materialized_sort", _ => "",
         }
     }
 
     /// Canonical operator domain owning this physical strategy.
     pub const fn domain(self) -> PlanDomain {
         match self {
-            Self::NoAccess
-            | Self::PrimaryKeySeek
-            | Self::OrderedIndexSeek
-            | Self::UnitsSeek
-            | Self::PrimaryColumnarScan
-            | Self::PlaceScan
-            | Self::WholeTableScan => PlanDomain::Scan,
-            Self::JoinExistence
-            | Self::JoinPoints
-            | Self::JoinRuns
-            | Self::JoinBatch
-            | Self::ProbeBatch
-            | Self::ProbeRun => PlanDomain::JoinAccess,
-            Self::JoinNested
-            | Self::JoinSeek
-            | Self::JoinMerge
-            | Self::JoinSorted => PlanDomain::JoinProbe,
+            Self::NoAccess | Self::PrimaryKeySeek | Self::OrderedIndexSeek | Self::UnitsSeek
+            | Self::PrimaryColumnarScan | Self::PlaceScan | Self::WholeTableScan => PlanDomain::Scan,
+            Self::JoinExistence | Self::JoinPoints | Self::JoinRuns | Self::JoinBatch
+            | Self::ProbeBatch | Self::ProbeRun => PlanDomain::JoinAccess,
+            Self::JoinNested | Self::JoinSeek | Self::JoinMerge | Self::JoinSorted => PlanDomain::JoinProbe,
             Self::JoinOrderCosted | Self::JoinOrderStatic => PlanDomain::JoinOrder,
-            Self::GroupIndexOnly
-            | Self::GroupMaintainedDelta
-            | Self::GroupRetainedPages
-            | Self::GroupOrderedSeek
-            | Self::GroupMaterializedFold => PlanDomain::Group,
-            Self::RankVectorApproximate
-            | Self::RankVectorExact
-            | Self::RankSpatialRegion
-            | Self::RankSpatialDistance
-            | Self::RankTextBm25
-            | Self::RankFused => PlanDomain::Rank,
-            Self::WindowStreamingIndex
-            | Self::WindowTopKPerPartition
-            | Self::WindowMaterializedSort => PlanDomain::Window,
+            Self::GroupIndexOnly | Self::GroupMaintainedDelta | Self::GroupRetainedPages
+            | Self::GroupOrderedSeek | Self::GroupMaterializedFold => PlanDomain::Group,
+            Self::RankVectorApproximate | Self::RankVectorExact | Self::RankSpatialRegion
+            | Self::RankSpatialDistance | Self::RankTextBm25 | Self::RankFused => PlanDomain::Rank,
+            Self::WindowStreamingIndex | Self::WindowTopKPerPartition | Self::WindowMaterializedSort => PlanDomain::Window,
         }
     }
 
@@ -262,30 +265,56 @@ impl RejectionReason {
     }
 
     pub const fn as_str(self) -> &'static str {
+        if let Some(name) = self.as_str_disclosure_temporal() { return name; }
+        if let Some(name) = self.as_str_index_filter() { return name; }
+        if let Some(name) = self.as_str_state_bound() { return name; }
+        self.as_str_cost_stats()
+    }
+
+    const fn as_str_disclosure_temporal(self) -> Option<&'static str> {
         match self {
-            Self::DisallowedByDisclosure => "disallowed_by_disclosure",
-            Self::RequiresExactAnswer => "requires_exact_answer",
-            Self::ContinuationForbidsApproximate => "continuation_forbids_approximate",
-            Self::StagedOverlayPresent => "staged_overlay_present",
-            Self::ExpiryProjectionRequired => "expiry_projection_required",
-            Self::ValidTimeIncompatible => "valid_time_incompatible",
-            Self::ErasureUnitSensitive => "erasure_unit_sensitive",
-            Self::MissingIndex => "missing_index",
-            Self::OrderNotSatisfied => "order_not_satisfied",
-            Self::NonUniqueKey => "non_unique_key",
-            Self::ResidualPredicatePresent => "residual_predicate_present",
-            Self::OverflowRequiresCompleteFold => "overflow_requires_complete_fold",
-            Self::EagerBoundCheckRequired => "eager_bound_check_required",
-            Self::OverMemoryBound => "over_memory_bound",
-            Self::NoActiveRouter => "no_active_router",
-            Self::NoRetainedState => "no_retained_state",
-            Self::NotDeltaEligible => "not_delta_eligible",
+            Self::DisallowedByDisclosure => Some("disallowed_by_disclosure"),
+            Self::RequiresExactAnswer => Some("requires_exact_answer"),
+            Self::ContinuationForbidsApproximate => Some("continuation_forbids_approximate"),
+            Self::StagedOverlayPresent => Some("staged_overlay_present"),
+            Self::ExpiryProjectionRequired => Some("expiry_projection_required"),
+            Self::ValidTimeIncompatible => Some("valid_time_incompatible"),
+            _ => None,
+        }
+    }
+
+    const fn as_str_index_filter(self) -> Option<&'static str> {
+        match self {
+            Self::ErasureUnitSensitive => Some("erasure_unit_sensitive"),
+            Self::MissingIndex => Some("missing_index"),
+            Self::OrderNotSatisfied => Some("order_not_satisfied"),
+            Self::NonUniqueKey => Some("non_unique_key"),
+            Self::ResidualPredicatePresent => Some("residual_predicate_present"),
+            Self::OverflowRequiresCompleteFold => Some("overflow_requires_complete_fold"),
+            _ => None,
+        }
+    }
+
+    const fn as_str_state_bound(self) -> Option<&'static str> {
+        match self {
+            Self::EagerBoundCheckRequired => Some("eager_bound_check_required"),
+            Self::OverMemoryBound => Some("over_memory_bound"),
+            Self::NoActiveRouter => Some("no_active_router"),
+            Self::NoRetainedState => Some("no_retained_state"),
+            Self::NotDeltaEligible => Some("not_delta_eligible"),
+            _ => None,
+        }
+    }
+
+    const fn as_str_cost_stats(self) -> &'static str {
+        match self {
             Self::HigherEstimatedCost => "higher_estimated_cost",
             Self::SpeculationBudgetExhausted => "speculation_budget_exhausted",
             Self::StatisticsUnavailable => "statistics_unavailable",
             Self::UnsupportedShape => "unsupported_shape",
             Self::StatisticsStale => "statistics_stale",
             Self::NonCommutingJoin => "non_commuting_join",
+            _ => "",
         }
     }
 }
@@ -332,11 +361,8 @@ impl PlanReceipt {
     }
 
     pub fn push_rejected(&mut self, strategy: PhysicalStrategy, reason: RejectionReason) {
-        if self.rejected.len() >= MAX_REJECTED_ALTERNATIVES {
-            return;
-        }
         let candidate = RejectedCandidate::new(strategy, reason);
-        if !self.rejected.contains(&candidate) {
+        if planning_step::receipt_push_admitted(self.rejected.len(), self.rejected.contains(&candidate)) {
             self.rejected.push(candidate);
         }
     }
@@ -364,13 +390,15 @@ impl PlanReceipt {
     /// Whether an alternative fits the domain and does not contradict the choice. An ordered seek alone can be chosen over
     /// another ordered seek, by its cost or its budget.
     fn may_reject(&self, candidate: &RejectedCandidate) -> bool {
-        candidate.strategy.is_rejected_compatible_with(self.domain)
-            && (candidate.strategy != self.chosen
-                || (self.chosen == PhysicalStrategy::OrderedIndexSeek
-                    && matches!(
-                        candidate.reason,
-                        RejectionReason::HigherEstimatedCost | RejectionReason::SpeculationBudgetExhausted
-                    )))
+        planning_step::may_reject_candidate(
+            candidate.strategy.is_rejected_compatible_with(self.domain),
+            candidate.strategy == self.chosen,
+            self.chosen == PhysicalStrategy::OrderedIndexSeek,
+            matches!(
+                candidate.reason,
+                RejectionReason::HigherEstimatedCost | RejectionReason::SpeculationBudgetExhausted
+            ),
+        )
     }
 }
 
@@ -493,6 +521,20 @@ impl RelationStats {
         }
     }
 
+    const fn unique_distinct(index_shape: IndexShape, committed_rows: u64, distinct_keys: Option<u64>) -> Option<u64> {
+        match (index_shape, distinct_keys) {
+            (IndexShape::UniqueExactKey, None) => Some(committed_rows),
+            (_, d) => d,
+        }
+    }
+
+    const fn unique_max_fanout(index_shape: IndexShape, committed_rows: u64, max_key_fanout: Option<u64>) -> Option<u64> {
+        match (index_shape, max_key_fanout) {
+            (IndexShape::UniqueExactKey, None) if committed_rows > 0 => Some(1),
+            (_, m) => m,
+        }
+    }
+
     /// Construct exact cut-consistent snapshot statistics (e.g. from `rtdb-typed-memory`).
     #[allow(clippy::too_many_arguments)]
     pub const fn from_exact_snapshot(
@@ -505,42 +547,17 @@ impl RelationStats {
         mean_row_bytes: Option<u64>,
         sketches_dropped: bool,
     ) -> Self {
-        let effective_distinct = match (index_shape, distinct_keys) {
-            (IndexShape::UniqueExactKey, None) => Some(committed_rows),
-            (_, d) => d,
-        };
-        let effective_max = match (index_shape, max_key_fanout) {
-            (IndexShape::UniqueExactKey, None) => {
-                if committed_rows > 0 { Some(1) } else { None }
-            }
-            (_, m) => m,
-        };
-        let mean_fanout_milli = match (committed_rows, effective_distinct) {
-            (0, _) => Some(0),
-            (rows, Some(ndv)) if ndv > 0 => {
-                let ratio = rows.saturating_mul(1_000) / ndv;
-                Some(if ratio == 0 { 1 } else { ratio })
-            }
-            _ => None,
-        };
+        let effective_distinct = Self::unique_distinct(index_shape, committed_rows, distinct_keys);
         Self {
             provenance: StatsProvenance {
-                source: StatsSource::ExactSnapshotSummary,
-                stats_cut: Some(cut),
-                cut_exact: true,
-                committed_only: true,
-                sketches_dropped,
-                includes_invisible_versions: false,
-                covers_hidden_rows: false,
+                source: StatsSource::ExactSnapshotSummary, stats_cut: Some(cut), cut_exact: true,
+                committed_only: true, sketches_dropped, includes_invisible_versions: false, covers_hidden_rows: false,
             },
             committed_rows: Some(committed_rows),
             distinct_keys: effective_distinct,
-            max_key_fanout: effective_max,
-            mean_fanout_milli,
-            index_shape,
-            selectivity_bps,
-            mean_row_bytes,
-            stale: sketches_dropped,
+            max_key_fanout: Self::unique_max_fanout(index_shape, committed_rows, max_key_fanout),
+            mean_fanout_milli: planning_step::mean_fanout_milli_calc(committed_rows, effective_distinct),
+            index_shape, selectivity_bps, mean_row_bytes, stale: sketches_dropped,
         }
     }
 
@@ -553,40 +570,17 @@ impl RelationStats {
         selectivity_bps: Option<u16>,
         sketches_dropped: bool,
     ) -> Self {
-        let effective_distinct = match (index_shape, distinct_keys) {
-            (IndexShape::UniqueExactKey, None) => Some(committed_rows),
-            (_, d) => d,
-        };
-        let effective_max = match index_shape {
-            IndexShape::UniqueExactKey if committed_rows > 0 => Some(1),
-            _ => None,
-        };
-        let mean_fanout_milli = match (committed_rows, effective_distinct) {
-            (0, _) => Some(0),
-            (rows, Some(ndv)) if ndv > 0 => {
-                let ratio = rows.saturating_mul(1_000) / ndv;
-                Some(if ratio == 0 { 1 } else { ratio })
-            }
-            _ => None,
-        };
+        let effective_distinct = Self::unique_distinct(index_shape, committed_rows, distinct_keys);
         Self {
             provenance: StatsProvenance {
-                source: StatsSource::CatalogSketchAtHead,
-                stats_cut: Some(cut),
-                cut_exact: true,
-                committed_only: true,
-                sketches_dropped,
-                includes_invisible_versions: false,
-                covers_hidden_rows: false,
+                source: StatsSource::CatalogSketchAtHead, stats_cut: Some(cut), cut_exact: true,
+                committed_only: true, sketches_dropped, includes_invisible_versions: false, covers_hidden_rows: false,
             },
             committed_rows: Some(committed_rows),
             distinct_keys: effective_distinct,
-            max_key_fanout: effective_max,
-            mean_fanout_milli,
-            index_shape,
-            selectivity_bps,
-            mean_row_bytes: None,
-            stale: sketches_dropped,
+            max_key_fanout: Self::unique_max_fanout(index_shape, committed_rows, None),
+            mean_fanout_milli: planning_step::mean_fanout_milli_calc(committed_rows, effective_distinct),
+            index_shape, selectivity_bps, mean_row_bytes: None, stale: sketches_dropped,
         }
     }
 
@@ -598,41 +592,21 @@ impl RelationStats {
         max_key_fanout: Option<u64>,
         index_shape: IndexShape,
     ) -> Self {
-        let mean_fanout_milli = match (rows, distinct_keys) {
-            (0, _) => Some(0),
-            (r, Some(ndv)) if ndv > 0 => {
-                let ratio = r.saturating_mul(1_000) / ndv;
-                Some(if ratio == 0 { 1 } else { ratio })
-            }
-            _ => None,
-        };
         Self {
             provenance: StatsProvenance {
-                source: StatsSource::MaterializedInput,
-                stats_cut: cut,
-                cut_exact: true,
-                committed_only: true,
-                sketches_dropped: false,
-                includes_invisible_versions: false,
-                covers_hidden_rows: false,
+                source: StatsSource::MaterializedInput, stats_cut: cut, cut_exact: true,
+                committed_only: true, sketches_dropped: false, includes_invisible_versions: false, covers_hidden_rows: false,
             },
-            committed_rows: Some(rows),
-            distinct_keys,
-            max_key_fanout,
-            mean_fanout_milli,
+            committed_rows: Some(rows), distinct_keys, max_key_fanout,
+            mean_fanout_milli: planning_step::mean_fanout_milli_calc(rows, distinct_keys),
             index_shape,
             selectivity_bps: if rows == 0 { Some(0) } else { None },
-            mean_row_bytes: None,
-            stale: false,
+            mean_row_bytes: None, stale: false,
         }
     }
 
     /// Strict step-level usability check ensuring zero fabricated defaults and zero
-    /// partial-stats cost inversion (`CH-03`):
-    /// - Requires public clear atemporal properties, fresh cut-exact provenance, and `committed_rows`.
-    /// - For non-unique, non-empty keyed `Inner`/`Left` joins, ALSO requires valid `distinct_keys`
-    ///   (or `mean_fanout_milli`) and `!sketches_dropped`.
-    /// - For non-empty `Semi`/`Anti` joins, requires either `unique`, `distinct_keys`, or `selectivity_bps`.
+    /// partial-stats cost inversion (`CH-03`).
     pub const fn is_usable_for_step(
         &self,
         props: &Properties,
@@ -642,156 +616,73 @@ impl RelationStats {
         allow_cost_alternatives: bool,
         expected_cut: Option<u64>,
     ) -> bool {
-        if self.stale
-            || staged
-            || !is_public_clear_atemporal(props, allow_cost_alternatives)
-            || !self.provenance.is_admissible(expected_cut)
-        {
-            return false;
-        }
-        let Some(rows) = self.committed_rows else {
-            return false;
-        };
-        if rows == 0 {
-            return true;
-        }
-        if unique {
-            return true;
-        }
-        if matches!(self.index_shape, IndexShape::MaterializedUnkeyed) {
-            return true;
-        }
-        if self.provenance.sketches_dropped {
-            return false;
-        }
-        match mode {
-            Mode::Inner | Mode::Left => {
-                matches!(self.distinct_keys, Some(d) if d > 0) || self.mean_fanout_milli.is_some()
-            }
-            Mode::Semi | Mode::Anti => {
-                matches!(self.distinct_keys, Some(d) if d > 0) || self.selectivity_bps.is_some()
-            }
+        planning_step::step_stats_usable(
+            self.stale,
+            staged,
+            is_public_clear_atemporal(props, allow_cost_alternatives),
+            self.provenance.is_admissible(expected_cut),
+            self.committed_rows,
+            unique,
+            matches!(self.index_shape, IndexShape::MaterializedUnkeyed),
+            self.provenance.sketches_dropped,
+            matches!(mode, Mode::Inner | Mode::Left),
+            matches!(self.distinct_keys, Some(d) if d > 0),
+            self.mean_fanout_milli.is_some(),
+            self.selectivity_bps.is_some(),
+        )
+    }
+
+    const fn resolve_mean_fanout(&self, rows: u64) -> Option<u64> {
+        match self.mean_fanout_milli {
+            Some(m) => Some(m),
+            None => planning_step::mean_fanout_milli_calc(rows, self.distinct_keys),
         }
     }
 
     /// Skew-adjusted effective fanout in milli-rows (`1_000 == 1.0x`) for one matched key.
-    /// Combines measured mean fanout (`rows / distinct_keys`) with the exact second-moment
-    /// collision lower bound (`max_key_fanout^2 / rows`) so heavy-hitter skew is penalized
-    /// without guessing magic multipliers. Returns `None` when required facts are absent.
     pub const fn effective_fanout_milli(&self, unique: bool) -> Option<u64> {
-        let Some(rows) = self.committed_rows else {
-            return None;
-        };
-        if rows == 0 {
-            return Some(0);
-        }
-        if unique {
-            return Some(1_000);
-        }
-        if matches!(self.index_shape, IndexShape::MaterializedUnkeyed) {
-            return Some(rows.saturating_mul(1_000));
-        }
-        let mean = match self.mean_fanout_milli {
-            Some(m) => m,
-            None => match self.distinct_keys {
-                Some(ndv) if ndv > 0 => {
-                    let ratio = rows.saturating_mul(1_000) / ndv;
-                    if ratio == 0 { 1 } else { ratio }
-                }
-                _ => return None,
-            },
-        };
-        let skew = match self.max_key_fanout {
-            Some(fmax) if fmax > 1 => {
-                let sq = (fmax as u128).saturating_mul(fmax as u128).saturating_mul(1_000);
-                let bound = sq / (rows as u128);
-                if bound > u64::MAX as u128 { u64::MAX } else { bound as u64 }
-            }
-            _ => 0,
-        };
+        let Some(rows) = self.committed_rows else { return None; };
+        if rows == 0 { return Some(0); }
+        if unique { return Some(1_000); }
+        if matches!(self.index_shape, IndexShape::MaterializedUnkeyed) { return Some(rows.saturating_mul(1_000)); }
+        let Some(mean) = self.resolve_mean_fanout(rows) else { return None; };
+        let skew = planning_step::skew_fanout_bound_milli(rows, self.max_key_fanout);
         Some(if skew > mean { skew } else { mean })
+    }
+
+    const fn right_ndv_for_multiplier(&self, rows: u64, unique: bool) -> Option<u64> {
+        match self.distinct_keys {
+            Some(d) if d > 0 => Some(d),
+            _ if unique => Some(rows),
+            _ => None,
+        }
+    }
+
+    const fn expected_multiplier_nonempty(&self, rows: u64, mode: Mode, unique: bool, left_domain: Option<u64>) -> Option<u64> {
+        let sel_bps = planning_step::multiplier_clamp_bps(self.selectivity_bps);
+        let right_ndv = self.right_ndv_for_multiplier(rows, unique);
+        let match_prob = planning_step::match_prob_milli(left_domain, right_ndv);
+        if matches!(mode, Mode::Semi | Mode::Anti) {
+            let has_evidence = right_ndv.is_some() || self.selectivity_bps.is_some() || matches!(self.index_shape, IndexShape::MaterializedUnkeyed);
+            return planning_step::semi_or_anti_multiplier(matches!(mode, Mode::Anti), has_evidence, match_prob, sel_bps);
+        }
+        let Some(fanout) = self.effective_fanout_milli(unique) else { return None; };
+        Some(planning_step::inner_or_left_multiplier(matches!(mode, Mode::Left), fanout, match_prob, sel_bps))
     }
 
     /// Expected output multiplier in milli-rows (`1_000 == 1.0x`) given optional left-side
     /// key domain cardinality (`left_domain`: base key NDV or base row count).
-    /// Returns `None` if statistics are insufficient rather than fabricating a guess.
     pub const fn expected_multiplier_milli(
         &self,
         mode: Mode,
         unique: bool,
         left_domain: Option<u64>,
     ) -> Option<u64> {
-        let Some(rows) = self.committed_rows else {
-            return None;
-        };
-        let sel_bps = match self.selectivity_bps {
-            Some(bps) => {
-                if bps > 10_000 { 10_000 } else { bps as u64 }
-            }
-            None => 10_000,
-        };
+        let Some(rows) = self.committed_rows else { return None; };
         if rows == 0 {
-            return Some(match mode {
-                Mode::Inner | Mode::Semi => 0,
-                Mode::Left | Mode::Anti => 1_000,
-            });
+            return Some(match mode { Mode::Inner | Mode::Semi => 0, Mode::Left | Mode::Anti => 1_000 });
         }
-        let right_ndv = match self.distinct_keys {
-            Some(d) if d > 0 => Some(d),
-            _ if unique => Some(rows),
-            _ => None,
-        };
-        let match_prob_milli: u64 = match (left_domain, right_ndv) {
-            (Some(l), Some(r)) if l > 0 && r < l => {
-                let p = (r as u128).saturating_mul(1_000) / (l as u128);
-                if p == 0 { 1 } else if p > 1_000 { 1_000 } else { p as u64 }
-            }
-            _ => 1_000,
-        };
-        match mode {
-            Mode::Semi => {
-                if right_ndv.is_none()
-                    && self.selectivity_bps.is_none()
-                    && !matches!(self.index_shape, IndexShape::MaterializedUnkeyed)
-                {
-                    return None;
-                }
-                let scaled = match_prob_milli.saturating_mul(sel_bps) / 10_000;
-                Some(if scaled > 1_000 { 1_000 } else { scaled })
-            }
-            Mode::Anti => {
-                if right_ndv.is_none()
-                    && self.selectivity_bps.is_none()
-                    && !matches!(self.index_shape, IndexShape::MaterializedUnkeyed)
-                {
-                    return None;
-                }
-                let matched = match_prob_milli.saturating_mul(sel_bps) / 10_000;
-                Some(1_000u64.saturating_sub(if matched > 1_000 { 1_000 } else { matched }))
-            }
-            Mode::Inner => {
-                let Some(fanout) = self.effective_fanout_milli(unique) else {
-                    return None;
-                };
-                let prod = (fanout as u128)
-                    .saturating_mul(match_prob_milli as u128)
-                    .saturating_mul(sel_bps as u128)
-                    / 10_000_000u128;
-                let out = if prod > u64::MAX as u128 { u64::MAX } else { prod as u64 };
-                Some(if out == 0 && sel_bps > 0 { 1 } else { out })
-            }
-            Mode::Left => {
-                let Some(fanout) = self.effective_fanout_milli(unique) else {
-                    return None;
-                };
-                let prod = (fanout as u128)
-                    .saturating_mul(match_prob_milli as u128)
-                    .saturating_mul(sel_bps as u128)
-                    / 10_000_000u128;
-                let out = if prod > u64::MAX as u128 { u64::MAX } else { prod as u64 };
-                Some(if out < 1_000 { 1_000 } else { out })
-            }
-        }
+        self.expected_multiplier_nonempty(rows, mode, unique, left_domain)
     }
 }
 
@@ -926,18 +817,11 @@ impl JoinAccessInputs {
 /// change the choice; it never changes pairs, order or refusals.
 pub fn join_access(inputs: JoinAccessInputs) -> JoinAccess {
     let JoinAccessInputs { rows, per_row, unique_point, staged, measurable, residual } = inputs;
-    if per_row {
-        if unique_point && !residual {
-            JoinAccess::Points
-        } else {
-            JoinAccess::Runs
-        }
-    } else if residual {
-        JoinAccess::Batch
-    } else if !rows && !staged && measurable {
-        JoinAccess::Existence
-    } else {
-        JoinAccess::Batch
+    match planning_step::choose_join_access(rows, per_row, unique_point, staged, measurable, residual) {
+        planning_step::JoinAccessTag::Existence => JoinAccess::Existence,
+        planning_step::JoinAccessTag::Points => JoinAccess::Points,
+        planning_step::JoinAccessTag::Runs => JoinAccess::Runs,
+        planning_step::JoinAccessTag::Batch => JoinAccess::Batch,
     }
 }
 
@@ -1001,7 +885,10 @@ impl ProbeInputs {
 pub fn probe_access(inputs: ProbeInputs) -> ProbeAccess {
     let ProbeInputs { unsettled, room, misses, runs } = inputs;
     let backoff = 1usize.checked_shl(misses).map_or(usize::MAX, |runs| runs - 1);
-    if unsettled < 2 || room < 2 || runs < backoff { ProbeAccess::Run } else { ProbeAccess::Batch }
+    match planning_step::choose_probe_access(unsettled, room, runs, backoff) {
+        planning_step::ProbeAccessTag::Run => ProbeAccess::Run,
+        planning_step::ProbeAccessTag::Batch => ProbeAccess::Batch,
+    }
 }
 
 /// Exact disclosed inputs for sizing one right-side equality join window.
@@ -1028,29 +915,13 @@ pub struct RightWindow {
     pub target_bytes: u64,
 }
 
-/// Minimum conservative encoded width of an unobserved row used to avoid
-/// requesting a full 1024-row physical page when remaining headroom is tiny.
-const MIN_UNOBSERVED_ROW_BYTES: u64 = 64;
-
 /// Size one right-side batch or run page from disclosed request headroom and observed row width.
 /// Reserves half the remaining account (and at most half the side-read byte budget) so keys,
 /// lowering and output rows retain room beside the window. Always admits at least one row so a
 /// caller either makes progress or refuses `ResourceExhausted` on that row.
 pub fn adaptive_right_window(inputs: RightWindowInputs) -> RightWindow {
-    let cap = inputs.max_rows.clamp(1, crate::query::equijoin::SIDE_LIMIT);
-    let read_half = inputs.max_read_bytes / 2;
-    let mem_half = inputs.remaining_bytes / 2;
-    let target_bytes = match (read_half > 0, mem_half > 0) {
-        (true, true) => mem_half.min(read_half),
-        (false, true) => mem_half,
-        (true, false) => inputs.remaining_bytes.min(read_half).max(inputs.remaining_bytes.min(1)),
-        (false, false) => inputs.remaining_bytes.min(1),
-    };
-    let width = inputs
-        .observed_row_bytes
-        .filter(|&bytes| bytes > 0)
-        .unwrap_or(MIN_UNOBSERVED_ROW_BYTES);
-    let rows = usize::try_from((target_bytes / width).clamp(1, cap as u64)).unwrap_or(cap);
+    let target_bytes = planning_step::adaptive_target_bytes(inputs.remaining_bytes, inputs.max_read_bytes);
+    let rows = planning_step::adaptive_window_rows(target_bytes, inputs.observed_row_bytes, inputs.max_rows);
     RightWindow { rows, target_bytes }
 }
 
@@ -1085,6 +956,52 @@ impl From<ProbeAccess> for PhysicalStrategy {
     }
 }
 
+fn collect_join_probe_candidates(
+    inputs: JoinInputs,
+    scratch_bytes: usize,
+) -> (Vec<(JoinStrategy, usize)>, Vec<RejectedCandidate>) {
+    let JoinInputs { left, right, left_ordered, right_ordered } = inputs;
+    let depth = (usize::BITS - right.leading_zeros()) as usize;
+    let seek_cost = left.saturating_mul(2 * depth);
+    let mut legal = Vec::with_capacity(4);
+    let mut rejected = Vec::with_capacity(4);
+    legal.push((JoinStrategy::Nested, left.saturating_mul(right)));
+    if right_ordered {
+        legal.push((JoinStrategy::Seek, seek_cost));
+        if left_ordered {
+            legal.push((JoinStrategy::Merge, right.saturating_add(left.saturating_mul(depth))));
+        } else {
+            rejected.push(RejectedCandidate::new(PhysicalStrategy::JoinMerge, RejectionReason::OrderNotSatisfied));
+        }
+        rejected.push(RejectedCandidate::new(PhysicalStrategy::JoinSorted, RejectionReason::HigherEstimatedCost));
+    } else {
+        rejected.push(RejectedCandidate::new(PhysicalStrategy::JoinSeek, RejectionReason::OrderNotSatisfied));
+        rejected.push(RejectedCandidate::new(PhysicalStrategy::JoinMerge, RejectionReason::OrderNotSatisfied));
+        if scratch_bytes >= sorted_workspace(right) {
+            legal.push((JoinStrategy::Sorted, right.saturating_mul(depth).saturating_add(seek_cost)));
+        } else {
+            rejected.push(RejectedCandidate::new(PhysicalStrategy::JoinSorted, RejectionReason::OverMemoryBound));
+        }
+    }
+    (legal, rejected)
+}
+
+fn select_best_join_strategy(
+    legal: &[(JoinStrategy, usize)],
+    rejected: &mut Vec<RejectedCandidate>,
+) -> JoinStrategy {
+    let mut best = (JoinStrategy::Nested, usize::MAX);
+    for &(strategy, cost) in legal {
+        if cost < best.1 { best = (strategy, cost); }
+    }
+    for &(strategy, _) in legal {
+        if strategy != best.0 {
+            rejected.push(RejectedCandidate::new(PhysicalStrategy::from(strategy), RejectionReason::HigherEstimatedCost));
+        }
+    }
+    best.0
+}
+
 /// Choose the in-memory equality probe strategy with legality, order, and memory
 /// rejection tracking, sanitized for disclosure (`C03-1`, `C03-4`, `F16-05`).
 pub fn plan_join_strategy(
@@ -1093,92 +1010,60 @@ pub fn plan_join_strategy(
     disclosure: &Disclosure,
     allow_cost_alternatives: bool,
 ) -> PlanChoice<JoinStrategy> {
-    let JoinInputs { left, right, left_ordered, right_ordered } = inputs;
-    if left == 0 || right == 0 {
-        let mut receipt = PlanReceipt::new(
+    if planning_step::join_probe_empty(inputs.left, inputs.right) {
+        let receipt = PlanReceipt::with_rejected(
             PlanDomain::JoinProbe,
             PhysicalStrategy::JoinNested,
             SelectionBasis::CompleteZero,
+            [
+                RejectedCandidate::new(PhysicalStrategy::JoinSeek, RejectionReason::HigherEstimatedCost),
+                RejectedCandidate::new(PhysicalStrategy::JoinMerge, RejectionReason::HigherEstimatedCost),
+                RejectedCandidate::new(PhysicalStrategy::JoinSorted, RejectionReason::HigherEstimatedCost),
+            ],
+        )
+        .sanitize_for_disclosure(disclosure, allow_cost_alternatives);
+        return PlanChoice { plan: JoinStrategy::Nested, receipt };
+    }
+    let (legal, mut rejected) = collect_join_probe_candidates(inputs, scratch_bytes);
+    let chosen = select_best_join_strategy(&legal, &mut rejected);
+    let basis = if legal.len() == 1 { SelectionBasis::OnlyLegalCandidate } else { SelectionBasis::CostEstimated };
+    let receipt = PlanReceipt::with_rejected(PlanDomain::JoinProbe, PhysicalStrategy::from(chosen), basis, rejected)
+        .sanitize_for_disclosure(disclosure, allow_cost_alternatives);
+    PlanChoice { plan: chosen, receipt }
+}
+
+fn join_access_rejection_per_row(inputs: JoinAccessInputs, chosen: JoinAccess) -> (SelectionBasis, Vec<RejectedCandidate>) {
+    let mut rejected = vec![
+        RejectedCandidate::new(PhysicalStrategy::JoinExistence, RejectionReason::DisallowedByDisclosure),
+        RejectedCandidate::new(PhysicalStrategy::JoinBatch, RejectionReason::DisallowedByDisclosure),
+    ];
+    if chosen == JoinAccess::Points {
+        rejected.push(RejectedCandidate::new(PhysicalStrategy::JoinRuns, RejectionReason::HigherEstimatedCost));
+        (SelectionBasis::DeclarativePreference, rejected)
+    } else {
+        let reason = if !inputs.unique_point { RejectionReason::NonUniqueKey } else { RejectionReason::ResidualPredicatePresent };
+        rejected.push(RejectedCandidate::new(PhysicalStrategy::JoinPoints, reason));
+        (SelectionBasis::OnlyLegalCandidate, rejected)
+    }
+}
+
+fn join_access_rejection_clear(inputs: JoinAccessInputs, chosen: JoinAccess) -> (SelectionBasis, Vec<RejectedCandidate>) {
+    if chosen == JoinAccess::Existence {
+        return (
+            SelectionBasis::DeclarativePreference,
+            vec![RejectedCandidate::new(PhysicalStrategy::JoinBatch, RejectionReason::HigherEstimatedCost)],
         );
-        receipt.push_rejected(PhysicalStrategy::JoinSeek, RejectionReason::HigherEstimatedCost);
-        receipt.push_rejected(PhysicalStrategy::JoinMerge, RejectionReason::HigherEstimatedCost);
-        receipt.push_rejected(PhysicalStrategy::JoinSorted, RejectionReason::HigherEstimatedCost);
-        return PlanChoice {
-            plan: JoinStrategy::Nested,
-            receipt: receipt.sanitize_for_disclosure(disclosure, allow_cost_alternatives),
-        };
     }
-
-    let depth = (usize::BITS - right.leading_zeros()) as usize;
-    let direct_cost = left.saturating_mul(right);
-    let seek_cost = left.saturating_mul(2 * depth);
-    let merge_cost = right.saturating_add(left.saturating_mul(depth));
-    let sorted_cost = right.saturating_mul(depth).saturating_add(seek_cost);
-
-    let mut legal: Vec<(JoinStrategy, usize)> = Vec::with_capacity(4);
-    let mut rejected: Vec<RejectedCandidate> = Vec::with_capacity(4);
-    legal.push((JoinStrategy::Nested, direct_cost));
-
-    if right_ordered {
-        legal.push((JoinStrategy::Seek, seek_cost));
-        if left_ordered {
-            legal.push((JoinStrategy::Merge, merge_cost));
-        } else {
-            rejected.push(RejectedCandidate::new(
-                PhysicalStrategy::JoinMerge,
-                RejectionReason::OrderNotSatisfied,
-            ));
-        }
-        rejected.push(RejectedCandidate::new(
-            PhysicalStrategy::JoinSorted,
-            RejectionReason::HigherEstimatedCost,
-        ));
+    let reason = if inputs.rows {
+        RejectionReason::UnsupportedShape
+    } else if inputs.residual {
+        RejectionReason::ResidualPredicatePresent
+    } else if inputs.staged {
+        RejectionReason::StagedOverlayPresent
     } else {
-        rejected.push(RejectedCandidate::new(
-            PhysicalStrategy::JoinSeek,
-            RejectionReason::OrderNotSatisfied,
-        ));
-        rejected.push(RejectedCandidate::new(
-            PhysicalStrategy::JoinMerge,
-            RejectionReason::OrderNotSatisfied,
-        ));
-        if scratch_bytes >= sorted_workspace(right) {
-            legal.push((JoinStrategy::Sorted, sorted_cost));
-        } else {
-            rejected.push(RejectedCandidate::new(
-                PhysicalStrategy::JoinSorted,
-                RejectionReason::OverMemoryBound,
-            ));
-        }
-    }
-
-    let mut best = (JoinStrategy::Nested, direct_cost);
-    for &(strategy, cost) in &legal {
-        if cost < best.1 {
-            best = (strategy, cost);
-        }
-    }
-    for &(strategy, _) in &legal {
-        if strategy != best.0 {
-            rejected.push(RejectedCandidate::new(
-                PhysicalStrategy::from(strategy),
-                RejectionReason::HigherEstimatedCost,
-            ));
-        }
-    }
-    let basis = if legal.len() == 1 {
-        SelectionBasis::OnlyLegalCandidate
-    } else {
-        SelectionBasis::CostEstimated
+        RejectionReason::DisallowedByDisclosure
     };
-    let receipt = PlanReceipt::with_rejected(
-        PlanDomain::JoinProbe,
-        PhysicalStrategy::from(best.0),
-        basis,
-        rejected,
-    )
-    .sanitize_for_disclosure(disclosure, allow_cost_alternatives);
-    PlanChoice { plan: best.0, receipt }
+    (SelectionBasis::OnlyLegalCandidate, vec![RejectedCandidate::new(PhysicalStrategy::JoinExistence, reason)])
 }
 
 /// Choose the right-side equality join access path directly from authoritative
@@ -1194,58 +1079,13 @@ pub fn plan_join_access(
 ) -> PlanChoice<JoinAccess> {
     let inputs = JoinAccessInputs::from_properties(mode, right, unique_point, staged, residual);
     let chosen = join_access(inputs);
-    let mut rejected = Vec::with_capacity(3);
-    let basis = if inputs.per_row {
-        rejected.push(RejectedCandidate::new(
-            PhysicalStrategy::JoinExistence,
-            RejectionReason::DisallowedByDisclosure,
-        ));
-        rejected.push(RejectedCandidate::new(
-            PhysicalStrategy::JoinBatch,
-            RejectionReason::DisallowedByDisclosure,
-        ));
-        if chosen == JoinAccess::Points {
-            rejected.push(RejectedCandidate::new(
-                PhysicalStrategy::JoinRuns,
-                RejectionReason::HigherEstimatedCost,
-            ));
-            SelectionBasis::DeclarativePreference
-        } else {
-            let point_reason = if !inputs.unique_point {
-                RejectionReason::NonUniqueKey
-            } else {
-                RejectionReason::ResidualPredicatePresent
-            };
-            rejected.push(RejectedCandidate::new(PhysicalStrategy::JoinPoints, point_reason));
-            SelectionBasis::OnlyLegalCandidate
-        }
-    } else if chosen == JoinAccess::Existence {
-        rejected.push(RejectedCandidate::new(
-            PhysicalStrategy::JoinBatch,
-            RejectionReason::HigherEstimatedCost,
-        ));
-        SelectionBasis::DeclarativePreference
+    let (basis, rejected) = if inputs.per_row {
+        join_access_rejection_per_row(inputs, chosen)
     } else {
-        let existence_reason = if inputs.rows {
-            RejectionReason::UnsupportedShape
-        } else if inputs.residual {
-            RejectionReason::ResidualPredicatePresent
-        } else if inputs.staged {
-            RejectionReason::StagedOverlayPresent
-        } else {
-            RejectionReason::DisallowedByDisclosure
-        };
-        rejected.push(RejectedCandidate::new(PhysicalStrategy::JoinExistence, existence_reason));
-        SelectionBasis::OnlyLegalCandidate
+        join_access_rejection_clear(inputs, chosen)
     };
-
-    let receipt = PlanReceipt::with_rejected(
-        PlanDomain::JoinAccess,
-        PhysicalStrategy::from(chosen),
-        basis,
-        rejected,
-    )
-    .sanitize_for_disclosure(&right.disclosure, allow_cost_alternatives);
+    let receipt = PlanReceipt::with_rejected(PlanDomain::JoinAccess, PhysicalStrategy::from(chosen), basis, rejected)
+        .sanitize_for_disclosure(&right.disclosure, allow_cost_alternatives);
     PlanChoice { plan: chosen, receipt }
 }
 
@@ -1432,121 +1272,80 @@ struct ValidatedJoinOrder {
     any_staged: bool,
 }
 
-fn validate_join_order_skeleton(request: &JoinOrderPlanRequest) -> Result<ValidatedJoinOrder> {
-    let invalid = |detail| Anomaly::from_code(INVALID_PREDICATE, detail);
-    let n = request.steps.len();
-    if !(1..=MAX_RELATIONSHIPS).contains(&n) {
-        return Err(invalid("A join names 1 to 7 relationships"));
+fn table_target_error(verdict: planning_step::TableTargetVerdict) -> Option<&'static str> {
+    match verdict {
+        planning_step::TableTargetVerdict::Ok => None,
+        planning_step::TableTargetVerdict::EmptyIndex => Some("Join table target requires a non-empty index name"),
+        planning_step::TableTargetVerdict::BadKeyCount => Some("Join table target names 1 to 8 key columns"),
+        planning_step::TableTargetVerdict::EmptyKeyCol => Some("Join table target key column name cannot be empty"),
+        planning_step::TableTargetVerdict::EmptyFilterCol => Some("Join table target filter column name cannot be empty"),
+        planning_step::TableTargetVerdict::MaterializedShape => Some("Join table target cannot declare a materialized index shape"),
     }
-    for step in &request.steps {
-        if step.base_key_column.as_deref().is_some_and(str::is_empty) {
-            return Err(invalid("Join base key column name cannot be empty"));
-        }
-        match &step.target {
-            JoinOrderTarget::Table {
-                index,
-                key_columns,
-                index_shape,
-                filter_column,
-                ..
-            } => {
-                if index.is_empty() {
-                    return Err(invalid("Join table target requires a non-empty index name"));
-                }
-                if !(1..=MAX_JOIN_KEYS).contains(&key_columns.len()) {
-                    return Err(invalid("Join table target names 1 to 8 key columns"));
-                }
-                if key_columns.iter().any(String::is_empty) {
-                    return Err(invalid("Join table target key column name cannot be empty"));
-                }
-                if filter_column.as_deref().is_some_and(str::is_empty) {
-                    return Err(invalid("Join table target filter column name cannot be empty"));
-                }
-                if matches!(
-                    index_shape,
-                    IndexShape::MaterializedKeyed | IndexShape::MaterializedUnkeyed
-                ) {
-                    return Err(invalid("Join table target cannot declare a materialized index shape"));
-                }
-            }
-            JoinOrderTarget::Materialized {
-                rows,
-                distinct_keys,
-                max_key_fanout,
-                index_shape,
-            } => match index_shape {
-                IndexShape::MaterializedUnkeyed => {
-                    if distinct_keys.is_some() || max_key_fanout.is_some() {
-                        return Err(invalid(
-                            "Unkeyed materialized join target cannot carry key distinctness or fanout",
-                        ));
-                    }
-                }
-                IndexShape::MaterializedKeyed => {
-                    if let Some(d) = *distinct_keys
-                        && d > *rows
-                    {
-                        return Err(invalid(
-                            "Materialized join target distinct_keys cannot exceed rows",
-                        ));
-                    }
-                    if let Some(f) = *max_key_fanout
-                        && (f == 0 || f > *rows)
-                    {
-                        return Err(invalid(
-                            "Materialized join target max_key_fanout must be within 1..=rows",
-                        ));
-                    }
-                    if let Some(0) = *distinct_keys
-                        && max_key_fanout.is_some()
-                    {
-                        return Err(invalid(
-                            "Materialized join target with zero distinct keys cannot carry max_key_fanout",
-                        ));
-                    }
-                    if let (Some(d), Some(f)) = (*distinct_keys, *max_key_fanout)
-                        && d > 0
-                        && u128::from(d) + u128::from(f) - 1 > u128::from(*rows)
-                    {
-                        return Err(invalid(
-                            "Materialized join target distinct_keys and max_key_fanout exceed rows",
-                        ));
-                    }
-                }
-                IndexShape::None
-                | IndexShape::UniqueExactKey
-                | IndexShape::OrderedFullKey
-                | IndexShape::OrderedPrefixKey => {
-                    return Err(invalid(
-                        "Materialized join target requires a materialized index shape",
-                    ));
-                }
-            },
-        }
-    }
-    let barriers = collect_join_barriers(
-        n,
-        request
-            .steps
-            .iter()
-            .enumerate()
-            .map(|(at, step)| (at, step.must_precede_by.as_slice(), step.commutes)),
-    )?;
-    let dag: Vec<DagRelationship> = request
-        .steps
-        .iter()
-        .map(|step| DagRelationship {
-            parents: step.parents.clone(),
-            mode: step.mode,
-            unique: step.unique,
-        })
-        .collect();
-    let static_order = join_chain::order_dag_with_barriers(&dag, &barriers)?;
+}
 
+fn validate_table_target(
+    index: &str,
+    key_columns: &[String],
+    index_shape: IndexShape,
+    filter_column: Option<&str>,
+) -> Result<()> {
+    let verdict = planning_step::table_target_shape_valid(
+        !index.is_empty(),
+        key_columns.len(),
+        !key_columns.iter().any(String::is_empty),
+        !filter_column.is_some_and(str::is_empty),
+        matches!(index_shape, IndexShape::MaterializedKeyed | IndexShape::MaterializedUnkeyed),
+    );
+    match table_target_error(verdict) {
+        None => Ok(()),
+        Some(detail) => Err(Anomaly::from_code(INVALID_PREDICATE, detail)),
+    }
+}
+
+fn validate_materialized_target(
+    rows: u64,
+    distinct_keys: Option<u64>,
+    max_key_fanout: Option<u64>,
+    index_shape: IndexShape,
+) -> Result<()> {
+    let invalid = |detail| Anomaly::from_code(INVALID_PREDICATE, detail);
+    let is_unkeyed = match index_shape {
+        IndexShape::MaterializedUnkeyed => true,
+        IndexShape::MaterializedKeyed => false,
+        _ => return Err(invalid("Materialized join target requires a materialized index shape")),
+    };
+    match planning_step::materialized_cardinality_valid(is_unkeyed, rows, distinct_keys, max_key_fanout) {
+        planning_step::MaterializedCardVerdict::Ok => Ok(()),
+        planning_step::MaterializedCardVerdict::UnkeyedWithStats => Err(invalid("Unkeyed materialized join target cannot carry key distinctness or fanout")),
+        planning_step::MaterializedCardVerdict::DistinctExceedsRows => Err(invalid("Materialized join target distinct_keys cannot exceed rows")),
+        planning_step::MaterializedCardVerdict::FanoutOutOfRange => Err(invalid("Materialized join target max_key_fanout must be within 1..=rows")),
+        planning_step::MaterializedCardVerdict::ZeroDistinctWithFanout => Err(invalid("Materialized join target with zero distinct keys cannot carry max_key_fanout")),
+        planning_step::MaterializedCardVerdict::DistinctPlusFanoutExceedsRows => Err(invalid("Materialized join target distinct_keys and max_key_fanout exceed rows")),
+    }
+}
+
+fn validate_step_descriptor(step: &JoinOrderStepSpec) -> Result<()> {
+    if step.base_key_column.as_deref().is_some_and(str::is_empty) {
+        return Err(Anomaly::from_code(INVALID_PREDICATE, "Join base key column name cannot be empty"));
+    }
+    match &step.target {
+        JoinOrderTarget::Table { index, key_columns, index_shape, filter_column, .. } => {
+            validate_table_target(index, key_columns, *index_shape, filter_column.as_deref())
+        }
+        JoinOrderTarget::Materialized { rows, distinct_keys, max_key_fanout, index_shape } => {
+            validate_materialized_target(*rows, *distinct_keys, *max_key_fanout, *index_shape)
+        }
+    }
+}
+
+fn build_order_masks<'a>(
+    parents: impl Iterator<Item = &'a [usize]>,
+    barriers: &[Vec<usize>],
+) -> ([u8; MAX_RELATIONSHIPS], [u8; MAX_RELATIONSHIPS]) {
     let mut parent_only_mask = [0u8; MAX_RELATIONSHIPS];
     let mut prereq_mask = [0u8; MAX_RELATIONSHIPS];
-    for ((step, parent_only), prereq) in request.steps.iter().zip(&mut parent_only_mask).zip(&mut prereq_mask) {
-        for &from in &step.parents {
+    for ((froms, parent_only), prereq) in parents.zip(&mut parent_only_mask).zip(&mut prereq_mask) {
+        for &from in froms {
             if let Some(parent) = from.checked_sub(1) {
                 *parent_only |= 1u8 << parent;
                 *prereq |= 1u8 << parent;
@@ -1554,29 +1353,31 @@ fn validate_join_order_skeleton(request: &JoinOrderPlanRequest) -> Result<Valida
         }
     }
     for (reqs, prereq) in barriers.iter().zip(&mut prereq_mask) {
-        for &earlier in reqs {
-            *prereq |= 1u8 << earlier;
-        }
+        for &earlier in reqs { *prereq |= 1u8 << earlier; }
     }
+    (parent_only_mask, prereq_mask)
+}
 
-    let all_disclosure = request
-        .steps
-        .iter()
-        .fold(request.base_disclosure, |acc, step| acc.join(step.right_disclosure));
+fn validate_join_order_skeleton(request: &JoinOrderPlanRequest) -> Result<ValidatedJoinOrder> {
+    let n = request.steps.len();
+    if !planning_step::relationship_count_valid(n) {
+        return Err(Anomaly::from_code(INVALID_PREDICATE, "A join names 1 to 7 relationships"));
+    }
+    for step in &request.steps { validate_step_descriptor(step)?; }
+    let barriers = collect_join_barriers(
+        n,
+        request.steps.iter().enumerate().map(|(at, step)| (at, step.must_precede_by.as_slice(), step.commutes)),
+    )?;
+    let dag: Vec<DagRelationship> = request.steps.iter().map(|step| DagRelationship {
+        parents: step.parents.clone(), mode: step.mode, unique: step.unique,
+    }).collect();
+    let static_order = join_chain::order_dag_with_barriers(&dag, &barriers)?;
+    let (parent_only_mask, prereq_mask) = build_order_masks(request.steps.iter().map(|s| s.parents.as_slice()), &barriers);
+    let all_disclosure = request.steps.iter().fold(request.base_disclosure, |acc, step| acc.join(step.right_disclosure));
     let all_atemporal = request.base_valid_time == ValidTime::Atemporal
         && request.steps.iter().all(|step| step.right_valid_time == ValidTime::Atemporal);
     let any_staged = request.base_staged || request.steps.iter().any(|step| step.staged);
-
-    Ok(ValidatedJoinOrder {
-        n,
-        static_order,
-        parent_only_mask,
-        prereq_mask,
-        all_disclosure,
-        covers_hidden: false,
-        all_atemporal,
-        any_staged,
-    })
+    Ok(ValidatedJoinOrder { n, static_order, parent_only_mask, prereq_mask, all_disclosure, covers_hidden: false, all_atemporal, any_staged })
 }
 
 /// Validate a [`JoinOrderPlanRequest`]'s bounded relationship count, DAG parent
@@ -1626,27 +1427,39 @@ impl JoinOrderPlanRequest {
 
 impl ValidatedJoinOrder {
     fn determine(&self, fixed: bool, allow_cost: bool) -> JoinOrderDecision {
-        use RejectionReason::{
-            DisallowedByDisclosure, NonCommutingJoin, StagedOverlayPresent, ValidTimeIncompatible,
-        };
+        use planning_step::OrderDetermineVerdict;
+        use RejectionReason::{DisallowedByDisclosure, NonCommutingJoin, StagedOverlayPresent, ValidTimeIncompatible};
         use SelectionBasis::{DeterministicFallback, OnlyLegalCandidate};
 
-        let (basis, rejection) = if fixed {
-            (OnlyLegalCandidate, Some(DisallowedByDisclosure))
-        } else if self.covers_hidden || !is_public_clear(&self.all_disclosure, true) {
-            (DeterministicFallback, Some(DisallowedByDisclosure))
-        } else if !self.all_atemporal {
-            (DeterministicFallback, Some(ValidTimeIncompatible))
-        } else if !allow_cost {
-            (DeterministicFallback, Some(DisallowedByDisclosure))
-        } else if !has_multiple_topological_orders(&self.prereq_mask, self.n) {
-            let barriers = has_multiple_topological_orders(&self.parent_only_mask, self.n);
-            (OnlyLegalCandidate, barriers.then_some(NonCommutingJoin))
-        } else if self.any_staged {
-            (DeterministicFallback, Some(StagedOverlayPresent))
-        } else {
-            return JoinOrderDecision::NeedsSnapshot;
+        let verdict = planning_step::join_order_determine_verdict(
+            fixed,
+            self.covers_hidden,
+            is_public_clear(&self.all_disclosure, true),
+            self.all_atemporal,
+            allow_cost,
+            has_multiple_topological_orders(&self.prereq_mask, self.n),
+            has_multiple_topological_orders(&self.parent_only_mask, self.n),
+            self.any_staged,
+        );
+        let (basis, rejection) = match verdict {
+            OrderDetermineVerdict::NeedsSnapshot => return JoinOrderDecision::NeedsSnapshot,
+            OrderDetermineVerdict::Fixed => (OnlyLegalCandidate, Some(DisallowedByDisclosure)),
+            OrderDetermineVerdict::Disclosure | OrderDetermineVerdict::CostDisallowed => (DeterministicFallback, Some(DisallowedByDisclosure)),
+            OrderDetermineVerdict::Temporal => (DeterministicFallback, Some(ValidTimeIncompatible)),
+            OrderDetermineVerdict::SingleOrder => (OnlyLegalCandidate, None),
+            OrderDetermineVerdict::SingleOrderByBarriers => (OnlyLegalCandidate, Some(NonCommutingJoin)),
+            OrderDetermineVerdict::Staged => (DeterministicFallback, Some(StagedOverlayPresent)),
         };
+        self.build_static_decision(fixed, allow_cost, basis, rejection)
+    }
+
+    fn build_static_decision(
+        &self,
+        fixed: bool,
+        allow_cost: bool,
+        basis: SelectionBasis,
+        rejection: Option<RejectionReason>,
+    ) -> JoinOrderDecision {
         let mut receipt = PlanReceipt::new(PlanDomain::JoinOrder, PhysicalStrategy::JoinOrderStatic, basis);
         if let Some(reason) = rejection {
             receipt.push_rejected(PhysicalStrategy::JoinOrderCosted, reason);
@@ -1658,13 +1471,59 @@ impl ValidatedJoinOrder {
     }
 }
 
+fn validate_order_fault(plan: &[usize], prerequisites: &[u8]) -> Result<()> {
+    let invalid = |detail| Anomaly::from_code(INVALID_PREDICATE, detail);
+    let Some(fault) = order_fault(plan, prerequisites) else { return Ok(()); };
+    Err(invalid(match fault {
+        OrderFault::Length => "Join order plan length does not match requested relationships",
+        OrderFault::OutOfRange => "Join order plan references an out-of-range relationship",
+        OrderFault::Repeated => "Join order plan repeats a relationship",
+        OrderFault::Precedence => "Join order plan violates parent or barrier precedence",
+    }))
+}
+
+fn validate_costed_join_receipt(choice: &PlanChoice<Vec<usize>>, static_order: &[usize]) -> Result<()> {
+    let invalid = |detail| Anomaly::from_code(INVALID_PREDICATE, detail);
+    if choice.receipt.basis != SelectionBasis::CostEstimated {
+        return Err(invalid("Costed join order must carry CostEstimated basis"));
+    }
+    let expected = if choice.plan.as_slice() != static_order {
+        vec![RejectedCandidate::new(PhysicalStrategy::JoinOrderStatic, RejectionReason::HigherEstimatedCost)]
+    } else {
+        Vec::new()
+    };
+    if choice.receipt.rejected != expected {
+        return Err(invalid("Costed join order rejected alternatives are contradictory"));
+    }
+    Ok(())
+}
+
+fn validate_static_fallback_receipt(choice: &PlanChoice<Vec<usize>>, static_order: &[usize]) -> Result<()> {
+    let invalid = |detail| Anomaly::from_code(INVALID_PREDICATE, detail);
+    if choice.plan.as_slice() != static_order {
+        return Err(invalid("Static join order must match deterministic DAG order"));
+    }
+    if choice.receipt.basis != SelectionBasis::DeterministicFallback {
+        return Err(invalid("Static fallback join order must carry DeterministicFallback basis"));
+    }
+    let [rejected] = choice.receipt.rejected.as_slice() else {
+        return Err(invalid("Static fallback join order must name one rejection reason"));
+    };
+    let legal = rejected.strategy == PhysicalStrategy::JoinOrderCosted
+        && matches!(
+            rejected.reason,
+            RejectionReason::DisallowedByDisclosure | RejectionReason::ValidTimeIncompatible
+                | RejectionReason::StatisticsStale | RejectionReason::StatisticsUnavailable
+        );
+    if !legal {
+        return Err(invalid("Static fallback join order carries an invalid rejection reason"));
+    }
+    Ok(())
+}
+
 /// Strictly validate that a returned join-order [`PlanChoice`] is a legal topological
 /// permutation of `request` and carries a well-formed, non-contradictory,
 /// disclosure-consistent [`PlanReceipt`].
-///
-/// Shared by RTDB server emission, `rtdb-adapter-api` wire decoding, Bijection's
-/// embedded and remote Store adapters, and `grouped_join.rs` so malformed or
-/// contradictory replies always fail closed.
 pub fn validate_join_order_choice(
     request: &JoinOrderPlanRequest,
     choice: &PlanChoice<Vec<usize>>,
@@ -1673,78 +1532,18 @@ pub fn validate_join_order_choice(
     let valid = validate_join_order_skeleton(request)?;
     let prerequisites = valid.prereq_mask.get(..valid.n)
         .ok_or_else(|| invalid("A join names 1 to 7 relationships"))?;
-    if let Some(fault) = order_fault(&choice.plan, prerequisites) {
-        return Err(invalid(match fault {
-            OrderFault::Length => "Join order plan length does not match requested relationships",
-            OrderFault::OutOfRange => "Join order plan references an out-of-range relationship",
-            OrderFault::Repeated => "Join order plan repeats a relationship",
-            OrderFault::Precedence => "Join order plan violates parent or barrier precedence",
-        }));
-    }
-
-    let receipt = &choice.receipt;
-    if !receipt.is_well_formed() {
+    validate_order_fault(&choice.plan, prerequisites)?;
+    if !choice.receipt.is_well_formed() || choice.receipt.domain != PlanDomain::JoinOrder {
         return Err(invalid("Join order receipt is malformed"));
     }
-    if receipt.domain != PlanDomain::JoinOrder {
-        return Err(invalid("Join order receipt must carry JoinOrder domain"));
+    if let JoinOrderDecision::Static(expected) = valid.determine(request.protected_order_fixed, request.allow_cost_alternatives) {
+        return (choice == &expected).then_some(())
+            .ok_or_else(|| invalid("Join order contradicts the required static order or receipt"));
     }
-
-    if let JoinOrderDecision::Static(expected) =
-        valid.determine(request.protected_order_fixed, request.allow_cost_alternatives)
-    {
-        if choice != &expected {
-            return Err(invalid("Join order contradicts the required static order or receipt"));
-        }
-        return Ok(());
-    }
-
-    // 6. Eligible for snapshot statistics: either costed or lawful static fallback.
-    debug_assert!(is_public_clear(
-        &valid.all_disclosure,
-        request.allow_cost_alternatives,
-    ));
-    match receipt.chosen {
-        PhysicalStrategy::JoinOrderCosted => {
-            if receipt.basis != SelectionBasis::CostEstimated {
-                return Err(invalid("Costed join order must carry CostEstimated basis"));
-            }
-            let expected_rejected: Vec<RejectedCandidate> = if choice.plan != valid.static_order {
-                vec![RejectedCandidate::new(
-                    PhysicalStrategy::JoinOrderStatic,
-                    RejectionReason::HigherEstimatedCost,
-                )]
-            } else {
-                Vec::new()
-            };
-            if receipt.rejected != expected_rejected {
-                return Err(invalid("Costed join order rejected alternatives are contradictory"));
-            }
-            Ok(())
-        }
-        PhysicalStrategy::JoinOrderStatic => {
-            if choice.plan != valid.static_order {
-                return Err(invalid("Static join order must match deterministic DAG order"));
-            }
-            if receipt.basis != SelectionBasis::DeterministicFallback {
-                return Err(invalid("Static fallback join order must carry DeterministicFallback basis"));
-            }
-            let [rejected] = receipt.rejected.as_slice() else {
-                return Err(invalid("Static fallback join order must name one rejection reason"));
-            };
-            if rejected.strategy != PhysicalStrategy::JoinOrderCosted
-                || !matches!(
-                    rejected.reason,
-                    RejectionReason::DisallowedByDisclosure
-                        | RejectionReason::ValidTimeIncompatible
-                        | RejectionReason::StatisticsStale
-                        | RejectionReason::StatisticsUnavailable
-                )
-            {
-                return Err(invalid("Static fallback join order carries an invalid rejection reason"));
-            }
-            Ok(())
-        }
+    debug_assert!(is_public_clear(&valid.all_disclosure, request.allow_cost_alternatives));
+    match choice.receipt.chosen {
+        PhysicalStrategy::JoinOrderCosted => validate_costed_join_receipt(choice, &valid.static_order),
+        PhysicalStrategy::JoinOrderStatic => validate_static_fallback_receipt(choice, &valid.static_order),
         _ => Err(invalid("Join order receipt must choose JoinOrderCosted or JoinOrderStatic")),
     }
 }
@@ -1770,17 +1569,15 @@ pub trait SnapshotStatsSource {
 }
 
 const fn probe_overhead_milli(shape: IndexShape, committed_rows: u64) -> u64 {
-    match shape {
-        IndexShape::UniqueExactKey => 1_000,
-        IndexShape::OrderedFullKey => 1_150,
-        IndexShape::MaterializedKeyed => 1_250,
-        IndexShape::OrderedPrefixKey => 1_500,
-        IndexShape::None => 2_000,
-        IndexShape::MaterializedUnkeyed => {
-            let capped = if committed_rows > 100_000 { 100_000 } else { committed_rows };
-            1_000u64.saturating_add(capped.saturating_mul(1_000))
-        }
-    }
+    let tag = match shape {
+        IndexShape::UniqueExactKey => 0,
+        IndexShape::OrderedFullKey => 1,
+        IndexShape::MaterializedKeyed => 2,
+        IndexShape::OrderedPrefixKey => 3,
+        IndexShape::None => 4,
+        IndexShape::MaterializedUnkeyed => 5,
+    };
+    planning_step::probe_overhead_by_shape(tag, committed_rows)
 }
 
 fn collect_join_barriers<'a>(
@@ -1834,177 +1631,92 @@ fn has_multiple_topological_orders(prereq_mask: &[u8; MAX_RELATIONSHIPS], n: usi
 
 /// Choose a legal topological execution order for `1..=MAX_RELATIONSHIPS` join
 /// steps using bounded `<= 128`-state subset DP (`C03-1`, `C03-2`, `C03-4`, `CH-03`).
-///
-/// - When `protected_order_fixed` holds (e.g. a protected join order pinned by
-///   disclosure admission), declared order `0..N` is the sole legal candidate.
-/// - Costed planning activates ONLY when every participating relation (base and
-///   all right sides) is public clear atemporal, unstaged, outside guard contexts,
-///   at least two legal topological orders exist under parent + noncommuting barriers,
-///   and **every** candidate supplies fresh, cut-exact, usable statistics.
-/// - Whenever statistics are missing, partial, stale, cut-mismatched, dropped after
-///   erasure, staged, temporal, or withheld by disclosure, deterministically falls
-///   back to `join_chain::order_dag_with_barriers` (`PhysicalStrategy::JoinOrderStatic`).
 pub fn plan_join_order(inputs: JoinOrderInputs<'_>) -> Result<PlanChoice<Vec<usize>>> {
-    let invalid = |detail| Anomaly::from_code(INVALID_PREDICATE, detail);
     let n = inputs.candidates.len();
-    if !(1..=MAX_RELATIONSHIPS).contains(&n) {
-        return Err(invalid("A join names 1 to 7 relationships"));
+    if !planning_step::relationship_count_valid(n) {
+        return Err(Anomaly::from_code(INVALID_PREDICATE, "A join names 1 to 7 relationships"));
     }
     let barriers = collect_join_barriers(
         n,
-        inputs
-            .candidates
-            .iter()
-            .enumerate()
-            .map(|(at, c)| (at, c.must_precede_by.as_slice(), c.commutes)),
+        inputs.candidates.iter().enumerate().map(|(at, c)| (at, c.must_precede_by.as_slice(), c.commutes)),
     )?;
-    let dag: Vec<DagRelationship> = inputs
-        .candidates
-        .iter()
-        .map(|candidate| DagRelationship {
-            parents: candidate.parents.clone(),
-            mode: candidate.mode,
-            unique: candidate.unique,
-        })
-        .collect();
-    // Validate DAG parent emission legality and barrier acyclicity via the single owner.
+    let dag: Vec<DagRelationship> = inputs.candidates.iter().map(|c| DagRelationship {
+        parents: c.parents.clone(), mode: c.mode, unique: c.unique,
+    }).collect();
     let static_order = join_chain::order_dag_with_barriers(&dag, &barriers)?;
-
-    let mut parent_only_mask = [0u8; MAX_RELATIONSHIPS];
-    let mut prereq_mask = [0u8; MAX_RELATIONSHIPS];
-    for ((candidate, parent_only), prereq) in inputs.candidates.iter().zip(&mut parent_only_mask).zip(&mut prereq_mask) {
-        for &from in &candidate.parents {
-            if let Some(parent) = from.checked_sub(1) {
-                *parent_only |= 1u8 << parent;
-                *prereq |= 1u8 << parent;
-            }
-        }
-    }
-    for (reqs, prereq) in barriers.iter().zip(&mut prereq_mask) {
-        for &earlier in reqs {
-            *prereq |= 1u8 << earlier;
-        }
-    }
-
-    let all_disclosure = inputs
-        .candidates
-        .iter()
-        .fold(*inputs.base_disclosure, |acc, c| acc.join(c.right_properties.disclosure));
+    let (parent_only_mask, prereq_mask) = build_order_masks(inputs.candidates.iter().map(|c| c.parents.as_slice()), &barriers);
+    let all_disclosure = inputs.candidates.iter().fold(*inputs.base_disclosure, |acc, c| acc.join(c.right_properties.disclosure));
     let all_atemporal = inputs.base_valid_time == ValidTime::Atemporal
         && inputs.candidates.iter().all(|c| c.right_properties.valid_time == ValidTime::Atemporal);
     let valid = ValidatedJoinOrder {
-        n,
-        static_order,
-        parent_only_mask,
-        prereq_mask,
-        all_disclosure,
-        covers_hidden: false,
-        all_atemporal,
+        n, static_order, parent_only_mask, prereq_mask, all_disclosure,
+        covers_hidden: false, all_atemporal,
         any_staged: inputs.base_staged || inputs.candidates.iter().any(|c| c.staged),
     };
     plan_validated_order(valid, inputs, false)
 }
 
-#[allow(clippy::indexing_slicing, reason = "A validated order has one candidate for each of its `n` steps, at most `MAX_RELATIONSHIPS`, so every step and every subset of the steps has an entry.")]
-fn plan_validated_order(
-    mut valid: ValidatedJoinOrder,
-    inputs: JoinOrderInputs<'_>,
-    base_stale: bool,
-) -> Result<PlanChoice<Vec<usize>>> {
-    // Fold all evidence before deciding so hidden rows outrank temporal
-    // versions and both outrank stale base statistics.
-    for candidate in inputs.candidates {
+fn static_fallback_choice(
+    static_order: Vec<usize>,
+    reason: RejectionReason,
+    disclosure: &Disclosure,
+    allow_cost: bool,
+) -> PlanChoice<Vec<usize>> {
+    let receipt = PlanReceipt::with_rejected(
+        PlanDomain::JoinOrder,
+        PhysicalStrategy::JoinOrderStatic,
+        SelectionBasis::DeterministicFallback,
+        [RejectedCandidate::new(PhysicalStrategy::JoinOrderCosted, reason)],
+    )
+    .sanitize_for_disclosure(disclosure, allow_cost);
+    PlanChoice { plan: static_order, receipt }
+}
+
+fn fold_candidate_provenance(valid: &mut ValidatedJoinOrder, candidates: &[JoinOrderCandidate<'_>]) {
+    for candidate in candidates {
         let provenance = &candidate.stats.provenance;
         valid.covers_hidden |= provenance.covers_hidden_rows;
         valid.all_atemporal &= !provenance.includes_invisible_versions;
-        valid.any_staged |= !matches!(provenance.source, StatsSource::Unavailable)
-            && !provenance.committed_only;
+        valid.any_staged |= !matches!(provenance.source, StatsSource::Unavailable) && !provenance.committed_only;
     }
-    if let JoinOrderDecision::Static(choice) =
-        valid.determine(inputs.protected_order_fixed, inputs.allow_cost_alternatives)
-    {
-        return Ok(choice);
-    }
-    let ValidatedJoinOrder { n, static_order, prereq_mask, all_disclosure, .. } = valid;
-    let allow_cost = inputs.allow_cost_alternatives;
+}
 
-    // 6. Stale, cut-mismatched, or sketch-dropped statistics.
-    let any_stale = base_stale || inputs
-        .candidates
-        .iter()
-        .any(|c| c.stats.stale || c.stats.provenance.is_stale_for(inputs.expected_cut));
-    if any_stale {
-        let receipt = PlanReceipt::with_rejected(
-            PlanDomain::JoinOrder,
-            PhysicalStrategy::JoinOrderStatic,
-            SelectionBasis::DeterministicFallback,
-            [RejectedCandidate::new(
-                PhysicalStrategy::JoinOrderCosted,
-                RejectionReason::StatisticsStale,
-            )],
-        )
-        .sanitize_for_disclosure(&all_disclosure, allow_cost);
-        return Ok(PlanChoice { plan: static_order, receipt });
-    }
+struct StepCostArrays {
+    multipliers: [u64; MAX_RELATIONSHIPS],
+    probe_factors: [u128; MAX_RELATIONSHIPS],
+    widenings: [u8; MAX_RELATIONSHIPS],
+}
 
-    // 7. Require usable, non-fabricated statistics on EVERY candidate (zero partial-stats inversion).
-    let mut multipliers = [0u64; MAX_RELATIONSHIPS];
-    let mut probe_factors = [1_000u128; MAX_RELATIONSHIPS];
-    let mut widenings = [0u8; MAX_RELATIONSHIPS];
+#[allow(clippy::indexing_slicing, reason = "Candidate count is validated to at most MAX_RELATIONSHIPS.")]
+fn collect_step_costs(inputs: &JoinOrderInputs<'_>, allow_cost: bool) -> Option<StepCostArrays> {
+    let mut out = StepCostArrays {
+        multipliers: [0u64; MAX_RELATIONSHIPS],
+        probe_factors: [1_000u128; MAX_RELATIONSHIPS],
+        widenings: [0u8; MAX_RELATIONSHIPS],
+    };
     for (at, candidate) in inputs.candidates.iter().enumerate() {
         if !candidate.stats.is_usable_for_step(
-            candidate.right_properties,
-            candidate.mode,
-            candidate.unique,
-            candidate.staged,
-            allow_cost,
-            inputs.expected_cut,
+            candidate.right_properties, candidate.mode, candidate.unique,
+            candidate.staged, allow_cost, inputs.expected_cut,
         ) {
-            let receipt = PlanReceipt::with_rejected(
-                PlanDomain::JoinOrder,
-                PhysicalStrategy::JoinOrderStatic,
-                SelectionBasis::DeterministicFallback,
-                [RejectedCandidate::new(
-                    PhysicalStrategy::JoinOrderCosted,
-                    RejectionReason::StatisticsUnavailable,
-                )],
-            )
-            .sanitize_for_disclosure(&all_disclosure, allow_cost);
-            return Ok(PlanChoice { plan: static_order, receipt });
+            return None;
         }
-        let Some(mult) = candidate.stats.expected_multiplier_milli(
-            candidate.mode,
-            candidate.unique,
-            candidate.left_key_distinct,
-        ) else {
-            let receipt = PlanReceipt::with_rejected(
-                PlanDomain::JoinOrder,
-                PhysicalStrategy::JoinOrderStatic,
-                SelectionBasis::DeterministicFallback,
-                [RejectedCandidate::new(
-                    PhysicalStrategy::JoinOrderCosted,
-                    RejectionReason::StatisticsUnavailable,
-                )],
-            )
-            .sanitize_for_disclosure(&all_disclosure, allow_cost);
-            return Ok(PlanChoice { plan: static_order, receipt });
-        };
-        multipliers[at] = mult;
-        probe_factors[at] = probe_overhead_milli(
-            candidate.stats.index_shape,
-            candidate.stats.committed_rows.unwrap_or(0),
-        ) as u128;
-        widenings[at] = join_chain::widening(candidate.mode, candidate.unique);
+        out.multipliers[at] = candidate.stats.expected_multiplier_milli(
+            candidate.mode, candidate.unique, candidate.left_key_distinct,
+        )?;
+        let committed = match candidate.stats.committed_rows { Some(r) => r, None => 0 };
+        out.probe_factors[at] = probe_overhead_milli(candidate.stats.index_shape, committed) as u128;
+        out.widenings[at] = join_chain::widening(candidate.mode, candidate.unique);
     }
+    Some(out)
+}
 
-    // 8. Bounded <= 128-state subset DP honoring DAG parents + noncommuting barriers,
-    // with exact Bellman-consistent tie-breaking matching `order_dag_with_barriers`.
-    let states = 1usize << n;
-    let start_milli =
-        (inputs.base_rows.filter(|&rows| rows > 0).unwrap_or(1_000) as u128).saturating_mul(1_000);
+#[allow(clippy::indexing_slicing, reason = "n <= MAX_RELATIONSHIPS, so all masks fit in 1 << MAX_RELATIONSHIPS.")]
+fn compute_mask_rows(n: usize, base_rows: Option<u64>, multipliers: &[u64; MAX_RELATIONSHIPS]) -> [u128; 1 << MAX_RELATIONSHIPS] {
+    let base = match base_rows { Some(rows) if rows > 0 => rows, _ => 1_000 };
     let mut mask_rows = [0u128; 1 << MAX_RELATIONSHIPS];
-    mask_rows[0] = start_milli;
-    for mask in 1..states {
+    mask_rows[0] = (base as u128).saturating_mul(1_000);
+    for mask in 1..(1usize << n) {
         let step = mask.trailing_zeros() as usize;
         let prev = mask_rows[mask ^ (1usize << step)];
         let mult = multipliers[step] as u128;
@@ -2015,91 +1727,101 @@ fn plan_validated_order(
             if prev > 0 && scaled == 0 { 1 } else { scaled }
         };
     }
+    mask_rows
+}
 
-    #[derive(Clone, Copy)]
-    struct DpEntry {
-        reachable: bool,
-        work: u128,
-        len: usize,
-        order: [u8; MAX_RELATIONSHIPS],
-        tie: [(u8, u8); MAX_RELATIONSHIPS],
+#[derive(Clone, Copy)]
+struct DpEntry {
+    reachable: bool,
+    work: u128,
+    len: usize,
+    order: [u8; MAX_RELATIONSHIPS],
+    tie: [(u8, u8); MAX_RELATIONSHIPS],
+}
+
+#[allow(clippy::indexing_slicing, reason = "step < n <= MAX_RELATIONSHIPS and next_mask < (1 << MAX_RELATIONSHIPS).")]
+fn dp_relax_step(
+    dp: &mut [DpEntry; 1 << MAX_RELATIONSHIPS],
+    mask_rows: &[u128; 1 << MAX_RELATIONSHIPS],
+    costs: &StepCostArrays,
+    cur: DpEntry,
+    mask: usize,
+    step: usize,
+) {
+    let next_mask = mask | (1usize << step);
+    let probe_work = mask_rows[mask].saturating_mul(costs.probe_factors[step]) / 1_000;
+    let cand_work = cur.work.saturating_add(probe_work).saturating_add(mask_rows[next_mask]);
+    let next_len = cur.len + 1;
+    let mut cand_order = cur.order;
+    cand_order[cur.len] = step as u8;
+    let mut cand_tie = cur.tie;
+    cand_tie[cur.len] = (costs.widenings[step], step as u8);
+    let existing = dp[next_mask];
+    if planning_step::dp_candidate_better(existing.reachable, cand_work, existing.work, cand_tie[..next_len] < existing.tie[..next_len]) {
+        dp[next_mask] = DpEntry { reachable: true, work: cand_work, len: next_len, order: cand_order, tie: cand_tie };
     }
-    let mut dp = [DpEntry {
-        reachable: false,
-        work: u128::MAX,
-        len: 0,
-        order: [0; MAX_RELATIONSHIPS],
-        tie: [(0, 0); MAX_RELATIONSHIPS],
-    }; 1 << MAX_RELATIONSHIPS];
+}
+
+#[allow(clippy::indexing_slicing, reason = "n <= MAX_RELATIONSHIPS, so every step and subset mask is in bounds.")]
+fn run_join_order_dp(
+    n: usize,
+    prereq_mask: &[u8; MAX_RELATIONSHIPS],
+    mask_rows: &[u128; 1 << MAX_RELATIONSHIPS],
+    costs: &StepCostArrays,
+) -> DpEntry {
+    let states = 1usize << n;
+    let mut dp = [DpEntry { reachable: false, work: u128::MAX, len: 0, order: [0; MAX_RELATIONSHIPS], tie: [(0, 0); MAX_RELATIONSHIPS] }; 1 << MAX_RELATIONSHIPS];
     dp[0].reachable = true;
     dp[0].work = 0;
-
     for mask in 0..states {
         let cur = dp[mask];
-        if !cur.reachable {
-            continue;
-        }
-        let in_rows = mask_rows[mask];
+        if !cur.reachable { continue; }
         for step in 0..n {
             let bit = 1usize << step;
             let prereq = prereq_mask[step] as usize;
-            if (mask & bit) != 0 || (mask & prereq) != prereq {
-                continue;
-            }
-            let next_mask = mask | bit;
-            let out_rows = mask_rows[next_mask];
-            let probe_work = in_rows.saturating_mul(probe_factors[step]) / 1_000;
-            let cand_work = cur.work.saturating_add(probe_work).saturating_add(out_rows);
-            let next_len = cur.len + 1;
-            let mut cand_order = cur.order;
-            cand_order[cur.len] = step as u8;
-            let mut cand_tie = cur.tie;
-            cand_tie[cur.len] = (widenings[step], step as u8);
-
-            let existing = dp[next_mask];
-            let better = !existing.reachable
-                || cand_work < existing.work
-                || (cand_work == existing.work
-                    && cand_tie[..next_len] < existing.tie[..next_len]);
-            if better {
-                dp[next_mask] = DpEntry {
-                    reachable: true,
-                    work: cand_work,
-                    len: next_len,
-                    order: cand_order,
-                    tie: cand_tie,
-                };
+            if (mask & bit) == 0 && (mask & prereq) == prereq {
+                dp_relax_step(&mut dp, mask_rows, costs, cur, mask, step);
             }
         }
     }
+    dp[states - 1]
+}
 
-    let best = dp[states - 1];
+fn any_candidate_stale(base_stale: bool, candidates: &[JoinOrderCandidate<'_>], cut: Option<u64>) -> bool {
+    base_stale || candidates.iter().any(|c| c.stats.stale || c.stats.provenance.is_stale_for(cut))
+}
+
+#[allow(clippy::indexing_slicing, reason = "A validated order has one candidate for each of its `n` steps, at most `MAX_RELATIONSHIPS`.")]
+fn plan_validated_order(
+    mut valid: ValidatedJoinOrder,
+    inputs: JoinOrderInputs<'_>,
+    base_stale: bool,
+) -> Result<PlanChoice<Vec<usize>>> {
+    fold_candidate_provenance(&mut valid, inputs.candidates);
+    if let JoinOrderDecision::Static(choice) = valid.determine(inputs.protected_order_fixed, inputs.allow_cost_alternatives) {
+        return Ok(choice);
+    }
+    let ValidatedJoinOrder { n, static_order, prereq_mask, all_disclosure, .. } = valid;
+    let allow_cost = inputs.allow_cost_alternatives;
+    if any_candidate_stale(base_stale, inputs.candidates, inputs.expected_cut) {
+        return Ok(static_fallback_choice(static_order, RejectionReason::StatisticsStale, &all_disclosure, allow_cost));
+    }
+    let Some(costs) = collect_step_costs(&inputs, allow_cost) else {
+        return Ok(static_fallback_choice(static_order, RejectionReason::StatisticsUnavailable, &all_disclosure, allow_cost));
+    };
+    let mask_rows = compute_mask_rows(n, inputs.base_rows, &costs.multipliers);
+    let best = run_join_order_dp(n, &prereq_mask, &mask_rows, &costs);
     debug_assert!(best.reachable && best.len == n);
     let costed_order: Vec<usize> = best.order[..n].iter().map(|&step| step as usize).collect();
-
-    let mut receipt = PlanReceipt::new(
-        PlanDomain::JoinOrder,
-        PhysicalStrategy::JoinOrderCosted,
-        SelectionBasis::CostEstimated,
-    );
+    let mut receipt = PlanReceipt::new(PlanDomain::JoinOrder, PhysicalStrategy::JoinOrderCosted, SelectionBasis::CostEstimated);
     if costed_order != static_order {
-        receipt.push_rejected(
-            PhysicalStrategy::JoinOrderStatic,
-            RejectionReason::HigherEstimatedCost,
-        );
+        receipt.push_rejected(PhysicalStrategy::JoinOrderStatic, RejectionReason::HigherEstimatedCost);
     }
-    Ok(PlanChoice {
-        plan: costed_order,
-        receipt: receipt.sanitize_for_disclosure(&all_disclosure, allow_cost),
-    })
+    Ok(PlanChoice { plan: costed_order, receipt: receipt.sanitize_for_disclosure(&all_disclosure, allow_cost) })
 }
 
 /// Single authoritative snapshot-backed multiway join-order planner shared by embedded
 /// (`rtdb-typed-memory`) and durable/remote (`rtdb-database`) engines.
-///
-/// Checks disclosure, valid-time, reader access, staging, and structural/barrier order
-/// constraints BEFORE touching [`SnapshotStatsSource`] so denied, scoped, temporal,
-/// staged, or fixed-order requests never read any table statistics.
 pub fn plan_join_order_from_source(
     source: &impl SnapshotStatsSource,
     request: &JoinOrderPlanRequest,
@@ -2108,15 +1830,75 @@ pub fn plan_join_order_from_source(
     plan_with_evidence(Some(source), request, access)
 }
 
+fn probe_base_table_stats(
+    source: Option<&dyn SnapshotStatsSource>,
+    base_table: Option<&TableName>,
+    access: RowAccess<'_>,
+    cut: Option<u64>,
+) -> (bool, bool, bool, Option<u64>) {
+    let (Some(source), Some(table)) = (source, base_table) else { return (false, false, false, None); };
+    let probe = RelationStatsProbe {
+        table, index: "", key_columns: &[], index_shape: IndexShape::None,
+        filter_column: None, has_residual_filter: false,
+    };
+    let stats = source.relation_stats(&probe, access);
+    let stale = stats.stale || stats.provenance.is_stale_for(cut);
+    (stats.provenance.covers_hidden_rows, stats.provenance.includes_invisible_versions, stale, stats.committed_rows)
+}
+
+fn step_target_stats(
+    source: Option<&dyn SnapshotStatsSource>,
+    target: &JoinOrderTarget,
+    access: RowAccess<'_>,
+    cut: Option<u64>,
+) -> RelationStats {
+    match target {
+        JoinOrderTarget::Table { table, index, key_columns, index_shape, filter_column, has_residual_filter } => {
+            source.map_or(RelationStats::UNAVAILABLE, |source| source.relation_stats(
+                &RelationStatsProbe {
+                    table, index: index.as_str(), key_columns: key_columns.as_slice(),
+                    index_shape: *index_shape, filter_column: filter_column.as_deref(),
+                    has_residual_filter: *has_residual_filter,
+                },
+                access,
+            ))
+        }
+        JoinOrderTarget::Materialized { rows, distinct_keys, max_key_fanout, index_shape } => {
+            RelationStats::from_materialized(cut, *rows, *distinct_keys, *max_key_fanout, *index_shape)
+        }
+    }
+}
+
+fn build_step_candidate<'a>(
+    source: Option<&dyn SnapshotStatsSource>,
+    request: &JoinOrderPlanRequest,
+    step: &JoinOrderStepSpec,
+    props: &'a Properties,
+    access: RowAccess<'_>,
+    cut: Option<u64>,
+    base_clean: bool,
+) -> JoinOrderCandidate<'a> {
+    let left_key_distinct = if base_clean && step.parents.as_slice() == [0] {
+        request.base_table.as_ref().zip(step.base_key_column.as_deref())
+            .and_then(|(table, col)| source?.table_column_distinct(table, col, access))
+    } else {
+        None
+    };
+    JoinOrderCandidate {
+        parents: step.parents.clone(), must_precede_by: step.must_precede_by.clone(),
+        mode: step.mode, unique: step.unique, commutes: step.commutes,
+        right_properties: props, staged: step.staged, left_key_distinct,
+        stats: step_target_stats(source, &step.target, access, cut),
+    }
+}
+
 fn plan_with_evidence(
     source: Option<&dyn SnapshotStatsSource>,
     request: &JoinOrderPlanRequest,
     access: RowAccess<'_>,
 ) -> Result<PlanChoice<Vec<usize>>> {
     let mut valid = validate_join_order_skeleton(request)?;
-    if let JoinOrderDecision::Static(choice) =
-        valid.determine(request.protected_order_fixed, request.allow_cost_alternatives)
-    {
+    if let JoinOrderDecision::Static(choice) = valid.determine(request.protected_order_fixed, request.allow_cost_alternatives) {
         return Ok(choice);
     }
     if !matches!(access, RowAccess::All) {
@@ -2125,126 +1907,21 @@ fn plan_with_evidence(
         };
         return Ok(choice);
     }
-    let right_props: Vec<Properties> = request
-        .steps
-        .iter()
-        .map(|step| {
-            Properties::index_scan(
-                Vec::new(),
-                false,
-                step.right_valid_time,
-                step.right_disclosure,
-                false,
-                None,
-            )
-        })
-        .collect();
-
     let cut = source.map(|source| source.snapshot_cut());
-    let mut base_invisible = false;
-    let mut base_stale = false;
-    let base_rows = if let (Some(source), Some(base_table)) = (source, &request.base_table) {
-        let base_probe = RelationStatsProbe {
-            table: base_table,
-            index: "",
-            key_columns: &[],
-            index_shape: IndexShape::None,
-            filter_column: None,
-            has_residual_filter: false,
-        };
-        let base_stats = source.relation_stats(&base_probe, access);
-        if base_stats.provenance.covers_hidden_rows {
-            let receipt = PlanReceipt::with_rejected(
-                PlanDomain::JoinOrder,
-                PhysicalStrategy::JoinOrderStatic,
-                SelectionBasis::DeterministicFallback,
-                [RejectedCandidate::new(
-                    PhysicalStrategy::JoinOrderCosted,
-                    RejectionReason::DisallowedByDisclosure,
-                )],
-            )
-            .sanitize_for_disclosure(&valid.all_disclosure, false);
-            return Ok(PlanChoice { plan: valid.static_order, receipt });
-        }
-        base_invisible = base_stats.provenance.includes_invisible_versions;
-        base_stale = base_stats.stale || base_stats.provenance.is_stale_for(cut);
-        base_stats.committed_rows
-    } else {
-        None
-    };
-
-    let candidates: Vec<JoinOrderCandidate<'_>> = request
-        .steps
-        .iter()
-        .zip(&right_props)
-        .map(|(step, props)| {
-            let stats = match &step.target {
-                JoinOrderTarget::Table {
-                    table,
-                    index,
-                    key_columns,
-                    index_shape,
-                    filter_column,
-                    has_residual_filter,
-                } => source.map_or(RelationStats::UNAVAILABLE, |source| source.relation_stats(
-                    &RelationStatsProbe {
-                        table,
-                        index: index.as_str(),
-                        key_columns: key_columns.as_slice(),
-                        index_shape: *index_shape,
-                        filter_column: filter_column.as_deref(),
-                        has_residual_filter: *has_residual_filter,
-                    },
-                    access,
-                )),
-                JoinOrderTarget::Materialized {
-                    rows,
-                    distinct_keys,
-                    max_key_fanout,
-                    index_shape,
-                } => RelationStats::from_materialized(
-                    cut,
-                    *rows,
-                    *distinct_keys,
-                    *max_key_fanout,
-                    *index_shape,
-                ),
-            };
-            let left_key_distinct = if !base_invisible && !base_stale && step.parents.as_slice() == [0] {
-                request
-                    .base_table
-                    .as_ref()
-                    .zip(step.base_key_column.as_deref())
-                    .and_then(|(table, col)| source?.table_column_distinct(table, col, access))
-            } else {
-                None
-            };
-            JoinOrderCandidate {
-                parents: step.parents.clone(),
-                must_precede_by: step.must_precede_by.clone(),
-                mode: step.mode,
-                unique: step.unique,
-                commutes: step.commutes,
-                right_properties: props,
-                staged: step.staged,
-                left_key_distinct,
-                stats,
-            }
-        })
-        .collect();
-
+    let (base_hidden, base_invisible, base_stale, base_rows) = probe_base_table_stats(source, request.base_table.as_ref(), access, cut);
+    if base_hidden {
+        return Ok(static_fallback_choice(valid.static_order, RejectionReason::DisallowedByDisclosure, &valid.all_disclosure, false));
+    }
+    let right_props: Vec<Properties> = request.steps.iter()
+        .map(|s| Properties::index_scan(Vec::new(), false, s.right_valid_time, s.right_disclosure, false, None)).collect();
+    let candidates: Vec<JoinOrderCandidate<'_>> = request.steps.iter().zip(&right_props)
+        .map(|(step, props)| build_step_candidate(source, request, step, props, access, cut, !base_invisible && !base_stale)).collect();
     valid.all_atemporal &= !base_invisible;
-    let inputs = JoinOrderInputs {
-        candidates: &candidates,
-        base_disclosure: &request.base_disclosure,
-        base_valid_time: request.base_valid_time,
-        base_staged: request.base_staged,
-        protected_order_fixed: request.protected_order_fixed,
-        allow_cost_alternatives: request.allow_cost_alternatives,
-        base_rows,
-        expected_cut: cut,
-    };
-    plan_validated_order(valid, inputs, base_stale)
+    plan_validated_order(valid, JoinOrderInputs {
+        candidates: &candidates, base_disclosure: &request.base_disclosure, base_valid_time: request.base_valid_time,
+        base_staged: request.base_staged, protected_order_fixed: request.protected_order_fixed,
+        allow_cost_alternatives: request.allow_cost_alternatives, base_rows, expected_cut: cut,
+    }, base_stale)
 }
 
 /// Physical scan strategy selected for one admitted single-table read.
@@ -2278,132 +1955,108 @@ pub struct ScanPlanInputs<'a> {
     pub empty_places: bool,
 }
 
-/// Derive the legal scan strategy from authoritative [`Properties`], staging,
-/// expiry projection, and index availability (`C03-1`, `C03-4`, `F16-05`, `F16-12`).
-pub fn plan_scan(inputs: ScanPlanInputs<'_>) -> PlanChoice<ScanPlan> {
-    let mut rejected = Vec::with_capacity(4);
+fn scan_ordered_rejection(verdict: planning_step::ScanOrderedVerdict) -> Option<RejectionReason> {
+    use planning_step::ScanOrderedVerdict;
+    match verdict {
+        ScanOrderedVerdict::UnitFilter => Some(RejectionReason::HigherEstimatedCost),
+        ScanOrderedVerdict::Staged => Some(RejectionReason::StagedOverlayPresent),
+        ScanOrderedVerdict::ReadsExpiry => Some(RejectionReason::ExpiryProjectionRequired),
+        ScanOrderedVerdict::DisallowedDisclosure => Some(RejectionReason::DisallowedByDisclosure),
+        ScanOrderedVerdict::MissingIndex => Some(RejectionReason::MissingIndex),
+        ScanOrderedVerdict::Skip | ScanOrderedVerdict::UseOrdered => None,
+    }
+}
+
+fn plan_scan_ordered(
+    inputs: ScanPlanInputs<'_>,
+    rejected: &mut Vec<RejectedCandidate>,
+) -> Option<PlanChoice<ScanPlan>> {
+    let ordered_strategy = if inputs.is_aggregate_shape { PhysicalStrategy::GroupIndexOnly } else { PhysicalStrategy::OrderedIndexSeek };
+    let has_plan = if inputs.is_aggregate_shape { inputs.has_ordered_aggregate_plan } else { inputs.has_ordered_rows_plan };
+    let verdict = planning_step::scan_ordered_verdict(
+        inputs.is_rows_shape || inputs.is_aggregate_shape, inputs.has_unit_filter,
+        inputs.staged, inputs.reads_expiry, inputs.properties.disclosure.clear_fields_only, has_plan,
+    );
+    if matches!(verdict, planning_step::ScanOrderedVerdict::UseOrdered) {
+        return Some(finish_ordered_scan(inputs, ordered_strategy, std::mem::take(rejected)));
+    }
+    if let Some(reason) = scan_ordered_rejection(verdict) {
+        rejected.push(RejectedCandidate::new(ordered_strategy, reason));
+    }
+    None
+}
+
+fn finish_ordered_scan(
+    inputs: ScanPlanInputs<'_>,
+    ordered_strategy: PhysicalStrategy,
+    mut rejected: Vec<RejectedCandidate>,
+) -> PlanChoice<ScanPlan> {
+    let (plan, domain) = if inputs.is_aggregate_shape {
+        (ScanPlan::OrderedIndexAggregate, PlanDomain::Group)
+    } else {
+        (ScanPlan::OrderedIndexRows, PlanDomain::Scan)
+    };
+    let fallback = if inputs.every_place { PhysicalStrategy::WholeTableScan } else { PhysicalStrategy::PlaceScan };
+    rejected.push(RejectedCandidate::new(fallback, RejectionReason::HigherEstimatedCost));
+    let receipt = PlanReceipt::with_rejected(domain, ordered_strategy, SelectionBasis::DeclarativePreference, rejected)
+        .sanitize_for_disclosure(&inputs.properties.disclosure, inputs.allow_cost_alternatives);
+    PlanChoice { plan, receipt }
+}
+
+fn plan_scan_fallback(inputs: ScanPlanInputs<'_>, mut rejected: Vec<RejectedCandidate>) -> PlanChoice<ScanPlan> {
     let disclosure = &inputs.properties.disclosure;
-
-    if inputs.empty_places {
-        let receipt = PlanReceipt::new(
-            PlanDomain::Scan,
-            PhysicalStrategy::NoAccess,
-            SelectionBasis::CompleteZero,
-        )
-        .sanitize_for_disclosure(disclosure, inputs.allow_cost_alternatives);
-        return PlanChoice { plan: ScanPlan::NoAccess, receipt };
-    }
-
-    if inputs.is_rows_shape || inputs.is_aggregate_shape {
-        let ordered_strategy = if inputs.is_aggregate_shape {
-            PhysicalStrategy::GroupIndexOnly
-        } else {
-            PhysicalStrategy::OrderedIndexSeek
-        };
-        let has_plan = if inputs.is_aggregate_shape {
-            inputs.has_ordered_aggregate_plan
-        } else {
-            inputs.has_ordered_rows_plan
-        };
-        if inputs.has_unit_filter {
-            rejected.push(RejectedCandidate::new(ordered_strategy, RejectionReason::HigherEstimatedCost));
-        } else if inputs.staged {
-            rejected.push(RejectedCandidate::new(ordered_strategy, RejectionReason::StagedOverlayPresent));
-        } else if inputs.reads_expiry {
-            rejected.push(RejectedCandidate::new(ordered_strategy, RejectionReason::ExpiryProjectionRequired));
-        } else if !disclosure.clear_fields_only {
-            rejected.push(RejectedCandidate::new(ordered_strategy, RejectionReason::DisallowedByDisclosure));
-        } else if has_plan {
-            let (plan, domain) = if inputs.is_aggregate_shape {
-                (ScanPlan::OrderedIndexAggregate, PlanDomain::Group)
-            } else {
-                (ScanPlan::OrderedIndexRows, PlanDomain::Scan)
-            };
-            rejected.push(RejectedCandidate::new(
-                if inputs.every_place {
-                    PhysicalStrategy::WholeTableScan
-                } else {
-                    PhysicalStrategy::PlaceScan
-                },
-                RejectionReason::HigherEstimatedCost,
-            ));
-            let receipt = PlanReceipt::with_rejected(
-                domain,
-                ordered_strategy,
-                SelectionBasis::DeclarativePreference,
-                rejected,
-            )
-            .sanitize_for_disclosure(disclosure, inputs.allow_cost_alternatives);
-            return PlanChoice { plan, receipt };
-        } else {
-            rejected.push(RejectedCandidate::new(ordered_strategy, RejectionReason::MissingIndex));
-        }
-    }
-
-    if inputs.has_unit_filter {
-        rejected.push(RejectedCandidate::new(
-            if inputs.every_place {
-                PhysicalStrategy::WholeTableScan
-            } else {
-                PhysicalStrategy::PlaceScan
-            },
-            RejectionReason::HigherEstimatedCost,
-        ));
-        let receipt = PlanReceipt::with_rejected(
-            PlanDomain::Scan,
-            PhysicalStrategy::UnitsSeek,
-            SelectionBasis::DeclarativePreference,
-            rejected,
-        )
-        .sanitize_for_disclosure(disclosure, inputs.allow_cost_alternatives);
-        return PlanChoice { plan: ScanPlan::UnitsSeek, receipt };
-    }
-
-    if inputs.is_rows_shape && inputs.has_primary_columnar_plan {
-        let receipt = PlanReceipt::with_rejected(
-            PlanDomain::Scan,
-            PhysicalStrategy::PrimaryColumnarScan,
-            SelectionBasis::DeclarativePreference,
-            rejected,
-        )
-        .sanitize_for_disclosure(disclosure, inputs.allow_cost_alternatives);
-        return PlanChoice { plan: ScanPlan::PrimaryColumnar, receipt };
-    }
-
     if inputs.has_secondary_ordered_seek && !inputs.every_place {
-        rejected.push(RejectedCandidate::new(
-            PhysicalStrategy::PlaceScan,
-            RejectionReason::HigherEstimatedCost,
-        ));
-        let receipt = PlanReceipt::with_rejected(
-            PlanDomain::Scan,
-            PhysicalStrategy::OrderedIndexSeek,
-            SelectionBasis::DeclarativePreference,
-            rejected,
-        )
-        .sanitize_for_disclosure(disclosure, inputs.allow_cost_alternatives);
+        rejected.push(RejectedCandidate::new(PhysicalStrategy::PlaceScan, RejectionReason::HigherEstimatedCost));
+        let receipt = PlanReceipt::with_rejected(PlanDomain::Scan, PhysicalStrategy::OrderedIndexSeek, SelectionBasis::DeclarativePreference, rejected)
+            .sanitize_for_disclosure(disclosure, inputs.allow_cost_alternatives);
         return PlanChoice { plan: ScanPlan::OrderedIndexSeek, receipt };
     }
-
     let (plan, strategy) = if inputs.every_place {
         if inputs.has_secondary_ordered_seek {
-            rejected.push(RejectedCandidate::new(
-                PhysicalStrategy::OrderedIndexSeek,
-                RejectionReason::HigherEstimatedCost,
-            ));
+            rejected.push(RejectedCandidate::new(PhysicalStrategy::OrderedIndexSeek, RejectionReason::HigherEstimatedCost));
         }
         (ScanPlan::WholeTableScan, PhysicalStrategy::WholeTableScan)
     } else {
         (ScanPlan::PlaceScan, PhysicalStrategy::PlaceScan)
     };
-    let basis = if rejected.is_empty() {
-        SelectionBasis::OnlyLegalCandidate
-    } else {
-        SelectionBasis::DeterministicFallback
-    };
+    let basis = if rejected.is_empty() { SelectionBasis::OnlyLegalCandidate } else { SelectionBasis::DeterministicFallback };
     let receipt = PlanReceipt::with_rejected(PlanDomain::Scan, strategy, basis, rejected)
         .sanitize_for_disclosure(disclosure, inputs.allow_cost_alternatives);
     PlanChoice { plan, receipt }
+}
+
+/// Derive the legal scan strategy from authoritative [`Properties`], staging,
+/// expiry projection, and index availability (`C03-1`, `C03-4`, `F16-05`, `F16-12`).
+pub fn plan_scan(inputs: ScanPlanInputs<'_>) -> PlanChoice<ScanPlan> {
+    let disclosure = &inputs.properties.disclosure;
+    if inputs.empty_places {
+        let receipt = PlanReceipt::new(PlanDomain::Scan, PhysicalStrategy::NoAccess, SelectionBasis::CompleteZero)
+            .sanitize_for_disclosure(disclosure, inputs.allow_cost_alternatives);
+        return PlanChoice { plan: ScanPlan::NoAccess, receipt };
+    }
+    let mut rejected = Vec::with_capacity(4);
+    if let Some(choice) = plan_scan_ordered(inputs, &mut rejected) { return choice; }
+    if inputs.has_unit_filter {
+        let fallback = if inputs.every_place { PhysicalStrategy::WholeTableScan } else { PhysicalStrategy::PlaceScan };
+        rejected.push(RejectedCandidate::new(fallback, RejectionReason::HigherEstimatedCost));
+        let receipt = PlanReceipt::with_rejected(PlanDomain::Scan, PhysicalStrategy::UnitsSeek, SelectionBasis::DeclarativePreference, rejected)
+            .sanitize_for_disclosure(disclosure, inputs.allow_cost_alternatives);
+        return PlanChoice { plan: ScanPlan::UnitsSeek, receipt };
+    }
+    if inputs.is_rows_shape && inputs.has_primary_columnar_plan {
+        let receipt = PlanReceipt::with_rejected(PlanDomain::Scan, PhysicalStrategy::PrimaryColumnarScan, SelectionBasis::DeclarativePreference, rejected)
+            .sanitize_for_disclosure(disclosure, inputs.allow_cost_alternatives);
+        return PlanChoice { plan: ScanPlan::PrimaryColumnar, receipt };
+    }
+    plan_scan_fallback(inputs, rejected)
+}
+
+fn uncosted_rejection_reason(choice: &Choice) -> RejectionReason {
+    if choice.reason == Reason::CompleteZero {
+        RejectionReason::HigherEstimatedCost
+    } else {
+        RejectionReason::SpeculationBudgetExhausted
+    }
 }
 
 /// Translate an RTDB [`crate::optimizer::Choice`] from speculative ordered-index
@@ -2416,17 +2069,11 @@ pub fn scan_receipt_from_choice(
 ) -> PlanReceipt {
     if subsumed_by_whole_table {
         return PlanReceipt::with_rejected(
-            PlanDomain::Scan,
-            PhysicalStrategy::WholeTableScan,
-            SelectionBasis::DeclarativePreference,
-            [RejectedCandidate::new(
-                PhysicalStrategy::OrderedIndexSeek,
-                RejectionReason::HigherEstimatedCost,
-            )],
+            PlanDomain::Scan, PhysicalStrategy::WholeTableScan, SelectionBasis::DeclarativePreference,
+            [RejectedCandidate::new(PhysicalStrategy::OrderedIndexSeek, RejectionReason::HigherEstimatedCost)],
         )
         .sanitize_for_disclosure(disclosure, allow_cost_alternatives);
     }
-
     let basis = match choice.reason {
         Reason::CompleteZero => SelectionBasis::CompleteZero,
         Reason::LeastCost => SelectionBasis::CostEstimated,
@@ -2434,20 +2081,10 @@ pub fn scan_receipt_from_choice(
     };
     let mut receipt = PlanReceipt::new(PlanDomain::Scan, PhysicalStrategy::OrderedIndexSeek, basis);
     if choice.costed > 1 {
-        receipt.push_rejected(
-            PhysicalStrategy::OrderedIndexSeek,
-            RejectionReason::HigherEstimatedCost,
-        );
+        receipt.push_rejected(PhysicalStrategy::OrderedIndexSeek, RejectionReason::HigherEstimatedCost);
     }
     if choice.uncosted > 0 {
-        let reason = if choice.costed == 0 && choice.reason == Reason::StaticOrder {
-            RejectionReason::SpeculationBudgetExhausted
-        } else if choice.reason == Reason::CompleteZero {
-            RejectionReason::HigherEstimatedCost
-        } else {
-            RejectionReason::SpeculationBudgetExhausted
-        };
-        receipt.push_rejected(PhysicalStrategy::OrderedIndexSeek, reason);
+        receipt.push_rejected(PhysicalStrategy::OrderedIndexSeek, uncosted_rejection_reason(choice));
     }
     receipt.sanitize_for_disclosure(disclosure, allow_cost_alternatives)
 }
@@ -2489,205 +2126,166 @@ pub struct GroupPlanInputs<'a> {
     pub retained_budget_remaining: Option<u64>,
 }
 
+fn group_choice(
+    plan: GroupStrategy,
+    strategy: PhysicalStrategy,
+    mut rejected: Vec<RejectedCandidate>,
+    disclosure: &Disclosure,
+    allow_cost: bool,
+) -> PlanChoice<GroupStrategy> {
+    rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupMaterializedFold, RejectionReason::HigherEstimatedCost));
+    let receipt = PlanReceipt::with_rejected(PlanDomain::Group, strategy, SelectionBasis::DeclarativePreference, rejected)
+        .sanitize_for_disclosure(disclosure, allow_cost);
+    PlanChoice { plan, receipt }
+}
+
+fn plan_group_index_only(
+    inputs: GroupPlanInputs<'_>,
+    rejected: &mut Vec<RejectedCandidate>,
+    allow_cost: bool,
+) -> Option<PlanChoice<GroupStrategy>> {
+    if !inputs.has_index_only_aggregate { return None; }
+    if inputs.staged {
+        rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupIndexOnly, RejectionReason::StagedOverlayPresent));
+        return None;
+    }
+    if !inputs.properties.can_use_existence_access() {
+        rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupIndexOnly, RejectionReason::DisallowedByDisclosure));
+        return None;
+    }
+    Some(group_choice(GroupStrategy::IndexOnlyAggregate, PhysicalStrategy::GroupIndexOnly, std::mem::take(rejected), &inputs.properties.disclosure, allow_cost))
+}
+
+fn plan_group_maintained_with_evidence(
+    inputs: GroupPlanInputs<'_>,
+    evidence: MaintainedAdmissionEvidence,
+    rejected: &mut Vec<RejectedCandidate>,
+    allow_cost: bool,
+) -> Option<PlanChoice<GroupStrategy>> {
+    let props = inputs.properties;
+    if !evidence.satisfies_group_properties(props) {
+        let reason = match props.check_governed_maintained_structure() {
+            Err(refusal) => RejectionReason::from_fast_path_refusal(refusal),
+            Ok(_) => RejectionReason::DisallowedByDisclosure,
+        };
+        rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupMaintainedDelta, reason));
+        return None;
+    }
+    if !inputs.maintained_eligible_shape {
+        rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupMaintainedDelta, RejectionReason::NotDeltaEligible));
+        return None;
+    }
+    if inputs.maintained_available {
+        return Some(group_choice(GroupStrategy::MaintainedDelta, PhysicalStrategy::GroupMaintainedDelta, std::mem::take(rejected), &props.disclosure, allow_cost));
+    }
+    rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupMaintainedDelta, RejectionReason::NoRetainedState));
+    None
+}
+
+fn plan_group_maintained(
+    inputs: GroupPlanInputs<'_>,
+    rejected: &mut Vec<RejectedCandidate>,
+    allow_cost: bool,
+) -> Option<PlanChoice<GroupStrategy>> {
+    if inputs.staged {
+        rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupMaintainedDelta, RejectionReason::StagedOverlayPresent));
+        return None;
+    }
+    if inputs.guard_context {
+        rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupMaintainedDelta, RejectionReason::DisallowedByDisclosure));
+        return None;
+    }
+    if let Some(evidence) = inputs.maintained_evidence {
+        return plan_group_maintained_with_evidence(inputs, evidence, rejected, allow_cost);
+    }
+    let reason = if let Err(refusal) = inputs.properties.can_use_maintained_answers() {
+        RejectionReason::from_fast_path_refusal(refusal)
+    } else if !inputs.maintained_eligible_shape {
+        RejectionReason::NotDeltaEligible
+    } else {
+        RejectionReason::NoRetainedState
+    };
+    rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupMaintainedDelta, reason));
+    None
+}
+
+fn plan_group_retained(
+    inputs: GroupPlanInputs<'_>,
+    rejected: &mut Vec<RejectedCandidate>,
+    allow_cost: bool,
+) -> Option<PlanChoice<GroupStrategy>> {
+    if !inputs.paged_resume { return None; }
+    if inputs.guard_context {
+        rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupRetainedPages, RejectionReason::DisallowedByDisclosure));
+        return None;
+    }
+    if let Err(refusal) = inputs.properties.can_use_retained_pages() {
+        rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupRetainedPages, RejectionReason::from_fast_path_refusal(refusal)));
+        return None;
+    }
+    if !inputs.retainable_shape {
+        rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupRetainedPages, RejectionReason::UnsupportedShape));
+        return None;
+    }
+    if inputs.retained_hit {
+        return Some(group_choice(GroupStrategy::RetainedPages, PhysicalStrategy::GroupRetainedPages, std::mem::take(rejected), &inputs.properties.disclosure, allow_cost));
+    }
+    rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupRetainedPages, RejectionReason::NoRetainedState));
+    None
+}
+
+fn plan_group_ordered_seek(
+    inputs: GroupPlanInputs<'_>,
+    rejected: &mut Vec<RejectedCandidate>,
+    allow_cost: bool,
+) -> Option<PlanChoice<GroupStrategy>> {
+    if let Err(refusal) = inputs.properties.can_use_ordered_seek() {
+        rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupOrderedSeek, RejectionReason::from_fast_path_refusal(refusal)));
+        return None;
+    }
+    let Some(seek_inputs) = inputs.seek else {
+        rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupOrderedSeek, RejectionReason::UnsupportedShape));
+        return None;
+    };
+    let seek_choice = plan_group_seek_with_receipt(seek_inputs);
+    match seek_choice.plan {
+        SeekPlan::OrderedSeek { field, dimension, null_phase_after } => Some(group_choice(
+            GroupStrategy::OrderedSeek { field, dimension, null_phase_after },
+            PhysicalStrategy::GroupOrderedSeek, std::mem::take(rejected), &inputs.properties.disclosure, allow_cost,
+        )),
+        SeekPlan::Materialized => { rejected.extend(seek_choice.receipt.rejected); None }
+    }
+}
+
+fn try_fast_group_plan(
+    inputs: GroupPlanInputs<'_>,
+    rejected: &mut Vec<RejectedCandidate>,
+    allow_cost: bool,
+) -> Option<PlanChoice<GroupStrategy>> {
+    if let Some(choice) = plan_group_index_only(inputs, rejected, allow_cost) { return Some(choice); }
+    if let Some(choice) = plan_group_maintained(inputs, rejected, allow_cost) { return Some(choice); }
+    if let Some(choice) = plan_group_retained(inputs, rejected, allow_cost) { return Some(choice); }
+    plan_group_ordered_seek(inputs, rejected, allow_cost)
+}
+
 /// Choose the bounded physical grouping strategy strictly from authoritative
 /// algebra [`Properties`], disclosure, staging, seek declarations, and retained
 /// memory headroom (`C03-1`, `C03-2`, `C03-4`, `F16-05`, `F16-12`).
 pub fn plan_group(inputs: GroupPlanInputs<'_>) -> PlanChoice<GroupStrategy> {
     let props = inputs.properties;
-    let disclosure = &props.disclosure;
     let allow_cost = inputs.allow_cost_alternatives && !inputs.guard_context;
     let mut rejected = Vec::with_capacity(6);
-
-    // 1. Covered index-only aggregate in RTDB sections.
-    if inputs.has_index_only_aggregate {
-        if inputs.staged {
-            rejected.push(RejectedCandidate::new(
-                PhysicalStrategy::GroupIndexOnly,
-                RejectionReason::StagedOverlayPresent,
-            ));
-        } else if !props.can_use_existence_access() {
-            rejected.push(RejectedCandidate::new(
-                PhysicalStrategy::GroupIndexOnly,
-                RejectionReason::DisallowedByDisclosure,
-            ));
-        } else {
-            rejected.push(RejectedCandidate::new(
-                PhysicalStrategy::GroupMaterializedFold,
-                RejectionReason::HigherEstimatedCost,
-            ));
-            let receipt = PlanReceipt::with_rejected(
-                PlanDomain::Group,
-                PhysicalStrategy::GroupIndexOnly,
-                SelectionBasis::DeclarativePreference,
-                rejected,
-            )
-            .sanitize_for_disclosure(disclosure, allow_cost);
-            return PlanChoice { plan: GroupStrategy::IndexOnlyAggregate, receipt };
-        }
-    }
-
-    // 2. Live maintained delta view at the exact cut (delegates to authoritative algebra).
-    if inputs.staged {
-        rejected.push(RejectedCandidate::new(
-            PhysicalStrategy::GroupMaintainedDelta,
-            RejectionReason::StagedOverlayPresent,
-        ));
-    } else if inputs.guard_context {
-        rejected.push(RejectedCandidate::new(
-            PhysicalStrategy::GroupMaintainedDelta,
-            RejectionReason::DisallowedByDisclosure,
-        ));
-    } else if let Some(evidence) = inputs.maintained_evidence {
-        if !evidence.satisfies_group_properties(props) {
-            let reason = match props.check_governed_maintained_structure() {
-                Err(refusal) => RejectionReason::from_fast_path_refusal(refusal),
-                Ok(_) => RejectionReason::DisallowedByDisclosure,
-            };
-            rejected.push(RejectedCandidate::new(
-                PhysicalStrategy::GroupMaintainedDelta,
-                reason,
-            ));
-        } else if !inputs.maintained_eligible_shape {
-            rejected.push(RejectedCandidate::new(
-                PhysicalStrategy::GroupMaintainedDelta,
-                RejectionReason::NotDeltaEligible,
-            ));
-        } else if inputs.maintained_available {
-            rejected.push(RejectedCandidate::new(
-                PhysicalStrategy::GroupMaterializedFold,
-                RejectionReason::HigherEstimatedCost,
-            ));
-            let receipt = PlanReceipt::with_rejected(
-                PlanDomain::Group,
-                PhysicalStrategy::GroupMaintainedDelta,
-                SelectionBasis::DeclarativePreference,
-                rejected,
-            )
-            .sanitize_for_disclosure(disclosure, allow_cost);
-            return PlanChoice { plan: GroupStrategy::MaintainedDelta, receipt };
-        } else {
-            rejected.push(RejectedCandidate::new(
-                PhysicalStrategy::GroupMaintainedDelta,
-                RejectionReason::NoRetainedState,
-            ));
-        }
-    } else if let Err(refusal) = props.can_use_maintained_answers() {
-        rejected.push(RejectedCandidate::new(
-            PhysicalStrategy::GroupMaintainedDelta,
-            RejectionReason::from_fast_path_refusal(refusal),
-        ));
-    } else if !inputs.maintained_eligible_shape {
-        rejected.push(RejectedCandidate::new(
-            PhysicalStrategy::GroupMaintainedDelta,
-            RejectionReason::NotDeltaEligible,
-        ));
-    } else {
-        rejected.push(RejectedCandidate::new(
-            PhysicalStrategy::GroupMaintainedDelta,
-            RejectionReason::NoRetainedState,
-        ));
-    }
-
-    // 3. Resumed page from retained immutable ordered groups (delegates to authoritative algebra).
-    let retain_legal = !inputs.guard_context
-        && inputs.retainable_shape
-        && props.can_use_retained_pages().is_ok();
-    if inputs.paged_resume {
-        if inputs.guard_context {
-            rejected.push(RejectedCandidate::new(
-                PhysicalStrategy::GroupRetainedPages,
-                RejectionReason::DisallowedByDisclosure,
-            ));
-        } else if let Err(refusal) = props.can_use_retained_pages() {
-            rejected.push(RejectedCandidate::new(
-                PhysicalStrategy::GroupRetainedPages,
-                RejectionReason::from_fast_path_refusal(refusal),
-            ));
-        } else if !inputs.retainable_shape {
-            rejected.push(RejectedCandidate::new(
-                PhysicalStrategy::GroupRetainedPages,
-                RejectionReason::UnsupportedShape,
-            ));
-        } else if inputs.retained_hit {
-            rejected.push(RejectedCandidate::new(
-                PhysicalStrategy::GroupMaterializedFold,
-                RejectionReason::HigherEstimatedCost,
-            ));
-            let receipt = PlanReceipt::with_rejected(
-                PlanDomain::Group,
-                PhysicalStrategy::GroupRetainedPages,
-                SelectionBasis::DeclarativePreference,
-                rejected,
-            )
-            .sanitize_for_disclosure(disclosure, allow_cost);
-            return PlanChoice { plan: GroupStrategy::RetainedPages, receipt };
-        } else {
-            rejected.push(RejectedCandidate::new(
-                PhysicalStrategy::GroupRetainedPages,
-                RejectionReason::NoRetainedState,
-            ));
-        }
-    }
-
-    // 4. Stateless two-phase ordered partition seek (delegates to authoritative algebra).
-    if let Err(refusal) = props.can_use_ordered_seek() {
-        rejected.push(RejectedCandidate::new(
-            PhysicalStrategy::GroupOrderedSeek,
-            RejectionReason::from_fast_path_refusal(refusal),
-        ));
-    } else if let Some(seek_inputs) = inputs.seek {
-        let seek_choice = plan_group_seek_with_receipt(seek_inputs);
-        match seek_choice.plan {
-            SeekPlan::OrderedSeek { field, dimension, null_phase_after } => {
-                rejected.push(RejectedCandidate::new(
-                    PhysicalStrategy::GroupMaterializedFold,
-                    RejectionReason::HigherEstimatedCost,
-                ));
-                let receipt = PlanReceipt::with_rejected(
-                    PlanDomain::Group,
-                    PhysicalStrategy::GroupOrderedSeek,
-                    SelectionBasis::DeclarativePreference,
-                    rejected,
-                )
-                .sanitize_for_disclosure(disclosure, allow_cost);
-                return PlanChoice {
-                    plan: GroupStrategy::OrderedSeek { field, dimension, null_phase_after },
-                    receipt,
-                };
-            },
-            SeekPlan::Materialized => {
-                for candidate in seek_choice.receipt.rejected {
-                    rejected.push(candidate);
-                }
-            },
-        }
-    } else {
-        rejected.push(RejectedCandidate::new(
-            PhysicalStrategy::GroupOrderedSeek,
-            RejectionReason::UnsupportedShape,
-        ));
-    }
-
-    // 5. Bounded materialized fold (retaining only when legal and within memory budget).
-    let fits_retained_budget = match (inputs.estimated_group_bytes, inputs.retained_budget_remaining) {
-        (Some(bytes), Some(remaining)) => bytes <= remaining,
-        _ => true,
-    };
-    let retain_result = retain_legal && fits_retained_budget;
-    if retain_legal && !fits_retained_budget {
-        rejected.push(RejectedCandidate::new(
-            PhysicalStrategy::GroupRetainedPages,
-            RejectionReason::OverMemoryBound,
-        ));
+    if let Some(choice) = try_fast_group_plan(inputs, &mut rejected, allow_cost) { return choice; }
+    let retain_legal = !inputs.guard_context && inputs.retainable_shape && props.can_use_retained_pages().is_ok();
+    let fits = planning_step::retain_budget_fits(inputs.estimated_group_bytes, inputs.retained_budget_remaining);
+    if retain_legal && !fits {
+        rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupRetainedPages, RejectionReason::OverMemoryBound));
     }
     let receipt = PlanReceipt::with_rejected(
-        PlanDomain::Group,
-        PhysicalStrategy::GroupMaterializedFold,
-        SelectionBasis::OnlyLegalCandidate,
-        rejected,
+        PlanDomain::Group, PhysicalStrategy::GroupMaterializedFold, SelectionBasis::OnlyLegalCandidate, rejected,
     )
-    .sanitize_for_disclosure(disclosure, allow_cost);
-    PlanChoice { plan: GroupStrategy::MaterializedFold { retain_result }, receipt }
+    .sanitize_for_disclosure(&props.disclosure, allow_cost);
+    PlanChoice { plan: GroupStrategy::MaterializedFold { retain_result: retain_legal && fits }, receipt }
 }
 
 /// Which ranking operator family is being planned.
@@ -2723,116 +2321,61 @@ pub struct RankPlanInputs<'a> {
     pub router_forced_exact: bool,
 }
 
+fn plan_vector_rank(inputs: RankPlanInputs<'_>) -> PlanChoice<RankStrategy> {
+    use planning_step::VectorRankVerdict;
+    let disclosure = &inputs.properties.disclosure;
+    let verdict = planning_step::vector_rank_verdict(
+        inputs.exact_requested, disclosure.per_row_admitted, disclosure.clear_fields_only,
+        inputs.empty_places, inputs.router_forced_exact, inputs.has_active_router,
+    );
+    let (plan, chosen, basis, rejected) = match verdict {
+        VectorRankVerdict::ExactRequested => (
+            RankStrategy::VectorExact { exact_fallback: None }, PhysicalStrategy::RankVectorExact,
+            SelectionBasis::OnlyLegalCandidate, Some((PhysicalStrategy::RankVectorApproximate, RejectionReason::RequiresExactAnswer)),
+        ),
+        VectorRankVerdict::DisallowedByDisclosure => (
+            RankStrategy::VectorExact { exact_fallback: (!inputs.empty_places).then_some(ExactFallback::ReaderLabels) },
+            PhysicalStrategy::RankVectorExact, SelectionBasis::OnlyLegalCandidate,
+            Some((PhysicalStrategy::RankVectorApproximate, RejectionReason::DisallowedByDisclosure)),
+        ),
+        VectorRankVerdict::EmptyPlaces => (
+            RankStrategy::VectorExact { exact_fallback: None }, PhysicalStrategy::RankVectorExact,
+            SelectionBasis::CompleteZero, None,
+        ),
+        VectorRankVerdict::NoActiveRouter => (
+            RankStrategy::VectorExact { exact_fallback: Some(ExactFallback::NoActiveRouter) },
+            PhysicalStrategy::RankVectorExact, SelectionBasis::DeterministicFallback,
+            Some((PhysicalStrategy::RankVectorApproximate, RejectionReason::NoActiveRouter)),
+        ),
+        VectorRankVerdict::Approximate => (
+            RankStrategy::VectorApproximate, PhysicalStrategy::RankVectorApproximate,
+            SelectionBasis::DeclarativePreference, Some((PhysicalStrategy::RankVectorExact, RejectionReason::HigherEstimatedCost)),
+        ),
+    };
+    let receipt = PlanReceipt::with_rejected(PlanDomain::Rank, chosen, basis, rejected.into_iter().map(|(s, r)| RejectedCandidate::new(s, r)))
+        .sanitize_for_disclosure(disclosure, inputs.allow_cost_alternatives);
+    PlanChoice { plan, receipt }
+}
+
 /// Choose the bounded physical ranking strategy strictly from authoritative
 /// algebra [`Properties`], disclosure, and active router state
 /// (`C03-1`, `C03-4`, `F16-05`, `F16-12`).
 ///
 /// A continuation ranks as its first page did. The generation its cursor binds names the routers of that page.
 pub fn plan_rank(inputs: RankPlanInputs<'_>) -> PlanChoice<RankStrategy> {
-    let disclosure = &inputs.properties.disclosure;
-    match inputs.kind {
-        RankKind::Vector => {
-            if inputs.exact_requested {
-                let receipt = PlanReceipt::with_rejected(
-                    PlanDomain::Rank,
-                    PhysicalStrategy::RankVectorExact,
-                    SelectionBasis::OnlyLegalCandidate,
-                    [RejectedCandidate::new(
-                        PhysicalStrategy::RankVectorApproximate,
-                        RejectionReason::RequiresExactAnswer,
-                    )],
-                )
-                .sanitize_for_disclosure(disclosure, inputs.allow_cost_alternatives);
-                return PlanChoice { plan: RankStrategy::VectorExact { exact_fallback: None }, receipt };
-            }
-            if disclosure.per_row_admitted || !disclosure.clear_fields_only {
-                let exact_fallback = (!inputs.empty_places).then_some(ExactFallback::ReaderLabels);
-                let receipt = PlanReceipt::with_rejected(
-                    PlanDomain::Rank,
-                    PhysicalStrategy::RankVectorExact,
-                    SelectionBasis::OnlyLegalCandidate,
-                    [RejectedCandidate::new(
-                        PhysicalStrategy::RankVectorApproximate,
-                        RejectionReason::DisallowedByDisclosure,
-                    )],
-                )
-                .sanitize_for_disclosure(disclosure, inputs.allow_cost_alternatives);
-                return PlanChoice { plan: RankStrategy::VectorExact { exact_fallback }, receipt };
-            }
-            if inputs.empty_places {
-                let receipt = PlanReceipt::new(
-                    PlanDomain::Rank,
-                    PhysicalStrategy::RankVectorExact,
-                    SelectionBasis::CompleteZero,
-                )
-                .sanitize_for_disclosure(disclosure, inputs.allow_cost_alternatives);
-                return PlanChoice { plan: RankStrategy::VectorExact { exact_fallback: None }, receipt };
-            }
-            if inputs.router_forced_exact || !inputs.has_active_router {
-                let receipt = PlanReceipt::with_rejected(
-                    PlanDomain::Rank,
-                    PhysicalStrategy::RankVectorExact,
-                    SelectionBasis::DeterministicFallback,
-                    [RejectedCandidate::new(
-                        PhysicalStrategy::RankVectorApproximate,
-                        RejectionReason::NoActiveRouter,
-                    )],
-                )
-                .sanitize_for_disclosure(disclosure, inputs.allow_cost_alternatives);
-                return PlanChoice {
-                    plan: RankStrategy::VectorExact { exact_fallback: Some(ExactFallback::NoActiveRouter) },
-                    receipt,
-                };
-            }
-            let receipt = PlanReceipt::with_rejected(
-                PlanDomain::Rank,
-                PhysicalStrategy::RankVectorApproximate,
-                SelectionBasis::DeclarativePreference,
-                [RejectedCandidate::new(
-                    PhysicalStrategy::RankVectorExact,
-                    RejectionReason::HigherEstimatedCost,
-                )],
-            )
-            .sanitize_for_disclosure(disclosure, inputs.allow_cost_alternatives);
-            PlanChoice { plan: RankStrategy::VectorApproximate, receipt }
-        },
-        RankKind::SpatialRegion => PlanChoice {
-            plan: RankStrategy::SpatialRegionLeafOrder,
-            receipt: PlanReceipt::new(
-                PlanDomain::Rank,
-                PhysicalStrategy::RankSpatialRegion,
-                SelectionBasis::OnlyLegalCandidate,
-            )
-            .sanitize_for_disclosure(disclosure, inputs.allow_cost_alternatives),
-        },
-        RankKind::SpatialDistance => PlanChoice {
-            plan: RankStrategy::SpatialDistanceRings,
-            receipt: PlanReceipt::new(
-                PlanDomain::Rank,
-                PhysicalStrategy::RankSpatialDistance,
-                SelectionBasis::OnlyLegalCandidate,
-            )
-            .sanitize_for_disclosure(disclosure, inputs.allow_cost_alternatives),
-        },
-        RankKind::TextBm25 => PlanChoice {
-            plan: RankStrategy::TextBm25,
-            receipt: PlanReceipt::new(
-                PlanDomain::Rank,
-                PhysicalStrategy::RankTextBm25,
-                SelectionBasis::OnlyLegalCandidate,
-            )
-            .sanitize_for_disclosure(disclosure, inputs.allow_cost_alternatives),
-        },
-        RankKind::Fused => PlanChoice {
-            plan: RankStrategy::FusedComponents,
-            receipt: PlanReceipt::new(
-                PlanDomain::Rank,
-                PhysicalStrategy::RankFused,
-                SelectionBasis::DeclarativePreference,
-            )
-            .sanitize_for_disclosure(disclosure, inputs.allow_cost_alternatives),
-        },
+    if inputs.kind == RankKind::Vector {
+        return plan_vector_rank(inputs);
     }
+    let (plan, strategy, basis) = match inputs.kind {
+        RankKind::SpatialRegion => (RankStrategy::SpatialRegionLeafOrder, PhysicalStrategy::RankSpatialRegion, SelectionBasis::OnlyLegalCandidate),
+        RankKind::SpatialDistance => (RankStrategy::SpatialDistanceRings, PhysicalStrategy::RankSpatialDistance, SelectionBasis::OnlyLegalCandidate),
+        RankKind::TextBm25 => (RankStrategy::TextBm25, PhysicalStrategy::RankTextBm25, SelectionBasis::OnlyLegalCandidate),
+        RankKind::Fused => (RankStrategy::FusedComponents, PhysicalStrategy::RankFused, SelectionBasis::DeclarativePreference),
+        RankKind::Vector => (RankStrategy::VectorApproximate, PhysicalStrategy::RankVectorApproximate, SelectionBasis::DeclarativePreference),
+    };
+    let receipt = PlanReceipt::new(PlanDomain::Rank, strategy, basis)
+        .sanitize_for_disclosure(&inputs.properties.disclosure, inputs.allow_cost_alternatives);
+    PlanChoice { plan, receipt }
 }
 
 /// A request-local probe over admitted slots. Null never equals null.

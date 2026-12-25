@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 
 use crate::settings::SessionSettings;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod floor_step;
 mod stored;
 use stored::SealedHeader;

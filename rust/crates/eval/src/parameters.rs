@@ -14,6 +14,9 @@ use rtdb_plan::{
     parameters::{BoundParameters as PlanBoundParameters, ParameterIndex},
 };
 use rtdb_columnar::{Column, ColumnBatch, FundedArrowCell};
+use crate::parameters_step::{
+    self, ArrowInputAction, ListReservationAction, OverlayArrowAction, OverlayKnownAction,
+};
 use rtdb_value::{
     error::{Anomaly, Result},
     logical::LogicalType,
@@ -199,12 +202,13 @@ struct ChargedValues {
 
 impl ChargedValues {
     fn new(values: Vec<Value>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let spare = values
-            .capacity()
-            .saturating_sub(values.len())
-            .checked_mul(std::mem::size_of::<Value>())
-            .and_then(|bytes| bytes.checked_add(256))
-            .ok_or_else(size_error)?;
+        let spare = parameters_step::spare_capacity_bytes(
+            values.capacity(),
+            values.len(),
+            std::mem::size_of::<Value>(),
+            256,
+        )
+        .ok_or_else(size_error)?;
         let bytes = values.iter().try_fold(spare, |bytes, value| {
             bytes
                 .checked_add(value.retained_bytes()?)
@@ -263,37 +267,55 @@ impl ArrowBinding {
         })
     }
 
+    fn admit_list_field(cell: ArrowCell<'_>) -> bool {
+        let child = match cell.field.data_type() {
+            DataType::List(child) | DataType::FixedSizeList(child, _) => Some(child),
+            _ => None,
+        };
+        parameters_step::list_cell_capture_admitted(
+            child.is_some(),
+            cell.field.metadata().is_empty(),
+            child.is_some_and(rtdb_columnar::captured_list_child),
+        )
+    }
+
+    fn admit_list_logical(field: &arrow_schema::Field, declared: &LogicalType) -> Option<LogicalType> {
+        let parsed = rtdb_columnar::from_field(field).ok();
+        let joined_eq = parsed.as_ref().is_some_and(|logical| declared.join(logical) == *declared);
+        parameters_step::list_cell_logical_admitted(parsed.is_some(), joined_eq).then_some(parsed).flatten()
+    }
+
+    fn reserve_list_cell(
+        field_size: usize,
+        backing: &Arc<MemoryReservation>,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<Arc<MemoryReservation>>> {
+        let bytes = parameters_step::list_cell_reservation_bytes(field_size).ok_or_else(size_error)?;
+        let reserved = memory.reserve_with_backing(bytes, std::iter::once(Arc::clone(backing)));
+        let exhausted = reserved.as_ref().is_err_and(Anomaly::is_memory_exhausted);
+        match (parameters_step::list_cell_reservation_action(reserved.is_ok(), exhausted), reserved) {
+            (ListReservationAction::Keep, Ok(reservation)) => Ok(Some(reservation)),
+            (ListReservationAction::SkipExhausted, _) => Ok(None),
+            (_, Err(error)) => Err(error),
+            (_, Ok(reservation)) => Ok(Some(reservation)),
+        }
+    }
+
     pub fn from_list_cell(
         cell: ArrowCell<'_>,
         backing: &Arc<MemoryReservation>,
         declared: &LogicalType,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Option<Self>> {
-        let (DataType::List(child) | DataType::FixedSizeList(child, _)) = cell.field.data_type()
-        else {
-            return Ok(None);
-        };
-        if !cell.field.metadata().is_empty() || !rtdb_columnar::captured_list_child(child) {
+        if !Self::admit_list_field(cell) {
             return Ok(None);
         }
-        let bytes = cell
-            .field
-            .size()
-            .checked_mul(8)
-            .and_then(|bytes| bytes.checked_add(2048))
-            .ok_or_else(size_error)?;
-        let reservation =
-            match memory.reserve_with_backing(bytes, std::iter::once(Arc::clone(backing))) {
-                Ok(reservation) => reservation,
-                Err(error) if error.is_memory_exhausted() => return Ok(None),
-                Err(error) => return Err(error),
-            };
-        let Ok(logical) = rtdb_columnar::from_field(cell.field) else {
+        let Some(reservation) = Self::reserve_list_cell(cell.field.size(), backing, memory)? else {
             return Ok(None);
         };
-        if declared.join(&logical) != *declared {
+        let Some(logical) = Self::admit_list_logical(cell.field, declared) else {
             return Ok(None);
-        }
+        };
         let column = Column::Arrow {
             array: cell.array.slice(cell.row, 1),
             field: Arc::new(cell.field.clone()),
@@ -426,17 +448,18 @@ impl BoundParameters {
     }
 
     pub fn known_value(&self, index: usize) -> Option<&Value> {
-        if index >= self.types().len() {
+        if !parameters_step::parameter_index_in_bounds(index, self.types().len()) {
             return None;
         }
         match &self.input {
             Input::Row(row) => row.values.get(index),
             Input::Arrow(row) => row.values.get(index)?.value.get().map(|value| &value.value),
             Input::Overlay { outer, values, .. } => {
-                match values.iter().rev().find(|(slot, _)| *slot == index) {
-                    Some((_, value)) => value.known(),
-                    None if index < outer.types().len() => outer.known_value(index),
-                    None => Some(&Value::Null),
+                let found = values.iter().rev().find(|(slot, _)| *slot == index);
+                match parameters_step::overlay_known_action(found.is_some(), index, outer.types().len()) {
+                    OverlayKnownAction::UseOverlay => found.and_then(|(_, value)| value.known()),
+                    OverlayKnownAction::FallbackOuter => outer.known_value(index),
+                    OverlayKnownAction::NullFallback => Some(&Value::Null),
                 }
             }
         }
@@ -444,10 +467,15 @@ impl BoundParameters {
 
     pub fn arrow_cell(&self, index: usize) -> Option<ArrowCell<'_>> {
         if let Input::Overlay { outer, values, .. } = &self.input {
-            return match values.iter().rev().find(|(slot, _)| *slot == index) {
-                Some((_, OverlayValue::Arrow(binding))) => binding.cell(),
-                Some((_, OverlayValue::Scalar(_))) => None,
-                None => outer.arrow_cell(index),
+            let found = values.iter().rev().find(|(slot, _)| *slot == index);
+            let is_arrow = matches!(found, Some((_, OverlayValue::Arrow(_))));
+            return match parameters_step::overlay_arrow_action(found.is_some(), is_arrow) {
+                OverlayArrowAction::UseBinding => match found {
+                    Some((_, OverlayValue::Arrow(binding))) => binding.cell(),
+                    _ => None,
+                },
+                OverlayArrowAction::ShadowedScalar => None,
+                OverlayArrowAction::FallbackOuter => outer.arrow_cell(index),
             };
         }
         let (batch, row) = self.arrow_input(index)?;
@@ -469,33 +497,35 @@ impl BoundParameters {
     }
 
     pub fn captured_arrow_cell(&self, index: usize) -> Option<FundedArrowCell<'_>> {
-        if index >= self.types().len() {
+        if !parameters_step::parameter_index_in_bounds(index, self.types().len()) {
             return None;
         }
         let Input::Overlay { outer, values, .. } = &self.input else {
             return None;
         };
-        match values.iter().rev().find(|(slot, _)| *slot == index) {
-            Some((_, OverlayValue::Arrow(binding))) => binding.batch.columns.get(binding.column)?
-                .funded_arrow_cell(binding.row, binding.batch.column_reservation(binding.column))?,
-            Some((_, OverlayValue::Scalar(_))) => None,
-            None => outer.captured_arrow_cell(index),
+        let found = values.iter().rev().find(|(slot, _)| *slot == index);
+        let is_arrow = matches!(found, Some((_, OverlayValue::Arrow(_))));
+        match parameters_step::overlay_arrow_action(found.is_some(), is_arrow) {
+            OverlayArrowAction::UseBinding => match found {
+                Some((_, OverlayValue::Arrow(binding))) => binding.batch.columns.get(binding.column)?
+                    .funded_arrow_cell(binding.row, binding.batch.column_reservation(binding.column))?,
+                _ => None,
+            },
+            OverlayArrowAction::ShadowedScalar => None,
+            OverlayArrowAction::FallbackOuter => outer.captured_arrow_cell(index),
         }
     }
 
     pub fn arrow_input(&self, index: usize) -> Option<(&FundedBatch, usize)> {
-        if index >= self.types().len() {
-            return None;
-        }
-        match &self.input {
-            Input::Row(_) => None,
-            Input::Arrow(row) => Some((&row.batch, row.row)),
-            Input::Overlay { outer, values, .. } => {
-                if values.iter().any(|(slot, _)| *slot == index) {
-                    return None;
-                }
-                outer.arrow_input(index)
-            }
+        let (is_arrow, is_overlay, shadowed) = match &self.input {
+            Input::Row(_) => (false, false, false),
+            Input::Arrow(_) => (true, false, false),
+            Input::Overlay { values, .. } => (false, true, values.iter().any(|(slot, _)| *slot == index)),
+        };
+        match (parameters_step::arrow_input_action(index, self.types().len(), is_arrow, is_overlay, shadowed), &self.input) {
+            (ArrowInputAction::ReturnArrow, Input::Arrow(row)) => Some((&row.batch, row.row)),
+            (ArrowInputAction::FallbackOuter, Input::Overlay { outer, .. }) => outer.arrow_input(index),
+            _ => None,
         }
     }
 
@@ -510,8 +540,7 @@ impl BoundParameters {
     pub fn infer(values: Vec<Value>, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let values = ChargedValues::new(values, memory)?;
         let bound = values.values.iter().try_fold(4096usize, |bytes, value| {
-            bytes
-                .checked_add(value.retained_bytes()?.checked_mul(16).ok_or_else(size_error)?)
+            parameters_step::infer_bound_step(bytes, value.retained_bytes()?)
                 .ok_or_else(size_error)
         })?;
         let temporary = memory.reserve(bound)?;
@@ -535,7 +564,7 @@ impl BoundParameters {
         types: Vec<LogicalType>,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
-        if values.len() != types.len() {
+        if !parameters_step::parameter_width_matches(values.len(), types.len()) {
             return Err(invalid(
                 crate::errors::PARAMETER_WIDTH,
                 "Parameter values and declared types have different widths",
@@ -555,7 +584,12 @@ impl BoundParameters {
         types: Vec<LogicalType>,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
-        if batch.as_record_batch().num_columns() != types.len() || row >= batch.as_record_batch().num_rows() {
+        if !parameters_step::arrow_position_valid(
+            batch.as_record_batch().num_columns(),
+            batch.as_record_batch().num_rows(),
+            types.len(),
+            row,
+        ) {
             return Err(invalid(
                 crate::errors::PARAMETER_WIDTH,
                 "The Arrow parameter position and declared types must match the batch",
@@ -598,8 +632,9 @@ impl BoundParameters {
             .collect();
         let type_bytes = type_bytes(&types)?;
         let bytes = overlay_bytes(&values, type_bytes)?;
+        let split = parameters_step::overlay_split_bytes(bytes, type_bytes).ok_or_else(size_error)?;
         let mut type_reservation = memory.reserve(bytes)?;
-        let reservation = owned(&mut type_reservation)?.split_off(bytes - type_bytes)?;
+        let reservation = owned(&mut type_reservation)?.split_off(split)?;
         let types = Arc::new(ParameterTypes {
             types,
             _reservation: type_reservation,
@@ -632,7 +667,7 @@ impl BoundParameters {
     }
 
     pub fn get(&self, index: usize) -> Result<Option<&Value>> {
-        if index >= self.types().len() {
+        if !parameters_step::parameter_index_in_bounds(index, self.types().len()) {
             return Ok(None);
         }
         match &self.input {
@@ -666,13 +701,16 @@ impl BoundParameters {
 }
 
 fn type_bytes(types: &Vec<LogicalType>) -> Result<usize> {
-    let spare = (types.capacity() - types.len())
-        .checked_mul(std::mem::size_of::<LogicalType>())
-        .ok_or_else(size_error)?;
-    types.iter().try_fold(
-        spare.checked_add(256).ok_or_else(size_error)?,
-        |bytes, ty| bytes.checked_add(ty.retained_bytes()?).ok_or_else(size_error),
+    let initial = parameters_step::spare_capacity_bytes(
+        types.capacity(),
+        types.len(),
+        std::mem::size_of::<LogicalType>(),
+        256,
     )
+    .ok_or_else(size_error)?;
+    types.iter().try_fold(initial, |bytes, ty| {
+        bytes.checked_add(ty.retained_bytes()?).ok_or_else(size_error)
+    })
 }
 
 fn overlay_bytes(values: &Vec<(usize, OverlayValue)>, fixed: usize) -> Result<usize> {

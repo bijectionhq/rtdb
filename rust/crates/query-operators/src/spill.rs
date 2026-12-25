@@ -22,6 +22,7 @@ use tokio_util::sync::CancellationToken;
 use {rtdb_columnar::{Column, ColumnBatch, PageSpans, RowExpansion, SelectedColumn, SelectedRows, StoredVector, gather_column_cells, nested_layout, size_error}, rtdb_format::{FragmentBytes, decode_batches, encode_batch}, crate::with_borrowed_record};
 use crate::invalid;
 use crate::spill_frames::{self, Extent};
+use crate::spill_step::{self, ReassembleStart, SpillPageMarker};
 
 const IPC_ALIGNMENT: usize = 64;
 
@@ -169,7 +170,7 @@ impl BlockingWriter {
             .scratch
             .check_growth(start, end - start, already_charged)
             .map_err(|_| spill_limit("Query spill byte limit exceeded"))?;
-        try_reserve(&mut self.frame_ends, 1 + usize::from(marker.is_some()))?;
+        try_reserve(&mut self.frame_ends, spill_step::frame_slots_needed(marker.is_some()))?;
 
         let result = (|| {
             if let Some(marker) = marker {
@@ -208,8 +209,7 @@ impl BlockingWriter {
         let bytes = batch.schema_ref().fields().iter().try_fold(8192usize, |bytes, field| {
             field.size().checked_mul(8).and_then(|size| bytes.checked_add(size)).ok_or_else(overflow)
         })?;
-        let bound = batch.get_array_memory_size().checked_mul(6)
-            .and_then(|body| body.checked_add(bytes)).ok_or_else(overflow)?;
+        let bound = spill_step::join_encode_scratch_bound(batch.get_array_memory_size(), bytes).ok_or_else(overflow)?;
         let _scratch = memory.reserve(bound)?;
         let (dictionaries, data) = IpcDataGenerator::default().encode(
             batch, &mut DictionaryTracker::new(false), &IpcWriteOptions::default(), &mut CompressionContext::default(),
@@ -222,7 +222,7 @@ impl BlockingWriter {
     pub(crate) fn write_spanned_join_record(&mut self, record: &RecordSpans) -> Result<()> {
         let (metadata, body) = record.metadata().map_err(ipc_error)?;
         let header = (metadata.len() as u64).to_le_bytes();
-        let length = 8u64.checked_add(metadata.len() as u64).and_then(|len| len.checked_add(body as u64))
+        let length = spill_step::spanned_join_frame_len(metadata.len(), body)
             .ok_or_else(|| invalid(crate::errors::ROW_SIZE, "Spill row size overflow"))?;
         self.write_frame_with(Some(3), length, |file| {
             file.write_all(&header).map_err(io_error)?;
@@ -231,9 +231,53 @@ impl BlockingWriter {
         })
     }
 
-    fn write_arrow(&mut self, marker: Option<u8>, batch: &RecordBatch, schema_bytes: usize, memory: &Arc<MemoryBudget>, error: rtdb_value::error::Code) -> Result<()> {
+    fn arrow_stream_length(
+        schema: &EncodedData,
+        dictionaries: &[EncodedData],
+        record: &EncodedData,
+        span_body: usize,
+        end_marker_len: usize,
+        error: &rtdb_value::error::Code,
+    ) -> Result<u64> {
         const MESSAGE_PREFIX_BYTES: usize = 8;
-        const END_MARKER: [u8; MESSAGE_PREFIX_BYTES] = [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0];
+        let overflow = || invalid(error.clone(), "Arrow spill frame size overflow");
+        let length = [schema].into_iter().chain(dictionaries).chain([record])
+            .try_fold(end_marker_len.checked_add(span_body).ok_or_else(overflow)?, |length, message| {
+                let metadata = message.ipc_message.len().checked_add(MESSAGE_PREFIX_BYTES)
+                    .and_then(|bytes| bytes.checked_next_multiple_of(IPC_ALIGNMENT)).ok_or_else(overflow)?;
+                i32::try_from(metadata - MESSAGE_PREFIX_BYTES).map_err(|_| overflow())?;
+                length.checked_add(metadata)
+                    .and_then(|bytes| bytes.checked_add(message.arrow_data.len())).ok_or_else(overflow)
+            })?;
+        u64::try_from(length).map_err(|_| overflow())
+    }
+
+    fn encode_arrow_messages(
+        batch: &RecordBatch,
+        options: &IpcWriteOptions,
+        spans: &Option<RecordSpans>,
+        error: &rtdb_value::error::Code,
+    ) -> Result<(EncodedData, Vec<EncodedData>, EncodedData, usize)> {
+        let ipc_err = |cause| match cause {
+            ArrowError::IoError(_, cause) => io_error(cause),
+            cause => invalid(error.clone(), cause.to_string()),
+        };
+        let generator = IpcDataGenerator::default();
+        let mut tracker = DictionaryTracker::new(false);
+        let schema = generator.schema_to_bytes_with_dictionary_tracker(batch.schema_ref(), &mut tracker, options);
+        let (dictionaries, record, span_body) = if let Some(spans) = spans {
+            let (ipc_message, body) = spans.metadata().map_err(|cause| invalid(error.clone(), cause.to_string()))?;
+            (Vec::new(), EncodedData { ipc_message, arrow_data: Vec::new() }, body)
+        } else {
+            let (dictionaries, record) = generator.encode(batch, &mut tracker, options, &mut CompressionContext::default())
+                .map_err(ipc_err)?;
+            (dictionaries, record, 0)
+        };
+        Ok((schema, dictionaries, record, span_body))
+    }
+
+    fn write_arrow(&mut self, marker: Option<u8>, batch: &RecordBatch, schema_bytes: usize, memory: &Arc<MemoryBudget>, error: rtdb_value::error::Code) -> Result<()> {
+        const END_MARKER: [u8; 8] = [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0];
         let ipc_error = |cause| match cause {
             ArrowError::IoError(_, cause) => io_error(cause),
             cause => invalid(error.clone(), cause.to_string()),
@@ -241,35 +285,15 @@ impl BlockingWriter {
         let clear = rtdb_columnar::rows_only_within(batch, memory)?;
         let batch = clear.as_ref().map_or(batch, |(clear, _)| clear);
         let options = IpcWriteOptions::try_new(IPC_ALIGNMENT, false, MetadataVersion::V5).map_err(ipc_error)?;
-        let generator = IpcDataGenerator::default();
         let spans = RecordSpans::exact(batch, IPC_ALIGNMENT, memory)?;
         let _scratch = if spans.is_none() {
-            let bound = batch.get_array_memory_size().checked_mul(6)
-                .and_then(|bytes| bytes.checked_add(schema_bytes.checked_mul(8)?))
-                .and_then(|bytes| bytes.checked_add(8192))
+            let bound = spill_step::arrow_spill_scratch_bound(batch.get_array_memory_size(), schema_bytes)
                 .ok_or_else(|| invalid(error.clone(), "Arrow spill allocation bound overflow"))?;
             Some(memory.reserve(bound)?)
         } else { None };
-        let mut tracker = DictionaryTracker::new(false);
-        let schema = generator.schema_to_bytes_with_dictionary_tracker(batch.schema_ref(), &mut tracker, &options);
-        let (dictionaries, record, span_body) = if let Some(spans) = &spans {
-            let (ipc_message, body) = spans.metadata().map_err(|cause| invalid(error.clone(), cause.to_string()))?;
-            (Vec::new(), EncodedData { ipc_message, arrow_data: Vec::new() }, body)
-        } else {
-            let (dictionaries, record) = generator.encode(batch, &mut tracker, &options, &mut CompressionContext::default())
-                .map_err(ipc_error)?;
-            (dictionaries, record, 0)
-        };
-        let overflow = || invalid(error.clone(), "Arrow spill frame size overflow");
-        let length = [&schema].into_iter().chain(&dictionaries).chain([&record])
-            .try_fold(END_MARKER.len().checked_add(span_body).ok_or_else(overflow)?, |length, message| {
-                let metadata = message.ipc_message.len().checked_add(MESSAGE_PREFIX_BYTES)
-                    .and_then(|bytes| bytes.checked_next_multiple_of(IPC_ALIGNMENT)).ok_or_else(overflow)?;
-                i32::try_from(metadata - MESSAGE_PREFIX_BYTES).map_err(|_| overflow())?;
-                length.checked_add(metadata)
-                    .and_then(|bytes| bytes.checked_add(message.arrow_data.len())).ok_or_else(overflow)
-            })?;
-        self.write_frame_with(marker, u64::try_from(length).map_err(|_| overflow())?, |file| {
+        let (schema, dictionaries, record, span_body) = Self::encode_arrow_messages(batch, &options, &spans, &error)?;
+        let length = Self::arrow_stream_length(&schema, &dictionaries, &record, span_body, END_MARKER.len(), &error)?;
+        self.write_frame_with(marker, length, |file| {
             for message in [schema].into_iter().chain(dictionaries).chain([record]) {
                 write_message(&mut *file, message, &options).map_err(ipc_error)?;
             }
@@ -308,76 +332,135 @@ impl BlockingWriter {
 
 type FragmentVector<'a> = (&'a ArrayRef, &'a Arc<ArrowField>, &'a Option<LogicalType>, &'a Arc<MemoryReservation>);
 
-fn reassemble_fragments(mut sources: Vec<ColumnBatch>, width: usize, memory: &Arc<MemoryBudget>) -> Result<ColumnBatch> {
-    let outside_source = || invalid(crate::errors::COLUMN_GATHER, "Row position is outside its source batch");
-    if sources.is_empty() { return Err(invalid(crate::errors::INVALID_SPILL, "Spilled page has no Arrow fragments")); }
-    if sources.iter().any(|source| source.columns.len() < width) { return Err(outside_source()); }
-    if sources.len() == 1 && let Some(source) = sources.pop() { return Ok(source); }
+fn update_fragment_column_spans<'a>(
+    source: &'a ColumnBatch,
+    position: usize,
+    first_layout: &mut Option<Option<(&'a Arc<ArrowField>, &'a Option<LogicalType>)>>,
+    keep_spans: &mut bool,
+    bytes: &mut usize,
+) -> Result<bool> {
+    let Some(vector) = spill_fragment_vector(source, position) else { return Ok(false); };
+    let layout = vector.map(|(_, field, logical, _)| (field, logical));
+    *keep_spans |= *first_layout.get_or_insert(layout) != layout
+        || matches!(source.columns.get(position), Some(Column::Selected(_)));
+    if let Some((array, _, logical, _)) = vector {
+        *keep_spans |= nested_layout(array.data_type()) || array.data_type() == &DataType::Null;
+        *bytes = bytes.checked_add(logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?)
+            .ok_or_else(size_error)?;
+    }
+    Ok(true)
+}
 
+fn fragment_span_budget(
+    sources: &[ColumnBatch],
+    position: usize,
+    count: usize,
+) -> Result<Option<usize>> {
+    let mut first_layout = None;
+    let mut keep_spans = false;
+    let mut bytes = count.checked_mul(size_of::<Option<StoredVector>>())
+        .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
+    for source in sources.iter().filter(|source| source.len != 0) {
+        if !update_fragment_column_spans(source, position, &mut first_layout, &mut keep_spans, &mut bytes)? {
+            return Ok(None);
+        }
+    }
+    Ok(keep_spans.then_some(bytes))
+}
+
+fn build_spanned_fragment_column(
+    sources: &[ColumnBatch],
+    position: usize,
+    count: usize,
+    rows: usize,
+    bytes: usize,
+    expansion: &mut Option<RowExpansion>,
+    lease: &mut MemoryReservation,
+    memory: &Arc<MemoryBudget>,
+) -> Result<Column> {
+    let expansion = if let Some(expansion) = expansion.as_ref() { expansion.clone() } else {
+        let reservation = memory.reserve(PageSpans::bytes(count)?)?;
+        let spans = PageSpans::new(count, sources.iter().filter(|s| s.len != 0).map(|s| s.len), reservation)?;
+        expansion.insert(RowExpansion::PageSpans(Arc::new(spans))).clone()
+    };
+    lease.extend(bytes)?;
+    let mut vectors_out = Vec::with_capacity(count);
+    for source in sources.iter().filter(|s| s.len != 0) {
+        let Some(vector) = spill_fragment_vector(source, position) else {
+            return Err(crate::broken("A spill fragment has no full vector"));
+        };
+        vectors_out.push(vector.map(|(array, field, logical, owner)| {
+            (Arc::clone(array), Arc::clone(field), logical.clone(), Some(Arc::clone(owner)))
+        }));
+    }
+    let cells = SelectedRows::Expanded { expansion, rows: 0..rows, input: None };
+    Ok(Column::Selected(SelectedColumn { sources: Arc::new(vectors_out), cells }))
+}
+
+fn gather_fragment_column(
+    sources: &[ColumnBatch],
+    position: usize,
+    rows: usize,
+    lease: &mut MemoryReservation,
+    memory: &Arc<MemoryBudget>,
+) -> Result<Column> {
+    let cells = sources.iter().enumerate().flat_map(|(index, source)| {
+        (0..source.len).map(move |row| Some((index, row)))
+    });
+    #[allow(clippy::indexing_slicing, reason = "`cells` numbers the pages of `sources`.")]
+    let source = |index: usize| &sources[index];
+    let (column, _scratch) = gather_column_cells(source, cells, rows, position, false, memory)?;
+    lease.extend(column.retained_bytes()?)?;
+    Ok(column)
+}
+
+fn reassemble_multi_fragments(sources: &[ColumnBatch], width: usize, memory: &Arc<MemoryBudget>) -> Result<ColumnBatch> {
+    let outside_source = || invalid(crate::errors::COLUMN_GATHER, "Row position is outside its source batch");
     let rows = sources.iter().try_fold(0usize, |rows, source| {
         rows.checked_add(source.len).ok_or_else(|| invalid(crate::errors::INVALID_SPILL, "Spilled page row count overflow"))
     })?;
     if rows == 0 { return Err(outside_source()); }
-    let nonempty = sources.iter().filter(|source| source.len != 0);
-    let count = nonempty.clone().count();
+    let count = sources.iter().filter(|source| source.len != 0).count();
     let mut expansion: Option<RowExpansion> = None;
     let bytes = width.checked_mul(size_of::<Column>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
     let mut reservation = memory.reserve(bytes)?;
     let lease = crate::sole(&mut reservation)?;
     let mut columns = Vec::with_capacity(width);
     for position in 0..width {
-        let vectors = nonempty.clone().map(|source| spill_fragment_vector(source, position));
-        let mut first_layout = None;
-        let mut keep_spans = false;
-        let mut compatible = true;
-        let mut bytes = count.checked_mul(size_of::<Option<StoredVector>>())
-            .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
-        for (source, vector) in nonempty.clone().zip(vectors.clone()) {
-            let Some(vector) = vector else {
-                compatible = false;
-                break;
-            };
-            let layout = vector.map(|(_, field, logical, _)| (field, logical));
-            keep_spans |= *first_layout.get_or_insert(layout) != layout
-                || matches!(source.columns.get(position), Some(Column::Selected(_)));
-            if let Some((array, _, logical, _)) = vector {
-                keep_spans |= nested_layout(array.data_type()) || array.data_type() == &DataType::Null;
-                bytes = bytes.checked_add(logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?)
-                    .ok_or_else(size_error)?;
-            }
-        }
-        if compatible && keep_spans {
-            let expansion = if let Some(expansion) = &expansion { expansion.clone() } else {
-                let reservation = memory.reserve(PageSpans::bytes(count)?)?;
-                let spans = PageSpans::new(count, nonempty.clone().map(|source| source.len), reservation)?;
-                expansion.insert(RowExpansion::PageSpans(Arc::new(spans))).clone()
-            };
-            lease.extend(bytes)?;
-            let mut vectors_out = Vec::with_capacity(count);
-            for vector in vectors {
-                let Some(vector) = vector else { return Err(crate::broken("A spill fragment has no full vector")); };
-                vectors_out.push(vector.map(|(array, field, logical, owner)| {
-                    (Arc::clone(array), Arc::clone(field), logical.clone(), Some(Arc::clone(owner)))
-                }));
-            }
-            let cells = SelectedRows::Expanded {
-                expansion,
-                rows: 0..rows,
-                input: None,
-            };
-            columns.push(Column::Selected(SelectedColumn { sources: Arc::new(vectors_out), cells }));
-        } else {
-            let cells = sources.iter().enumerate().flat_map(|(index, source)| {
-                (0..source.len).map(move |row| Some((index, row)))
-            });
-            #[allow(clippy::indexing_slicing, reason = "`cells` numbers the pages of `sources`.")]
-            let source = |index: usize| &sources[index];
-            let (column, _scratch) = gather_column_cells(source, cells, rows, position, false, memory)?;
-            lease.extend(column.retained_bytes()?)?;
-            columns.push(column);
-        }
+        let column = match fragment_span_budget(sources, position, count)? {
+            Some(bytes) => build_spanned_fragment_column(sources, position, count, rows, bytes, &mut expansion, lease, memory)?,
+            None => gather_fragment_column(sources, position, rows, lease, memory)?,
+        };
+        columns.push(column);
     }
     ColumnBatch::settled(columns, rows, reservation)
+}
+
+fn reassemble_fragments(mut sources: Vec<ColumnBatch>, width: usize, memory: &Arc<MemoryBudget>) -> Result<ColumnBatch> {
+    let outside_source = || invalid(crate::errors::COLUMN_GATHER, "Row position is outside its source batch");
+    let any_short = sources.iter().any(|source| source.columns.len() < width);
+    match spill_step::reassemble_start_action(sources.len(), any_short) {
+        ReassembleStart::EmptySources => Err(invalid(crate::errors::INVALID_SPILL, "Spilled page has no Arrow fragments")),
+        ReassembleStart::ShortWidth => Err(outside_source()),
+        ReassembleStart::SingleSource => sources.pop().ok_or_else(outside_source),
+        ReassembleStart::MultiSource => reassemble_multi_fragments(&sources, width, memory),
+    }
+}
+
+fn selected_fragment_vector<'a>(
+    selected: &'a SelectedColumn,
+    len: usize,
+    owner: &'a Arc<MemoryReservation>,
+) -> Option<Option<FragmentVector<'a>>> {
+    let (source, rows) = selected.cells.contiguous(0..len)?;
+    if rows.start != 0 { return None; }
+    match selected.sources.get(source)?.as_ref() {
+        Some((array, field, logical, custody)) if array.len() == len => {
+            Some(Some((array, field, logical, custody.as_ref().unwrap_or(owner))))
+        }
+        Some(_) => None,
+        None => Some(None),
+    }
 }
 
 fn spill_fragment_vector(batch: &ColumnBatch, position: usize) -> Option<Option<FragmentVector<'_>>> {
@@ -385,19 +468,15 @@ fn spill_fragment_vector(batch: &ColumnBatch, position: usize) -> Option<Option<
     let owner = batch.column_reservation(position);
     match column {
         Column::Arrow { array, field, logical } if array.len() == batch.len => {
-            let absent = array.data_type() == &DataType::Null && field.is_nullable() && logical.as_ref() != Some(&LogicalType::Nothing);
+            let absent = spill_step::fragment_arrow_absent(
+                array.data_type() == &DataType::Null,
+                field.is_nullable(),
+                logical.as_ref() == Some(&LogicalType::Nothing),
+            );
             Some((!absent).then_some((array, field, logical, owner)))
         }
         Column::Selected(selected) if selected.cells.len() == batch.len => {
-            let (source, rows) = selected.cells.contiguous(0..batch.len)?;
-            if rows.start != 0 { return None; }
-            match selected.sources.get(source)?.as_ref() {
-                Some((array, field, logical, custody)) if array.len() == batch.len => {
-                    Some(Some((array, field, logical, custody.as_ref().unwrap_or(owner))))
-                }
-                Some(_) => None,
-                None => Some(None),
-            }
+            selected_fragment_vector(selected, batch.len, owner)
         }
         _ => None,
     }
@@ -481,7 +560,8 @@ impl BlockingReader {
     pub fn read_frame(&mut self, expansion: usize) -> Result<Option<(Vec<u8>, Arc<MemoryReservation>)>> {
         check_cancelled(&self.cancellation)?;
         let Some((next, length)) = self.begin_frame()? else { return Ok(None); };
-        let bound = length.checked_mul(expansion).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid(crate::errors::ROW_SIZE, "Decoded spill size overflow"))?;
+        let bound = spill_step::frame_read_reservation_bound(length, expansion)
+            .ok_or_else(|| invalid(crate::errors::ROW_SIZE, "Decoded spill size overflow"))?;
         let reservation = self.memory.reserve(bound)?;
         let mut bytes = vec![0; length];
         read_frame_body(&mut self.file, &mut bytes, &self.cancellation)?;
@@ -496,7 +576,8 @@ impl BlockingReader {
         let mut ipc = StreamDecoder::new();
         let batch = ipc.decode(&mut bytes).map_err(ipc_error)?
             .ok_or_else(|| invalid(crate::errors::INVALID_SPILL, "Arrow spill frame contains no batch"))?;
-        if (!allow_empty && batch.num_rows() == 0) || ipc.decode(&mut bytes).map_err(ipc_error)?.is_some() || !bytes.is_empty() {
+        let has_more = ipc.decode(&mut bytes).map_err(ipc_error)?.is_some();
+        if !spill_step::arrow_frame_admissible(allow_empty, batch.num_rows(), has_more, !bytes.is_empty()) {
             return Err(invalid(crate::errors::INVALID_SPILL, "Arrow spill frame must contain exactly one admissible batch"));
         }
         ipc.finish().map_err(ipc_error)?;
@@ -517,7 +598,7 @@ impl BlockingReader {
     pub fn read_columns(&mut self, width: usize) -> Result<Option<ColumnBatch>> {
         check_cancelled(&self.cancellation)?;
         let Some((next, length)) = self.begin_frame()? else { return Ok(None); };
-        if length != 1 { return Err(replay_fault("Spill page marker must be one byte")); }
+        if !spill_step::marker_frame_length_valid(length) { return Err(replay_fault("Spill page marker must be one byte")); }
         let mut marker = [0];
         self.file.read_exact(&mut marker).map_err(io_error)?;
         self.next_frame = Some(next);
@@ -525,44 +606,56 @@ impl BlockingReader {
     }
 
     pub fn read_columns_frame(&mut self, marker: &[u8], width: usize) -> Result<Option<ColumnBatch>> {
-        match marker {
-            [0] => ColumnBatch::empty_with_width(width, &self.memory).map(Some),
-            [1] => {
+        let first = marker.first().copied().unwrap_or(u8::MAX);
+        match spill_step::classify_page_marker(marker.len(), first) {
+            SpillPageMarker::Empty => ColumnBatch::empty_with_width(width, &self.memory).map(Some),
+            SpillPageMarker::ArrowRecord => {
                 let batch = self.read_arrow(false, crate::errors::SPILL_COLUMNS)?
                     .ok_or_else(|| invalid(crate::errors::INVALID_SPILL, "Spilled Arrow page is absent"))?;
                 ColumnBatch::from_funded(batch, &self.memory).map(Some)
             }
-            [2] => {
+            SpillPageMarker::Fragments => {
                 let (bytes, charge) = self.read_frame(1)?
                     .ok_or_else(|| invalid(crate::errors::INVALID_SPILL, "Spilled Arrow fragments are absent"))?;
                 let (bytes, _owner) = FundedAllocation::adopt_buffer(&Buffer::from_vec(bytes), charge, None);
                 let batches = decode_batches(bytes, &self.memory)?;
                 reassemble_fragments(batches, width, &self.memory).map(Some)
             }
-            _ => Err(invalid(crate::errors::INVALID_SPILL, "Invalid spill page header")),
+            SpillPageMarker::Invalid => Err(invalid(crate::errors::INVALID_SPILL, "Invalid spill page header")),
         }
+    }
+
+    fn parse_record_offset(bytes: &[u8]) -> Result<usize> {
+        let type_error = || invalid(crate::errors::JOIN_SPILL, "Malformed Arrow record frame");
+        let prefix = bytes.get(..8).ok_or_else(type_error)?;
+        let header_bytes: [u8; 8] = prefix.try_into().map_err(|_| type_error())?;
+        let size = usize::try_from(u64::from_le_bytes(header_bytes)).map_err(|_| type_error())?;
+        spill_step::record_header_offset(size, bytes.len()).ok_or_else(type_error)
+    }
+
+    fn validate_record_buffers(metadata: arrow_ipc::RecordBatch<'_>, body_len: usize) -> Result<()> {
+        let type_error = || invalid(crate::errors::JOIN_SPILL, "Malformed Arrow record frame");
+        let buffers = metadata.buffers().ok_or_else(type_error)?;
+        for buffer in buffers {
+            let start = usize::try_from(buffer.offset()).map_err(|_| type_error())?;
+            let length = usize::try_from(buffer.length()).map_err(|_| type_error())?;
+            if !rtdb_value::slice_bound::within(start, length, body_len) { return Err(type_error()); }
+        }
+        Ok(())
     }
 
     pub fn read_record(&mut self, schema: &SchemaRef, retained_metadata: usize) -> Result<Option<FundedBatch>> {
         let Some((frame, reservation)) = self.read_frame(8)? else { return Ok(None); };
         let bytes = Buffer::from_vec(frame);
         let type_error = || invalid(crate::errors::JOIN_SPILL, "Malformed Arrow record frame");
-        let size = bytes.get(..8).and_then(|prefix| prefix.try_into().ok())
-            .map(u64::from_le_bytes).and_then(|size| usize::try_from(size).ok()).ok_or_else(type_error)?;
-        let offset = size.checked_add(8).filter(|size| *size <= bytes.len()).ok_or_else(type_error)?;
+        let offset = Self::parse_record_offset(&bytes)?;
         let message = arrow_ipc::root_as_message(bytes.get(8..offset).ok_or_else(type_error)?).map_err(ipc_error)?;
         let metadata = message.header_as_record_batch().ok_or_else(type_error)?;
         let body = bytes.slice(offset);
-        if message.bodyLength() as u64 != body.len() as u64 { return Err(type_error()); }
-        if metadata.compression().is_some() {
+        if !spill_step::record_body_valid(message.bodyLength(), body.len(), metadata.compression().is_some()) {
             return Err(type_error());
         }
-        let buffers = metadata.buffers().ok_or_else(type_error)?;
-        for buffer in buffers {
-            let start = usize::try_from(buffer.offset()).map_err(|_| type_error())?;
-            let length = usize::try_from(buffer.length()).map_err(|_| type_error())?;
-            if !rtdb_value::slice_bound::within(start, length, body.len()) { return Err(type_error()); }
-        }
+        Self::validate_record_buffers(metadata, body.len())?;
         let (body, body_owner) = rtdb_columnar::ipc::fund_ipc_body(&body, reservation, None);
         let funded = rtdb_columnar::ipc::decode_funded_record_batch(
             &body,
@@ -575,10 +668,9 @@ impl BlockingReader {
             &self.memory,
             None,
         )?;
-        let retained = funded.retained_bytes().checked_add(512)
-            .and_then(|bytes| bytes.checked_add(retained_metadata))
+        let extra = spill_step::record_retained_extra(funded.retained_bytes(), retained_metadata)
             .ok_or_else(|| invalid(crate::errors::JOIN_SPILL, "Decoded spill size exceeds addressable memory"))?;
-        let reservation = self.memory.reserve(retained.saturating_sub(funded.retained_bytes()))?;
+        let reservation = self.memory.reserve(extra)?;
         Ok(Some(funded.with_schema_reservation(reservation)))
     }
 }

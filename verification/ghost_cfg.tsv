@@ -4,7 +4,7 @@ rust/crates/codec-derive/src/lib.rs	untagged	differs	a8d77837c64c	The template o
 rust/crates/effects/src/actor/contract.rs	Schedule::next	unshipped	632f21621cff	A proof driver: it runs the shipped step for any schedule and is never called.
 rust/crates/effects/src/actor/contract.rs	every_run_keeps_the_invariant	unshipped	db69101a4c3e	A proof driver: it runs the shipped step for any schedule and is never called.
 rust/crates/effects/src/actor/exclusive.rs	every_turn_keeps_the_invariant	unshipped	3b09c1e0d5ed	A proof driver: it runs the shipped step for any schedule and is never called.
-rust/crates/format/src/trie/leaf_sort_step.rs	read_keyed_run	differs	064a0ca4403d	Reads and drops a length, which gives Verus the exact size of the iterator.
+rust/crates/format/src/trie/leaf_sort_step.rs	read_keyed_run	differs	47e4943d85c6	Reads and drops a length, which gives Verus the exact size of the iterator.
 rust/crates/format/src/trie/partition_step.rs	group_base4_rows	differs	677d55c566c5	Reads and drops a length, which gives Verus the exact size of the iterator.
 rust/crates/log/src/writer_seal/codec.rs	round_trip	unshipped	89912096fdaf	A proof driver: it composes the shipped encoder and decoder and is never called.
 rust/crates/maintenance/src/compact/decision_step.rs	advance	unshipped	6eb3cf5c68a2	A reference decision of the `compaction_step` laws and of the differential tests of the merge, which does not call it. It never ships.

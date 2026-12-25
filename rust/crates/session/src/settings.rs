@@ -17,8 +17,11 @@ use rtdb_value::timestamp::Timestamp;
 use carried_step::carried;
 use serde::{Deserialize, Serialize};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod carried_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod zone_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod clock;
 mod known;
 

@@ -22,6 +22,7 @@ use super::{
     },
     canonical, decoded_schema::normalize_stream_slices, funded::sole_grant, invalid,
     read::message_fault,
+    write_step,
     zeros,
 };
 
@@ -134,7 +135,8 @@ impl PreparedArrowPage {
     pub fn encode(page: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let schema = page.schema();
         let schema_charge = memory.reserve(schema_translation_bound(&schema)?)?;
-        let scratch = allocation_add(schema_charge.bytes(), allocation_mul(page.get_array_memory_size(), 4)?)?;
+        let scratch = write_step::page_scratch_bytes(schema_charge.bytes(), page.get_array_memory_size())
+            .ok_or_else(|| invalid("Arrow allocation exceeds addressable memory"))?;
         let _scratch = memory.reserve(scratch)?;
         let mut frame = ArrowFileBuffer::new(memory)?;
         let encoded = canonical::encode_record_batch(&schema, page, memory, &mut frame);
@@ -146,14 +148,16 @@ impl PreparedArrowPage {
 impl<W: Write> ArrowFileEncoder<W> {
     pub fn new(sink: W, schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let grant = memory.reserve(schema_translation_bound(schema)?)?;
-        let per_page = allocation_mul(allocation_add(dictionary_count(schema)?, 1)?, 512)?;
+        let per_page = write_step::block_bound_bytes(dictionary_count(schema)?)
+            .ok_or_else(|| invalid("Arrow allocation exceeds addressable memory"))?;
         let blocks = memory.reserve(0)?;
         let file = CanonicalFile::new(sink, schema)?;
         Ok(Self { file, schema: grant, blocks, per_page })
     }
 
     pub fn write(&mut self, page: &RecordBatch) -> Result<()> {
-        let scratch = allocation_add(self.schema.bytes(), allocation_mul(page.get_array_memory_size(), 4)?)?;
+        let scratch = write_step::page_scratch_bytes(self.schema.bytes(), page.get_array_memory_size())
+            .ok_or_else(|| invalid("Arrow allocation exceeds addressable memory"))?;
         let _scratch = self.schema.budget().reserve(scratch)?;
         self.reserve_block()?;
         self.file.write(page, self.schema.budget())
@@ -213,10 +217,13 @@ struct LimitedFile<W: Write> {
 
 impl<W: Write> Write for LimitedFile<W> {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        if self.position.checked_add(bytes.len() as u64).is_none_or(|position| position > self.limit) {
+        if !write_step::limited_write_fits(self.position, bytes.len() as u64, self.limit) {
             return Err(std::io::Error::other("Arrow output byte limit exceeded"));
         }
         let count = self.file.write(bytes)?;
+        if !write_step::limited_written_count_valid(count, bytes.len()) {
+            return Err(std::io::Error::other("Arrow output took more bytes than it was given"));
+        }
         let written = bytes.get(..count).ok_or_else(|| std::io::Error::other("Arrow output took more bytes than it was given"))?;
         self.position += count as u64;
         if let Some(hash) = &mut self.sha256 {
@@ -252,7 +259,9 @@ impl<W: Write + Seek> ArrowFileWriter<W> {
     }
 
     fn check_empty(mut file: W) -> Result<W> {
-        if file.stream_position().map_err(invalid)? != 0 || file.seek(SeekFrom::End(0)).map_err(invalid)? != 0 {
+        let pos = file.stream_position().map_err(invalid)?;
+        let end = file.seek(SeekFrom::End(0)).map_err(invalid)?;
+        if !write_step::stream_is_empty(pos, end) {
             return Err(invalid("Arrow output file must be empty and positioned at zero"));
         }
         Ok(file)
@@ -270,8 +279,9 @@ impl<W: Write> ArrowFileWriter<W> {
         sha256: Option<sha2::Sha256>, buffer: Option<Arc<MemoryReservation>>,
     ) -> Result<Self> {
         let reservation = memory.reserve(schema_translation_bound(schema)?)?;
-        let block_bound = allocation_mul(allocation_add(dictionary_count(schema)?, 1)?, 512)?;
-        let capacity = buffer.as_ref().map_or(0, |buffer| buffer.bytes());
+        let block_bound = write_step::block_bound_bytes(dictionary_count(schema)?)
+            .ok_or_else(|| invalid("Arrow allocation exceeds addressable memory"))?;
+        let capacity = write_step::sink_buffer_capacity(buffer.as_ref().map(|buffer| buffer.bytes()));
         let file = BufWriter::with_capacity(capacity, file);
         let writer = CanonicalFile::new(LimitedFile { file, _buffer: buffer, position: 0, limit: byte_limit, sha256 }, schema)?;
         Ok(Self { writer, memory: Arc::clone(memory), schema: reservation, blocks: Vec::new(), block_bound })
@@ -282,7 +292,9 @@ impl<W: Write> ArrowFileWriter<W> {
     /// The owner may lower the remaining allowance between writes; already-written bytes must still fit.
     pub fn set_byte_limit(&mut self, byte_limit: u64) -> Result<()> {
         let sink = self.writer.sink();
-        if sink.position > byte_limit { return Err(invalid("Arrow output already exceeds the requested byte limit")); }
+        if !write_step::byte_limit_admits_position(sink.position, byte_limit) {
+            return Err(invalid("Arrow output already exceeds the requested byte limit"));
+        }
         sink.limit = byte_limit;
         Ok(())
     }
@@ -321,7 +333,8 @@ impl<W: Write> ArrowFileWriter<W> {
     }
 
     fn finish_file(self) -> Result<LimitedFile<W>> {
-        let footer = allocation_add(self.schema.bytes(), allocation_mul(self.blocks.len(), self.block_bound)?)?;
+        let footer = write_step::footer_reserve_bytes(self.schema.bytes(), self.blocks.len(), self.block_bound)
+            .ok_or_else(|| invalid("Arrow allocation exceeds addressable memory"))?;
         let _footer = self.memory.reserve(footer)?;
         self.writer.finish()
     }
@@ -417,18 +430,14 @@ impl UncompressedBuffer<'_, '_> {
     }
 }
 
-/// Writes one null-free, dictionary-free batch as a native Arrow V5 stream with 64-byte alignment.
-/// Decimal fields use their full signed IPC precision and scale.
-/// Supply node lengths in field traversal order and logical buffers in IPC order, including empty validity slots.
-/// A logical buffer's spans must total its declared length and share one padding boundary.
-/// The sink can contain an incomplete stream on error and the caller owns flushing.
-pub fn write_uncompressed_stream_from_buffers(
-    mut output: impl Write, schema: &Schema, rows: usize, node_lengths: &[usize], buffers: &mut [UncompressedBuffer<'_, '_>],
-) -> std::result::Result<(), ArrowError> {
+fn build_uncompressed_batch_message(
+    rows: usize,
+    node_lengths: &[usize],
+    buffers: &[UncompressedBuffer<'_, '_>],
+) -> std::result::Result<EncodedData, ArrowError> {
     const ALIGNMENT: usize = 64;
     let length_error = || ArrowError::InvalidArgumentError("Arrow IPC length exceeds the format".into());
     let ipc_length = |length: usize| i64::try_from(length).map_err(|_| length_error());
-    let options = IpcWriteOptions::try_new(ALIGNMENT, false, arrow_ipc::MetadataVersion::V5)?;
     let nodes = node_lengths.iter().map(|&len| Ok(arrow_ipc::FieldNode::new(ipc_length(len)?, 0)))
         .collect::<std::result::Result<Vec<_>, ArrowError>>()?;
     let mut body_length = 0;
@@ -453,30 +462,49 @@ pub fn write_uncompressed_stream_from_buffers(
     message.add_header(batch.as_union_value());
     let message = message.finish();
     builder.finish(message, None);
+    Ok(EncodedData { ipc_message: builder.finished_data().to_vec(), arrow_data: Vec::new() })
+}
 
+fn write_uncompressed_buffer(
+    output: &mut impl Write,
+    buffer: &mut UncompressedBuffer<'_, '_>,
+) -> std::result::Result<(), ArrowError> {
+    let length = buffer.len();
+    match buffer {
+        UncompressedBuffer::Slice(bytes) => output.write_all(bytes)?,
+        UncompressedBuffer::Spans { spans, .. } => {
+            let mut remaining = length;
+            for bytes in spans {
+                remaining = write_step::uncompressed_span_remaining(remaining, bytes.len()).ok_or_else(|| {
+                    ArrowError::InvalidArgumentError("Arrow IPC buffer spans exceed the declared length".into())
+                })?;
+                output.write_all(bytes)?;
+            }
+            if !write_step::uncompressed_spans_complete(remaining) {
+                return Err(ArrowError::InvalidArgumentError("Arrow IPC buffer spans fall short of the declared length".into()));
+            }
+        }
+    }
+    output.write_all(zeros(write_step::alignment_padding_64(length)))?;
+    Ok(())
+}
+
+/// Writes one null-free, dictionary-free batch as a native Arrow V5 stream with 64-byte alignment.
+/// Decimal fields use their full signed IPC precision and scale.
+/// Supply node lengths in field traversal order and logical buffers in IPC order, including empty validity slots.
+/// A logical buffer's spans must total its declared length and share one padding boundary.
+/// The sink can contain an incomplete stream on error and the caller owns flushing.
+pub fn write_uncompressed_stream_from_buffers(
+    mut output: impl Write, schema: &Schema, rows: usize, node_lengths: &[usize], buffers: &mut [UncompressedBuffer<'_, '_>],
+) -> std::result::Result<(), ArrowError> {
+    let options = IpcWriteOptions::try_new(64, false, arrow_ipc::MetadataVersion::V5)?;
+    let batch_metadata = build_uncompressed_batch_message(rows, node_lengths, buffers)?;
     let schema = encode_schema_message(schema, &mut DictionaryTracker::new(false), &options)
         .map_err(|error| ArrowError::InvalidArgumentError(error.to_string()))?;
     write_message(&mut output, schema, &options)?;
-    let batch_metadata = EncodedData { ipc_message: builder.finished_data().to_vec(), arrow_data: Vec::new() };
     write_message(&mut output, batch_metadata, &options)?;
     for buffer in buffers {
-        let length = buffer.len();
-        match buffer {
-            UncompressedBuffer::Slice(bytes) => output.write_all(bytes)?,
-            UncompressedBuffer::Spans { spans, .. } => {
-                let mut remaining = length;
-                for bytes in spans {
-                    remaining = remaining.checked_sub(bytes.len()).ok_or_else(|| {
-                        ArrowError::InvalidArgumentError("Arrow IPC buffer spans exceed the declared length".into())
-                    })?;
-                    output.write_all(bytes)?;
-                }
-                if remaining != 0 {
-                    return Err(ArrowError::InvalidArgumentError("Arrow IPC buffer spans fall short of the declared length".into()));
-                }
-            }
-        }
-        output.write_all(zeros(length.next_multiple_of(ALIGNMENT) - length))?;
+        write_uncompressed_buffer(&mut output, buffer)?;
     }
     output.write_all(&rtdb_columnar::ipc::framing::END_OF_STREAM)?;
     Ok(())
@@ -490,7 +518,7 @@ pub fn write_uncompressed_stream_from_buffers(
 pub fn write_stream_to<'a, W: Write>(
     schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>, sink: W, memory: &Arc<MemoryBudget>,
 ) -> Result<W> {
-    if canonical::supports(schema) {
+    if matches!(write_step::stream_writer_mode(canonical::supports(schema)), write_step::StreamWriterMode::Canonical) {
         return canonical::write_stream(schema, pages, memory, sink);
     }
     let decimal_schema = Arc::new(crate::ipc_decimal::DecimalSchema::new(schema)?);
@@ -549,27 +577,44 @@ fn patch_schema_frame(bytes: &mut [u8], schema: &crate::ipc_decimal::DecimalSche
     schema.patch_message(bytes.get_mut(place).ok_or_else(|| invalid(truncated))?)
 }
 struct FirstSchemaWriter<W> { inner: W, schema: Arc<crate::ipc_decimal::DecimalSchema>, pending: Vec<u8>, expected: Option<usize>, complete: bool }
+impl<W: Write> FirstSchemaWriter<W> {
+    fn flush_if_ready(&mut self) -> std::io::Result<()> {
+        if self.expected == Some(self.pending.len()) {
+            patch_schema_frame(&mut self.pending, &self.schema).map_err(std::io::Error::other)?;
+            self.inner.write_all(&self.pending)?;
+            self.pending.clear();
+            self.complete = true;
+        }
+        Ok(())
+    }
+
+    fn advance_schema_buffer(&mut self, target: usize) -> std::io::Result<()> {
+        match write_step::schema_frame_progress(self.pending.len(), target, self.expected) {
+            write_step::SchemaFrameProgress::NeedMore => Ok(()),
+            write_step::SchemaFrameProgress::ParseHeader => {
+                let place = stated_metadata(&self.pending, 0)
+                    .map_err(|fault| std::io::Error::other(message_fault(fault, "Arrow schema frame is truncated")))?;
+                if place.end < self.pending.len() {
+                    return Err(std::io::Error::other("Invalid Arrow schema frame"));
+                }
+                self.expected = Some(place.end);
+                self.flush_if_ready()
+            }
+            write_step::SchemaFrameProgress::Ready => self.flush_if_ready(),
+        }
+    }
+}
 impl<W: Write> Write for FirstSchemaWriter<W> {
     fn write(&mut self, mut bytes: &[u8]) -> std::io::Result<usize> {
         let length = bytes.len();
         while !bytes.is_empty() {
             if self.complete { self.inner.write_all(bytes)?; break; }
-            let target = self.expected.unwrap_or(8);
-            let count = (target - self.pending.len()).min(bytes.len());
+            let target = write_step::schema_frame_target(self.expected);
+            let count = write_step::schema_frame_take(target, self.pending.len(), bytes.len());
             let (head, rest) = bytes.split_at(count);
-            self.pending.extend_from_slice(head); bytes = rest;
-            if self.pending.len() == target {
-                if self.expected.is_none() {
-                    let place = stated_metadata(&self.pending, 0)
-                        .map_err(|fault| std::io::Error::other(message_fault(fault, "Arrow schema frame is truncated")))?;
-                    self.expected = Some(place.end);
-                    if self.expected.is_some_and(|end| end < self.pending.len()) { return Err(std::io::Error::other("Invalid Arrow schema frame")); }
-                }
-                if self.expected == Some(self.pending.len()) {
-                    patch_schema_frame(&mut self.pending, &self.schema).map_err(std::io::Error::other)?;
-                    self.inner.write_all(&self.pending)?; self.pending.clear(); self.complete = true;
-                }
-            }
+            self.pending.extend_from_slice(head);
+            bytes = rest;
+            self.advance_schema_buffer(target)?;
         }
         Ok(length)
     }

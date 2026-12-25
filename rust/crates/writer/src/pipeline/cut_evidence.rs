@@ -26,6 +26,8 @@ mod births_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod evidence_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod evidence_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod holder_step;
 mod home_archive;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -112,7 +114,7 @@ fn birth_position(edge: Option<rtdb_catalog::publish::ForkEdge>) -> Result<Lsn> 
 /// The position of this database's birth record when `version` lies below it, on history the database began with.
 fn born_above(state: &rtdb_tx::replay::Committed, version: Version) -> Result<Option<Lsn>> {
     let first = birth_position(state.transactions.head().meta.birth_edge())?;
-    Ok((version < state.stream.version(first)?).then_some(first))
+    Ok(evidence_step::born_above_version(version.0, state.stream.version(first)?.0).then_some(first))
 }
 
 /// What `birth` says of a cut below the record: it states the cut, or a later one.
@@ -280,15 +282,26 @@ impl WriteView<'_> {
         }).await
     }
 
+    async fn read_log_entry_bytes(log: &rtdb_log::segment_log::SegmentLog, at: Lsn) -> Result<Option<bytes::Bytes>> {
+        use futures::StreamExt;
+        use rtdb_log::segment_log::ScanError;
+
+        match log.records(at..=at).next().await {
+            Some(Ok((read, bytes))) if evidence_step::committed_entry_matches(read.0, at.0) => Ok(Some(bytes)),
+            Some(Ok(_)) | Some(Err(ScanError::Gap | ScanError::Regressed)) => Err(Anomaly::from_code(
+                crate::errors::CUT_UNSEALABLE, "The committed entry is not at its position in this log",
+            ).with_context("position", at.0.into())),
+            Some(Err(ScanError::Trimmed { .. })) | None => Ok(None),
+            Some(Err(ScanError::Read(error))) => Err(rtdb_log::segment_log::segment_log_error(error)),
+        }
+    }
+
     /// Reads the entry committed at `version` from the committed replay prefix, else from the log. `None` for an entry
     /// beyond this log's retention: below its floor, trimmed, or inherited from a fork parent.
     async fn with_committed_entry<T>(
         &self, version: Version,
         read: impl FnOnce(&rtdb_format::log_record::ContinuingRecord, &rtdb_history::Entry) -> Result<T>,
     ) -> Result<Option<T>> {
-        use futures::StreamExt;
-        use rtdb_log::segment_log::ScanError;
-
         let state = self.database.require_prefix()?;
         let Some(at) = state.stream.lsn(version) else { return Ok(None) };
         let edge = state.transactions.head().meta.birth_edge().map(|edge| edge.through.0);
@@ -299,14 +312,7 @@ impl WriteView<'_> {
         if let Some((record, sections)) = state.retained_entries(at, at).and_then(|mut entries| entries.next()) {
             return read(record, sections).map(Some);
         }
-        let bytes = match log.records(at..=at).next().await {
-            Some(Ok((read, bytes))) if read == at => bytes,
-            Some(Ok(_)) | Some(Err(ScanError::Gap | ScanError::Regressed)) => return Err(Anomaly::from_code(
-                crate::errors::CUT_UNSEALABLE, "The committed entry is not at its position in this log",
-            ).with_context("position", at.0.into())),
-            Some(Err(ScanError::Trimmed { .. })) | None => return Ok(None),
-            Some(Err(ScanError::Read(error))) => return Err(rtdb_log::segment_log::segment_log_error(error)),
-        };
+        let Some(bytes) = Self::read_log_entry_bytes(log, at).await? else { return Ok(None) };
         let entry = log.decode(at, &bytes)?;
         read(&entry.record, &entry.sections).map(Some)
     }
@@ -320,7 +326,7 @@ impl WriteView<'_> {
     /// The evidence of the cut ending at the record `at`.
     async fn cut_evidence(&self, at: Lsn, lookup: HomeFrameLookup<'_>) -> Result<Option<SealedFrame>> {
         let state = self.database.require_prefix()?;
-        let memory = !matches!(lookup, HomeFrameLookup::Parked(_));
+        let memory = evidence_step::evidence_uses_memory(matches!(lookup, HomeFrameLookup::Parked(_)));
         let log = &self.database.db_log;
         EvidencePort {
             store: self.database.store.as_ref(), domain: &self.database.options.domain,
@@ -393,19 +399,28 @@ impl WriteView<'_> {
         }
     }
 
+    async fn resolve_recent_seal(
+        recent: &super::recent_frames::RecentFrames,
+        seat: &rtdb_log::segment_log::SeatedLog,
+        at: Lsn,
+    ) -> Option<logkeeper_contract::BatchSeal> {
+        match recent.proved(at) {
+            Some(seal) => Some(seal),
+            None => match seat.writer.committed_seal_holding(at).await {
+                Ok(seal) => Some(seal),
+                Err(_) => None,
+            },
+        }
+    }
+
     /// The frame at `at` from this writer's memory, under a seal the writer signs once its commit covers the batch.
     /// `None` when either is not held here: the keepers then answer.
     async fn recent_frame(&self, at: Lsn) -> Result<Option<SealedFrame>> {
         let recent = &self.database.recent_frames;
-        if !recent.holds(at) { return Ok(None); }
-        let Some(seat) = self.database.db_log.seat() else { return Ok(None) };
-        let seal = match recent.proved(at) {
-            Some(seal) => seal,
-            None => match seat.writer.committed_seal_holding(at).await {
-                Ok(seal) => seal,
-                Err(_) => return Ok(None),
-            },
-        };
+        let seat_opt = self.database.db_log.seat();
+        if !evidence_step::recent_frame_eligible(recent.holds(at), seat_opt.is_some()) { return Ok(None); }
+        let Some(seat) = seat_opt else { return Ok(None) };
+        let Some(seal) = Self::resolve_recent_seal(recent, seat, at).await else { return Ok(None) };
         let stand = seat.stand();
         let Some((segment, end)) = stand.segment_holding(at) else { return Ok(None) };
         if !segment.genesis.db.same_database(&seat.log.db) || !own_birth::answers(seal.commit.0, seal.last.0, end.map(|end| end.0)) {
@@ -420,7 +435,7 @@ impl WriteView<'_> {
     }
 
     async fn cut_segment(&self, at: Lsn) -> Result<Option<(&DatabaseLog, SegmentRef, Option<Lsn>)>> {
-        if at > self.database.require_prefix()?.head {
+        if !evidence_step::segment_within_head(at.0, self.database.require_prefix()?.head.0) {
             return Ok(None);
         }
         let Some(seat) = self.database.db_log.seat() else { return Ok(None) };
@@ -449,7 +464,7 @@ impl WriteView<'_> {
     async fn born_of_another(&self) -> Result<bool> {
         if let Some(state) = self.database.seat.phase.prefix() {
             let meta = &state.transactions.head().meta;
-            return Ok(meta.birth_edge().is_some() || meta.succeeds_loss().is_some());
+            return Ok(evidence_step::born_of_another_meta(meta.birth_edge().is_some(), meta.succeeds_loss().is_some()));
         }
         Ok(rtdb_lineage::lineage::lineage(
             self.database.store.as_ref(), self.database.options.database,
@@ -471,7 +486,8 @@ impl WriteView<'_> {
     async fn ensure_durable_birth(
         &self, epoch: super::AppendAuthority, log: &DatabaseLog, segment: &SegmentRef, through: Lsn,
     ) -> Result<()> {
-        if through < segment.genesis.base || !self.owes_birth_copy(log, segment).await? {
+        let owes = through >= segment.genesis.base && self.owes_birth_copy(log, segment).await?;
+        if !evidence_step::birth_copy_needed(through.0, segment.genesis.base.0, owes) {
             return Ok(());
         }
         if let Some(registers) = &log.scoped_heads {
@@ -496,12 +512,13 @@ impl WriteView<'_> {
         let at = segment.genesis.base;
         let seals = pack_seals(log, segment, First(at.0), Through(at.0), Through(at.0)).await?;
         let last = seals.last().ok_or_else(invalid_evidence)?.last;
-        if last != at { return Err(invalid_evidence()); }
         let page = log.segments.read(segment, at, 1).await.map_err(log_error)?;
-        if page.segment != segment.id || page.from != at { return Err(invalid_evidence()); }
+        if !evidence_step::archive_birth_page_valid(page.segment == segment.id, page.from == at, last == at, page.records.len() == 1) {
+            return Err(invalid_evidence());
+        }
         let [(_, record)] = page.records.as_slice() else { return Err(invalid_evidence()); };
         let opening = StoredFrame::opening(&record.bytes)?;
-        if opening.commitment()? != record.plain_commit || !opening.header.is_genesis() {
+        if !evidence_step::archive_birth_opening_valid(opening.commitment()? == record.plain_commit, opening.header.is_genesis()) {
             return Err(invalid_evidence());
         }
         let bytes = seal_pack::encode(&segment.genesis, &seals, &[opening], log.verifier.now().replication())?;
@@ -1086,7 +1103,13 @@ struct ShownPort<'r, 'a> {
 
 /// Whether the writer's refusal to sign a batch again is its answer. After any other refusal it was not asked.
 fn signs_no_more(refusal: &Refusal) -> bool {
-    matches!(refusal, Refusal::NotFound | Refusal::Needed { .. } | Refusal::Uncommitted { .. } | Refusal::Fenced | Refusal::NotWriter)
+    evidence_step::signs_no_more_refusal(
+        matches!(refusal, Refusal::NotFound),
+        matches!(refusal, Refusal::Needed { .. }),
+        matches!(refusal, Refusal::Uncommitted { .. }),
+        matches!(refusal, Refusal::Fenced),
+        matches!(refusal, Refusal::NotWriter),
+    )
 }
 
 impl ShownPort<'_, '_> {
@@ -1235,7 +1258,7 @@ async fn sealed_pack(
     let mut walk = SpanWalk::over(first.0, last.0);
     let mut openings = Vec::new();
     while let Some(at) = walk.asks().map(Lsn) {
-        let max = (last.0 - at.0 + 1).min(ARCHIVE_PAGE as u64) as usize;
+        let max = evidence_step::sealed_pack_read_window(at.0, last.0, ARCHIVE_PAGE as u64) as usize;
         let page = log.segments.read(segment, at, max).await.map_err(log_error)?;
         if page.records.is_empty() || page.segment != segment.id || page.from != at { return Err(invalid_evidence()); }
         for (found, record) in &page.records {

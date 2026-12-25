@@ -25,6 +25,7 @@ use rtdb_domain::{names::{CellName, DomainName, PoolName}};
 use serde_json::{Map, Value, json};
 
 mod register_access;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod right_step;
 pub use right_step::{Grant, Principal, Reach, Write, grant};
 use right_step::{RegisterScope, may_list, scope_of, shields};

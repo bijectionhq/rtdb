@@ -10,6 +10,7 @@
 //! re-admit the mask at redemption; an offset over `(cut, offset)` alone would resume under a mask the first page
 //! never saw.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod named;
 
 use base64::Engine as _;

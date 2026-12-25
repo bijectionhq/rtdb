@@ -1,0 +1,1470 @@
+{
+  "summary": "Pure Verus-verified state machines and decision steps carved out of effects (guidance, deterministic), erasure (passes/erasure/plan, passes/erasure), and writer (pipeline/cut_evidence, pipeline/writer/decisions, pipeline/writer/submission).",
+  "caller_sources": [
+    "rust/crates/effects/src/guidance.rs",
+    "rust/crates/effects/src/deterministic.rs",
+    "rust/crates/erasure/src/passes/erasure/plan.rs",
+    "rust/crates/erasure/src/passes/erasure.rs",
+    "rust/crates/writer/src/pipeline/cut_evidence.rs",
+    "rust/crates/writer/src/pipeline/writer/decisions.rs",
+    "rust/crates/writer/src/pipeline/writer/submission.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::guidance_step::afl_bucket": "rust/crates/effects/src/guidance_step.rs",
+    "proof::guidance_step::merge_edge_slot": "rust/crates/effects/src/guidance_step.rs",
+    "proof::guidance_step::edge_is_novel": "rust/crates/effects/src/guidance_step.rs",
+    "proof::guidance_step::clamp_deduper_capacity": "rust/crates/effects/src/guidance_step.rs",
+    "proof::guidance_step::clamp_max_visits": "rust/crates/effects/src/guidance_step.rs",
+    "proof::guidance_step::deduper_observe_step": "rust/crates/effects/src/guidance_step.rs",
+    "proof::guidance_step::deduper_should_evict": "rust/crates/effects/src/guidance_step.rs",
+    "proof::guidance_step::deduper_weight_kind": "rust/crates/effects/src/guidance_step.rs",
+    "proof::guidance_step::extremity_max_step": "rust/crates/effects/src/guidance_step.rs",
+    "proof::guidance_step::extremity_min_step": "rust/crates/effects/src/guidance_step.rs",
+    "proof::guidance_step::corpus_should_truncate": "rust/crates/effects/src/guidance_step.rs",
+    "proof::guidance_step::fault_mutation_slot": "rust/crates/effects/src/guidance_step.rs",
+    "proof::guidance_step::is_json_whitespace": "rust/crates/effects/src/guidance_step.rs",
+    "proof::guidance_step::is_json_value_delimiter": "rust/crates/effects/src/guidance_step.rs",
+    "proof::deterministic_step::saturating_add_u32": "rust/crates/effects/src/deterministic_step.rs",
+    "proof::deterministic_step::occurrence_matches": "rust/crates/effects/src/deterministic_step.rs",
+    "proof::deterministic_step::site_filter_matches": "rust/crates/effects/src/deterministic_step.rs",
+    "proof::deterministic_step::window_active_at": "rust/crates/effects/src/deterministic_step.rs",
+    "proof::deterministic_step::clamp_fragment_bounds": "rust/crates/effects/src/deterministic_step.rs",
+    "proof::deterministic_step::sample_call_policy": "rust/crates/effects/src/deterministic_step.rs",
+    "proof::deterministic_step::sample_stream_policy": "rust/crates/effects/src/deterministic_step.rs",
+    "proof::deterministic_step::dynamic_faults_is_empty": "rust/crates/effects/src/deterministic_step.rs",
+    "proof::deterministic_step::fault_plan_is_empty": "rust/crates/effects/src/deterministic_step.rs",
+    "proof::deterministic_step::ddmin_boundary": "rust/crates/effects/src/deterministic_step.rs",
+    "proof::deterministic_step::ddmin_next_parts": "rust/crates/effects/src/deterministic_step.rs",
+    "proof::deterministic_step::ddmin_bisect": "rust/crates/effects/src/deterministic_step.rs",
+    "proof::deterministic_step::ddmin_trials_exhausted": "rust/crates/effects/src/deterministic_step.rs",
+    "proof::plan_step::precedes_erase": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+    "proof::plan_step::table_may_have_unseen": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+    "proof::plan_step::unposted_table_eligible": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+    "proof::plan_step::hidden_artefact_included": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+    "proof::plan_step::searched_by_attachment_kind": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+    "proof::plan_step::held_versions_lookup_needed": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+    "proof::plan_step::view_versions_needed": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+    "proof::plan_step::condemned_member_eligible": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+    "proof::plan_step::condemned_file_eligible": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+    "proof::plan_step::receipt_dependency_in_prefix": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+    "proof::plan_step::member_in_subtree": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+    "proof::erasure_step::successor_chain_exceeded": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::successor_hop_exhausted": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::should_reread_fresh": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::removal_state_began": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::disposal_walk_accounts_for": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::disposal_walk_removed": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::follow_up_reviews_need_prior": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::member_needs_archive_review": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::disposed_archive_action": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::evidence_step::born_above_version": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::evidence_step::segment_within_head": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::evidence_step::birth_copy_needed": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::evidence_step::archive_birth_page_valid": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::evidence_step::archive_birth_opening_valid": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::evidence_step::evidence_uses_memory": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::evidence_step::signs_no_more_refusal": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::evidence_step::born_of_another_meta": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::evidence_step::committed_entry_matches": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::evidence_step::sealed_pack_read_window": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::evidence_step::recent_frame_eligible": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::decision_step::lags_an_erase_error": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+    "proof::decision_step::needs_erasure_admit_flags": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+    "proof::decision_step::grant_expired": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+    "proof::decision_step::reserve_wait_continues": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+    "proof::decision_step::erase_memory_fault_kind": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+    "proof::decision_step::resolution_retry_action": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+    "proof::decision_step::held_copies_retry_action": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+    "proof::decision_step::enrich_group_needed": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+    "proof::decision_step::preresolved_eligible": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+    "proof::decision_step::parallel_wave_workers": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+    "proof::decision_step::serial_answer_is_recorded": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+    "proof::submission_step::coalesce_pending_evidence": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+    "proof::submission_step::turn_intake_depth": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+    "proof::submission_step::abort_needs_abandon": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+    "proof::submission_step::rewound_prepare_width": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+    "proof::submission_step::side_refresh_is_empty": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+    "proof::submission_step::side_refresh_advance": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+    "proof::submission_step::receipt_position_candidate": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+    "proof::submission_step::receipt_fast_advance_eligible": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+    "proof::submission_step::receipt_write_invalidates_scan": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+    "proof::submission_step::receipt_scan_past_durable": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+    "proof::submission_step::settle_parts_fast_path": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+    "proof::laws::guidance_bucket_and_json_delimiter_sound": "verification/verus/w9_we_steps/laws.rs",
+    "proof::laws::deterministic_window_ppm_and_ddmin_sound": "verification/verus/w9_we_steps/laws.rs",
+    "proof::laws::erasure_plan_condemned_and_hidden_sound": "verification/verus/w9_we_steps/laws.rs",
+    "proof::laws::erasure_pass_shortcut_and_disposal_sound": "verification/verus/w9_we_steps/laws.rs",
+    "proof::laws::cut_evidence_parked_and_window_sound": "verification/verus/w9_we_steps/laws.rs",
+    "proof::laws::writer_decisions_refresh_and_workers_sound": "verification/verus/w9_we_steps/laws.rs",
+    "proof::laws::writer_submission_intake_and_settle_sound": "verification/verus/w9_we_steps/laws.rs"
+  },
+  "controls": {
+    "w9_guidance_afl_bucket_zero_nonzero": {
+      "defect": "afl_bucket maps zero hits to bucket 1 instead of 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "find": "pub const fn afl_bucket(count: u8) -> u8 {\n    if count == 0 {\n        0\n",
+          "replace": "pub const fn afl_bucket(count: u8) -> u8 {\n    if count == 0 {\n        1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "afl_bucket",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_guidance_merge_edge_slot_ignores_new_bucket": {
+      "defect": "merge_edge_slot reports Unchanged when a new bucket bit is set on an existing edge.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "find": "    } else if (dst & bucket) == 0 {\n        (dst | bucket, EdgeMergeKind::NewBucket)\n",
+          "replace": "    } else if (dst & bucket) == 0 {\n        (dst | bucket, EdgeMergeKind::Unchanged)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "merge_edge_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_guidance_edge_is_novel_ignores_buckets": {
+      "defect": "edge_is_novel ignores newly discovered buckets.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "find": "pub const fn edge_is_novel(new_edges: usize, new_buckets: usize) -> bool {\n    new_edges > 0 || new_buckets > 0\n}",
+          "replace": "pub const fn edge_is_novel(new_edges: usize, new_buckets: usize) -> bool {\n    new_edges > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "edge_is_novel",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_guidance_clamp_deduper_capacity_allows_zero": {
+      "defect": "clamp_deduper_capacity returns 0 when limit is 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "find": "pub fn clamp_deduper_capacity(limit: usize) -> usize {\n    if limit == 0 { 1 } else { limit }\n}",
+          "replace": "pub fn clamp_deduper_capacity(limit: usize) -> usize {\n    limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "clamp_deduper_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_guidance_clamp_max_visits_allows_zero": {
+      "defect": "clamp_max_visits returns 0 when limit is 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "find": "pub fn clamp_max_visits(limit: u32) -> u32 {\n    if limit == 0 { 1 } else { limit }\n}",
+          "replace": "pub fn clamp_max_visits(limit: u32) -> u32 {\n    limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "clamp_max_visits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_guidance_deduper_observe_skips_suppress": {
+      "defect": "deduper_observe_step decays instead of suppressing once visit count exceeds max_visits.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "find": "        if next > max_visits {\n            DeduperAction::Suppress { visit_count: next }\n",
+          "replace": "        if next > max_visits {\n            DeduperAction::Decay { visit_count: next }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "deduper_observe_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_guidance_deduper_should_evict_off_by_one": {
+      "defect": "deduper_should_evict uses strict > instead of >= max_entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "find": "pub fn deduper_should_evict(tracked: usize, max_entries: usize) -> bool {\n    tracked >= max_entries\n}",
+          "replace": "pub fn deduper_should_evict(tracked: usize, max_entries: usize) -> bool {\n    tracked > max_entries\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "deduper_should_evict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_guidance_deduper_weight_suppresses_at_limit": {
+      "defect": "deduper_weight_kind suppresses when visit_count equals max_visits.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "find": "    } else if visit_count <= max_visits {\n        DeduperWeightKind::Decayed\n",
+          "replace": "    } else if visit_count < max_visits {\n        DeduperWeightKind::Decayed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "deduper_weight_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_guidance_extremity_max_marks_equal_improved": {
+      "defect": "extremity_max_step marks an equal candidate as Improved.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "find": "            if candidate > p {\n                ExtremityUpdate::Improved\n",
+          "replace": "            if candidate >= p {\n                ExtremityUpdate::Improved\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "extremity_max_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_guidance_extremity_min_marks_equal_improved": {
+      "defect": "extremity_min_step marks an equal candidate as Improved.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "find": "            if candidate < p {\n                ExtremityUpdate::Improved\n",
+          "replace": "            if candidate <= p {\n                ExtremityUpdate::Improved\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "extremity_min_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_guidance_corpus_truncate_ignores_zero_cap": {
+      "defect": "corpus_should_truncate truncates even when max_entries is 0 (unbounded).",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "find": "pub fn corpus_should_truncate(len: usize, max_entries: usize) -> bool {\n    max_entries > 0 && len > max_entries\n}",
+          "replace": "pub fn corpus_should_truncate(len: usize, max_entries: usize) -> bool {\n    len > max_entries\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "corpus_should_truncate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_guidance_fault_mutation_slot_wrong_mod": {
+      "defect": "fault_mutation_slot computes idx % 6 instead of idx % 7.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "find": "pub const fn fault_mutation_slot(idx: usize) -> usize {\n    idx % 7\n}",
+          "replace": "pub const fn fault_mutation_slot(idx: usize) -> usize {\n    idx % 6\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "fault_mutation_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_guidance_json_ws_drops_cr": {
+      "defect": "is_json_whitespace drops carriage return.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "find": "pub fn is_json_whitespace(b: u8) -> bool {\n    b == b' ' || b == b'\\t' || b == b'\\n' || b == b'\\r'\n}",
+          "replace": "pub fn is_json_whitespace(b: u8) -> bool {\n    b == b' ' || b == b'\\t' || b == b'\\n'\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "is_json_whitespace",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_guidance_json_delim_drops_bracket": {
+      "defect": "is_json_value_delimiter drops closing bracket ']'.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "find": "pub fn is_json_value_delimiter(b: u8) -> bool {\n    b == b',' || b == b'}' || b == b']' || is_json_whitespace(b)\n}",
+          "replace": "pub fn is_json_value_delimiter(b: u8) -> bool {\n    b == b',' || b == b'}' || is_json_whitespace(b)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/guidance_step.rs",
+          "function": "is_json_value_delimiter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_det_saturating_add_returns_a_on_overflow": {
+      "defect": "saturating_add_u32 returns a instead of u32::MAX on overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "find": "pub fn saturating_add_u32(a: u32, b: u32) -> u32 {\n    if a <= u32::MAX - b { a + b } else { u32::MAX }\n}",
+          "replace": "pub fn saturating_add_u32(a: u32, b: u32) -> u32 {\n    if a <= u32::MAX - b { a + b } else { a }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "function": "saturating_add_u32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_det_occurrence_matches_none_false": {
+      "defect": "occurrence_matches returns false for Every (None).",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "find": "    match at {\n        None => true,\n        Some(target) => seen == target,\n    }",
+          "replace": "    match at {\n        None => false,\n        Some(target) => seen == target,\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "function": "occurrence_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_det_site_filter_ignores_detail": {
+      "defect": "site_filter_matches ignores detail_ok.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "find": "    process_ok && domain_ok && operation_ok && detail_ok\n}",
+          "replace": "    process_ok && domain_ok && operation_ok\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "function": "site_filter_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_det_window_active_inclusive_end": {
+      "defect": "window_active_at includes the exclusive end boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "find": "    tick_micros >= start_micros && tick_micros < end_micros\n}",
+          "replace": "    tick_micros >= start_micros && tick_micros <= end_micros\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "function": "window_active_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_det_clamp_fragment_allows_inverted": {
+      "defect": "clamp_fragment_bounds fails to clamp max_bytes up to lo.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "find": "    let hi = if max_bytes >= lo { max_bytes } else { lo };\n    (lo, hi)",
+          "replace": "    let hi = max_bytes;\n    (lo, hi)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "function": "clamp_fragment_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_det_sample_call_ignores_has_refuse": {
+      "defect": "sample_call_policy samples Refuse even when has_refuse is false.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "find": "    let refuse_end = if has_refuse { refuse_ppm } else { 0 };\n",
+          "replace": "    let refuse_end = refuse_ppm;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "function": "sample_call_policy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_det_sample_stream_skips_fragment": {
+      "defect": "sample_stream_policy returns Proceed instead of Fragment.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "find": "    if roll < frag_end {\n        return SampledStreamKind::Fragment;\n    }",
+          "replace": "    if roll < frag_end {\n        return SampledStreamKind::Proceed;\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "function": "sample_stream_policy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_det_dynamic_faults_ignores_stream_windows": {
+      "defect": "dynamic_faults_is_empty ignores stream_windows.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "find": "    call_policies == 0 && stream_policies == 0 && call_windows == 0 && stream_windows == 0\n}",
+          "replace": "    call_policies == 0 && stream_policies == 0 && call_windows == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "function": "dynamic_faults_is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_det_fault_plan_ignores_dynamic": {
+      "defect": "fault_plan_is_empty ignores dynamic_empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "find": "    call_rules == 0 && stream_rules == 0 && dynamic_empty\n}",
+          "replace": "    call_rules == 0 && stream_rules == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "function": "fault_plan_is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_det_ddmin_boundary_drops_remainder": {
+      "defect": "ddmin_boundary drops the remainder rem so i == parts falls short of len.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "find": "    i * width + rem\n}",
+          "replace": "    i * width\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "function": "ddmin_boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_det_ddmin_next_parts_does_not_double": {
+      "defect": "ddmin_next_parts leaves parts unchanged instead of doubling.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "find": "pub fn ddmin_next_parts(parts: usize, len: usize) -> usize {\n    if parts <= len / 2 { parts * 2 } else { len }\n}",
+          "replace": "pub fn ddmin_next_parts(parts: usize, len: usize) -> usize {\n    if parts <= len / 2 { parts } else { len }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "function": "ddmin_next_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_det_ddmin_bisect_wrong_left": {
+      "defect": "ddmin_bisect rounds left down so left < right on odd width.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "find": "    let left = width / 2 + width % 2;\n    let right = width - left;",
+          "replace": "    let left = width / 2;\n    let right = width - left;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "function": "ddmin_bisect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_det_ddmin_trials_exhausted_ignores_zero_cap": {
+      "defect": "ddmin_trials_exhausted fires even when max_trials == 0 (unbounded).",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "find": "pub fn ddmin_trials_exhausted(max_trials: usize, trials: usize) -> bool {\n    max_trials != 0 && trials >= max_trials\n}",
+          "replace": "pub fn ddmin_trials_exhausted(max_trials: usize, trials: usize) -> bool {\n    trials >= max_trials\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "function": "ddmin_trials_exhausted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_plan_precedes_erase_inclusive": {
+      "defect": "precedes_erase uses <= instead of strict < below.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "pub fn precedes_erase(recorded_version: u64, below: u64) -> bool {\n    recorded_version < below\n}",
+          "replace": "pub fn precedes_erase(recorded_version: u64, below: u64) -> bool {\n    recorded_version <= below\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "function": "precedes_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_plan_table_unseen_ignores_dead_below": {
+      "defect": "table_may_have_unseen ignores dead_below > 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "pub fn table_may_have_unseen(has_fork_caps: bool, dead_below: u64) -> bool {\n    has_fork_caps || dead_below > 0\n}",
+          "replace": "pub fn table_may_have_unseen(has_fork_caps: bool, dead_below: u64) -> bool {\n    has_fork_caps\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "function": "table_may_have_unseen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_plan_unposted_ignores_already_found": {
+      "defect": "unposted_table_eligible admits tables already found.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "pub fn unposted_table_eligible(already_found: bool, untyped_writable: bool) -> bool {\n    !already_found && untyped_writable\n}",
+          "replace": "pub fn unposted_table_eligible(already_found: bool, untyped_writable: bool) -> bool {\n    untyped_writable\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "function": "unposted_table_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_plan_hidden_artefact_includes_visible": {
+      "defect": "hidden_artefact_included includes visible artefacts.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "pub fn hidden_artefact_included(planned_before: bool, is_visible: bool) -> bool {\n    planned_before && !is_visible\n}",
+          "replace": "pub fn hidden_artefact_included(planned_before: bool, is_visible: bool) -> bool {\n    planned_before\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "function": "hidden_artefact_included",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_plan_searched_attachment_drops_receipts": {
+      "defect": "searched_by_attachment_kind omits receipts tables.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "    is_legal_hold || is_held_units || is_receipts || untyped_writable\n}",
+          "replace": "    is_legal_hold || is_held_units || untyped_writable\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "function": "searched_by_attachment_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_plan_held_versions_ignores_attached": {
+      "defect": "held_versions_lookup_needed ignores attached searches.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "pub fn held_versions_lookup_needed(has_unnamed: bool, attached: bool) -> bool {\n    has_unnamed || attached\n}",
+          "replace": "pub fn held_versions_lookup_needed(has_unnamed: bool, attached: bool) -> bool {\n    has_unnamed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "function": "held_versions_lookup_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_plan_view_versions_ignores_sections": {
+      "defect": "view_versions_needed ignores has_sections.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "pub fn view_versions_needed(closed_units_len: usize, has_sections: bool) -> bool {\n    closed_units_len > 0 && has_sections\n}",
+          "replace": "pub fn view_versions_needed(closed_units_len: usize, has_sections: bool) -> bool {\n    closed_units_len > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "function": "view_versions_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_plan_condemned_member_includes_disposed": {
+      "defect": "condemned_member_eligible includes already disposed members.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "    !same_as_issuer && in_chain && !disposed\n}",
+          "replace": "    !same_as_issuer && in_chain\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "function": "condemned_member_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_plan_condemned_file_drops_zero_admitted": {
+      "defect": "condemned_file_eligible ignores files admitted at version 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "pub fn condemned_file_eligible(inherited_root: bool, admitted_version: u64) -> bool {\n    inherited_root || admitted_version == 0\n}",
+          "replace": "pub fn condemned_file_eligible(inherited_root: bool, admitted_version: u64) -> bool {\n    inherited_root\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "function": "condemned_file_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_plan_receipt_dep_strict_lt": {
+      "defect": "receipt_dependency_in_prefix excludes first_source == shared_through.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "pub fn receipt_dependency_in_prefix(first_source: u64, shared_through: u64) -> bool {\n    first_source <= shared_through\n}",
+          "replace": "pub fn receipt_dependency_in_prefix(first_source: u64, shared_through: u64) -> bool {\n    first_source < shared_through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "function": "receipt_dependency_in_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_plan_member_in_subtree_drops_ancestors": {
+      "defect": "member_in_subtree ignores ancestor_in_family.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "pub fn member_in_subtree(direct_member: bool, ancestor_in_family: bool) -> bool {\n    direct_member || ancestor_in_family\n}",
+          "replace": "pub fn member_in_subtree(direct_member: bool, ancestor_in_family: bool) -> bool {\n    direct_member\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "function": "member_in_subtree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_erasure_successor_chain_inclusive": {
+      "defect": "successor_chain_exceeded triggers at links == limit instead of > limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "pub fn successor_chain_exceeded(links: usize, limit: usize) -> bool {\n    links > limit\n}",
+          "replace": "pub fn successor_chain_exceeded(links: usize, limit: usize) -> bool {\n    links >= limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "successor_chain_exceeded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_erasure_successor_hop_off_by_one": {
+      "defect": "successor_hop_exhausted uses strict > instead of >= limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "pub fn successor_hop_exhausted(hop: usize, limit: usize) -> bool {\n    hop >= limit\n}",
+          "replace": "pub fn successor_hop_exhausted(hop: usize, limit: usize) -> bool {\n    hop > limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "successor_hop_exhausted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_erasure_reread_fresh_ignores_leased": {
+      "defect": "should_reread_fresh triggers even when not reading leased.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "pub fn should_reread_fresh(followed_some: bool, is_leased: bool) -> bool {\n    followed_some && is_leased\n}",
+          "replace": "pub fn should_reread_fresh(followed_some: bool, is_leased: bool) -> bool {\n    followed_some\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "should_reread_fresh",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_erasure_removal_began_ignores_settled": {
+      "defect": "removal_state_began ignores RetirementState::Settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "pub fn removal_state_began(is_owed: bool, is_settled: bool) -> bool {\n    is_owed || is_settled\n}",
+          "replace": "pub fn removal_state_began(is_owed: bool, is_settled: bool) -> bool {\n    is_owed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "removal_state_began",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_erasure_disposal_accounts_ignores_mode": {
+      "defect": "disposal_walk_accounts_for skips objects even outside Disposal walk mode.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "pub fn disposal_walk_accounts_for(is_disposal: bool, claimed: bool, removal_began: bool) -> bool {\n    is_disposal && (claimed || removal_began)\n}",
+          "replace": "pub fn disposal_walk_accounts_for(is_disposal: bool, claimed: bool, removal_began: bool) -> bool {\n    claimed || removal_began\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "disposal_walk_accounts_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_erasure_disposal_removed_ignores_mode": {
+      "defect": "disposal_walk_removed ignores is_disposal.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "pub fn disposal_walk_removed(is_disposal: bool, removal_began: bool) -> bool {\n    is_disposal && removal_began\n}",
+          "replace": "pub fn disposal_walk_removed(is_disposal: bool, removal_began: bool) -> bool {\n    removal_began\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "disposal_walk_removed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_erasure_follow_up_ignores_punctured": {
+      "defect": "follow_up_reviews_need_prior ignores punctured > 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    !recovery_settled || patched > 0 || punctured > 0\n}",
+          "replace": "    !recovery_settled || patched > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "follow_up_reviews_need_prior",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_erasure_member_archive_review_ignores_frames": {
+      "defect": "member_needs_archive_review ignores undestroyed frames when follow_ups exist.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    !images_retired || (has_follow_ups && !frames_destroyed)\n}",
+          "replace": "    !images_retired\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "member_needs_archive_review",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_erasure_disposed_archive_returns_done_early": {
+      "defect": "disposed_archive_action always returns Done even when lease is not past.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    if lease_past {\n        DisposedArchiveAction::Done\n    } else {\n        DisposedArchiveAction::Pending\n    }",
+          "replace": "    if lease_past {\n        DisposedArchiveAction::Done\n    } else {\n        DisposedArchiveAction::Done\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "disposed_archive_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_evidence_born_above_inclusive": {
+      "defect": "born_above_version treats version == birth_version as inherited.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "pub fn born_above_version(version: u64, birth_version: u64) -> bool {\n    version < birth_version\n}",
+          "replace": "pub fn born_above_version(version: u64, birth_version: u64) -> bool {\n    version <= birth_version\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "born_above_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_evidence_segment_within_head_strict": {
+      "defect": "segment_within_head excludes at == head.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "pub fn segment_within_head(at: u64, head: u64) -> bool {\n    at <= head\n}",
+          "replace": "pub fn segment_within_head(at: u64, head: u64) -> bool {\n    at < head\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "segment_within_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_evidence_birth_copy_ignores_owes": {
+      "defect": "birth_copy_needed ignores owes_copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "pub fn birth_copy_needed(through: u64, base: u64, owes_copy: bool) -> bool {\n    through >= base && owes_copy\n}",
+          "replace": "pub fn birth_copy_needed(through: u64, base: u64, owes_copy: bool) -> bool {\n    through >= base\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "birth_copy_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_evidence_birth_page_ignores_single_record": {
+      "defect": "archive_birth_page_valid ignores single_record.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "    same_segment && same_from && last_eq_at && single_record\n}",
+          "replace": "    same_segment && same_from && last_eq_at\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "archive_birth_page_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_evidence_birth_opening_ignores_genesis": {
+      "defect": "archive_birth_opening_valid ignores is_genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "pub fn archive_birth_opening_valid(commitment_matches: bool, is_genesis: bool) -> bool {\n    commitment_matches && is_genesis\n}",
+          "replace": "pub fn archive_birth_opening_valid(commitment_matches: bool, is_genesis: bool) -> bool {\n    commitment_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "archive_birth_opening_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_evidence_uses_memory_allows_parked": {
+      "defect": "evidence_uses_memory allows live memory reads for parked views.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "pub fn evidence_uses_memory(is_parked: bool) -> bool {\n    !is_parked\n}",
+          "replace": "pub fn evidence_uses_memory(is_parked: bool) -> bool {\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "evidence_uses_memory",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_evidence_signs_no_more_drops_not_writer": {
+      "defect": "signs_no_more_refusal drops not_writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "    not_found || needed || uncommitted || fenced || not_writer\n}",
+          "replace": "    not_found || needed || uncommitted || fenced\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "signs_no_more_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_evidence_born_of_another_drops_loss": {
+      "defect": "born_of_another_meta drops succeeds_loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "pub fn born_of_another_meta(has_birth_edge: bool, succeeds_loss: bool) -> bool {\n    has_birth_edge || succeeds_loss\n}",
+          "replace": "pub fn born_of_another_meta(has_birth_edge: bool, succeeds_loss: bool) -> bool {\n    has_birth_edge\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "born_of_another_meta",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_evidence_committed_entry_allows_lte": {
+      "defect": "committed_entry_matches accepts any read_lsn <= expected_lsn.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "pub fn committed_entry_matches(read_lsn: u64, expected_lsn: u64) -> bool {\n    read_lsn == expected_lsn\n}",
+          "replace": "pub fn committed_entry_matches(read_lsn: u64, expected_lsn: u64) -> bool {\n    read_lsn <= expected_lsn\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "committed_entry_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_evidence_pack_window_drops_plus_one": {
+      "defect": "sealed_pack_read_window returns remaining instead of remaining + 1 (0 when at == last).",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "    if remaining < page_cap {\n        remaining + 1\n    } else {\n        page_cap\n    }",
+          "replace": "    if remaining < page_cap {\n        remaining\n    } else {\n        page_cap\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "sealed_pack_read_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_evidence_recent_frame_ignores_seat": {
+      "defect": "recent_frame_eligible ignores has_seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "pub fn recent_frame_eligible(holds_at: bool, has_seat: bool) -> bool {\n    holds_at && has_seat\n}",
+          "replace": "pub fn recent_frame_eligible(holds_at: bool, has_seat: bool) -> bool {\n    holds_at\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "recent_frame_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_decisions_lags_erase_drops_key_lost": {
+      "defect": "lags_an_erase_error ignores KeyLost.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "pub fn lags_an_erase_error(is_erased_since_basis: bool, is_key_lost: bool) -> bool {\n    is_erased_since_basis || is_key_lost\n}",
+          "replace": "pub fn lags_an_erase_error(is_erased_since_basis: bool, is_key_lost: bool) -> bool {\n    is_erased_since_basis\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "function": "lags_an_erase_error",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_decisions_erasure_admit_drops_bound_ops": {
+      "defect": "needs_erasure_admit_flags ignores bound/binding ops.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "pub fn needs_erasure_admit_flags(uses_erasure: bool, has_bound_or_binding_op: bool) -> bool {\n    uses_erasure || has_bound_or_binding_op\n}",
+          "replace": "pub fn needs_erasure_admit_flags(uses_erasure: bool, has_bound_or_binding_op: bool) -> bool {\n    uses_erasure\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "function": "needs_erasure_admit_flags",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_decisions_grant_expired_strict": {
+      "defect": "grant_expired treats now_micros == expiry_micros as still live.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "pub fn grant_expired(now_micros: i64, expiry_micros: i64) -> bool {\n    now_micros >= expiry_micros\n}",
+          "replace": "pub fn grant_expired(now_micros: i64, expiry_micros: i64) -> bool {\n    now_micros > expiry_micros\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "function": "grant_expired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_decisions_reserve_wait_inclusive": {
+      "defect": "reserve_wait_continues loops even at elapsed == limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "pub fn reserve_wait_continues(elapsed_micros: u128, limit_micros: u128) -> bool {\n    elapsed_micros < limit_micros\n}",
+          "replace": "pub fn reserve_wait_continues(elapsed_micros: u128, limit_micros: u128) -> bool {\n    elapsed_micros <= limit_micros\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "function": "reserve_wait_continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_decisions_memory_fault_drops_page_too_large": {
+      "defect": "erase_memory_fault_kind maps PageTooLarge to Other.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "    } else if page_too_large {\n        EraseMemoryFault::PageTooLarge\n",
+          "replace": "    } else if page_too_large {\n        EraseMemoryFault::Other\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "function": "erase_memory_fault_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_decisions_resolution_retry_clamps_at_least": {
+      "defect": "resolution_retry_action clamps even when budget <= least (infinite loop).",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "    } else if reads_too_long && budget > least {\n        ResolutionRetryAction::ClampToLeast\n",
+          "replace": "    } else if reads_too_long {\n        ResolutionRetryAction::ClampToLeast\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "function": "resolution_retry_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_decisions_held_copies_retries_without_wait": {
+      "defect": "held_copies_retry_action retries on reserve_lent even when wait timed out.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "    } else if reserve_lent && waited {\n        HeldCopiesRetryAction::WaitAndRetry\n",
+          "replace": "    } else if reserve_lent {\n        HeldCopiesRetryAction::WaitAndRetry\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "function": "held_copies_retry_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_decisions_enrich_group_drops_fences": {
+      "defect": "enrich_group_needed ignores needs_fences.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "pub fn enrich_group_needed(needs_erasure: bool, needs_fences: bool) -> bool {\n    needs_erasure || needs_fences\n}",
+          "replace": "pub fn enrich_group_needed(needs_erasure: bool, needs_fences: bool) -> bool {\n    needs_erasure\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "function": "enrich_group_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_decisions_preresolved_ignores_mark": {
+      "defect": "preresolved_eligible ignores same_mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "pub fn preresolved_eligible(has_prepared: bool, has_resolved: bool, same_mark: bool) -> bool {\n    has_prepared && has_resolved && same_mark\n}",
+          "replace": "pub fn preresolved_eligible(has_prepared: bool, has_resolved: bool, same_mark: bool) -> bool {\n    has_prepared && has_resolved\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "function": "preresolved_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_decisions_parallel_workers_uncapped": {
+      "defect": "parallel_wave_workers fails to cap scaled workers at max_width.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "    } else if scaled > max_width {\n        max_width\n",
+          "replace": "    } else if scaled > max_width {\n        scaled\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "function": "parallel_wave_workers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_decisions_serial_recorded_drops_replay": {
+      "defect": "serial_answer_is_recorded ignores replayed answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "pub fn serial_answer_is_recorded(has_new_position: bool, replayed: bool) -> bool {\n    has_new_position || replayed\n}",
+          "replace": "pub fn serial_answer_is_recorded(has_new_position: bool, replayed: bool) -> bool {\n    has_new_position\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "function": "serial_answer_is_recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_sub_coalesce_replaces_equal": {
+      "defect": "coalesce_pending_evidence replaces even when new_through == queued_through.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "find": "    !has_pending || new_through > queued_through\n}",
+          "replace": "    !has_pending || new_through >= queued_through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "function": "coalesce_pending_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_sub_turn_intake_ignores_before_pub": {
+      "defect": "turn_intake_depth returns depth instead of 1 before publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "find": "pub fn turn_intake_depth(is_before_publication: bool, depth: usize) -> usize {\n    if is_before_publication { 1 } else { depth }\n}",
+          "replace": "pub fn turn_intake_depth(is_before_publication: bool, depth: usize) -> usize {\n    depth\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "function": "turn_intake_depth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_sub_abort_ignores_pending": {
+      "defect": "abort_needs_abandon ignores non-empty pending waiters.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "find": "    !flight_empty || !unclaimed_empty || !pending_empty\n}",
+          "replace": "    !flight_empty || !unclaimed_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "function": "abort_needs_abandon",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_sub_rewound_width_ignores_parallel": {
+      "defect": "rewound_prepare_width always returns 1 even when parallel.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "find": "pub fn rewound_prepare_width(parallel: bool, prepare_width: usize) -> usize {\n    if parallel { prepare_width } else { 1 }\n}",
+          "replace": "pub fn rewound_prepare_width(parallel: bool, prepare_width: usize) -> usize {\n    1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "function": "rewound_prepare_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_sub_side_refresh_empty_ignores_held": {
+      "defect": "side_refresh_is_empty ignores held_empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "find": "pub fn side_refresh_is_empty(has_active: bool, pending_empty: bool, held_empty: bool) -> bool {\n    !has_active && pending_empty && held_empty\n}",
+          "replace": "pub fn side_refresh_is_empty(has_active: bool, pending_empty: bool, held_empty: bool) -> bool {\n    !has_active && pending_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "function": "side_refresh_is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_sub_side_refresh_advance_done_wrong": {
+      "defect": "side_refresh_advance marks done as false even when next == 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "find": "    let next = if batch_len <= remaining { remaining - batch_len } else { 0 };\n    (next, next == 0)",
+          "replace": "    let next = if batch_len <= remaining { remaining - batch_len } else { 0 };\n    (next, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "function": "side_refresh_advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_sub_receipt_candidate_allows_eq_durable": {
+      "defect": "receipt_position_candidate allows pos == durable_pos.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "find": "    same_generation && !same_cut && pos < durable_pos\n}",
+          "replace": "    same_generation && !same_cut && pos <= durable_pos\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "function": "receipt_position_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_sub_receipt_fast_ignores_untouched": {
+      "defect": "receipt_fast_advance_eligible allows fast advance even when receipt was touched.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "find": "    same_generation && covered && untouched\n}",
+          "replace": "    same_generation && covered\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "function": "receipt_fast_advance_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_sub_receipt_scan_ignores_renewals": {
+      "defect": "receipt_write_invalidates_scan ignores table renewals.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "find": "pub fn receipt_write_invalidates_scan(has_index_changes: bool, renews_tables: bool) -> bool {\n    has_index_changes || renews_tables\n}",
+          "replace": "pub fn receipt_write_invalidates_scan(has_index_changes: bool, renews_tables: bool) -> bool {\n    has_index_changes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "function": "receipt_write_invalidates_scan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_sub_receipt_scan_stops_at_durable": {
+      "defect": "receipt_scan_past_durable stops at pos == durable_pos instead of > durable_pos.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "find": "pub fn receipt_scan_past_durable(pos: u64, durable_pos: u64) -> bool {\n    pos > durable_pos\n}",
+          "replace": "pub fn receipt_scan_past_durable(pos: u64, durable_pos: u64) -> bool {\n    pos >= durable_pos\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "function": "receipt_scan_past_durable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_sub_settle_fast_ignores_owes_frame": {
+      "defect": "settle_parts_fast_path ignores owes_frame for typed submissions.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "find": "pub fn settle_parts_fast_path(has_retries: bool, has_labels: bool, owes_frame: bool) -> bool {\n    !has_retries && !has_labels && !owes_frame\n}",
+          "replace": "pub fn settle_parts_fast_path(has_retries: bool, has_labels: bool, owes_frame: bool) -> bool {\n    !has_retries && !has_labels\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "function": "settle_parts_fast_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

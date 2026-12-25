@@ -27,12 +27,19 @@ use rtdb_value::{
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod access_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod basis;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod budget;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod characteristics;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submission_key;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod unasked_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod undecided;
 
 pub use access_step::Lone;

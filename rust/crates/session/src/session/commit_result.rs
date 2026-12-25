@@ -7,7 +7,8 @@ use vstd::prelude::*;
 
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum CommitResult { NoTransaction, Submitted(SubmittedTx), Executed(TransactionResult) }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

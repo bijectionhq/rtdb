@@ -1650,6 +1650,10 @@
       "model": "QueryAndMaintenanceConcurrency",
       "test": "rust/crates/query/src/cursor.rs::result_schema_binding_observes_request_and_owner_cancellation"
     },
+    "rust/crates/query/src/cursor.rs::poll_cancellable_cpu": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/query/src/cursor.rs::an_abandoned_consuming_pull_retires_its_position"
+    },
     "rust/crates/query/src/operators.rs::open_batch_cursor_with_state": {
       "model": "QueryAndMaintenanceConcurrency",
       "test": "rust/crates/query/src/operators.rs::a_compiled_plan_decides_operator_templates_consistently"

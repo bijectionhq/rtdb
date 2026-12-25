@@ -26,6 +26,8 @@ pub mod read_lease;
 pub mod read_reservation;
 pub mod scoped;
 pub mod spaces;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod spaces_step;
 pub mod store;
 
 /// The largest object that a whole read is sure to get back from every provider. A provider may take more, and none takes less.

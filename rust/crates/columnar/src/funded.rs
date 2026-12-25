@@ -21,7 +21,7 @@ use rtdb_budget::{
 };
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{charge_step, raw_cell::Raw};
+use crate::{charge_step, funded_step, raw_cell::Raw};
 
 /// 64-byte aligned storage unit for funded Arrow buffers whose alignment requirements exceed `u8`
 /// (such as IPC decompression and alignment copies).
@@ -92,7 +92,7 @@ impl FundedAllocation {
         let elem_size = std::mem::size_of::<T>();
         let byte_len = vec.len().saturating_mul(elem_size);
         let charged_bytes = vec.capacity().saturating_mul(elem_size);
-        if byte_len == 0 || charged_bytes == 0 {
+        if funded_step::allocation_is_empty(byte_len, charged_bytes) {
             drop(vec);
             return (Buffer::from(MutableBuffer::new(0)), None);
         }
@@ -122,10 +122,10 @@ impl FundedAllocation {
         let capacity_bytes = blocks.capacity().saturating_mul(std::mem::size_of::<AlignedBlock64>());
         let allocated_bytes = blocks.len().saturating_mul(std::mem::size_of::<AlignedBlock64>());
         assert!(
-            byte_len <= allocated_bytes,
+            funded_step::aligned_block_bytes_valid(byte_len, allocated_bytes),
             "byte_len ({byte_len}) exceeds initialized aligned block bytes ({allocated_bytes})"
         );
-        if byte_len == 0 || capacity_bytes == 0 {
+        if funded_step::allocation_is_empty(byte_len, capacity_bytes) {
             drop(blocks);
             return (Buffer::from(MutableBuffer::new(0)), None);
         }
@@ -150,7 +150,7 @@ impl FundedAllocation {
         reservation: Arc<MemoryReservation>,
         custody: Option<Arc<dyn FundedCustody>>,
     ) -> (Buffer, Option<Arc<Self>>) {
-        if buffer.capacity() == 0 {
+        if !funded_step::buffer_has_backing(buffer.capacity()) {
             return (buffer.clone(), None);
         }
         let charged_bytes = reservation.bytes();
@@ -193,7 +193,7 @@ impl FundedAllocation {
     /// Wraps `buffer` (which must be retained by `owner`) as a custom Arrow [`Buffer`] sharing `owner`.
     /// Zero-capacity buffers are returned unchanged without attaching an owner.
     pub(crate) fn wrap_slice(owner: &Arc<Self>, buffer: &Buffer) -> Buffer {
-        if buffer.capacity() == 0 {
+        if !funded_step::buffer_has_backing(buffer.capacity()) {
             return buffer.clone();
         }
         let start = NonNull::from(buffer.as_slice()).cast::<u8>();
@@ -267,7 +267,7 @@ pub struct FundedColumn {
 
 pub(crate) fn assemble_run_array(data_type: DataType, run_ends: &dyn Array, values: &dyn Array) -> Result<ArrayRef> {
     let run_len = run_ends.len();
-    let logical_len = if run_len == 0 {
+    let logical_len = if funded_step::run_array_is_empty(run_len) {
         0
     } else {
         let last = match crate::raw_cell::read(run_ends, run_len - 1)? {
@@ -499,6 +499,92 @@ impl FundedColumn {
         Ok(Self::from_parts(make_array(wrapped), [owner]))
     }
 
+    fn collect_relayout_source_bases(
+        source_array: Option<&ArrayRef>,
+        share_all: bool,
+    ) -> std::collections::BTreeSet<usize> {
+        let mut source_bases = std::collections::BTreeSet::new();
+        if !share_all && let Some(source) = source_array {
+            visit_data_buffers(&source.to_data(), &mut |buffer| {
+                if funded_step::buffer_has_backing(buffer.capacity()) {
+                    source_bases.insert(buffer.data_ptr().as_ptr() as usize);
+                }
+            });
+        }
+        source_bases
+    }
+
+    fn partition_relayout_buffers(
+        data: &ArrayData,
+        share_all: bool,
+        source_bases: &std::collections::BTreeSet<usize>,
+    ) -> Result<(Vec<Buffer>, Vec<Buffer>, usize, usize)> {
+        let mut shared_bufs = Vec::new();
+        let mut new_bufs = Vec::new();
+        let mut new_allocs: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+        let mut buffers = 0usize;
+        visit_data_buffers(data, &mut |buffer| {
+            if !funded_step::buffer_has_backing(buffer.capacity()) {
+                return;
+            }
+            let base = buffer.data_ptr().as_ptr() as usize;
+            if funded_step::relayout_buffer_shared(share_all, source_bases.contains(&base)) {
+                shared_bufs.push(buffer.clone());
+            } else {
+                new_bufs.push(buffer.clone());
+                let entry = new_allocs.entry(base).or_insert(0);
+                *entry = funded_step::relayout_max_capacity(*entry, buffer.capacity());
+            }
+            buffers = buffers.saturating_add(1);
+        });
+        let new_buffer_bytes = new_allocs
+            .into_values()
+            .try_fold(0usize, |acc, cap| acc.checked_add(cap))
+            .ok_or_else(builder_overflow)?;
+        Ok((shared_bufs, new_bufs, new_buffer_bytes, buffers))
+    }
+
+    #[allow(clippy::expect_used, reason = "Each buffer that is not shared was collected above, so the group of new buffers has an owner.")]
+    fn finish_relayout_column(
+        data: ArrayData,
+        shared_bufs: Vec<Buffer>,
+        new_bufs: Vec<Buffer>,
+        grant: Arc<MemoryReservation>,
+        source_owners: &[Arc<FundedAllocation>],
+        source_reservation: Option<&Arc<MemoryReservation>>,
+        share_all: bool,
+        source_bases: &std::collections::BTreeSet<usize>,
+    ) -> Result<(Self, Option<Arc<MemoryReservation>>)> {
+        let (new_owner, residual) = if !new_bufs.is_empty() {
+            (Some(FundedAllocation::adopt_group(new_bufs, grant, None)), None)
+        } else {
+            (None, Some(grant))
+        };
+        let shared_owner = if funded_step::relayout_needs_shared_owner(shared_bufs.is_empty(), source_owners.is_empty()) {
+            source_reservation.map(|res| FundedAllocation::adopt_group(shared_bufs, Arc::clone(res), None))
+        } else {
+            None
+        };
+        let wrapped = rewrap_array_data(data, &mut |buffer| {
+            if !funded_step::buffer_has_backing(buffer.capacity()) {
+                return buffer.clone();
+            }
+            let base = buffer.data_ptr().as_ptr() as usize;
+            if funded_step::relayout_buffer_shared(share_all, source_bases.contains(&base)) {
+                shared_owner.as_ref().map_or_else(|| buffer.clone(), |owner| FundedAllocation::wrap_slice(owner, buffer))
+            } else {
+                FundedAllocation::wrap_slice(new_owner.as_ref().expect("new buffers have a new owner"), buffer)
+            }
+        })?;
+        let mut owners = Vec::new();
+        if funded_step::relayout_keep_source_owners(source_owners.is_empty(), share_all, source_bases.is_empty()) {
+            owners.extend(source_owners.iter().cloned());
+        }
+        owners.extend(shared_owner);
+        owners.extend(new_owner);
+        Ok((Self::from_parts(make_array(wrapped), owners), residual))
+    }
+
     /// Settles a newly constructed or relayouted Arrow array produced under `grant`, classifying
     /// non-zero-capacity buffers against `source_array` so pass-through buffers keep source
     /// ownership without double-charging while newly allocated buffers take ownership of the
@@ -506,7 +592,6 @@ impl FundedColumn {
     ///
     /// Returns `(column, residual)` where `residual` is `Some(grant)` (shrunk to descriptor bytes)
     /// when no new buffers were allocated; callers attach `residual` to the batch's page reservation.
-    #[allow(clippy::expect_used, reason = "Each buffer that is not shared was collected above, so the group of new buffers has an owner.")]
     pub fn admit_relayout(
         array: ArrayRef,
         mut grant: Arc<MemoryReservation>,
@@ -515,95 +600,24 @@ impl FundedColumn {
         source_reservation: Option<&Arc<MemoryReservation>>,
         share_all: bool,
     ) -> Result<(Self, Option<Arc<MemoryReservation>>)> {
-        use std::collections::{BTreeMap, BTreeSet};
-
-        let mut source_bases = BTreeSet::new();
-        if !share_all && let Some(source) = source_array {
-            visit_data_buffers(&source.to_data(), &mut |buffer| {
-                if buffer.capacity() != 0 {
-                    source_bases.insert(buffer.data_ptr().as_ptr() as usize);
-                }
-            });
-        }
-        let is_shared = |buffer: &Buffer| -> bool {
-            share_all || source_bases.contains(&(buffer.data_ptr().as_ptr() as usize))
-        };
-
+        let source_bases = Self::collect_relayout_source_bases(source_array, share_all);
         let data = array.to_data();
-        let descriptors = array
-            .get_array_memory_size()
-            .saturating_sub(array.get_buffer_memory_size());
-        let mut shared_bufs = Vec::new();
-        let mut new_bufs = Vec::new();
-        let mut new_allocs: BTreeMap<usize, usize> = BTreeMap::new();
-        let mut buffers = 0usize;
-        visit_data_buffers(&data, &mut |buffer| {
-            if buffer.capacity() == 0 {
-                return;
-            }
-            if is_shared(buffer) {
-                shared_bufs.push(buffer.clone());
-            } else {
-                new_bufs.push(buffer.clone());
-                let base = buffer.data_ptr().as_ptr() as usize;
-                let entry = new_allocs.entry(base).or_insert(0);
-                *entry = (*entry).max(buffer.capacity());
-            }
-            buffers = buffers.saturating_add(1);
-        });
-
-        let new_buffer_bytes = new_allocs
-            .into_values()
-            .try_fold(0usize, |acc, cap| acc.checked_add(cap))
-            .ok_or_else(builder_overflow)?;
+        let descriptors = funded_step::relayout_descriptors_bytes(
+            array.get_array_memory_size(),
+            array.get_buffer_memory_size(),
+        );
+        let (shared_bufs, new_bufs, new_buffer_bytes, buffers) =
+            Self::partition_relayout_buffers(&data, share_all, &source_bases)?;
         let settled_bytes = charge_step::settled(descriptors, new_buffer_bytes, buffers).ok_or_else(builder_overflow)?;
         let lease = Arc::get_mut(&mut grant).ok_or_else(|| {
             Anomaly::from_code(crate::errors::SHARED_ALLOCATION_RESERVATION, "Result column construction grant escaped")
         })?;
         lease.settle_to(settled_bytes)?;
-
-        if shared_bufs.is_empty() && new_bufs.is_empty() {
+        if !funded_step::relayout_has_any_buffers(shared_bufs.is_empty(), new_bufs.is_empty()) {
             return Ok((Self { array, owners: Arc::from([]) }, Some(grant)));
         }
-
         drop(array);
-        let (new_owner, residual) = if !new_bufs.is_empty() {
-            (Some(FundedAllocation::adopt_group(new_bufs, grant, None)), None)
-        } else {
-            (None, Some(grant))
-        };
-        let shared_owner = if !shared_bufs.is_empty() && source_owners.is_empty() {
-            source_reservation.map(|res| FundedAllocation::adopt_group(shared_bufs, Arc::clone(res), None))
-        } else {
-            None
-        };
-        let wrapped = rewrap_array_data(data, &mut |buffer| {
-            if buffer.capacity() == 0 {
-                return buffer.clone();
-            }
-            if is_shared(buffer) {
-                match &shared_owner {
-                    Some(owner) => FundedAllocation::wrap_slice(owner, buffer),
-                    None => buffer.clone(),
-                }
-            } else {
-                FundedAllocation::wrap_slice(
-                    new_owner.as_ref().expect("new buffers have a new owner"),
-                    buffer,
-                )
-            }
-        })?;
-        let mut owners = Vec::new();
-        if !source_owners.is_empty() && (share_all || !source_bases.is_empty()) {
-            owners.extend(source_owners.iter().cloned());
-        }
-        if let Some(owner) = shared_owner {
-            owners.push(owner);
-        }
-        if let Some(owner) = new_owner {
-            owners.push(owner);
-        }
-        Ok((Self::from_parts(make_array(wrapped), owners), residual))
+        Self::finish_relayout_column(data, shared_bufs, new_bufs, grant, source_owners, source_reservation, share_all, &source_bases)
     }
 
     pub fn array(&self) -> &ArrayRef {
@@ -643,9 +657,9 @@ impl FundedColumn {
 
     /// The reservation funding this column when one adopted allocation owns all of its buffers.
     pub fn sole_adopted_reservation(&self) -> Option<&Arc<MemoryReservation>> {
-        match &*self.owners {
-            [owner] => owner.adopted_reservation(),
-            _ => None,
+        match funded_step::sole_owner_kind(self.owners.len()) {
+            funded_step::SoleOwnerKind::Sole => self.owners.first().and_then(|owner| owner.adopted_reservation()),
+            funded_step::SoleOwnerKind::Empty | funded_step::SoleOwnerKind::Multiple => None,
         }
     }
 
@@ -691,7 +705,7 @@ pub struct FundedBatch {
 impl FundedBatch {
     /// Builds a [`FundedBatch`] from already-funded columns.
     pub fn from_columns(schema: SchemaRef, columns: Vec<FundedColumn>, row_count: usize) -> Result<Self> {
-        if schema.fields().len() != columns.len() {
+        if !funded_step::schema_width_matches(schema.fields().len(), columns.len()) {
             return Err(Anomaly::from_code(crate::errors::BATCH_COLUMN, "FundedBatch schema width does not match column count"));
         }
         let arrays = columns.iter().map(|col| Arc::clone(col.array())).collect::<Vec<_>>();
@@ -794,6 +808,41 @@ impl FundedBatch {
         Ok(batch)
     }
 
+    fn collect_transport_buffers(batch: &RecordBatch) -> (Vec<Buffer>, Vec<(ArrayData, bool)>) {
+        let mut retained = Vec::new();
+        let mut column_datas = Vec::with_capacity(batch.num_columns());
+        for array in batch.columns() {
+            let data = array.to_data();
+            let before = retained.len();
+            visit_data_buffers(&data, &mut |buffer| {
+                if funded_step::buffer_has_backing(buffer.capacity()) {
+                    retained.push(buffer.clone());
+                }
+            });
+            column_datas.push((data, retained.len() > before));
+        }
+        (retained, column_datas)
+    }
+
+    fn wrap_transport_columns(
+        batch: &RecordBatch,
+        column_datas: Vec<(ArrayData, bool)>,
+        owner: Arc<FundedAllocation>,
+    ) -> Result<Vec<FundedColumn>> {
+        let shared_owners: Arc<[Arc<FundedAllocation>]> = Arc::from([Arc::clone(&owner)]);
+        let empty = empty_owners();
+        let mut columns = Vec::with_capacity(batch.num_columns());
+        for (array, (data, col_has_backing)) in batch.columns().iter().zip(column_datas) {
+            if col_has_backing {
+                let wrapped = rewrap_array_data(data, &mut |buffer| FundedAllocation::wrap_slice(&owner, buffer))?;
+                columns.push(FundedColumn { array: make_array(wrapped), owners: Arc::clone(&shared_owners) });
+            } else {
+                columns.push(FundedColumn { array: Arc::clone(array), owners: Arc::clone(&empty) });
+            }
+        }
+        Ok(columns)
+    }
+
     /// Admits a transport- or FFI-decoded [`RecordBatch`] whose backing bytes were reserved in `reservation`.
     pub fn admit_transport(
         batch: RecordBatch,
@@ -802,49 +851,17 @@ impl FundedBatch {
     ) -> Result<Self> {
         let schema = batch.schema();
         let row_count = batch.num_rows();
-        let num_columns = batch.num_columns();
-        let mut retained = Vec::new();
-        let mut column_datas = Vec::with_capacity(num_columns);
-        for array in batch.columns() {
-            let data = array.to_data();
-            let before = retained.len();
-            visit_data_buffers(&data, &mut |buffer| {
-                if buffer.capacity() != 0 {
-                    retained.push(buffer.clone());
-                }
-            });
-            column_datas.push((data, retained.len() > before));
-        }
+        let (retained, column_datas) = Self::collect_transport_buffers(&batch);
         if retained.is_empty() {
             let empty = empty_owners();
-            let columns = batch
-                .columns()
-                .iter()
-                .map(|array| FundedColumn {
-                    array: Arc::clone(array),
-                    owners: Arc::clone(&empty),
-                })
-                .collect();
+            let columns = batch.columns().iter().map(|array| FundedColumn {
+                array: Arc::clone(array),
+                owners: Arc::clone(&empty),
+            }).collect();
             return Self::from_columns(schema, columns, row_count);
         }
         let owner = FundedAllocation::adopt_group(retained, reservation, custody);
-        let shared_owners: Arc<[Arc<FundedAllocation>]> = Arc::from([Arc::clone(&owner)]);
-        let empty = empty_owners();
-        let mut columns = Vec::with_capacity(num_columns);
-        for (array, (data, col_has_backing)) in batch.columns().iter().zip(column_datas) {
-            if col_has_backing {
-                let wrapped = rewrap_array_data(data, &mut |buffer| FundedAllocation::wrap_slice(&owner, buffer))?;
-                columns.push(FundedColumn {
-                    array: make_array(wrapped),
-                    owners: Arc::clone(&shared_owners),
-                });
-            } else {
-                columns.push(FundedColumn {
-                    array: Arc::clone(array),
-                    owners: Arc::clone(&empty),
-                });
-            }
-        }
+        let columns = Self::wrap_transport_columns(&batch, column_datas, owner)?;
         Self::from_columns(schema, columns, row_count)
     }
 
@@ -925,7 +942,7 @@ impl FundedBatch {
     }
 
     pub fn with_inserted_column(&self, index: usize, field: Field, column: FundedColumn) -> Result<Self> {
-        if index > self.num_columns() || column.len() != self.num_rows() {
+        if !funded_step::insert_column_valid(index, self.num_columns(), column.len(), self.num_rows()) {
             return Err(Anomaly::from_code(crate::errors::BATCH_COLUMN, "Inserted column is outside batch bounds or row count"));
         }
         let mut fields = self.schema.fields().to_vec();
@@ -939,7 +956,7 @@ impl FundedBatch {
     }
 
     pub fn with_replaced_column(&self, index: usize, column: FundedColumn) -> Result<Self> {
-        if index >= self.num_columns() || column.len() != self.num_rows() {
+        if !funded_step::replace_column_valid(index, self.num_columns(), column.len(), self.num_rows()) {
             return Err(Anomaly::from_code(crate::errors::BATCH_COLUMN, "Replacement column is outside batch bounds or row count"));
         }
         let mut columns = self.columns.clone();

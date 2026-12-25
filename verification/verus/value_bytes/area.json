@@ -578,6 +578,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "put_vector_drops_last_element": {
+      "defect": "Encoding a float vector omits the last element.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "find": "    while at < items.len() {\n        #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n        proof_decl! { let ghost between = *frame; }",
+          "replace": "    while at + 1 < items.len() {\n        #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n        proof_decl! { let ghost between = *frame; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "put_vector",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -42,6 +42,8 @@ mod held_copies;
 mod hold_and_mask_fields;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod held_copies_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod history_step;
 pub use held_copies::HeldPreparation;
 mod lineage;
 pub mod lineage_mask;
@@ -240,8 +242,7 @@ enum IndexFamily {
     }
 
 impl IndexFamily {
-    fn decode(section: &Section) -> Result<Option<Self>> {
-        let Some(family) = SectionFamily::of(section.family()) else { return Ok(None) };
+    fn decode_lineage_retention(family: SectionFamily, section: &Section) -> Result<Option<Self>> {
         match family {
             SectionFamily::SchemaAdmitted => Ok(Some(Self::SchemaAdmitted(section.decode()?))),
             SectionFamily::ForkPinned => Ok(Some(Self::ForkPinned(section.decode()?))),
@@ -250,48 +251,65 @@ impl IndexFamily {
             SectionFamily::Restored => Ok(Some(Self::Restored(section.decode()?))),
             SectionFamily::HistoryPin => Ok(Some(Self::HistoryPin(section.decode()?))),
             SectionFamily::HistoryPinReleased => Ok(Some(Self::HistoryPinReleased(section.decode()?))),
+            _ => Ok(None),
+        }
+    }
+
+    fn decode_history_catalog(family: SectionFamily, section: &Section) -> Result<Option<Self>> {
+        match family {
             SectionFamily::HistoryPinRequestRefused => Ok(Some(Self::HistoryPinRequestRefused(section.decode()?))),
             SectionFamily::HistoryWindow => Ok(Some(Self::HistoryWindow(section.decode()?))),
             SectionFamily::HistoryFloorRaised => Ok(Some(Self::HistoryFloorRaised(section.decode()?))),
             SectionFamily::Punctured => Ok(Some(Self::Punctured(section.decode()?))),
             SectionFamily::LineageMask => Ok(Some(Self::LineageMask(section.decode()?))),
             SectionFamily::CatalogPublish => Ok(Some(Self::CatalogPublish(section.decode()?))),
-            SectionFamily::RootCovered => {
-                section.decode::<RootCovered>()?;
-                Ok(Some(Self::RootCovered))
-            }
             SectionFamily::RootPublish => Ok(Some(Self::RootPublish(section.decode()?))),
+            _ => Ok(None),
+        }
+    }
+
+    fn decode_evidence_definitions(family: SectionFamily, section: &Section) -> Result<Option<Self>> {
+        match family {
+            SectionFamily::RootCovered => { section.decode::<RootCovered>()?; Ok(Some(Self::RootCovered)) }
             SectionFamily::Removed => Ok(Some(Self::Removed(section.decode()?))),
             SectionFamily::FlushCut => Ok(Some(Self::FlushCut(section.decode()?))),
             SectionFamily::SketchesDropped => Ok(Some(Self::SketchesDropped(section.decode()?))),
-            SectionFamily::EventAdmission => {
-                section.decode::<EventAdmission>()?;
-                Ok(Some(Self::WriteAdmission))
-            }
-            SectionFamily::DecisionBinding => {
-                section.decode::<DecisionBinding>()?;
-                Ok(Some(Self::DecisionBinding))
-            }
+            SectionFamily::EventAdmission => { section.decode::<EventAdmission>()?; Ok(Some(Self::WriteAdmission)) }
+            SectionFamily::DecisionBinding => { section.decode::<DecisionBinding>()?; Ok(Some(Self::DecisionBinding)) }
             SectionFamily::RowAddresses => Ok(Some(Self::RowAddresses(section.decode()?))),
+            _ => Ok(None),
+        }
+    }
+
+    fn decode_staging_state(family: SectionFamily, section: &Section) -> Result<Option<Self>> {
+        match family {
             SectionFamily::TableDefinitions => Ok(Some(Self::TableDefinitions(section.decode()?))),
             SectionFamily::ScopedHoldEdit => Ok(Some(Self::ScopedHoldEdit(section.decode()?))),
             SectionFamily::StagingRootEdit => Ok(Some(Self::StagingRootEdit(section.decode()?))),
             SectionFamily::TextSamplePublished => Ok(Some(Self::TextSamplePublished(section.decode()?))),
             SectionFamily::SetGlobals => Ok(Some(Self::SetGlobals(section.decode()?))),
             SectionFamily::OwnerCounterEdit => Ok(Some(Self::OwnerCounterEdit(section.decode()?))),
+            _ => Ok(None),
+        }
+    }
+
+    fn decode_custody_series(family: SectionFamily, section: &Section) -> Result<Option<Self>> {
+        match family {
             SectionFamily::CustodyEdep => Ok(Some(Self::CustodyEdep(section.decode()?))),
             SectionFamily::FenceEdits => Ok(Some(Self::FenceEdits(section.decode()?))),
             SectionFamily::FencesEnrolled => Ok(Some(Self::FencesEnrolled(section.decode()?))),
             SectionFamily::InstantSeriesDelta => Ok(Some(Self::InstantSeriesDelta(section.decode()?))),
-            // The transaction owner and the host registers read these.
-            SectionFamily::CensusRegisterEdit
-            | SectionFamily::CensusSnapshot
-            | SectionFamily::TxBatch
-            | SectionFamily::TextWriteUpdates
-            | SectionFamily::TextEraseCorrections
-            | SectionFamily::ReactionRetirements
-            | SectionFamily::EdepHeadRestore => Ok(None),
+            _ => Ok(None),
         }
+    }
+
+    fn decode(section: &Section) -> Result<Option<Self>> {
+        let Some(family) = SectionFamily::of(section.family()) else { return Ok(None) };
+        if let Some(record) = Self::decode_lineage_retention(family, section)? { return Ok(Some(record)); }
+        if let Some(record) = Self::decode_history_catalog(family, section)? { return Ok(Some(record)); }
+        if let Some(record) = Self::decode_evidence_definitions(family, section)? { return Ok(Some(record)); }
+        if let Some(record) = Self::decode_staging_state(family, section)? { return Ok(Some(record)); }
+        Self::decode_custody_series(family, section)
     }
 }
 
@@ -515,7 +533,7 @@ impl IndexHead {
     pub fn newest_unnamed_erase(
         &self, table: &TableRef, place: rtdb_value::id::Iid, key: &rtdb_typed::changes::KeySelector, after: Version, through: Version,
     ) -> Option<Version> {
-        let reflected = self.erasure.last_reflection().filter(|at| after < *at && *at <= through);
+        let reflected = self.erasure.last_reflection().filter(|at| history_step::reflection_in_window(at.0, after.0, through.0));
         self.row_addresses.newest_unnamed_erase(table, place, key, after, through).max(reflected)
     }
 
@@ -644,7 +662,7 @@ impl IndexHead {
     pub fn defined_at(&self, table: &TableRef) -> Option<Cut> { self.definitions.defined_at(table) }
 
     pub fn changed_tables_after(&self, after: rtdb_value::coord::Version) -> impl Iterator<Item = &TableRef> {
-        let definitions = self.changed_catalog().is_some_and(|cut| cut.version() > after);
+        let definitions = history_step::changed_tables_eligible(self.changed_catalog().map(|cut| cut.version().0), after.0);
         definitions.then_some(&self.definitions.tables).into_iter().flat_map(|tables| tables.iter())
             .filter_map(move |(table, history)| history.last().is_some_and(|entry| entry.basis.version() > after).then_some(table))
     }
@@ -666,7 +684,9 @@ impl IndexHead {
     /// Whether the live definition of `table` at the head declares an index an accelerator answers from: an ordered
     /// index, or a ranked one (search, spatial or vector).
     pub fn declares_accelerators(&self, table: &TableRef) -> bool {
-        self.table(table).is_some_and(|definition| !definition.indexes.is_empty() || !definition.side_indexes.is_empty())
+        self.table(table).is_some_and(|definition| {
+            history_step::declares_any_accelerator(definition.indexes.is_empty(), definition.side_indexes.is_empty())
+        })
     }
 
     pub fn lineage_id(&self) -> rtdb_keys::names::LineageId { self.lineage.id() }
@@ -717,17 +737,23 @@ impl IndexHead {
         self.retention.expire_pins(self.witnessed_lower());
     }
 
-    /// Routes one read-relevant section to the register that owns it. `previous` is the cut the entry folds over, at
-    /// which a restore's lineage check and definition rollback are judged.
-    fn fold(&mut self, record: IndexFamily, previous: TimedCut, inventory: &SchemaInventory) -> Result<()> {
+    fn fold_lineage_and_window(&mut self, record: IndexFamily) -> Result<Option<IndexFamily>> {
         match record {
-            IndexFamily::SchemaAdmitted(record) => self.admit_schemas(record, inventory, previous.basis.version())?,
             IndexFamily::ForkPinned(record) => {
                 self.lineage.fork_pins.pin_fork(record.child.0, record.pin)?;
             }
             IndexFamily::ForkReleased(record) => self.lineage.fork_pins.release_fork(&record.child.0),
             IndexFamily::ForkMaterialized(record) => self.lineage.materialize(record.at.0),
-            IndexFamily::Restored(record) => self.restore(record, previous)?,
+            IndexFamily::HistoryPinReleased(record) => self.retention.release_pin(&record.name, self.witnessed_lower()),
+            IndexFamily::HistoryPinRequestRefused(record) => self.retention.refuse_request(&record.request, self.witnessed_lower()),
+            IndexFamily::HistoryWindow(record) => self.retention.set_window(record.micros)?,
+            other => return Ok(Some(other)),
+        }
+        Ok(None)
+    }
+
+    fn fold_pin_or_floor(&mut self, record: IndexFamily) -> Result<Option<IndexFamily>> {
+        match record {
             IndexFamily::HistoryPin(record) => {
                 let position = self.cut.basis.position();
                 let (after, original_at) = (record.after.map(|after| after.0), record.original_at.map(|at| at.0));
@@ -749,9 +775,6 @@ impl IndexHead {
                     self.retention.apply_pin(record.name, pin, self.witnessed_lower(), self.limits.pins)?;
                 }
             }
-            IndexFamily::HistoryPinReleased(record) => self.retention.release_pin(&record.name, self.witnessed_lower()),
-            IndexFamily::HistoryPinRequestRefused(record) => self.retention.refuse_request(&record.request, self.witnessed_lower()),
-            IndexFamily::HistoryWindow(record) => self.retention.set_window(record.micros)?,
             IndexFamily::HistoryFloorRaised(record) => {
                 self.retention.raise_floor(retention::RaisedFloor {
                     position: record.position.0, time: Timestamp(record.time),
@@ -762,30 +785,52 @@ impl IndexHead {
                 self.erasure.compact_reflections(record.position);
                 self.erasure.held_copies.compact(record.position);
                 // The read floor can have settled the series above this position already.
-                if record.position > self.instant_series.retained_floor() { self.instant_series.compact_through(record.position)?; }
+                if history_step::series_floor_needs_compact(record.position.0, self.instant_series.retained_floor().0) {
+                    self.instant_series.compact_through(record.position)?;
+                }
             }
+            other => return Ok(Some(other)),
+        }
+        Ok(None)
+    }
+
+    fn fold_lineage_mask(&mut self, record: LineageMask) -> Result<()> {
+        // The index-only fold has no ledger reader. It cannot certify a
+        // reflected prefix over inline rows without the prepared census.
+        if history_step::series_lineage_mask_blocked(self.instant_series.series.is_empty(), self.instant_series.events.is_empty()) {
+            return Err(invalid("A series lineage mask requires its opened issuer prefixes"));
+        }
+        let erases = record.erases.iter().map(|(ancestor, position)| (ancestor.0, position.0)).collect::<Vec<_>>();
+        self.erasure.record_lineage_masks(self.cut.basis.version(), &erases);
+        self.text_epochs = TextEpochs::default();
+        if !erases.is_empty() {
+            self.advance_structural_epochs(StructuralMask::ERASURE_ONLY);
+        }
+        Ok(())
+    }
+
+    fn fold_catalog_and_masks(&mut self, record: IndexFamily, previous: TimedCut, inventory: &SchemaInventory) -> Result<Option<IndexFamily>> {
+        match record {
+            IndexFamily::SchemaAdmitted(record) => self.admit_schemas(record, inventory, previous.basis.version())?,
+            IndexFamily::Restored(record) => self.restore(record, previous)?,
             IndexFamily::Punctured(record) => self.catalog.puncture(record),
-            IndexFamily::LineageMask(record) => {
-                // The index-only fold has no ledger reader. It cannot certify a
-                // reflected prefix over inline rows without the prepared census.
-                if !self.instant_series.series.is_empty() || !self.instant_series.events.is_empty() {
-                    return Err(invalid("A series lineage mask requires its opened issuer prefixes"));
-                }
-                let erases = record.erases.iter().map(|(ancestor, position)| (ancestor.0, position.0)).collect::<Vec<_>>();
-                self.erasure.record_lineage_masks(self.cut.basis.version(), &erases);
-                self.text_epochs = TextEpochs::default();
-                if !erases.is_empty() {
-                    self.advance_structural_epochs(StructuralMask::ERASURE_ONLY);
-                }
-            }
+            IndexFamily::LineageMask(record) => self.fold_lineage_mask(record)?,
             IndexFamily::RowAddresses(record) => self.record_row_addresses(record)?,
-            IndexFamily::CatalogPublish(_) | IndexFamily::Removed(_) | IndexFamily::SketchesDropped(_)
-            | IndexFamily::WriteAdmission | IndexFamily::DecisionBinding => {}
             IndexFamily::FlushCut(cut) => self.catalog.flush_cut(cut),
-            IndexFamily::TableDefinitions(TableDefinitions { floor, defines }) => {
-                self.fold_table_definitions(defines, floor)?;
-            }
-            IndexFamily::ScopedHoldEdit(edit) => self.retention.hold_scoped(&edit),
+            other => return Ok(Some(other)),
+        }
+        Ok(None)
+    }
+
+    fn fold_text_sample(&mut self, sample: TextSamplePublished) -> Result<()> {
+        // The anchor's sample of a shared place (SHARD-v2 R57 §3.1): its history advanced exactly as the anchor published it.
+        let visibility = rtdb_value::labels::Visibility::builtin(&sample.key.table)
+            .or_else(|| self.table(&sample.key.table)?.visibility.as_ref()).map(|visibility| visibility.column.clone());
+        self.text_epochs.publish_sample(&sample, visibility.as_deref())
+    }
+
+    fn fold_staging_and_text(&mut self, record: IndexFamily, previous: TimedCut) -> Result<Option<IndexFamily>> {
+        match record {
             IndexFamily::StagingRootEdit(edit) => {
                 let at = edit.decision_time();
                 if at.is_some_and(|at| at < self.live.moment_time().max(previous.system_time)) {
@@ -796,15 +841,28 @@ impl IndexHead {
                     self.live.census_mut().advance_moment_time(at);
                 }
             }
-            // The anchor's sample of a shared place (SHARD-v2 R57 §3.1): its history advanced exactly as the anchor published it.
-            IndexFamily::TextSamplePublished(sample) => {
-                let visibility = rtdb_value::labels::Visibility::builtin(&sample.key.table)
-                    .or_else(|| self.table(&sample.key.table)?.visibility.as_ref()).map(|visibility| visibility.column.clone());
-                self.text_epochs.publish_sample(&sample, visibility.as_deref())?
-            }
-            // Coverage changes retention only. Catalog snapshots still name the cut of RootPublish.
-            IndexFamily::RootCovered => {}
+            IndexFamily::TextSamplePublished(sample) => self.fold_text_sample(sample)?,
+            other => return Ok(Some(other)),
+        }
+        Ok(None)
+    }
+
+    fn fold_definitions_and_staging(&mut self, record: IndexFamily) -> Result<Option<IndexFamily>> {
+        match record {
+            IndexFamily::CatalogPublish(_) | IndexFamily::Removed(_) | IndexFamily::SketchesDropped(_)
+            | IndexFamily::WriteAdmission | IndexFamily::DecisionBinding | IndexFamily::RootCovered => {}
             IndexFamily::RootPublish(root) => self.catalog.root_published(root),
+            IndexFamily::TableDefinitions(TableDefinitions { floor, defines }) => {
+                self.fold_table_definitions(defines, floor)?;
+            }
+            IndexFamily::ScopedHoldEdit(edit) => self.retention.hold_scoped(&edit),
+            other => return Ok(Some(other)),
+        }
+        Ok(None)
+    }
+
+    fn fold_counters_and_series(&mut self, record: IndexFamily, inventory: &SchemaInventory) -> Result<()> {
+        match record {
             // An owner's log of a K11 completion (R60 RE5(a)): each unit it names is purged through the version it landed at.
             IndexFamily::SetGlobals(change) => {
                 self.admitted = change.admit(&self.admitted, inventory)?;
@@ -830,9 +888,20 @@ impl IndexHead {
                 self.admitted = delta.admit(&self.admitted, inventory)?;
                 self.instant_series.apply_delta(&delta)?;
             }
-            // SHARD-v2 R60 P1 K-a: home logged that P2′ holds at `through`⁺; the carries at or below it fold, never prune.
+            _ => {}
         }
         Ok(())
+    }
+
+    /// Routes one read-relevant section to the register that owns it. `previous` is the cut the entry folds over, at
+    /// which a restore's lineage check and definition rollback are judged.
+    fn fold(&mut self, record: IndexFamily, previous: TimedCut, inventory: &SchemaInventory) -> Result<()> {
+        let Some(record) = self.fold_lineage_and_window(record)? else { return Ok(()); };
+        let Some(record) = self.fold_pin_or_floor(record)? else { return Ok(()); };
+        let Some(record) = self.fold_catalog_and_masks(record, previous, inventory)? else { return Ok(()); };
+        let Some(record) = self.fold_definitions_and_staging(record)? else { return Ok(()); };
+        let Some(record) = self.fold_staging_and_text(record, previous)? else { return Ok(()); };
+        self.fold_counters_and_series(record, inventory)
     }
 
     fn fold_table_definitions(
@@ -878,13 +947,71 @@ impl IndexHead {
         crate::meta::require_limits(&self.limits, &self.definitions, &self.retention)
     }
 
+    fn push_optional_snapshots_a(&self, sections: &mut Vec<Section>) -> Result<()> {
+        let Self { staging, row_addresses, grouped_expiry_carries, global_generations, owner_counters, .. } = self;
+        if *staging != StagingRoot::EMPTY {
+            sections.push(Framed::encode(staging)?);
+        }
+        if row_addresses.signed_from().is_some() {
+            sections.push(Framed::encode(row_addresses)?);
+        }
+        if !grouped_expiry_carries.is_empty() {
+            sections.push(Framed::encode(grouped_expiry_carries)?);
+        }
+        if !global_generations.is_empty() {
+            sections.push(Framed::encode(global_generations)?);
+        }
+        if !owner_counters.is_empty() {
+            sections.push(Framed::encode(owner_counters)?);
+        }
+        Ok(())
+    }
+
+    fn push_optional_snapshots_b(&self, sections: &mut Vec<Section>) -> Result<()> {
+        let Self { custody_edep, generation_floors, revocations, fence_floors, .. } = self;
+        if !custody_edep.is_empty() {
+            sections.push(Framed::encode(custody_edep)?);
+        }
+        if !generation_floors.0.is_empty() {
+            sections.push(Framed::encode(generation_floors)?);
+        }
+        if !revocations.is_empty() {
+            sections.push(Framed::encode(revocations)?);
+        }
+        if !fence_floors.0.is_empty() {
+            sections.push(Framed::encode(fence_floors)?);
+        }
+        Ok(())
+    }
+
+    fn push_optional_snapshots_c(&self, sections: &mut Vec<Section>) -> Result<()> {
+        let Self { structural_epochs, decided_through, index_rows, cold_index, instant_series, .. } = self;
+        if *structural_epochs != StructuralEpochHistory::default() {
+            sections.push(Framed::encode(structural_epochs)?);
+        }
+        if decided_through.is_known() {
+            sections.push(Framed::encode(decided_through)?);
+        }
+        if index_rows.is_known() {
+            sections.push(Framed::encode(index_rows)?);
+        }
+        if !cold_index.is_empty() {
+            sections.push(Framed::encode(cold_index)?);
+        }
+        if !instant_series.is_empty() {
+            sections.push(Framed::encode(instant_series)?);
+        }
+        Ok(())
+    }
+
     /// Every register but the limits, which are this process's. A replay is compared with a writer by these sections, so a
     /// register that is missing here would differ unseen.
     fn snapshots(&self) -> Result<Vec<Section>> {
         let Self {
-            cut, witness, lineage, definitions, retention, admitted, erasure, grouped_expiry_carries, text_epochs, row_addresses,
-            staging, catalog, generation_floors, global_generations, owner_counters, custody_edep, revocations, fence_floors, live,
-            limits: _, structural_epochs, decided_through, index_rows, cold_index, instant_series,
+            cut, witness, lineage, definitions, retention, admitted, erasure, grouped_expiry_carries: _, text_epochs,
+            row_addresses: _, staging: _, catalog, generation_floors: _, global_generations: _, owner_counters: _,
+            custody_edep: _, revocations: _, fence_floors: _, live, limits: _, structural_epochs: _,
+            decided_through: _, index_rows: _, cold_index: _, instant_series: _,
         } = self;
         let witness = Framed::encode(witness)?;
         let lineage = Framed::encode(lineage)?;
@@ -901,48 +1028,9 @@ impl IndexHead {
             Framed::encode(catalog)?,
             Framed::encode(live)?,
         ];
-        if *staging != StagingRoot::EMPTY {
-            sections.push(Framed::encode(staging)?);
-        }
-        if row_addresses.signed_from().is_some() {
-            sections.push(Framed::encode(row_addresses)?);
-        }
-        if !grouped_expiry_carries.is_empty() {
-            sections.push(Framed::encode(grouped_expiry_carries)?);
-        }
-        if !global_generations.is_empty() {
-            sections.push(Framed::encode(global_generations)?);
-        }
-        if !owner_counters.is_empty() {
-            sections.push(Framed::encode(owner_counters)?);
-        }
-        if !custody_edep.is_empty() {
-            sections.push(Framed::encode(custody_edep)?);
-        }
-        if !generation_floors.0.is_empty() {
-            sections.push(Framed::encode(generation_floors)?);
-        }
-        if !revocations.is_empty() {
-            sections.push(Framed::encode(revocations)?);
-        }
-        if !fence_floors.0.is_empty() {
-            sections.push(Framed::encode(fence_floors)?);
-        }
-        if *structural_epochs != StructuralEpochHistory::default() {
-            sections.push(Framed::encode(structural_epochs)?);
-        }
-        if decided_through.is_known() {
-            sections.push(Framed::encode(decided_through)?);
-        }
-        if index_rows.is_known() {
-            sections.push(Framed::encode(index_rows)?);
-        }
-        if !cold_index.is_empty() {
-            sections.push(Framed::encode(cold_index)?);
-        }
-        if !instant_series.is_empty() {
-            sections.push(Framed::encode(instant_series)?);
-        }
+        self.push_optional_snapshots_a(&mut sections)?;
+        self.push_optional_snapshots_b(&mut sections)?;
+        self.push_optional_snapshots_c(&mut sections)?;
         Ok(sections)
     }
 
@@ -953,10 +1041,10 @@ impl IndexHead {
         AdmittedSchemas::restore(admitted_snapshot, inventory)
     }
 
-    fn restore_snapshots(snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
-        // The admitted schemas first: a head admitting a schema this build cannot read is refused as behind it, before
-        // any snapshot written under that schema is decoded.
-        let admitted = Self::checkpoint_admissions(snapshots, inventory)?;
+    fn restore_anchored_sections(
+        snapshots: &Entry,
+        admitted: &AdmittedSchemas,
+    ) -> Result<(TimedCut, Erasure, TextEpochs)> {
         let anchor: HeadCut = snapshot(snapshots)?;
         let cut = anchor.0;
         let witness = snapshots.section(HeadWitness::NAME).ok_or_else(|| invalid("Missing head witness snapshot"))?;
@@ -975,34 +1063,47 @@ impl IndexHead {
             None => return Err(invalid("The admitted text statistics snapshot is absent")),
         };
         text_epochs.validate(cut.basis.version())?;
+        Ok((cut, erasure, text_epochs))
+    }
+
+    fn restore_admitted_registers(
+        snapshots: &Entry,
+        cut: TimedCut,
+        admitted: &AdmittedSchemas,
+    ) -> Result<(GroupedExpiryCarries, CustodyEdepHistory, OwnerCounterSnapshot, GlobalGenerations)> {
+        let grouped_expiry_carries: GroupedExpiryCarries = optional_snapshot(snapshots)?;
+        grouped_expiry_carries.validate(cut)?;
+        let custody_edep: CustodyEdepHistory = optional_snapshot(snapshots)?;
+        if !custody_edep.is_empty() {
+            require_admitted_family::<CustodyEdepHistory>(admitted)?;
+            require_admitted_family::<CustodyEdep>(admitted)?;
+        }
+        let owner_counters: OwnerCounterSnapshot = optional_snapshot(snapshots)?;
+        owner_counters.require_through(cut.basis.version())?;
+        if !owner_counters.is_empty() {
+            require_admitted_family::<OwnerCounterSnapshot>(admitted)?;
+        }
+        let global_generations: GlobalGenerations = optional_snapshot(snapshots)?;
+        global_generations.require_through(cut.basis.version())?;
+        Ok((grouped_expiry_carries, custody_edep, owner_counters, global_generations))
+    }
+
+    fn restore_snapshots(snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
+        // The admitted schemas first: a head admitting a schema this build cannot read is refused as behind it, before
+        // any snapshot written under that schema is decoded.
+        let admitted = Self::checkpoint_admissions(snapshots, inventory)?;
+        let (cut, erasure, text_epochs) = Self::restore_anchored_sections(snapshots, &admitted)?;
         let staging = StagingRoot::restore_snapshot(snapshots)?;
         let retention: Retention = snapshot(snapshots)?;
         // An absent section stands for a line that never signed. `validate_checkpoint_history` refuses it on one that did.
-        let row_addresses: RowAddressHistory = snapshots.decode_section()?.unwrap_or_default();
-        let grouped_expiry_carries = match snapshots.decode_section::<GroupedExpiryCarries>()? {
-            Some(carries) => {
-                carries.validate(cut)?;
-                carries
-            }
-            None => GroupedExpiryCarries::default(),
-        };
+        let row_addresses: RowAddressHistory = optional_snapshot(snapshots)?;
+        let (grouped_expiry_carries, custody_edep, owner_counters, global_generations) =
+            Self::restore_admitted_registers(snapshots, cut, &admitted)?;
         let lineage: Lineage = snapshot(snapshots)?;
-        let custody_edep: CustodyEdepHistory = snapshots.decode_section()?.unwrap_or_default();
-        if !custody_edep.is_empty() {
-            require_admitted_family::<CustodyEdepHistory>(&admitted)?;
-            require_admitted_family::<CustodyEdep>(&admitted)?;
-        }
         let definitions: Definitions = snapshot(snapshots)?;
-        let owner_counters: OwnerCounterSnapshot = snapshots.decode_section()?.unwrap_or_default();
-        owner_counters.require_through(cut.basis.version())?;
-        if !owner_counters.is_empty() {
-            require_admitted_family::<OwnerCounterSnapshot>(&admitted)?;
-        }
-        let global_generations: GlobalGenerations = snapshots.decode_section()?.unwrap_or_default();
-        global_generations.require_through(cut.basis.version())?;
-        let structural_epochs: StructuralEpochHistory = snapshots.decode_section()?.unwrap_or_default();
-        let cold_index: ColdArchiveIndex = snapshots.decode_section()?.unwrap_or_default();
-        let instant_series: InstantSeriesManifest = snapshots.decode_section()?.unwrap_or_default();
+        let structural_epochs: StructuralEpochHistory = optional_snapshot(snapshots)?;
+        let cold_index: ColdArchiveIndex = optional_snapshot(snapshots)?;
+        let instant_series: InstantSeriesManifest = optional_snapshot(snapshots)?;
         instant_series.require_history(
             cut.basis.version(),
             retention.floor_version().0,
@@ -1021,29 +1122,35 @@ impl IndexHead {
             row_addresses,
             staging,
             catalog: snapshot(snapshots)?,
-            generation_floors: snapshots.decode_section()?.unwrap_or_default(),
+            generation_floors: optional_snapshot(snapshots)?,
             global_generations,
             owner_counters,
             custody_edep,
-            fence_floors: snapshots.decode_section()?.unwrap_or_default(),
-            revocations: snapshots.decode_section()?.unwrap_or_default(),
+            fence_floors: optional_snapshot(snapshots)?,
+            revocations: optional_snapshot(snapshots)?,
             live: snapshot(snapshots)?,
             limits: crate::meta::HeadLimits::default(),
             structural_epochs,
-            decided_through: snapshots.decode_section()?.unwrap_or_default(),
-            index_rows: snapshots.decode_section()?.unwrap_or_default(),
+            decided_through: optional_snapshot(snapshots)?,
+            index_rows: optional_snapshot(snapshots)?,
             cold_index,
             instant_series,
         })
     }
 
     fn validate_checkpoint_history(&self, owner_frontier: Version, routing_generation: Option<u64>) -> Result<()> {
+        if !history_step::erasure_within_head(self.erasure.last_erase(), self.cut.basis.position()) {
+            return Err(invalid("The erasure snapshot extends beyond the recorded head"));
+        }
         let placement = Version(routing_generation.unwrap_or(0));
         let inherited = self.inherited_version();
         let floor = self.retention.floor_version();
         self.row_addresses.validate(self.cut.basis, inherited, floor, placement, self.admits_row_addresses())?;
         if !self.custody_edep.is_empty() {
-            self.custody_edep.require_through(self.cut.basis.version().max(placement).max(owner_frontier).max(inherited))?;
+            let ceiling = history_step::checkpoint_edep_ceiling(
+                self.cut.basis.version().0, placement.0, owner_frontier.0, inherited.0,
+            );
+            self.custody_edep.require_through(Version(ceiling))?;
         }
         Ok(())
     }
@@ -1063,6 +1170,13 @@ fn snapshot<T: Schema>(snapshots: &Entry) -> Result<T> {
     snapshots.decode_section()?.ok_or_else(|| invalid(format!("The {} snapshot is absent", T::NAME)))
 }
 
+fn optional_snapshot<T: Schema + Default>(snapshots: &Entry) -> Result<T> {
+    Ok(match snapshots.decode_section()? {
+        Some(value) => value,
+        None => T::default(),
+    })
+}
+
 fn require_admitted_family<T: Schema>(admitted: &AdmittedSchemas) -> Result<()> {
     if admitted.schemas().any(|entry| entry == (T::NAME, T::ID)) {
         Ok(())
@@ -1077,7 +1191,7 @@ pub struct HostRegisters(CensusHostRegister, ReservationRegister);
 
 impl PartialEq for HostRegisters {
     fn eq(&self, other: &Self) -> bool {
-        self.0 == other.0 && self.1 == other.1
+        history_step::host_registers_equal(self.0 == other.0, self.1 == other.1)
     }
 }
 
@@ -1296,15 +1410,8 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
 
     pub fn rest(&self) -> &R { &self.rest }
 
-    /// Folds one entry at `cut`: its header's committed `system_time` and keeper `witness` first, then every
-    /// read-relevant section into the index registers, then every other section into `rest`, which reads the entry's
-    /// index fold as context. A refusal anywhere, a register cap exceeded included, leaves this head standing.
-    pub fn fold(
-        &self, cut: Cut, system_time: Option<Timestamp>, witness: Option<Timestamp>, entry: &Entry, inventory: &SchemaInventory,
-    ) -> Result<Self>
-    where R: Clone {
-        let current = self.index.cut;
-        if current.basis.database != cut.database || current.basis.version >= cut.version {
+    fn validate_fold_entry(current: TimedCut, cut: Cut, system_time: Option<Timestamp>, entry: &Entry) -> Result<Timestamp> {
+        if !history_step::fold_cut_advances(current.basis.database == cut.database, current.basis.version, cut.version) {
             return Err(invalid("The entry must advance the version of the same database"));
         }
         // A raw fold cannot interpret the canonical request and branch inside an opaque batch.
@@ -1312,18 +1419,25 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         if entry.any_in(SectionFamily::needs_transaction) || entry.section(GenerationFloorSection::NAME).is_some() {
             return Err(invalid("Transaction edits require typed replay and generation snapshots require restore"));
         }
-        if entry.section(CustodyEdep::NAME).is_some() && entry.section(Restored::NAME).is_none() {
+        if !history_step::fold_edep_valid(entry.section(CustodyEdep::NAME).is_some(), entry.section(Restored::NAME).is_some()) {
             return Err(invalid("An erasure dependency stamp requires one transaction or restore"));
         }
-        let system_time = system_time.unwrap_or(current.system_time);
-        if system_time < current.system_time {
+        let system_time = match system_time {
+            Some(time) => time,
+            None => current.system_time,
+        };
+        if !history_step::fold_time_nondecreasing(current.system_time.0, system_time.0) {
             return Err(invalid("The entry's system time regressed"));
         }
-        let mut index = (*self.index).clone();
-        index.cut = TimedCut { basis: cut, system_time };
-        if let Some(lo) = witness {
-            index.witness(lo);
-        }
+        Ok(system_time)
+    }
+
+    fn fold_entry_sections<'a>(
+        index: &mut IndexHead,
+        current: TimedCut,
+        entry: &'a Entry,
+        inventory: &SchemaInventory,
+    ) -> Result<Vec<&'a Section>> {
         let mut remaining = Vec::new();
         for section in entry.sections() {
             index.fold_decided(section.family());
@@ -1333,6 +1447,24 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
             }
         }
         index.require_limits()?;
+        Ok(remaining)
+    }
+
+    /// Folds one entry at `cut`: its header's committed `system_time` and keeper `witness` first, then every
+    /// read-relevant section into the index registers, then every other section into `rest`, which reads the entry's
+    /// index fold as context. A refusal anywhere, a register cap exceeded included, leaves this head standing.
+    pub fn fold(
+        &self, cut: Cut, system_time: Option<Timestamp>, witness: Option<Timestamp>, entry: &Entry, inventory: &SchemaInventory,
+    ) -> Result<Self>
+    where R: Clone {
+        let current = self.index.cut;
+        let system_time = Self::validate_fold_entry(current, cut, system_time, entry)?;
+        let mut index = (*self.index).clone();
+        index.cut = TimedCut { basis: cut, system_time };
+        if let Some(lo) = witness {
+            index.witness(lo);
+        }
+        let remaining = Self::fold_entry_sections(&mut index, current, entry, inventory)?;
         let mut rest = self.rest.clone();
         for section in remaining {
             rest = rest.fold(section, &index)?.ok_or_else(|| invalid(format!(
@@ -1362,9 +1494,12 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         let rest_families = R::snapshot_families()?;
         ReservationRegister::refuse_retired_snapshot(snapshots)?;
         for section in snapshots.sections() {
-            if !IndexHead::SNAPSHOTS.contains(&section.family())
-                && !rest_families.contains(section.family()) && !claims_extension(section.family())
-            {
+            let claimed = history_step::snapshot_family_claimed(
+                IndexHead::SNAPSHOTS.contains(&section.family()),
+                rest_families.contains(section.family()),
+                claims_extension(section.family()),
+            );
+            if !claimed {
                 return Err(rtdb_value::schema::behind_schema(section.family(), section.schema()));
             }
         }
@@ -1377,9 +1512,9 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
     fn validate_claims() -> Result<()> {
         let families = R::families()?;
         let snapshots = R::snapshot_families()?;
-        if IndexHead::FAMILIES.iter().any(|family| families.contains(family))
-            || IndexHead::SNAPSHOTS.iter().any(|family| snapshots.contains(family))
-        {
+        let dup_families = IndexHead::FAMILIES.iter().any(|family| families.contains(family));
+        let dup_snapshots = IndexHead::SNAPSHOTS.iter().any(|family| snapshots.contains(family));
+        if !history_step::claims_disjoint(dup_families, dup_snapshots) {
             return Err(invalid("A host register duplicates a claim made by the index"));
         }
         Ok(())
@@ -1420,7 +1555,7 @@ impl<R: RegisterSet<IndexHead>> HeadWatch<R> {
             let mut state = self.publication.state.write();
             let previous = state.head.index.cut.basis;
             let next = head.index.cut.basis;
-            if previous.database != next.database || previous.version >= next.version {
+            if !history_step::fold_cut_advances(previous.database == next.database, previous.version, next.version) {
                 return Err(invalid("A head publication must advance the version of the same database"));
             }
             state.head = Arc::new(head);
@@ -1450,14 +1585,20 @@ impl<R: RegisterSet<IndexHead>> HeadReader<R> {
             {
                 let state = self.publication.state.read();
                 let index = &state.head.index;
-                if index.cut.basis.database != cut.database {
-                    return Err(invalid("The requested cut belongs to another database"));
-                }
-                if index.cut.basis.version >= cut.version {
-                    return Ok((index.cut, Arc::clone(index)));
-                }
-                if state.closed {
-                    return Err(Anomaly::from_code(crate::errors::WATCH_CLOSED, "The database head publisher closed"));
+                match history_step::wait_cut_verdict(
+                    index.cut.basis.database == cut.database,
+                    index.cut.basis.version,
+                    cut.version,
+                    state.closed,
+                ) {
+                    history_step::WaitCutVerdict::ForeignDatabase => {
+                        return Err(invalid("The requested cut belongs to another database"));
+                    }
+                    history_step::WaitCutVerdict::Ready => return Ok((index.cut, Arc::clone(index))),
+                    history_step::WaitCutVerdict::Closed => {
+                        return Err(Anomaly::from_code(crate::errors::WATCH_CLOSED, "The database head publisher closed"));
+                    }
+                    history_step::WaitCutVerdict::Wait => {}
                 }
             }
             changed.await;

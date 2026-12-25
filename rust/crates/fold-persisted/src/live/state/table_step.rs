@@ -1,0 +1,214 @@
+//! Pure verified state-decision and memory-bound steps for `live/state/table.rs`.
+//!
+//! Covers binary-key eligibility/sorting/byte-accounting, row bounds and located-row
+//! byte bounds, erasure-mask carry/horizon predicates, system-time monotonicity,
+//! block-page schema/source selection, copy error fallback, and chunk/operation
+//! relayout admission gates.
+//!
+//! `verification/verus/w9_ffcb_steps` mounts this file and `rust/crates/fold-persisted` verifies it in place.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Whether a table maintains an in-memory binary-key directory.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (is_typed || is_receipts),
+))]
+pub fn binary_keys_eligible(is_typed: bool, is_receipts: bool) -> bool {
+    is_typed || is_receipts
+}
+
+/// Whether newly gathered binary keys should be bulk-sorted before inserting into an empty map.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (entries_empty && pending_len > 1usize),
+))]
+pub fn binary_keys_should_sort(entries_empty: bool, pending_len: usize) -> bool {
+    entries_empty && pending_len > 1
+}
+
+/// Saturating accumulation of reserved bytes for one newly inserted binary key (`key_len + 128`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (acc as int + key_len as int + 128 <= usize::MAX as int)
+            ==> out as int == acc as int + key_len as int + 128,
+        (acc as int + key_len as int + 128 > usize::MAX as int)
+            ==> out == usize::MAX,
+))]
+pub fn binary_key_bytes_step(acc: usize, key_len: usize) -> usize {
+    let entry = if key_len <= usize::MAX - 128 {
+        key_len + 128
+    } else {
+        usize::MAX
+    };
+    if entry <= usize::MAX - acc {
+        acc + entry
+    } else {
+        usize::MAX
+    }
+}
+
+/// Whether a live table row index lies strictly below the retained row count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (row < row_count),
+))]
+pub fn row_in_table_bounds(row: u32, row_count: u32) -> bool {
+    row < row_count
+}
+
+/// Byte reservation for `count` located rows of size `entry_bytes` plus 256 bytes overhead.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(total) ==> total as int == count as int * entry_bytes as int + 256,
+        out is None ==> count as int * entry_bytes as int + 256 > usize::MAX as int,
+))]
+pub fn located_row_bytes_total(count: usize, entry_bytes: usize) -> Option<usize> {
+    let body = match count.checked_mul(entry_bytes) {
+        Some(v) => v,
+        None => return None,
+    };
+    body.checked_add(256)
+}
+
+/// Whether a row being checked for erasure masking still carries payload or delete evidence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!deletes || has_admission || has_units),
+))]
+pub fn mask_carries_payload(deletes: bool, has_admission: bool, has_units: bool) -> bool {
+    !deletes || has_admission || has_units
+}
+
+/// Whether a masked event's final operation clears any carried retry horizon.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (is_delete || is_erase),
+))]
+pub fn mask_clears_retry_horizon(is_delete: bool, is_erase: bool) -> bool {
+    is_delete || is_erase
+}
+
+/// Whether `next` system time does not regress behind `prev`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        prev matches Some(p) ==> (out <==> next >= p),
+        prev is None ==> out,
+))]
+pub fn system_time_nondecreasing(prev: Option<i64>, next: i64) -> bool {
+    match prev {
+        Some(previous) => next >= previous,
+        None => true,
+    }
+}
+
+/// Whether an append range added at least one new row (`end > first`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (end > first),
+))]
+pub fn append_has_new_rows(first: u32, end: u32) -> bool {
+    end > first
+}
+
+/// Whether a live table's block pages keep the `_recency` column.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!relation_empty && all_have_recency),
+))]
+pub fn block_pages_use_recency(relation_empty: bool, all_have_recency: bool) -> bool {
+    !relation_empty && all_have_recency
+}
+
+/// Whether block-page schema assembly must append origins, positions, or evidence fields.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (include_origins || include_positions || !evidence_empty),
+))]
+pub fn block_pages_needs_extra_fields(
+    include_origins: bool,
+    include_positions: bool,
+    evidence_empty: bool,
+) -> bool {
+    include_origins || include_positions || !evidence_empty
+}
+
+/// Whether block-page copying can interleave directly from existing funded source batches.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!recency && all_schema_match),
+))]
+pub fn block_pages_reuse_sources(recency: bool, all_schema_match: bool) -> bool {
+    !recency && all_schema_match
+}
+
+/// Error handling disposition when fast-path block-page copying fails.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum CopyFallback {
+    ExhaustedFallback,
+    PropagateError,
+}
+
+/// Falls back to event-ref copying only on memory exhaustion; other errors propagate.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is ExhaustedFallback <==> memory_exhausted,
+        out is PropagateError <==> !memory_exhausted,
+))]
+pub fn copy_error_fallback(memory_exhausted: bool) -> CopyFallback {
+    if memory_exhausted {
+        CopyFallback::ExhaustedFallback
+    } else {
+        CopyFallback::PropagateError
+    }
+}
+
+/// Per-field alignment disposition during `BlockPages::align_chunk`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum AlignFieldAction {
+    ReuseColumn,
+    AlignOp,
+    SynthesizeNull,
+    Unsupported,
+}
+
+/// Selects how a source batch column maps onto the captured target schema field.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is ReuseColumn <==> (found && same_field && !is_op),
+        out is AlignOp <==> (found && is_op),
+        out is SynthesizeNull <==> (!found && is_optional_evidence),
+        out is Unsupported <==> ((found && !same_field && !is_op) || (!found && !is_optional_evidence)),
+))]
+pub fn align_field_action(
+    found: bool,
+    same_field: bool,
+    is_op: bool,
+    is_optional_evidence: bool,
+) -> AlignFieldAction {
+    if found {
+        if is_op {
+            AlignFieldAction::AlignOp
+        } else if same_field {
+            AlignFieldAction::ReuseColumn
+        } else {
+            AlignFieldAction::Unsupported
+        }
+    } else if is_optional_evidence {
+        AlignFieldAction::SynthesizeNull
+    } else {
+        AlignFieldAction::Unsupported
+    }
+}
+
+/// Whether aligning a `put` union leg must abort and fall back to event-ref copying.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> ((remap && !source_eq_target) || target_has_run_end || source_nulls != 0usize || any_uncopyable),
+))]
+pub fn put_leg_copy_blocked(
+    remap: bool,
+    source_eq_target: bool,
+    target_has_run_end: bool,
+    source_nulls: usize,
+    any_uncopyable: bool,
+) -> bool {
+    (remap && !source_eq_target) || target_has_run_end || source_nulls != 0 || any_uncopyable
+}

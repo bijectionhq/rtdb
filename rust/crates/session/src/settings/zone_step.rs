@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// The zone in which an expression is evaluated.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Ground { Session, Utc, Refused }
 
 /// A session that moved here from another node can have a zone that this node doesn't know. What it asks is then refused, since

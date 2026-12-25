@@ -20,6 +20,8 @@ mod draws;
 mod pieces;
 pub mod fold;
 pub mod parameters;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod parameters_step;
 pub mod program;
 pub mod run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

@@ -175,6 +175,9 @@ pub mod text_order;
 pub mod relay;
 #[cfg(feature = "arrow")]
 pub mod list_value;
+#[cfg(feature = "arrow")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod list_value_step;
 pub mod logical;
 pub mod murmur3;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

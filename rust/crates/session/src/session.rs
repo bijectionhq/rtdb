@@ -1,7 +1,9 @@
 //! One client session, owned by one frontend task (Pass N §3.1, §4): its settings and transaction ([`SessionState`]) and
 //! the placement of its database that serves them, with the vocabulary of its transaction settings and outcomes.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod commit_result;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod option_update;
 mod state;
 pub use commit_result::CommitResult;

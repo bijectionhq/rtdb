@@ -22,6 +22,9 @@ use std::{
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 
 use crate::deterministic::replay;
+use crate::guidance_step::{
+    self, DeduperAction, DeduperWeightKind, EdgeMergeKind, ExtremityUpdate,
+};
 
 /// 64 KiB AFL++-style edge bitmap size (must be a power of two).
 pub const EDGE_BITMAP_SIZE: usize = 65_536;
@@ -39,17 +42,7 @@ pub const METRIC_MIN_QUORUM_HEADROOM: &str = "min_quorum_headroom";
 /// AFL++ 8-bit logarithmic hit-count bucket classification.
 #[inline]
 pub const fn afl_bucket(count: u8) -> u8 {
-    match count {
-        0 => 0,
-        1 => 1 << 0,
-        2 => 1 << 1,
-        3 => 1 << 2,
-        4..=7 => 1 << 3,
-        8..=15 => 1 << 4,
-        16..=31 => 1 << 5,
-        32..=127 => 1 << 6,
-        128..=255 => 1 << 7,
-    }
+    guidance_step::afl_bucket(count)
 }
 
 /// Novelty discovered when merging a branch's edge trace into the global coverage bitmap.
@@ -63,7 +56,7 @@ pub struct EdgeNovelty {
 impl EdgeNovelty {
     #[inline]
     pub const fn is_novel(self) -> bool {
-        self.new_edges > 0 || self.new_buckets > 0
+        guidance_step::edge_is_novel(self.new_edges, self.new_buckets)
     }
 }
 
@@ -113,30 +106,24 @@ impl EdgeBitmap {
     /// Merges raw hit counts from `trace` into `self` (which stores AFL++ bucket bitmasks) and
     /// returns the novelty discovered.
     pub fn merge_and_score(&mut self, trace: &Self) -> EdgeNovelty {
-        let mut new_edges = 0usize;
-        let mut new_buckets = 0usize;
-        let mut score = 0.0f64;
+        let mut novelty = EdgeNovelty::default();
         for (dst, &raw) in self.bytes.iter_mut().zip(trace.bytes.iter()) {
-            if raw == 0 {
-                continue;
-            }
-            let bucket = afl_bucket(raw);
-            if *dst == 0 {
-                *dst = bucket;
-                new_edges += 1;
-                new_buckets += 1;
-                score += 4.0;
-            } else if (*dst & bucket) == 0 {
-                *dst |= bucket;
-                new_buckets += 1;
-                score += 1.0;
+            let (next, kind) = guidance_step::merge_edge_slot(*dst, raw);
+            *dst = next;
+            match kind {
+                EdgeMergeKind::Unchanged => {}
+                EdgeMergeKind::NewEdge => {
+                    novelty.new_edges += 1;
+                    novelty.new_buckets += 1;
+                    novelty.score += 4.0;
+                }
+                EdgeMergeKind::NewBucket => {
+                    novelty.new_buckets += 1;
+                    novelty.score += 1.0;
+                }
             }
         }
-        EdgeNovelty {
-            new_edges,
-            new_buckets,
-            score,
-        }
+        novelty
     }
 
     /// Number of distinct edge slots with at least one recorded hit/bucket.
@@ -341,44 +328,36 @@ impl ExtremityTracker {
     /// Records a candidate maximum value for `metric`. Returns a positive novelty score whenever
     /// a new maximum watermark is reached (or `0.0` otherwise).
     pub fn record_max(&mut self, metric: &str, value: i64) -> f64 {
-        match self.max_watermarks.get_mut(metric) {
-            None => {
+        let prev = self.max_watermarks.get(metric).copied();
+        match guidance_step::extremity_max_step(prev, value) {
+            ExtremityUpdate::Initial => {
                 self.max_watermarks.insert(metric.to_owned(), value);
-                if value > 0 {
-                    2.0 + (value as f64).ln_1p() * 0.25
-                } else {
-                    0.5
-                }
+                if value > 0 { 2.0 + (value as f64).ln_1p() * 0.25 } else { 0.5 }
             }
-            Some(prev) => {
-                if value > *prev {
-                    let delta = (value as i128 - *prev as i128) as f64;
-                    *prev = value;
-                    1.5 + delta.ln_1p()
-                } else {
-                    0.0
-                }
+            ExtremityUpdate::Improved => {
+                let delta = (value as i128 - prev.unwrap_or(value) as i128) as f64;
+                self.max_watermarks.insert(metric.to_owned(), value);
+                1.5 + delta.ln_1p()
             }
+            ExtremityUpdate::Unchanged => 0.0,
         }
     }
 
     /// Records a candidate minimum value for `metric`. Returns a positive novelty score whenever
     /// a new minimum watermark is reached (or `0.0` otherwise).
     pub fn record_min(&mut self, metric: &str, value: i64) -> f64 {
-        match self.min_watermarks.get_mut(metric) {
-            None => {
+        let prev = self.min_watermarks.get(metric).copied();
+        match guidance_step::extremity_min_step(prev, value) {
+            ExtremityUpdate::Initial => {
                 self.min_watermarks.insert(metric.to_owned(), value);
                 1.0
             }
-            Some(prev) => {
-                if value < *prev {
-                    let delta = (*prev as i128 - value as i128) as f64;
-                    *prev = value;
-                    1.5 + delta.ln_1p()
-                } else {
-                    0.0
-                }
+            ExtremityUpdate::Improved => {
+                let delta = (prev.unwrap_or(value) as i128 - value as i128) as f64;
+                self.min_watermarks.insert(metric.to_owned(), value);
+                1.5 + delta.ln_1p()
             }
+            ExtremityUpdate::Unchanged => 0.0,
         }
     }
 
@@ -517,63 +496,56 @@ impl StateDeduper {
         Self {
             visits: BTreeMap::new(),
             insertion_order: VecDeque::new(),
-            max_entries: max_entries.max(1),
-            max_visits_per_state: max_visits_per_state.max(1),
+            max_entries: guidance_step::clamp_deduper_capacity(max_entries),
+            max_visits_per_state: guidance_step::clamp_max_visits(max_visits_per_state),
             unique_states: 0,
             suppressed_duplicates: 0,
         }
     }
 
+    fn evict_if_full(&mut self) {
+        while guidance_step::deduper_should_evict(self.visits.len(), self.max_entries) {
+            let Some(oldest) = self.insertion_order.pop_front() else {
+                break;
+            };
+            self.visits.remove(&oldest);
+        }
+    }
+
     /// Records an observation of canonical 64-bit semantic state `digest`.
     pub fn observe(&mut self, digest: u64) -> StateNovelty {
-        if let Some(count) = self.visits.get_mut(&digest) {
-            *count = count.saturating_add(1);
-            let visit_count = *count;
-            if visit_count > self.max_visits_per_state {
-                self.suppressed_duplicates = self.suppressed_duplicates.saturating_add(1);
-                StateNovelty {
-                    is_new: false,
-                    visit_count,
-                    weight: 0.0,
-                    skip_frontier: true,
-                }
-            } else {
+        let prev = self.visits.get(&digest).copied().unwrap_or(0);
+        match guidance_step::deduper_observe_step(prev, self.max_visits_per_state) {
+            DeduperAction::FirstVisit => {
+                self.evict_if_full();
+                self.visits.insert(digest, 1);
+                self.insertion_order.push_back(digest);
+                self.unique_states = self.unique_states.saturating_add(1);
+                StateNovelty { is_new: true, visit_count: 1, weight: 1.0, skip_frontier: false }
+            }
+            DeduperAction::Decay { visit_count } => {
+                self.visits.insert(digest, visit_count);
                 let c = f64::from(visit_count);
-                StateNovelty {
-                    is_new: false,
-                    visit_count,
-                    weight: 1.0 / (c * c),
-                    skip_frontier: false,
-                }
+                StateNovelty { is_new: false, visit_count, weight: 1.0 / (c * c), skip_frontier: false }
             }
-        } else {
-            while self.visits.len() >= self.max_entries {
-                let Some(oldest) = self.insertion_order.pop_front() else {
-                    break;
-                };
-                self.visits.remove(&oldest);
-            }
-            self.visits.insert(digest, 1);
-            self.insertion_order.push_back(digest);
-            self.unique_states = self.unique_states.saturating_add(1);
-            StateNovelty {
-                is_new: true,
-                visit_count: 1,
-                weight: 1.0,
-                skip_frontier: false,
+            DeduperAction::Suppress { visit_count } => {
+                self.visits.insert(digest, visit_count);
+                self.suppressed_duplicates = self.suppressed_duplicates.saturating_add(1);
+                StateNovelty { is_new: false, visit_count, weight: 0.0, skip_frontier: true }
             }
         }
     }
 
     /// Returns the current novelty weight in `[0.0, 1.0]` for `digest` without mutating counts.
     pub fn weight_for(&self, digest: u64) -> f64 {
-        match self.visits.get(&digest).copied() {
-            None | Some(0 | 1) => 1.0,
-            Some(c) if c <= self.max_visits_per_state => {
-                let cf = f64::from(c);
+        let count = self.visit_count(digest);
+        match guidance_step::deduper_weight_kind(count, self.max_visits_per_state) {
+            DeduperWeightKind::Full => 1.0,
+            DeduperWeightKind::Decayed => {
+                let cf = f64::from(count);
                 1.0 / (cf * cf)
             }
-            Some(_) => 0.0,
+            DeduperWeightKind::Suppressed => 0.0,
         }
     }
 
@@ -668,9 +640,9 @@ impl FaultMutation {
     }
 
     #[inline]
-    #[allow(clippy::indexing_slicing, reason = "A remainder is below the length.")]
+    #[allow(clippy::indexing_slicing, reason = "Verus proves `fault_mutation_slot` is strictly below `ALL.len()`.")]
     pub const fn from_index(idx: usize) -> Self {
-        Self::ALL[idx % Self::ALL.len()]
+        Self::ALL[guidance_step::fault_mutation_slot(idx)]
     }
 }
 
@@ -846,7 +818,7 @@ impl FrontierCorpus {
                 .then_with(|| a.lineage.root_seed.cmp(&b.lineage.root_seed))
                 .then_with(|| a.lineage.steps.len().cmp(&b.lineage.steps.len()))
         });
-        if max_entries > 0 && self.records.len() > max_entries {
+        if guidance_step::corpus_should_truncate(self.records.len(), max_entries) {
             self.records.truncate(max_entries);
         }
     }
@@ -857,38 +829,12 @@ impl FrontierCorpus {
 
     /// Encodes the corpus as canonical pretty JSON without external serialization crates.
     pub fn to_json_string(&self) -> String {
-        let mut out = String::from("{\n");
-        let _ = writeln!(out, "  \"version\": {},", self.version);
-        out.push_str("  \"records\": [");
+        let mut out = format!("{{\n  \"version\": {},\n  \"records\": [", self.version);
         for (i, rec) in self.records.iter().enumerate() {
             if i > 0 {
                 out.push(',');
             }
-            out.push_str("\n    {\n");
-            let _ = writeln!(out, "      \"suite\": \"{}\",", escape_json(&rec.suite));
-            let _ = writeln!(out, "      \"depth\": {},", rec.depth);
-            let _ = writeln!(out, "      \"rarity_score_milli\": {},", rec.rarity_score_milli);
-            let _ = writeln!(out, "      \"feature_mask\": {},", rec.feature_mask);
-            let _ = writeln!(out, "      \"edge_count\": {},", rec.edge_count);
-            let _ = writeln!(out, "      \"root_seed\": {},", rec.lineage.root_seed);
-            out.push_str("      \"steps\": [");
-            for (j, step) in rec.lineage.steps.iter().enumerate() {
-                if j > 0 {
-                    out.push(',');
-                }
-                let _ = write!(
-                    out,
-                    "\n        {{\"depth\": {}, \"step_offset\": {}, \"mutation\": \"{}\", \"child_seed\": {}}}",
-                    step.depth,
-                    step.step_offset,
-                    step.mutation.as_str(),
-                    step.child_seed
-                );
-            }
-            if !rec.lineage.steps.is_empty() {
-                out.push_str("\n      ");
-            }
-            out.push_str("]\n    }");
+            write_record_json(&mut out, rec);
         }
         if !self.records.is_empty() {
             out.push_str("\n  ");
@@ -901,42 +847,7 @@ impl FrontierCorpus {
     /// `dev/run-dst-fleet.py`.
     pub fn from_json_str(input: &str) -> Result<Self, String> {
         let mut parser = JsonParser::new(input);
-        parser.expect_char('{')?;
-        let mut version = FRONTIER_CORPUS_VERSION;
-        let mut records = Vec::new();
-        loop {
-            parser.skip_ws();
-            if parser.peek() == Some('}') {
-                parser.bump();
-                break;
-            }
-            let key = parser.parse_string()?;
-            parser.expect_char(':')?;
-            match key.as_str() {
-                "version" => version = parser.parse_u64()? as u32,
-                "records" => {
-                    parser.expect_char('[')?;
-                    loop {
-                        parser.skip_ws();
-                        if parser.peek() == Some(']') {
-                            parser.bump();
-                            break;
-                        }
-                        records.push(parser.parse_record()?);
-                        parser.skip_ws();
-                        if parser.peek() == Some(',') {
-                            parser.bump();
-                        }
-                    }
-                }
-                _ => parser.skip_value()?,
-            }
-            parser.skip_ws();
-            if parser.peek() == Some(',') {
-                parser.bump();
-            }
-        }
-        Ok(Self { version, records })
+        parser.parse_corpus()
     }
 
     pub fn load_from_path(path: &Path) -> Result<Self, String> {
@@ -959,6 +870,38 @@ impl FrontierCorpus {
         std::fs::write(path, self.to_json_string())
             .map_err(|e| format!("failed to write frontier corpus {}: {e}", path.display()))
     }
+}
+
+fn write_record_json(out: &mut String, rec: &FrontierRecord) {
+    out.push_str(&format!(
+        "\n    {{\n      \"suite\": \"{}\",\n      \"depth\": {},\n      \"rarity_score_milli\": {},\n      \"feature_mask\": {},\n      \"edge_count\": {},\n      \"root_seed\": {},\n      \"steps\": [",
+        escape_json(&rec.suite),
+        rec.depth,
+        rec.rarity_score_milli,
+        rec.feature_mask,
+        rec.edge_count,
+        rec.lineage.root_seed,
+    ));
+    for (j, step) in rec.lineage.steps.iter().enumerate() {
+        if j > 0 {
+            out.push(',');
+        }
+        write_step_json(out, step);
+    }
+    if !rec.lineage.steps.is_empty() {
+        out.push_str("\n      ");
+    }
+    out.push_str("]\n    }");
+}
+
+fn write_step_json(out: &mut String, step: &BranchStep) {
+    out.push_str(&format!(
+        "\n        {{\"depth\": {}, \"step_offset\": {}, \"mutation\": \"{}\", \"child_seed\": {}}}",
+        step.depth,
+        step.step_offset,
+        step.mutation.as_str(),
+        step.child_seed,
+    ));
 }
 
 fn escape_json(s: &str) -> String {
@@ -1000,8 +943,28 @@ impl<'a> JsonParser<'a> {
     }
 
     fn skip_ws(&mut self) {
-        while matches!(self.peek(), Some(' ' | '\t' | '\n' | '\r')) {
+        while let Some(&b) = self.bytes.get(self.pos) {
+            if !guidance_step::is_json_whitespace(b) {
+                break;
+            }
             self.pos += 1;
+        }
+    }
+
+    fn consume_comma(&mut self) {
+        self.skip_ws();
+        if self.peek() == Some(',') {
+            self.bump();
+        }
+    }
+
+    fn consume_if(&mut self, expected: char) -> bool {
+        self.skip_ws();
+        if self.peek() == Some(expected) {
+            self.bump();
+            true
+        } else {
+            false
         }
     }
 
@@ -1016,20 +979,24 @@ impl<'a> JsonParser<'a> {
         }
     }
 
+    fn decode_escape(&mut self) -> Result<char, String> {
+        match self.bump() {
+            Some('"') => Ok('"'),
+            Some('\\') => Ok('\\'),
+            Some('n') => Ok('\n'),
+            Some('r') => Ok('\r'),
+            Some('t') => Ok('\t'),
+            other => Err(format!("unsupported escape \\{other:?}")),
+        }
+    }
+
     fn parse_string(&mut self) -> Result<String, String> {
         self.expect_char('"')?;
         let mut out = String::new();
         while let Some(c) = self.bump() {
             match c {
                 '"' => return Ok(out),
-                '\\' => match self.bump() {
-                    Some('"') => out.push('"'),
-                    Some('\\') => out.push('\\'),
-                    Some('n') => out.push('\n'),
-                    Some('r') => out.push('\r'),
-                    Some('t') => out.push('\t'),
-                    other => return Err(format!("unsupported escape \\{other:?}")),
-                },
+                '\\' => out.push(self.decode_escape()?),
                 other => out.push(other),
             }
         }
@@ -1052,146 +1019,145 @@ impl<'a> JsonParser<'a> {
             .map_err(|e| format!("invalid u64: {e}"))
     }
 
+    fn skip_object(&mut self) -> Result<(), String> {
+        self.bump();
+        while !self.consume_if('}') {
+            self.parse_string()?;
+            self.expect_char(':')?;
+            self.skip_value()?;
+            self.consume_comma();
+        }
+        Ok(())
+    }
+
+    fn skip_array(&mut self) -> Result<(), String> {
+        self.bump();
+        while !self.consume_if(']') {
+            self.skip_value()?;
+            self.consume_comma();
+        }
+        Ok(())
+    }
+
+    fn skip_primitive(&mut self) {
+        while let Some(&b) = self.bytes.get(self.pos) {
+            if guidance_step::is_json_value_delimiter(b) {
+                break;
+            }
+            self.pos += 1;
+        }
+    }
+
     fn skip_value(&mut self) -> Result<(), String> {
         self.skip_ws();
         match self.peek() {
-            Some('"') => {
-                let _ = self.parse_string()?;
-                Ok(())
-            }
-            Some('{') => {
-                self.bump();
-                loop {
-                    self.skip_ws();
-                    if self.peek() == Some('}') {
-                        self.bump();
-                        return Ok(());
-                    }
-                    let _ = self.parse_string()?;
-                    self.expect_char(':')?;
-                    self.skip_value()?;
-                    self.skip_ws();
-                    if self.peek() == Some(',') {
-                        self.bump();
-                    }
-                }
-            }
-            Some('[') => {
-                self.bump();
-                loop {
-                    self.skip_ws();
-                    if self.peek() == Some(']') {
-                        self.bump();
-                        return Ok(());
-                    }
-                    self.skip_value()?;
-                    self.skip_ws();
-                    if self.peek() == Some(',') {
-                        self.bump();
-                    }
-                }
-            }
+            Some('"') => self.parse_string().map(|_| ()),
+            Some('{') => self.skip_object(),
+            Some('[') => self.skip_array(),
             Some(_) => {
-                while let Some(c) = self.peek() {
-                    if matches!(c, ',' | '}' | ']' | ' ' | '\n' | '\r' | '\t') {
-                        break;
-                    }
-                    self.pos += 1;
-                }
+                self.skip_primitive();
                 Ok(())
             }
             None => Err("unexpected EOF while skipping JSON value".into()),
         }
     }
 
-    fn parse_step(&mut self) -> Result<BranchStep, String> {
+    fn parse_corpus(&mut self) -> Result<FrontierCorpus, String> {
         self.expect_char('{')?;
-        let mut depth = 0u32;
-        let mut step_offset = 0u32;
-        let mut mutation = FaultMutation::RandomDiverge;
-        let mut child_seed = 0u64;
-        loop {
-            self.skip_ws();
-            if self.peek() == Some('}') {
-                self.bump();
-                break;
-            }
+        let mut version = FRONTIER_CORPUS_VERSION;
+        let mut records = Vec::new();
+        while !self.consume_if('}') {
             let key = self.parse_string()?;
             self.expect_char(':')?;
             match key.as_str() {
-                "depth" => depth = self.parse_u64()? as u32,
-                "step_offset" => step_offset = self.parse_u64()? as u32,
-                "mutation" => mutation = FaultMutation::from_str(&self.parse_string()?)?,
-                "child_seed" => child_seed = self.parse_u64()?,
+                "version" => version = self.parse_u64()? as u32,
+                "records" => records = self.parse_records()?,
                 _ => self.skip_value()?,
             }
-            self.skip_ws();
-            if self.peek() == Some(',') {
-                self.bump();
-            }
+            self.consume_comma();
         }
-        Ok(BranchStep {
-            depth,
-            step_offset,
-            mutation,
-            child_seed,
-        })
+        Ok(FrontierCorpus { version, records })
+    }
+
+    fn parse_records(&mut self) -> Result<Vec<FrontierRecord>, String> {
+        self.expect_char('[')?;
+        let mut records = Vec::new();
+        while !self.consume_if(']') {
+            records.push(self.parse_record()?);
+            self.consume_comma();
+        }
+        Ok(records)
+    }
+
+    fn parse_steps(&mut self) -> Result<Vec<BranchStep>, String> {
+        self.expect_char('[')?;
+        let mut steps = Vec::new();
+        while !self.consume_if(']') {
+            steps.push(self.parse_step()?);
+            self.consume_comma();
+        }
+        Ok(steps)
+    }
+
+    fn apply_step_field(&mut self, key: &str, step: &mut BranchStep) -> Result<(), String> {
+        match key {
+            "depth" => step.depth = self.parse_u64()? as u32,
+            "step_offset" => step.step_offset = self.parse_u64()? as u32,
+            "mutation" => step.mutation = FaultMutation::from_str(&self.parse_string()?)?,
+            "child_seed" => step.child_seed = self.parse_u64()?,
+            _ => self.skip_value()?,
+        }
+        Ok(())
+    }
+
+    fn parse_step(&mut self) -> Result<BranchStep, String> {
+        self.expect_char('{')?;
+        let mut step = BranchStep {
+            depth: 0,
+            step_offset: 0,
+            mutation: FaultMutation::RandomDiverge,
+            child_seed: 0,
+        };
+        while !self.consume_if('}') {
+            let key = self.parse_string()?;
+            self.expect_char(':')?;
+            self.apply_step_field(&key, &mut step)?;
+            self.consume_comma();
+        }
+        Ok(step)
+    }
+
+    fn apply_record_field(&mut self, key: &str, record: &mut FrontierRecord) -> Result<(), String> {
+        match key {
+            "suite" => record.suite = self.parse_string()?,
+            "depth" => record.depth = self.parse_u64()? as u32,
+            "rarity_score_milli" => record.rarity_score_milli = self.parse_u64()?,
+            "feature_mask" => record.feature_mask = self.parse_u64()?,
+            "edge_count" => record.edge_count = self.parse_u64()?,
+            "root_seed" => record.lineage.root_seed = self.parse_u64()?,
+            "steps" => record.lineage.steps = self.parse_steps()?,
+            _ => self.skip_value()?,
+        }
+        Ok(())
     }
 
     fn parse_record(&mut self) -> Result<FrontierRecord, String> {
         self.expect_char('{')?;
-        let mut suite = String::new();
-        let mut depth = 0u32;
-        let mut rarity_score_milli = 0u64;
-        let mut feature_mask = 0u64;
-        let mut edge_count = 0u64;
-        let mut root_seed = 0u64;
-        let mut steps = Vec::new();
-        loop {
-            self.skip_ws();
-            if self.peek() == Some('}') {
-                self.bump();
-                break;
-            }
+        let mut record = FrontierRecord {
+            suite: String::new(),
+            depth: 0,
+            rarity_score_milli: 0,
+            feature_mask: 0,
+            edge_count: 0,
+            lineage: BranchLineage::root(0),
+        };
+        while !self.consume_if('}') {
             let key = self.parse_string()?;
             self.expect_char(':')?;
-            match key.as_str() {
-                "suite" => suite = self.parse_string()?,
-                "depth" => depth = self.parse_u64()? as u32,
-                "rarity_score_milli" => rarity_score_milli = self.parse_u64()?,
-                "feature_mask" => feature_mask = self.parse_u64()?,
-                "edge_count" => edge_count = self.parse_u64()?,
-                "root_seed" => root_seed = self.parse_u64()?,
-                "steps" => {
-                    self.expect_char('[')?;
-                    loop {
-                        self.skip_ws();
-                        if self.peek() == Some(']') {
-                            self.bump();
-                            break;
-                        }
-                        steps.push(self.parse_step()?);
-                        self.skip_ws();
-                        if self.peek() == Some(',') {
-                            self.bump();
-                        }
-                    }
-                }
-                _ => self.skip_value()?,
-            }
-            self.skip_ws();
-            if self.peek() == Some(',') {
-                self.bump();
-            }
+            self.apply_record_field(&key, &mut record)?;
+            self.consume_comma();
         }
-        Ok(FrontierRecord {
-            suite,
-            depth,
-            rarity_score_milli,
-            feature_mask,
-            edge_count,
-            lineage: BranchLineage { root_seed, steps },
-        })
+        Ok(record)
     }
 }
 

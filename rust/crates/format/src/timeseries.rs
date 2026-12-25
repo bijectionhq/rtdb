@@ -57,6 +57,8 @@ mod retraction_frame;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_masks;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod series_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod value_tag;
 
 pub use column::{TextCells, TimeSeriesColumn};
@@ -132,7 +134,7 @@ impl TimeSeriesColumn {
             Self::Float64(v) => v.get(index).copied().map(TimeSeriesValueRef::Float64),
             Self::Bytes(cells) => cells.get(index).map(TimeSeriesValueRef::Bytes),
             Self::Utf8(cells) => cells.get(index).map(TimeSeriesValueRef::Utf8),
-            Self::Bool(bits) => (index < bits.len()).then(|| TimeSeriesValueRef::Bool(bits.holds(index))),
+            Self::Bool(bits) => series_step::bool_index_in_bounds(index, bits.len()).then(|| TimeSeriesValueRef::Bool(bits.holds(index))),
         }
     }
 
@@ -210,7 +212,7 @@ impl VersionedRetractions {
 
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.base.is_empty() && self.deltas.is_empty()
+        series_step::retractions_empty(self.base.is_empty(), self.deltas.is_empty())
     }
 
     /// Computes the full effective retraction mask at MVCC snapshot `cut`
@@ -265,10 +267,10 @@ impl VersionedRetractions {
     }
 
     pub fn encode_into(&self, out: &mut Vec<u8>) -> Result<()> {
-        if self.deltas().len() as u64 > MAX_DELTAS {
+        if !series_step::retraction_delta_count_fits(self.deltas().len() as u64, MAX_DELTAS) {
             return Err(invalid("VersionedRetractions delta count exceeds limit"));
         }
-        if self.base.is_empty() {
+        if !series_step::retraction_base_needs_bitmap(self.base.is_empty()) {
             rtdb_value::varint::append(out, 0);
         } else {
             encode_roaring(&self.base, out)?;
@@ -286,7 +288,7 @@ impl VersionedRetractions {
         let mut deltas = Deltas::new();
         for frame in &frames.deltas {
             let retracted = roaring(frame.bitmap)?;
-            if retracted.is_empty() {
+            if !series_step::delta_bitmap_nonempty(retracted.is_empty()) {
                 return Err(damaged("VersionedRetractions delta bitmap must not be empty"));
             }
             if !deltas.push(frame.version, retracted) { return Err(misread(Misread::Order)); }
@@ -366,9 +368,8 @@ impl TimeSeriesBlock {
     /// Approximate in-memory footprint in bytes for `MemoryBudget` reservation.
     pub fn estimated_memory_bytes(&self) -> usize {
         let cols_bytes: usize = self.columns.iter().map(TimeSeriesNamedColumn::heap_bytes).sum();
-        self.timestamps.len() * std::mem::size_of::<i64>()
-            + cols_bytes
-            + BLOCK_OVERHEAD_BYTES
+        let ts_bytes = self.timestamps.len() * std::mem::size_of::<i64>();
+        series_step::block_memory_add(series_step::block_memory_add(ts_bytes, cols_bytes), BLOCK_OVERHEAD_BYTES)
     }
 
     /// Builds a salted [`PageZoneMap`] summarizing this `valid: "instant"` block. Each row has one of `labels` and one of
@@ -382,7 +383,7 @@ impl TimeSeriesBlock {
         let Some((&first, &last)) = self.timestamps.first().zip(self.timestamps.last()) else {
             return PageZoneMap::empty();
         };
-        let page = facts_of_known(first, last.saturating_add(1), !labels.is_empty(), units, |unit| salted_unit_tag(zone_map_salt, unit));
+        let page = facts_of_known(first, series_step::zone_map_upper_bound(last), !labels.is_empty(), units, |unit| salted_unit_tag(zone_map_salt, unit));
         PageZoneMap {
             label_bloom_or_bitset: label_mask(zone_map_salt, labels.iter().copied()),
             erasure_unit_bloom: unit_mask(zone_map_salt, units.iter()),
@@ -416,7 +417,7 @@ impl TimeSeriesBlock {
             let mut raw_payload = Vec::new();
             col.values.encode_raw(&mut raw_payload);
 
-            let packed = (col.values.value_type() != TimeSeriesValueType::Float64)
+            let packed = series_step::should_compress_column(col.values.value_type() == TimeSeriesValueType::Float64)
                 .then(|| packed_payload(&raw_payload, MAX_UNPACKED_BYTES as usize)).flatten();
 
             let raw_len = u32::try_from(raw_payload.len())
@@ -452,10 +453,12 @@ struct ColumnExtent<'a> {
 impl<'a> ColumnExtent<'a> {
 
     fn payload(&self) -> Result<std::borrow::Cow<'a, [u8]>> {
-        if !self.frame.packed { return Ok(std::borrow::Cow::Borrowed(self.frame.payload)); }
-        zstd::bulk::decompress(self.frame.payload, self.frame.raw_len as usize)
-            .map(std::borrow::Cow::Owned)
-            .map_err(|e| damaged(format!("TimeSeriesBlock zstd decompression failed: {e}")))
+        match series_step::column_payload_mode(self.frame.packed) {
+            series_step::ColumnPayloadMode::BorrowRaw => Ok(std::borrow::Cow::Borrowed(self.frame.payload)),
+            series_step::ColumnPayloadMode::DecompressZstd => zstd::bulk::decompress(self.frame.payload, self.frame.raw_len as usize)
+                .map(std::borrow::Cow::Owned)
+                .map_err(|e| damaged(format!("TimeSeriesBlock zstd decompression failed: {e}"))),
+        }
     }
 }
 
@@ -470,17 +473,26 @@ fn unread(why: Unread) -> Anomaly {
     })
 }
 
+fn misframed_header_message(why: Misframed) -> Option<&'static str> {
+    match why {
+        Misframed::NameLength => Some("TimeSeriesBlock column name length truncated"),
+        Misframed::EmptyName => Some("TimeSeriesBlock column name must not be empty"),
+        Misframed::Name => Some("TimeSeriesBlock column name truncated"),
+        Misframed::Kind => Some("TimeSeriesBlock column header truncated"),
+        Misframed::Packing => Some("Unknown TimeSeriesBlock column packing"),
+        _ => None,
+    }
+}
+
 fn misframed(why: Misframed) -> Anomaly {
+    if let Some(msg) = misframed_header_message(why) {
+        return damaged(msg);
+    }
     damaged(match why {
-        Misframed::NameLength => "TimeSeriesBlock column name length truncated",
-        Misframed::EmptyName => "TimeSeriesBlock column name must not be empty",
-        Misframed::Name => "TimeSeriesBlock column name truncated",
-        Misframed::Kind => "TimeSeriesBlock column header truncated",
-        Misframed::Packing => "Unknown TimeSeriesBlock column packing",
         Misframed::UnpackedLength => "TimeSeriesBlock uncompressed length truncated",
         Misframed::UnpackedLimit => "TimeSeriesBlock decompressed payload exceeds limit",
         Misframed::PayloadLength => "TimeSeriesBlock payload length truncated",
-        Misframed::Payload => "TimeSeriesBlock payload truncated",
+        _ => "TimeSeriesBlock payload truncated",
     })
 }
 
@@ -522,13 +534,13 @@ impl<'a> TimeSeriesExtents<'a> {
 
     /// Whether the columns are exactly these, by name and type and in this order.
     pub fn has_columns(&self, columns: &[(&str, TimeSeriesValueType)]) -> bool {
-        self.columns.len() == columns.len()
+        series_step::columns_count_match(self.columns.len(), columns.len())
             && self.columns.iter().zip(columns).all(|(held, (name, value_type))| held.name == *name && held.value_type == *value_type)
     }
 
     /// The column payloads before compression, as they are declared, with any excess space declared for decompression.
     pub fn payload_bytes(&self) -> u64 {
-        self.columns.iter().fold(0, |total, column| total.saturating_add(u64::from(column.frame.raw_len)))
+        self.columns.iter().fold(0, |total, column| series_step::payload_bytes_step(total, u64::from(column.frame.raw_len)))
     }
 
     /// The memory that decoding takes, from the declared lengths alone ([`decode_charge`]).
@@ -569,7 +581,9 @@ fn packed_payload(raw: &[u8], limit: usize) -> Option<Vec<u8>> {
 
 /// The portable form of `bitmap`, where a reader takes one of its size back.
 fn roaring_bytes(bitmap: &RoaringBitmap) -> Result<Vec<u8>> {
-    if bitmap.serialized_size() as u64 > MAX_BITMAP_BYTES { return Err(oversized()); }
+    if !series_step::roaring_bitmap_size_fits(bitmap.serialized_size() as u64, MAX_BITMAP_BYTES) {
+        return Err(oversized());
+    }
     let mut bytes = Vec::with_capacity(bitmap.serialized_size());
     bitmap.serialize_into(&mut bytes).map_err(invalid)?;
     Ok(bytes)
@@ -590,7 +604,7 @@ fn encode_delta(version: Version, retracted: &RoaringBitmap, out: &mut Vec<u8>) 
 fn roaring(bytes: &[u8]) -> Result<RoaringBitmap> {
     let mut cursor = Cursor::new(bytes);
     let bitmap = RoaringBitmap::deserialize_from(&mut cursor).map_err(|error| damaged(error.to_string()))?;
-    if cursor.position() != bytes.len() as u64 {
+    if !series_step::roaring_consumed_exact(cursor.position(), bytes.len() as u64) {
         return Err(damaged("Trailing bytes inside RoaringBitmap payload"));
     }
     Ok(bitmap)

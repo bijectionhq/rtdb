@@ -10,7 +10,8 @@ pub(super) const READ_RESTARTS: u32 = 3;
 
 /// What an attempt failed on.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Loss {
     /// A file that is gone from under the read.
     Missing,
@@ -24,7 +25,8 @@ pub(super) enum Loss {
 
 /// What another attempt of a read would read from.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Snapshot {
     /// The newest root, under masks that it takes anew.
     Renewed,
@@ -34,7 +36,8 @@ pub enum Snapshot {
 
 /// The restarts of one read so far.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Restarted {
     pub(super) missing: u32,
     pub(super) unreadable: bool,
@@ -42,7 +45,8 @@ pub(super) struct Restarted {
 
 /// What follows a failed attempt.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Next {
     /// Another attempt, on the newest root.
     Restart(Restarted),

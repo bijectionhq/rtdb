@@ -5,9 +5,10 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum OptionUpdate<T> {
-    #[cfg_attr(not(verus_keep_ghost), default)]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
     Unchanged,
     Clear,
     Set(T),

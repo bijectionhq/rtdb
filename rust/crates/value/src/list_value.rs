@@ -4,7 +4,7 @@ use arrow_array::{Array, ArrayRef, Float32Array, Float64Array, UnionArray};
 use arrow_schema::{DataType, Field, UnionMode};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::{error::{Anomaly, Result}, scalar_list::ScalarList, logical::{LogicalType, ScalarType, TimeUnit}, time_bins::{bins_over, covered}, value::Value, numeric_list::{self, NumericCell, NumericList, NumericListBuilder}};
+use crate::{error::{Anomaly, Result}, list_value_step, scalar_list::ScalarList, logical::{LogicalType, ScalarType, TimeUnit}, time_bins::{bins_over, covered}, value::Value, numeric_list::{self, NumericCell, NumericList, NumericListBuilder}};
 
 #[derive(Clone)]
 pub struct ListValue(Storage);
@@ -74,7 +74,7 @@ impl TimeBins {
         let (lower, upper) = (nanos(self.lower, self.past_lower), nanos(self.upper, self.past_upper));
         let (start, end) = covered(nanos(from, 0), nanos(to, 0), lower, upper);
         // Whole microseconds are divided as such, which keeps every digit of the weight that they have had.
-        let unit = if self.past_lower == 0 && self.past_upper == 0 { NANOS } else { 1 };
+        let unit = list_value_step::time_bins_unit(self.past_lower, self.past_upper);
         let (overlap, duration) = ((end - start) / unit, (upper - lower) / unit);
         let time = |value| Value::instant(value, TimeUnit::Microsecond, "UTC");
         Value::Struct(crate::ordered::StructFields::from([
@@ -162,63 +162,79 @@ impl<'a> ListView<'a> {
     pub fn is_float(self) -> bool { matches!(self, Self::F32(_) | Self::F64(_) | Self::Union(_)) }
 
     pub fn float_slice(self, range: Range<usize>) -> Option<FloatListSlice<'a>> {
-        (self.is_float() && range.start <= range.end && range.end <= self.len())
+        list_value_step::float_slice_valid(self.is_float(), range.start, range.end, self.len())
             .then_some(FloatListSlice { view: self, range })
     }
 
-    pub fn typed_float(self, index: usize) -> Option<FloatComponent> {
-        if index >= self.len() { return None; }
-        match self {
-            Self::F32(values) => Some(if values.is_null(index) { FloatComponent::Null } else { FloatComponent::F32(values.value(index)) }),
-            Self::F64(values) => Some(if values.is_null(index) { FloatComponent::Null } else { FloatComponent::F64(values.value(index)) }),
-            Self::Union(values) => FloatComponent::read(values.child(values.type_id(index)).as_ref(), values.value_offset(index)),
-            Self::Numeric(values) => {
-                let array = values.array();
-                if let Some(union) = array.as_any().downcast_ref::<UnionArray>() {
-                    FloatComponent::read(union.child(union.type_id(index)).as_ref(), union.value_offset(index))
-                } else {
-                    FloatComponent::read(array.as_ref(), index)
-                }
-            }
-            Self::Scalars(_) | Self::TimeBins(_) => None,
-            Self::Values(values) => match values.get(index)? {
-                Value::Null => Some(FloatComponent::Null),
-                Value::F32(value) => Some(FloatComponent::F32(*value)),
-                Value::F64(value) => Some(FloatComponent::F64(*value)),
-                _ => None,
-            },
+    fn typed_float_in_numeric(values: &NumericList, index: usize) -> Option<FloatComponent> {
+        let array = values.array();
+        if let Some(union) = array.as_any().downcast_ref::<UnionArray>() {
+            FloatComponent::read(union.child(union.type_id(index)).as_ref(), union.value_offset(index))
+        } else {
+            FloatComponent::read(array.as_ref(), index)
         }
     }
 
+    fn typed_float_in_values(values: &[Value], index: usize) -> Option<FloatComponent> {
+        match values.get(index)? {
+            Value::Null => Some(FloatComponent::Null),
+            Value::F32(value) => Some(FloatComponent::F32(*value)),
+            Value::F64(value) => Some(FloatComponent::F64(*value)),
+            _ => None,
+        }
+    }
+
+    pub fn typed_float(self, index: usize) -> Option<FloatComponent> {
+        if !list_value_step::index_in_bounds(index, self.len()) { return None; }
+        match self {
+            Self::F32(values) => FloatComponent::read(values, index),
+            Self::F64(values) => FloatComponent::read(values, index),
+            Self::Union(values) => FloatComponent::read(values.child(values.type_id(index)).as_ref(), values.value_offset(index)),
+            Self::Numeric(values) => Self::typed_float_in_numeric(values, index),
+            Self::Scalars(_) | Self::TimeBins(_) => None,
+            Self::Values(values) => Self::typed_float_in_values(values, index),
+        }
+    }
+
+    fn get_union_value(values: &UnionArray, index: usize) -> Value {
+        let child = values.child(values.type_id(index));
+        let offset = values.value_offset(index);
+        if child.is_null(offset) {
+            Value::Null
+        } else if let Some(values) = child.as_any().downcast_ref::<Float32Array>() {
+            Value::F32(values.value(offset))
+        } else if let Some(values) = child.as_any().downcast_ref::<Float64Array>() {
+            Value::F64(values.value(offset))
+        } else {
+            Value::Null
+        }
+    }
+
+    fn get_f32_value(values: &Float32Array, index: usize) -> Value {
+        if values.is_null(index) { Value::Null } else { Value::F32(values.value(index)) }
+    }
+
+    fn get_f64_value(values: &Float64Array, index: usize) -> Value {
+        if values.is_null(index) { Value::Null } else { Value::F64(values.value(index)) }
+    }
+
     pub fn get(self, index: usize) -> Option<Cow<'a, Value>> {
-        if index >= self.len() { return None; }
+        if !list_value_step::index_in_bounds(index, self.len()) { return None; }
         Some(match self {
             Self::Values(values) => Cow::Borrowed(values.get(index)?),
             Self::Numeric(values) => Cow::Owned(values.value(index)),
             Self::Scalars(values) => Cow::Owned(values.value(index)),
             Self::TimeBins(bins) => Cow::Owned(bins.value(index)),
-            Self::F32(values) => Cow::Owned(if values.is_null(index) { Value::Null } else { Value::F32(values.value(index)) }),
-            Self::F64(values) => Cow::Owned(if values.is_null(index) { Value::Null } else { Value::F64(values.value(index)) }),
-            Self::Union(values) => {
-                let child = values.child(values.type_id(index));
-                let offset = values.value_offset(index);
-                Cow::Owned(if child.is_null(offset) {
-                    Value::Null
-                } else if let Some(values) = child.as_any().downcast_ref::<Float32Array>() {
-                    Value::F32(values.value(offset))
-                } else if let Some(values) = child.as_any().downcast_ref::<Float64Array>() {
-                    Value::F64(values.value(offset))
-                } else {
-                    Value::Null
-                })
-            },
+            Self::F32(values) => Cow::Owned(Self::get_f32_value(values, index)),
+            Self::F64(values) => Cow::Owned(Self::get_f64_value(values, index)),
+            Self::Union(values) => Cow::Owned(Self::get_union_value(values, index)),
         })
     }
 
     pub fn utf8(self, index: usize) -> Option<&'a str> {
         match self {
             Self::Values(values) => match values.get(index)? { Value::Utf8(text) => Some(text), _ => None },
-            Self::Scalars(values) if index < self.len() => values.utf8(index),
+            Self::Scalars(values) if list_value_step::index_in_bounds(index, self.len()) => values.utf8(index),
             _ => None,
         }
     }
@@ -226,26 +242,28 @@ impl<'a> ListView<'a> {
     pub fn binary(self, index: usize) -> Option<&'a [u8]> {
         match self {
             Self::Values(values) => match values.get(index)? { Value::Binary(bytes) => Some(bytes), _ => None },
-            Self::Scalars(values) if index < self.len() => values.binary(index),
+            Self::Scalars(values) if list_value_step::index_in_bounds(index, self.len()) => values.binary(index),
             _ => None,
         }
     }
 
     pub fn is_packed_numeric(self) -> bool { !matches!(self, Self::Values(_) | Self::Scalars(_) | Self::TimeBins(_)) }
 
+    fn union_numeric_component(values: &UnionArray, index: usize) -> NumericCell {
+        let child = values.child(values.type_id(index));
+        let offset = values.value_offset(index);
+        if child.is_null(offset) { return NumericCell::Null; }
+        if let Some(values) = child.as_any().downcast_ref::<Float32Array>() { return NumericCell::F32(values.value(offset)); }
+        if let Some(values) = child.as_any().downcast_ref::<Float64Array>() { return NumericCell::F64(values.value(offset)); }
+        NumericCell::Null
+    }
+
     #[allow(clippy::expect_used, clippy::indexing_slicing, clippy::panic, reason = "Only a list that `is_packed_numeric`, and an index below its length, are asked for.")]
     pub fn numeric_component(self, index: usize) -> NumericCell {
         match self {
             Self::F32(values) => if values.is_null(index) { NumericCell::Null } else { NumericCell::F32(values.value(index)) },
             Self::F64(values) => if values.is_null(index) { NumericCell::Null } else { NumericCell::F64(values.value(index)) },
-            Self::Union(values) => {
-                let child = values.child(values.type_id(index));
-                let offset = values.value_offset(index);
-                if child.is_null(offset) { return NumericCell::Null; }
-                if let Some(values) = child.as_any().downcast_ref::<Float32Array>() { return NumericCell::F32(values.value(offset)); }
-                if let Some(values) = child.as_any().downcast_ref::<Float64Array>() { return NumericCell::F64(values.value(offset)); }
-                NumericCell::Null
-            }
+            Self::Union(values) => Self::union_numeric_component(values, index),
             Self::Numeric(values) => values.numeric_component(index),
             Self::Values(values) => NumericCell::from_value(&values[index]).expect("numeric component"),
             Self::Scalars(_) | Self::TimeBins(_) => panic!("expected a numeric list"),
@@ -288,31 +306,40 @@ impl ListValue {
     /// Retains only the interval geometry until a caller asks for a bin. The bounds count nanoseconds, the width and the
     /// origin microseconds. A bound past the range of 64-bit microseconds is refused.
     pub fn time_bins(lower: i128, upper: i128, width: i64, origin: i64) -> Result<Self> {
-        if width <= 0 {
+        if !list_value_step::time_bins_width_valid(width) {
             return Err(Anomaly::from_code(crate::errors::INVALID_TEMPORAL_RANGE, "Time bin width must be positive"));
         }
         for bound in [lower, upper] {
             i64::try_from(bound.div_euclid(NANOS)).map_err(|_| Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "Time bins exceed the timestamp or list bounds"))?;
         }
-        if lower >= upper {
+        if !list_value_step::time_bins_range_nonempty(lower, upper) {
             return Ok(Self(Storage::Values(Vec::new())));
         }
         Ok(Self(Storage::TimeBins(TimeBins::new(lower, upper, width, origin)?)))
     }
 
-    /// Retains a non-null canonical ID column, including the original signed integer widths.
-    pub fn from_entity_id_arrow(field: Arc<Field>, values: ArrayRef) -> Option<Self> {
-        let valid = match field.data_type() {
+    fn entity_id_field_valid(field: &Field) -> bool {
+        match field.data_type() {
             DataType::Union(fields, UnionMode::Dense) => {
                 field.metadata().is_empty() && fields.iter().all(|(_, field)| entity_id_scalar(field).is_some())
             }
-            _ => entity_id_scalar(&field).is_some(),
-        };
-        if !valid || field.data_type() != values.data_type() || values.logical_null_count() != 0 { return None; }
+            _ => entity_id_scalar(field).is_some(),
+        }
+    }
+
+    /// Retains a non-null canonical ID column, including the original signed integer widths.
+    pub fn from_entity_id_arrow(field: Arc<Field>, values: ArrayRef) -> Option<Self> {
+        let valid = Self::entity_id_field_valid(&field);
+        if !list_value_step::entity_id_arrow_admissible(valid, field.data_type() == values.data_type(), values.logical_null_count()) {
+            return None;
+        }
         if Self::supports_numeric_arrow(&field) {
             Self::from_numeric_arrow(field, values)
         } else {
-            Self::from_scalar_arrow(field, values).ok().flatten()
+            match Self::from_scalar_arrow(field, values) {
+                Ok(list) => list,
+                Err(_) => None,
+            }
         }
     }
 
@@ -336,9 +363,9 @@ impl ListValue {
     pub fn supports_numeric_arrow(field: &Field) -> bool { numeric_list::supported(field) }
 
     pub fn observed_numeric_type(field: &Field, array: &dyn Array, range: std::ops::Range<usize>) -> Option<LogicalType> {
-        (range.start <= range.end && range.end <= array.len()
-            && field.data_type() == array.data_type() && Self::supports_numeric_arrow(field))
-            .then(|| numeric_list::observed_type_in(field, array, range))
+        list_value_step::observed_numeric_range_valid(
+            range.start, range.end, array.len(), field.data_type() == array.data_type(), Self::supports_numeric_arrow(field),
+        ).then(|| numeric_list::observed_type_in(field, array, range))
     }
 
     pub fn from_numeric_arrow(field: Arc<Field>, values: ArrayRef) -> Option<Self> {
@@ -382,17 +409,23 @@ impl ListValue {
 
     pub fn get(&self, index: usize) -> Option<Cow<'_, Value>> { self.view().get(index) }
 
+    fn slice_scalar_list(values: &ScalarList, offset: usize, length: usize) -> Option<Self> {
+        let slice = values.slice(offset, length);
+        let is_union = matches!(slice.array().data_type(), DataType::Union(..));
+        if list_value_step::scalar_slice_all_null(is_union, slice.array().null_count(), length) {
+            Self::from_numeric_arrow(Arc::new(Field::new("null", DataType::Null, true)), Arc::new(arrow_array::NullArray::new(length)))
+        } else {
+            Some(Self(Storage::Scalars(slice)))
+        }
+    }
+
     pub fn slice_packed(&self, offset: usize, length: usize) -> Option<Self> {
         match &self.0 {
             Storage::F32(values) => Some(Self::from_f32(values.slice(offset, length))),
             Storage::F64(values) => Some(Self::from_f64(values.slice(offset, length))),
             Storage::Union(values) => Self::from_float_union(values.slice(offset, length)),
             Storage::Numeric(values) => Some(Self(Storage::Numeric(values.slice(offset, length)))),
-            Storage::Scalars(values) => {
-                let slice = values.slice(offset, length);
-                if !matches!(slice.array().data_type(), DataType::Union(..)) && slice.array().null_count() == length { Self::from_numeric_arrow(Arc::new(Field::new("null", DataType::Null, true)), Arc::new(arrow_array::NullArray::new(length))) }
-                else { Some(Self(Storage::Scalars(slice))) }
-            },
+            Storage::Scalars(values) => Self::slice_scalar_list(values, offset, length),
             Storage::Values(_) | Storage::TimeBins(_) => None,
         }
     }
@@ -452,25 +485,28 @@ impl ListValue {
         let overflow = || Anomaly::from_code(crate::errors::VALUE_SIZE_OVERFLOW, "Retained value memory exceeds usize");
         match &self.0 {
             Storage::Values(values) => {
-                let inline = values.capacity().checked_mul(std::mem::size_of::<Value>()).ok_or_else(overflow)?;
-                values.iter().try_fold(inline, |bytes, value| bytes.checked_add(value.heap_bytes()?).ok_or_else(overflow))
+                let inline = list_value_step::retained_inline_bytes(values.capacity(), std::mem::size_of::<Value>()).ok_or_else(overflow)?;
+                values.iter().try_fold(inline, |bytes, value| list_value_step::retained_bytes_add(bytes, value.heap_bytes()?).ok_or_else(overflow))
             }
             Storage::F32(values) => Ok(values.get_array_memory_size()),
             Storage::F64(values) => Ok(values.get_array_memory_size()),
             Storage::Union(values) => Ok(values.get_array_memory_size()),
-            Storage::Numeric(values) => values.array().get_array_memory_size().checked_add(values.field().size()).ok_or_else(overflow),
-            Storage::Scalars(values) => values.array().get_array_memory_size().checked_add(values.field().size()).ok_or_else(overflow),
+            Storage::Numeric(values) => list_value_step::retained_bytes_add(values.array().get_array_memory_size(), values.field().size()).ok_or_else(overflow),
+            Storage::Scalars(values) => list_value_step::retained_bytes_add(values.array().get_array_memory_size(), values.field().size()).ok_or_else(overflow),
             Storage::TimeBins(_) => Ok(0),
         }
     }
 
+    fn packed_scalar_element_type(scalar: ScalarType, length: usize, nulls: usize) -> LogicalType {
+        match list_value_step::packed_element_kind(length, nulls) {
+            list_value_step::PackedElementKind::Empty => LogicalType::Nothing,
+            list_value_step::PackedElementKind::AllNull => LogicalType::Null,
+            list_value_step::PackedElementKind::MaybeScalar => LogicalType::Scalar(scalar).maybe(),
+            list_value_step::PackedElementKind::Scalar => LogicalType::Scalar(scalar),
+        }
+    }
+
     pub fn element_type(&self) -> LogicalType {
-        let packed = |scalar, length, nulls| {
-            if length == 0 { LogicalType::Nothing }
-            else if nulls == length { LogicalType::Null }
-            else if nulls != 0 { LogicalType::Scalar(scalar).maybe() }
-            else { LogicalType::Scalar(scalar) }
-        };
         match &self.0 {
             Storage::Values(values) => {
                 let types = values.iter().map(Value::logical_type).collect::<Vec<_>>();
@@ -479,8 +515,8 @@ impl ListValue {
             Storage::Numeric(values) => values.observed_type(),
             Storage::Scalars(values) => values.observed_type(),
             Storage::TimeBins(_) => TimeBins::element_type(),
-            Storage::F32(values) => packed(ScalarType::F32, values.len(), values.null_count()),
-            Storage::F64(values) => packed(ScalarType::F64, values.len(), values.null_count()),
+            Storage::F32(values) => Self::packed_scalar_element_type(ScalarType::F32, values.len(), values.null_count()),
+            Storage::F64(values) => Self::packed_scalar_element_type(ScalarType::F64, values.len(), values.null_count()),
             Storage::Union(values) => {
                 let field = Field::new("", values.data_type().clone(), false);
                 numeric_list::observed_numeric_type(&field, values.as_ref())
@@ -489,44 +525,81 @@ impl ListValue {
     }
 }
 
+fn entity_id_plain_scalar(data_type: &DataType) -> Option<ScalarType> {
+    match data_type {
+        DataType::Utf8 => Some(ScalarType::Utf8),
+        DataType::Int8 => Some(ScalarType::I8),
+        DataType::Int16 => Some(ScalarType::I16),
+        DataType::Int32 => Some(ScalarType::I32),
+        DataType::Int64 => Some(ScalarType::I64),
+        _ => None,
+    }
+}
+
 fn entity_id_scalar(field: &Field) -> Option<ScalarType> {
     let extension = match field.metadata().get(crate::extension::EXTENSION_NAME_KEY) {
-        None => None,
-        Some(name) => Some(crate::extension::ExtensionType::from_name(name)?),
+        None => return field.metadata().is_empty().then(|| entity_id_plain_scalar(field.data_type())).flatten(),
+        Some(name) => crate::extension::ExtensionType::from_name(name)?,
     };
-    Some(match (field.data_type(), extension) {
-        (DataType::Utf8, None) if field.metadata().is_empty() => ScalarType::Utf8,
-        (DataType::Utf8, Some(crate::extension::ExtensionType::Keyword)) => ScalarType::Keyword,
-        (DataType::FixedSizeBinary(16), Some(crate::extension::ExtensionType::Uuid)) => ScalarType::Uuid,
-        (DataType::Int8, None) if field.metadata().is_empty() => ScalarType::I8,
-        (DataType::Int16, None) if field.metadata().is_empty() => ScalarType::I16,
-        (DataType::Int32, None) if field.metadata().is_empty() => ScalarType::I32,
-        (DataType::Int64, None) if field.metadata().is_empty() => ScalarType::I64,
-        _ => return None,
-    })
+    match (field.data_type(), extension) {
+        (DataType::Utf8, crate::extension::ExtensionType::Keyword) => Some(ScalarType::Keyword),
+        (DataType::FixedSizeBinary(16), crate::extension::ExtensionType::Uuid) => Some(ScalarType::Uuid),
+        _ => None,
+    }
+}
+
+fn is_packable_numeric_value(value: &Value) -> bool {
+    matches!(value, Value::Null | Value::F16(_) | Value::F32(_) | Value::F64(_)
+        | Value::I8(_) | Value::I16(_) | Value::I32(_) | Value::I64(_)
+        | Value::U8(_) | Value::U16(_) | Value::U32(_) | Value::U64(_) | Value::Decimal(_))
+}
+
+fn pack_numeric_values(values: Vec<Value>) -> ListValue {
+    if let Some(packed) = numeric_list::pack(&values)
+        && let Some(list) = ListValue::from_numeric_arrow(Arc::clone(packed.field()), Arc::clone(packed.array()))
+    {
+        list
+    } else {
+        ListValue(Storage::Values(values))
+    }
+}
+
+fn pack_f32_values(values: &[Value]) -> ListValue {
+    ListValue::from_f32(values.iter().map(|v| match v { Value::F32(x) => Some(*x), _ => None }).collect())
+}
+
+fn pack_f64_values(values: &[Value]) -> ListValue {
+    ListValue::from_f64(values.iter().map(|v| match v { Value::F64(x) => Some(*x), _ => None }).collect())
+}
+
+fn all_f32_or_null(values: &[Value]) -> bool {
+    values.iter().all(|v| matches!(v, Value::F32(_) | Value::Null))
+}
+
+fn all_f64_or_null(values: &[Value]) -> bool {
+    values.iter().all(|v| matches!(v, Value::F64(_) | Value::Null))
+}
+
+fn classify_pack_kind(values: &[Value]) -> list_value_step::ListPackKind {
+    let first = values.iter().find(|value| !matches!(value, Value::Null));
+    let is_f32 = matches!(first, Some(Value::F32(_)));
+    let is_f64 = matches!(first, Some(Value::F64(_)));
+    list_value_step::list_pack_kind(
+        is_f32,
+        all_f32_or_null(values),
+        is_f64,
+        all_f64_or_null(values),
+        values.iter().all(is_packable_numeric_value),
+    )
 }
 
 impl From<Vec<Value>> for ListValue {
     fn from(values: Vec<Value>) -> Self {
-        match values.iter().find(|value| !matches!(value, Value::Null)) {
-            Some(Value::F32(_)) if values.iter().all(|value| matches!(value, Value::F32(_) | Value::Null)) => {
-                Self::from_f32(values.iter().map(|value| if let Value::F32(value) = value { Some(*value) } else { None }).collect())
-            }
-            Some(Value::F64(_)) if values.iter().all(|value| matches!(value, Value::F64(_) | Value::Null)) => {
-                Self::from_f64(values.iter().map(|value| if let Value::F64(value) = value { Some(*value) } else { None }).collect())
-            }
-            _ => {
-                if values.iter().all(|v| matches!(v, Value::Null | Value::F16(_) | Value::F32(_) | Value::F64(_)
-                    | Value::I8(_) | Value::I16(_) | Value::I32(_) | Value::I64(_)
-                    | Value::U8(_) | Value::U16(_) | Value::U32(_) | Value::U64(_) | Value::Decimal(_)))
-                    && let Some(packed) = numeric_list::pack(&values)
-                    && let Some(list) = Self::from_numeric_arrow(Arc::clone(packed.field()), Arc::clone(packed.array()))
-                {
-                    list
-                } else {
-                    Self(Storage::Values(values))
-                }
-            }
+        match classify_pack_kind(&values) {
+            list_value_step::ListPackKind::AllF32 => pack_f32_values(&values),
+            list_value_step::ListPackKind::AllF64 => pack_f64_values(&values),
+            list_value_step::ListPackKind::PackedNumeric => pack_numeric_values(values),
+            list_value_step::ListPackKind::GenericValues => Self(Storage::Values(values)),
         }
     }
 }
@@ -602,9 +675,9 @@ impl fmt::Debug for ListValue {
 
 impl PartialEq for ListValue {
     fn eq(&self, other: &Self) -> bool {
-        if self.len() != other.len() { return false; }
+        if !list_value_step::list_lengths_equal(self.len(), other.len()) { return false; }
         let (left, right) = (self.view(), other.view());
-        if left.is_packed_numeric() && right.is_packed_numeric() {
+        if list_value_step::both_packed_numeric(left.is_packed_numeric(), right.is_packed_numeric()) {
             return (0..left.len()).all(|index| left.numeric_component(index) == right.numeric_component(index));
         }
         left.iter().zip(right.iter()).all(|(left, right)| left == right)

@@ -974,6 +974,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "add_leaf_child_appends_out_of_order": {
+      "defect": "Inserting a new leaf child appends at the end instead of at its ordered slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "find": "        children.insert(i, added);\n",
+          "replace": "        children.push(added);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "function": "add_leaf_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

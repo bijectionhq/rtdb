@@ -36,6 +36,8 @@ use super::super::collection;
 use search_step::{is_below, ordered_below, searched_below};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod plan_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod search_step;
 
 /// One database the erase job may reach, with the newest root it can still read and its lineage chain nearest first.
@@ -140,7 +142,9 @@ impl SourceCut {
 
     /// Whether the receipt or the row at `recorded` was decided before the erase. A later row carries no unit that the erase
     /// closed, since a write of one is refused.
-    pub(super) fn precedes_erase(self, recorded: &EraseMark) -> bool { recorded.version < self.below }
+    pub(super) fn precedes_erase(self, recorded: &EraseMark) -> bool {
+        plan_step::precedes_erase(recorded.version, self.below)
+    }
 
     pub(super) fn audit_name(self, table: &TableRef, object: &ObjectKey) -> String {
         use sha2::{Digest, Sha256};
@@ -159,7 +163,11 @@ impl SourceCut {
 }
 
 impl SourceCuts {
-    pub(super) async fn read(store: &rtdb_unit_store::unit_store::UnitStore, issuer: Uuid, members: &[Member]) -> Result<Self> {
+    async fn read_parents(
+        store: &rtdb_unit_store::unit_store::UnitStore,
+        issuer: Uuid,
+        members: &[Member],
+    ) -> Result<BTreeMap<Uuid, Option<lineage::BornOf>>> {
         let mut parents = BTreeMap::new();
         let mut pending = vec![issuer];
         pending.extend(members.iter().flat_map(|member| std::iter::once(member.database).chain(member.chain.iter().copied())));
@@ -169,21 +177,30 @@ impl SourceCuts {
             if let Some(parent) = parent { pending.push(parent.database); }
             parents.insert(database, parent);
         }
-        let path = |mut database| {
-            let mut path = BTreeMap::new();
-            let mut through = u64::MAX;
-            loop {
-                if path.insert(database, through).is_some() {
-                    return Err(Anomaly::from_code(rtdb_lineage::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
-                }
-                let Some(Some(parent)) = parents.get(&database) else { break };
-                through = through.min(parent.source_through);
-                database = parent.database;
+        Ok(parents)
+    }
+
+    fn build_path(
+        parents: &BTreeMap<Uuid, Option<lineage::BornOf>>,
+        mut database: Uuid,
+    ) -> Result<BTreeMap<Uuid, u64>> {
+        let mut path = BTreeMap::new();
+        let mut through = u64::MAX;
+        loop {
+            if path.insert(database, through).is_some() {
+                return Err(Anomaly::from_code(rtdb_lineage::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
             }
-            Ok(path)
-        };
-        let paths = parents.keys().map(|&source| Ok((source, path(source)?))).collect::<Result<BTreeMap<_, _>>>()?;
-        let issuer_path = path(issuer)?;
+            let Some(Some(parent)) = parents.get(&database) else { break };
+            through = through.min(parent.source_through);
+            database = parent.database;
+        }
+        Ok(path)
+    }
+
+    pub(super) async fn read(store: &rtdb_unit_store::unit_store::UnitStore, issuer: Uuid, members: &[Member]) -> Result<Self> {
+        let parents = Self::read_parents(store, issuer, members).await?;
+        let paths = parents.keys().map(|&source| Ok((source, Self::build_path(&parents, source)?))).collect::<Result<BTreeMap<_, _>>>()?;
+        let issuer_path = Self::build_path(&parents, issuer)?;
         let mut through = BTreeMap::new();
         for (&source, lines) in &paths {
             let shared = lines.iter().filter_map(|(ancestor, cut)| {
@@ -315,6 +332,44 @@ impl Erased<'_> {
     ///
     /// Reads start at the root's read floor or at a pin or hold below it, as the merges that leave the rows of a dropped
     /// table out assume. A root without metadata does not say what it shows, so the pass is refused and the erase stays open.
+    fn dead_below_floor(catalog: &BoundedCatalog, head: &DbHead, table: &TableRef) -> u64 {
+        let floor = catalog.fold().read_floor();
+        let first_read = [head.oldest_pin(), head.oldest_scoped_hold_floor()].into_iter().flatten().fold(floor, |first, held| first.min(held));
+        head.dead_below(table, first_read).map_or(0, |below| below.0)
+    }
+
+    fn collect_unseen_tables(roots: &[(Arc<BoundedCatalog>, Option<DbHead>)]) -> BTreeSet<TableRef> {
+        let mut tables = BTreeSet::new();
+        for (catalog, head) in roots {
+            let Some(head) = head else { continue };
+            for table in catalog.table_catalog().tables().keys() {
+                if !tables.contains(table) && plan_step::table_may_have_unseen(!head.fork_caps().is_empty(), Self::dead_below_floor(catalog, head, table)) {
+                    tables.insert(table.clone());
+                }
+            }
+        }
+        tables
+    }
+
+    async fn record_unseen_root(
+        catalog: &BoundedCatalog,
+        head: Option<&DbHead>,
+        table: &TableRef,
+        unseen: &mut Unseen,
+    ) -> Result<()> {
+        for file in catalog.erasure_tries(table).await?.files() {
+            if section_objects(&file.descriptor).next().is_none() { continue; }
+            let head = head.ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "A root records no fold metadata"))?;
+            let cap = head.inherited_file_cap(table, file.capped_at);
+            unseen.add(table, file, Shown {
+                from: Self::dead_below_floor(catalog, head, table),
+                to: cap.map_or(u64::MAX, |cap| cap.position),
+                until: cap.and_then(|cap| cap.valid_time).map_or(i64::MAX, |last| last.0),
+            });
+        }
+        Ok(())
+    }
+
     async fn unseen_versions(&self, plan: &ErasePlan<'_>, members: &[&Member]) -> Result<Unseen> {
         let mut unseen = Unseen::default();
         if self.closed_units.is_empty() { return Ok(unseen); }
@@ -325,33 +380,10 @@ impl Erased<'_> {
                 roots.push((catalog, head));
             }
         }
-        let dead_below = |catalog: &BoundedCatalog, head: &DbHead, table: &TableRef| {
-            let floor = catalog.fold().read_floor();
-            let first_read = [head.oldest_pin(), head.oldest_scoped_hold_floor()].into_iter().flatten().fold(floor, |first, held| first.min(held));
-            head.dead_below(table, first_read).map_or(0, |below| below.0)
-        };
-        let mut tables = BTreeSet::new();
-        for (catalog, head) in &roots {
-            let Some(head) = head else { continue };
-            for table in catalog.table_catalog().tables().keys() {
-                if !tables.contains(table) && (!head.fork_caps().is_empty() || dead_below(catalog, head, table) > 0) {
-                    tables.insert(table.clone());
-                }
-            }
-        }
+        let tables = Self::collect_unseen_tables(&roots);
         for table in &tables {
             for (catalog, head) in &roots {
-                for file in catalog.erasure_tries(table).await?.files() {
-                    if section_objects(&file.descriptor).next().is_none() { continue; }
-                    let head = head.as_ref()
-                        .ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "A root records no fold metadata"))?;
-                    let cap = head.inherited_file_cap(table, file.capped_at);
-                    unseen.add(table, file, Shown {
-                        from: dead_below(catalog, head, table),
-                        to: cap.map_or(u64::MAX, |cap| cap.position),
-                        until: cap.and_then(|cap| cap.valid_time).map_or(i64::MAX, |last| last.0),
-                    });
-                }
+                Self::record_unseen_root(catalog, head.as_ref(), table, &mut unseen).await?;
             }
         }
         Ok(unseen.settled())
@@ -365,7 +397,7 @@ impl Erased<'_> {
         for member in members {
             for catalog in plan.retained_catalogs(member).await? {
                 for table in catalog.table_catalog().tables().keys() {
-                    if found.contains(table) || !untyped_may_write(table) { continue; }
+                    if !plan_step::unposted_table_eligible(found.contains(table), untyped_may_write(table)) { continue; }
                     for file in catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?.files() {
                         if may_hold_attachment_versions(table, &file.descriptor, self.closed_units)? {
                             found.insert(table.clone());
@@ -378,6 +410,55 @@ impl Erased<'_> {
         Ok(found)
     }
 
+    async fn add_closed_unit_tables(
+        &self,
+        plan: &ErasePlan<'_>,
+        members: &[&Member],
+        tables: &mut BTreeSet<TableRef>,
+    ) -> Result<()> {
+        let held = rtdb_typed::model::legal_hold_definition().table;
+        tables.insert(held.table_ref());
+        tables.insert(rtdb_typed::seek::Index::Units.of(&held));
+        tables.extend(self.unposted_tables(plan, members).await?);
+        for member in members {
+            let head = plan.newest_head(member)?;
+            for catalog in plan.retained_catalogs(member).await? {
+                tables.extend(self.unnamed_sketches(&catalog, head.as_ref()).into_iter().map(|(table, _)| table));
+            }
+        }
+        Ok(())
+    }
+
+    async fn catalog_has_retired_router(
+        catalog: &BoundedCatalog,
+        table: &TableRef,
+        routers: &BTreeSet<[u8; 32]>,
+    ) -> Result<bool> {
+        let tries = catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?;
+        let followed = catalog.erasure_tries(table).await?;
+        Ok(tries.files().iter().chain(followed.files()).map(|file| &file.descriptor).any(|file| {
+            file.sections.iter().any(|held| retired_router_section(held, routers))
+        }))
+    }
+
+    async fn add_retired_router_tables(
+        plan: &ErasePlan<'_>,
+        members: &[&Member],
+        routers: &BTreeSet<[u8; 32]>,
+        tables: &mut BTreeSet<TableRef>,
+    ) -> Result<()> {
+        for member in members {
+            for catalog in plan.retained_catalogs(member).await? {
+                for table in catalog.table_catalog().tables().keys() {
+                    if !tables.contains(table) && Self::catalog_has_retired_router(&catalog, table, routers).await? {
+                        tables.insert(table.clone());
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Includes every table that could carry a tainted generation, even if its own row versions all survive. The posting tables
     /// are left out of the rewrite and of its audit while a member has to find its rows by them.
     pub(super) async fn tables(&self, plan: &ErasePlan<'_>, members: &[&Member]) -> Result<Visited> {
@@ -387,36 +468,14 @@ impl Erased<'_> {
         let unseen = self.unseen_versions(plan, members).await?;
         tables.extend(unseen.tables().cloned());
         if !self.closed_units.is_empty() {
-            let held = rtdb_typed::model::legal_hold_definition().table;
-            tables.insert(held.table_ref());
-            tables.insert(rtdb_typed::seek::Index::Units.of(&held));
-            tables.extend(self.unposted_tables(plan, members).await?);
-            for member in members {
-                let head = plan.newest_head(member)?;
-                for catalog in plan.retained_catalogs(member).await? {
-                    tables.extend(self.unnamed_sketches(&catalog, head.as_ref()).into_iter().map(|(table, _)| table));
-                }
-            }
+            self.add_closed_unit_tables(plan, members, &mut tables).await?;
         }
         // A receipt that depends on anything the erase closes keeps its slot and loses its body bytes (`spec/erasure.allium`
         // ReceiptsRedactWhatErasureCovers). Every erase closes the lineage-wide entry, so every pass covers the receipt ledger.
         tables.insert(receipts_table());
         let routers = retired_router_sections(self.subjects);
         if !routers.is_empty() {
-            for member in members {
-                for catalog in plan.retained_catalogs(member).await? {
-                    for table in catalog.table_catalog().tables().keys() {
-                        if tables.contains(table) { continue; }
-                        let tries = catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?;
-                        let followed = catalog.erasure_tries(table).await?;
-                        if tries.files().iter().chain(followed.files()).map(|file| &file.descriptor).any(|file| {
-                            file.sections.iter().any(|held| retired_router_section(held, &routers))
-                        }) {
-                            tables.insert(table.clone());
-                        }
-                    }
-                }
-            }
+            Self::add_retired_router_tables(plan, members, &routers, &mut tables).await?;
         }
         if self.leaves_postings { tables.retain(|table| !rtdb_typed::seek::is_units(table)); }
         Ok(Visited { tables: tables.into_iter().collect(), unnamed: unnamed.into_values().flatten().collect(), unseen })
@@ -485,9 +544,9 @@ impl Erased<'_> {
             .filter_map(|object| object.name.as_ref()).collect::<Vec<_>>();
         let mut hidden = Vec::new();
         for artefact in &stored.artefacts {
-            if !artefact.planned_before(*self.issuer.as_bytes(), self.position)
-                || artefact.object.as_ref().and_then(|object| object.name.as_ref()).is_some_and(|name| visible.contains(&name))
-            {
+            let planned_before = artefact.planned_before(*self.issuer.as_bytes(), self.position);
+            let is_visible = artefact.object.as_ref().and_then(|object| object.name.as_ref()).is_some_and(|name| visible.contains(&name));
+            if !plan_step::hidden_artefact_included(planned_before, is_visible) {
                 continue;
             }
             let (key, seal, _) = super::sealed_object(artefact.object.as_ref())?
@@ -553,7 +612,7 @@ impl<'a> SegmentPages<'a> {
         source: SourceCut, unnamed: Option<u64>,
     ) -> Result<Option<Arc<HeldVersions>>> {
         let attached = self.dependencies.may_hold(table, file, self.closed_units)?;
-        if unnamed.is_none() && !attached { return Ok(None); }
+        if !plan_step::held_versions_lookup_needed(unnamed.is_some(), attached) { return Ok(None); }
         let view = (source, table.clone(), trie.metadata_key());
         if let Some(found) = self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&view).cloned() { return Ok(found); }
         let content = FileContent::new(&self.buffers, &self.storage.options().memory, slug, trie, table);
@@ -564,6 +623,24 @@ impl<'a> SegmentPages<'a> {
         Ok(found)
     }
 
+    async fn load_emptied_versions(
+        &self,
+        table: &TableRef,
+        slug: &rtdb_format::table_keys::TableSlug,
+        trie: &CatalogTrie,
+        source: SourceCut,
+    ) -> Result<Arc<HeldVersions>> {
+        let key = (source, table.clone(), trie.metadata_key());
+        let known = self.emptied.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key).cloned();
+        if let Some(emptied) = known {
+            return Ok(emptied);
+        }
+        let content = FileContent::new(&self.buffers, &self.storage.options().memory, slug, trie, table);
+        let emptied = Arc::new(content.emptied_versions().await?);
+        self.emptied.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(key, Arc::clone(&emptied));
+        Ok(emptied)
+    }
+
     /// The versions that an index section of this view of `table` must not name although no ledger entry says so: those that
     /// a closed unit finds in its files, and those that an earlier attempt or erase left there without an image, which no
     /// unit finds again.
@@ -572,7 +649,8 @@ impl<'a> SegmentPages<'a> {
         unnamed: &BTreeMap<ObjectName, u64>,
     ) -> Result<ViewVersions<'cuts>> {
         let mut view = ViewVersions::over(sources);
-        if self.closed_units.is_empty() || tries.files().iter().all(|file| section_objects(&file.descriptor).next().is_none()) { return Ok(view); }
+        let has_sections = tries.files().iter().any(|file| section_objects(&file.descriptor).next().is_some());
+        if !plan_step::view_versions_needed(self.closed_units.len(), has_sections) { return Ok(view); }
         for file in tries.files() {
             if data_key(&file.descriptor)?.is_none() { continue; }
             let (source, trie) = (sources.bind(file.source_catalog)?, CatalogTrie::published(&file.descriptor)?);
@@ -580,19 +658,9 @@ impl<'a> SegmentPages<'a> {
             if let Some(held) = self.held_versions(table, slug, &file.descriptor, &trie, source, unnamed).await? {
                 view.add(source, held);
             }
-            if !may_hold_emptied(&file.descriptor, self.closed_units)? { continue; }
-            let key = (source, table.clone(), trie.metadata_key());
-            let known = self.emptied.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key).cloned();
-            let emptied = match known {
-                Some(emptied) => emptied,
-                None => {
-                    let content = FileContent::new(&self.buffers, &self.storage.options().memory, slug, &trie, table);
-                    let emptied = Arc::new(content.emptied_versions().await?);
-                    self.emptied.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(key, Arc::clone(&emptied));
-                    emptied
-                }
-            };
-            view.add(source, emptied);
+            if may_hold_emptied(&file.descriptor, self.closed_units)? {
+                view.add(source, self.load_emptied_versions(table, slug, &trie, source).await?);
+            }
         }
         Ok(view)
     }
@@ -665,7 +733,9 @@ impl ReceiptDependencies {
 
     /// The entries the erase closes on the line `source` binds.
     fn on(&self, source: SourceCut) -> Vec<[u8; 32]> {
-        self.closed.iter().filter(|(_, first)| **first <= source.through).map(|(digest, _)| *digest).collect()
+        self.closed.iter()
+            .filter(|(_, first)| plan_step::receipt_dependency_in_prefix(**first, source.through))
+            .map(|(digest, _)| *digest).collect()
     }
 
     /// The versions of `table` in `content` that carry a closed unit, the receipts before the erase that name one of these
@@ -684,7 +754,12 @@ impl ReceiptDependencies {
 
 /// Whether an erase by unit searches every file of `table` for its units, whatever the ledger names.
 pub(super) fn searched_by_attachment(table: &TableRef) -> bool {
-    table.is_legal_hold() || rtdb_typed::seek::is_held_units(table) || *table == receipts_table() || untyped_may_write(table)
+    plan_step::searched_by_attachment_kind(
+        table.is_legal_hold(),
+        rtdb_typed::seek::is_held_units(table),
+        *table == receipts_table(),
+        untyped_may_write(table),
+    )
 }
 
 /// Whether `file` of `table` may hold a version an erase by unit reaches through its attachment rather than its ledger
@@ -753,7 +828,10 @@ fn line_above(issuer: Uuid, members: &[Member]) -> &[Uuid] {
 
 /// Whether `member` is in the subtree of the databases `family` holds: one of them, or a descendant of one.
 pub(super) fn in_subtree(family: &BTreeSet<Uuid>, member: &Member) -> bool {
-    family.contains(&member.database) || member.chain.iter().any(|db| family.contains(db))
+    plan_step::member_in_subtree(
+        family.contains(&member.database),
+        member.chain.iter().any(|db| family.contains(db)),
+    )
 }
 
 /// The roots of one database that every reading of its register named, over the readings that one walk made.
@@ -920,25 +998,40 @@ impl<'a> ErasePlan<'a> {
         Ok(Some(ColdRoot::Root(root)))
     }
 
+    async fn table_reads_condemned(
+        &self,
+        catalog: &BoundedCatalog,
+        table: &TableRef,
+        inherited_root: bool,
+        issuer: Uuid,
+        position: u64,
+    ) -> Result<bool> {
+        for file in catalog.erasure_tries(table).await?.files() {
+            if !plan_step::condemned_file_eligible(inherited_root, file.admitted.0) {
+                continue;
+            }
+            if super::data_object(&file.descriptor, self.storage.incidents())?.is_none() { continue; }
+            let successors = super::successor_objects(
+                self.storage.store().as_ref(), self.storage.units(), &file.descriptor,
+            ).await?.whole()?;
+            if successors.iter().any(|object| super::condemned_by(object.key.as_str()) == Some((issuer, position))) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     pub(super) async fn reads_condemned(&self, member: &Member, issuer: Uuid, position: u64) -> Result<bool> {
-        if member.database == issuer || !member.chain.contains(&issuer) || self.storage.disposed(member.database).await? {
+        let disposed = self.storage.disposed(member.database).await?;
+        if !plan_step::condemned_member_eligible(member.database == issuer, member.chain.contains(&issuer), disposed) {
             return Ok(false);
         }
         let inherited_root = RegisteredForkBirth::current(self.storage.store().as_ref(), member.database).await?
             .is_some_and(|birth| birth.fork().catalog_owner() != member.database);
         let catalog = member.catalog.with_successors(Arc::new(NoSuccessors));
         for table in catalog.tables() {
-            for file in catalog.erasure_tries(table).await?.files() {
-                if !inherited_root && file.admitted != Version(0) {
-                    continue;
-                }
-                if super::data_object(&file.descriptor, self.storage.incidents())?.is_none() { continue; }
-                let successors = super::successor_objects(
-                    self.storage.store().as_ref(), self.storage.units(), &file.descriptor,
-                ).await?.whole()?;
-                if successors.iter().any(|object| super::condemned_by(object.key.as_str()) == Some((issuer, position))) {
-                    return Ok(true);
-                }
+            if self.table_reads_condemned(&catalog, table, inherited_root, issuer, position).await? {
+                return Ok(true);
             }
         }
         Ok(false)

@@ -22,6 +22,8 @@ mod deadline;
 mod drops;
 mod ended_issuer;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod erasure_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod extent;
 mod fold;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -267,7 +269,7 @@ impl LineageSuccessors {
         for (page, successor) in self.leased(object, found).await? {
             let mut at = patch_page(&successor)?;
             for link in 0.. {
-                if link == SUCCESSOR_CHAIN {
+                if erasure_step::successor_hop_exhausted(link, SUCCESSOR_CHAIN) {
                     return Err(corrupt(format!("Page {page} of {object} links more than {SUCCESSOR_CHAIN} successors")));
                 }
                 let seal = match seals.get(&at.patch).copied() {
@@ -298,7 +300,7 @@ impl LineageSuccessors {
         while let Some((key, seal, _)) = metadata.as_ref() {
             let Some(successor) = self.successor(key, *seal, 0, read).await? else { break };
             links += 1;
-            if links > SUCCESSOR_CHAIN {
+            if erasure_step::successor_chain_exceeded(links, SUCCESSOR_CHAIN) {
                 return Err(corrupt(format!("{} links more than {SUCCESSOR_CHAIN} successors", file.trie_key.as_deref().unwrap_or("a file"))));
             }
             patched_by.insert(patching_erase(&successor.patch)?);
@@ -398,7 +400,7 @@ impl Successors for LineageSuccessors {
         // lease boundaries; once leased reads observe any metadata or page successor, re-resolve
         // both chains fresh so a stale leased keyring never pairs a patched PageDirectory with
         // unpatched data pages (or vice versa).
-        let resolved = if followed.is_some() && self.read == ChainRead::Serving(KeyringRead::Leased) {
+        let resolved = if erasure_step::should_reread_fresh(followed.is_some(), self.read == ChainRead::Serving(KeyringRead::Leased)) {
             self.follow_with(file, ChainRead::Serving(KeyringRead::Fresh)).await?
         } else {
             followed
@@ -474,7 +476,9 @@ impl SuccessorWalk<'_> {
     /// claim of an upload that may never have arrived: no root named that object, so no erase replaced it.
     async fn accounts_for(self, store: &UnitStore, key: &ObjectKey) -> Result<bool> {
         let Self::Disposal { claims, .. } = self else { return Ok(false) };
-        Ok(claims.contains_key(key) || removal_began(store, key).await?)
+        let claimed = claims.contains_key(key);
+        let began = if claimed { false } else { removal_began(store, key).await? };
+        Ok(erasure_step::disposal_walk_accounts_for(true, claimed, began))
     }
 
     /// What a record says that `key` is sealed under. The keyring names what replaced `key`, also where its bytes are lost.
@@ -491,13 +495,19 @@ impl SuccessorWalk<'_> {
     /// Whether nothing is owed behind `key`, whose bytes or key are gone. An upload claim says nothing here: the
     /// keyring of another object names `key`, so it did arrive.
     async fn removed(self, store: &UnitStore, key: &ObjectKey) -> Result<bool> {
-        Ok(matches!(self, Self::Disposal { .. }) && removal_began(store, key).await?)
+        let is_disposal = matches!(self, Self::Disposal { .. });
+        let began = if is_disposal { removal_began(store, key).await? } else { false };
+        Ok(erasure_step::disposal_walk_removed(is_disposal, began))
     }
 }
 
 /// Whether collection closed `key` for its removal. The answer never changes back.
 pub(crate) async fn removal_began(store: &UnitStore, key: &ObjectKey) -> Result<bool> {
-    Ok(matches!(store.retirement_state(key).await?, RetirementState::Owed | RetirementState::Settled))
+    let state = store.retirement_state(key).await?;
+    Ok(erasure_step::removal_state_began(
+        matches!(state, RetirementState::Owed),
+        matches!(state, RetirementState::Settled),
+    ))
 }
 
 /// Walks every link from `keys` as the key home's primary records it, and says whether it followed all of them. What a
@@ -822,61 +832,80 @@ struct ClaimWindow {
 pub const DEADLINE_MARGIN: std::time::Duration = std::time::Duration::from_micros(member_due::MARGIN);
 
 impl ErasureIncident {
-    /// Counts the incident and logs it, once, where it is found.
-    pub(crate) fn raise(&self, incidents: &dyn rtdb_observe::IncidentSink) {
-        use crate::incidents as erasure_incidents;
+    fn log_pass_incident(&self) -> Option<(rtdb_reclaim::IncidentKind, Option<Uuid>)> {
         use rtdb_reclaim::IncidentKind;
-        let (kind, database) = match self {
+        match self {
             Self::PunctureLate { issuer, position, erase_by, landed } => {
                 tracing::error!(metric = IncidentKind::PunctureLate.metric(), %issuer, position, erase_by = erase_by.0,
                     landed = landed.0, "An erase's punctures landed after erase_by - rate-adjusted key lease");
-                (IncidentKind::PunctureLate, Some(*issuer))
+                Some((IncidentKind::PunctureLate, Some(*issuer)))
             }
             Self::ReachedPastDeadline { object, erase_by, reader } => {
                 tracing::error!(metric = IncidentKind::ReachedPastDeadline.metric(), %object, erase_by = erase_by.0, %reader,
                     "A live database still reaches a file an erase condemned, past the erase's deadline");
-                (IncidentKind::ReachedPastDeadline, Some(*reader))
+                Some((IncidentKind::ReachedPastDeadline, Some(*reader)))
             }
             Self::LostPage { issuer, position, object, pages, erase_by } => {
                 tracing::error!(metric = IncidentKind::LostPage.metric(), %issuer, position, %object, ?pages, erase_by = erase_by.0,
                     "An erase job cannot patch a file holding an erased version: pages of it are punctured with no successor");
-                (IncidentKind::LostPage, Some(*issuer))
+                Some((IncidentKind::LostPage, Some(*issuer)))
             }
+            _ => self.log_pass_incident_extra(),
+        }
+    }
+
+    fn log_pass_incident_extra(&self) -> Option<(rtdb_reclaim::IncidentKind, Option<Uuid>)> {
+        use rtdb_reclaim::IncidentKind;
+        match self {
             Self::UnitsUnread { issuer, position, erase_by, table, file, rows, first } => {
                 tracing::error!(metric = IncidentKind::UnitsUnread.metric(), %issuer, position, erase_by = erase_by.0, %table, %file, rows, ?first,
                     "The units of these stored rows cannot be read, so nobody can tell whether the erase covers them, and it stays open. Every other row that it covers is rewritten. Erase each of these rows by its id, and the next pass finishes");
-                (IncidentKind::UnitsUnread, Some(*issuer))
+                Some((IncidentKind::UnitsUnread, Some(*issuer)))
             }
             Self::Unsealed { object } => {
                 tracing::error!(metric = IncidentKind::Unsealed.metric(), %object,
                     "An erase job or its audit reached an object stored unsealed, which no puncture can make unreadable");
-                (IncidentKind::Unsealed, None)
+                Some((IncidentKind::Unsealed, None))
             }
             Self::IssuerUnresolved { issuer, positions } => {
                 tracing::error!(metric = IncidentKind::IssuerUnresolved.metric(), %issuer, ?positions,
                     "An erase job cannot scope a disposed issuer's erases while a descendant still reads its files");
-                (IncidentKind::IssuerUnresolved, Some(*issuer))
+                Some((IncidentKind::IssuerUnresolved, Some(*issuer)))
             }
+            _ => None,
+        }
+    }
+
+    fn log_deadline_incident(&self) -> Option<(rtdb_reclaim::IncidentKind, Option<Uuid>)> {
+        use rtdb_reclaim::IncidentKind;
+        match self {
             Self::PassContended { issuer, position, erase_by, rebuilds } => {
                 tracing::error!(metric = IncidentKind::PassContended.metric(), %issuer, position, erase_by = ?erase_by.map(|at| at.0), rebuilds,
                     "An erase pass within the margin of its deadline lost every swap to another pass and landed nothing");
-                (IncidentKind::PassContended, Some(*issuer))
+                Some((IncidentKind::PassContended, Some(*issuer)))
             }
             Self::PassFailedNearDeadline { issuer, position, erase_by, code } => {
                 tracing::error!(metric = IncidentKind::PassFailedNearDeadline.metric(), %issuer, position = ?position, erase_by = ?erase_by.map(|at| at.0), %code,
                     "An erase pass within the margin of its deadline failed before completing the erase");
-                (IncidentKind::PassFailedNearDeadline, Some(*issuer))
+                Some((IncidentKind::PassFailedNearDeadline, Some(*issuer)))
             }
             Self::DropUnreadableLate { database, unreadable_by } => {
                 tracing::error!(metric = IncidentKind::DropUnreadableLate.metric(), %database, unreadable_by = ?unreadable_by.map(|at| at.0),
                     "A dropped database's disposal is unfinished within the margin of the drop's legal deadline");
-                (IncidentKind::DropUnreadableLate, Some(*database))
+                Some((IncidentKind::DropUnreadableLate, Some(*database)))
             }
+            _ => self.log_deadline_incident_extra(),
+        }
+    }
+
+    fn log_deadline_incident_extra(&self) -> Option<(rtdb_reclaim::IncidentKind, Option<Uuid>)> {
+        use rtdb_reclaim::IncidentKind;
+        match self {
             Self::DisposedUnread { incident } => {
                 tracing::error!(metric = IncidentKind::DisposedUnread.metric(), database = %incident.database, end = incident.end,
                     uncertified = ?incident.uncertified, not_asked = ?incident.not_asked, lost = ?incident.unreadable, relatives = ?incident.relatives,
                     "A dropped database is destroyed although part of its log was never certified. Only the ranges in `lost` are proven lost");
-                (IncidentKind::DisposedUnread, Some(incident.database))
+                Some((IncidentKind::DisposedUnread, Some(incident.database)))
             }
             Self::OwedErase { incident } => {
                 tracing::error!(metric = IncidentKind::OwedErase.metric(), database = %incident.database, end = incident.end,
@@ -884,73 +913,108 @@ impl ErasureIncident {
                     named = ?incident.named.iter().map(|erase| (erase.position, &erase.erase_ids)).collect::<Vec<_>>(),
                     refusal = %incident.refusal, relatives = ?incident.relatives,
                     "A dropped database committed an erase that can never reach its relatives. An operator has to repeat it there");
-                (IncidentKind::OwedErase, Some(incident.database))
+                Some((IncidentKind::OwedErase, Some(incident.database)))
             }
             Self::DisposalWaits { database, wait } => {
                 tracing::error!(metric = IncidentKind::DisposalWaits.metric(), %database, %wait,
                     "An ended database is kept, and its disposal waits");
-                (IncidentKind::DisposalWaits, Some(*database))
+                Some((IncidentKind::DisposalWaits, Some(*database)))
             }
+            _ => None,
+        }
+    }
+
+    fn log_storage_incident(&self) -> Option<(rtdb_reclaim::IncidentKind, Option<Uuid>)> {
+        use rtdb_reclaim::IncidentKind;
+        match self {
             Self::SuspendedSegmentUnread { database, end, erase_by } => {
                 tracing::error!(metric = IncidentKind::SuspendedSegmentUnread.metric(), %database, end, erase_by = erase_by.0,
                     "A suspended database keeps a log segment that it could not read or that holds more than erasure, so the segment's key lives within the margin of an open erase's deadline");
-                (IncidentKind::SuspendedSegmentUnread, Some(*database))
+                Some((IncidentKind::SuspendedSegmentUnread, Some(*database)))
             }
             Self::SegmentUndropped { database, segment, committed } => {
                 tracing::error!(metric = IncidentKind::SegmentUndropped.metric(), %database, %segment, committed = ?committed.map(|at| at.0),
                     "A log segment below the restorable floor is not dropped, so its key lives and the archive keeps its packs. If a keeper of it is lost for good, record that with `rtdb destroyed-keeper-store`");
-                (IncidentKind::SegmentUndropped, Some(*database))
+                Some((IncidentKind::SegmentUndropped, Some(*database)))
             }
             Self::ObjectUnsettled { database, object } => {
                 tracing::error!(metric = IncidentKind::ObjectUnsettled.metric(), %database, %object,
                     "Collection cannot delete an object because its stored bytes do not decode, or because it is gone without a removal. Its key may still open a copy, so an erase that covers it and the disposal of its database stay open. Restore its bytes under the same name from a version that the provider keeps, or from the recovery region");
-                (IncidentKind::ObjectUnsettled, Some(*database))
+                Some((IncidentKind::ObjectUnsettled, Some(*database)))
             }
+            _ => self.log_storage_incident_extra(),
+        }
+    }
+
+    fn log_storage_incident_extra(&self) -> Option<(rtdb_reclaim::IncidentKind, Option<Uuid>)> {
+        use rtdb_reclaim::IncidentKind;
+        match self {
             Self::LostObjectNeeded { database, object, recovery_point: true } => {
                 tracing::error!(metric = IncidentKind::LostObjectNeeded.metric(), %database, %object,
                     "The store has lost an object that only a recovery point still needs. Its key is kept until the database completes a newer point. If no newer point arrives, repair the shipping to the recovery region");
-                (IncidentKind::LostObjectNeeded, Some(*database))
+                Some((IncidentKind::LostObjectNeeded, Some(*database)))
             }
             Self::LostObjectNeeded { database, object, recovery_point: false } => {
                 tracing::error!(metric = IncidentKind::LostObjectNeeded.metric(), %database, %object,
                     "The store has lost an object that a root or a fork still needs, so reads of it fail. Its key is kept. Restore its bytes from a version that the provider keeps, or from the recovery history");
-                (IncidentKind::LostObjectNeeded, Some(*database))
+                Some((IncidentKind::LostObjectNeeded, Some(*database)))
             }
             Self::BirthRecordLost { database, owner, record } => {
                 tracing::error!(metric = IncidentKind::BirthRecordLost.metric(), %database, ?owner, ?record,
                     "The store has lost a record of this database's birth. The files that it shares are still kept. Restore the record from a version that the provider keeps, before another record of the same birth is lost: after two, a collection can delete a file that this database reads");
-                (IncidentKind::BirthRecordLost, Some(*database))
+                Some((IncidentKind::BirthRecordLost, Some(*database)))
             }
+            _ => None,
+        }
+    }
+
+    fn log_held_incident(&self) -> Option<(rtdb_reclaim::IncidentKind, Option<Uuid>)> {
+        use rtdb_reclaim::IncidentKind;
+        match self {
             Self::UploadUnrooted { database, object, uploads } => {
                 tracing::error!(metric = IncidentKind::UploadUnrooted.metric(), %database, %object, uploads,
                     "Files that a writer uploaded wait for a published root that covers them, a day after their lease ended. They can be the only copy of commits. Open the database, so that it publishes a root. If its log is lost, declare the loss");
-                (IncidentKind::UploadUnrooted, Some(*database))
+                Some((IncidentKind::UploadUnrooted, Some(*database)))
             }
             Self::FramesHeldLate { issuer, position, database, erase_by, held, damaged, code } => {
                 tracing::error!(metric = IncidentKind::FramesHeldLate.metric(), %issuer, position, %database, erase_by = erase_by.0,
                     ?held, ?damaged, ?code, "Log frames an erase covers are not destroyed within the margin of its deadline");
-                (IncidentKind::FramesHeldLate, Some(*database))
+                Some((IncidentKind::FramesHeldLate, Some(*database)))
             }
             Self::ImagesHeldLate { issuer, position, database, erase_by, held, holders, damaged, code } => {
                 tracing::error!(metric = IncidentKind::ImagesHeldLate.metric(), %issuer, position, %database, erase_by = erase_by.0,
                     ?held, ?holders, ?damaged, ?code, "Stored state an erase covers is not destroyed within the margin of its deadline. Where a collection pass refuses with rtdb.erasure/recovery-point-incomplete, repair the damaged objects that it names, first from the files that a merge read to write them. Nothing that a legal hold can cover goes before that");
-                (IncidentKind::ImagesHeldLate, Some(*database))
+                Some((IncidentKind::ImagesHeldLate, Some(*database)))
             }
+            _ => self.log_held_incident_extra(),
+        }
+    }
+
+    fn log_held_incident_extra(&self) -> Option<(rtdb_reclaim::IncidentKind, Option<Uuid>)> {
+        use rtdb_reclaim::IncidentKind;
+        match self {
             Self::RecoveryPointLost { database, objects } => {
                 tracing::error!(metric = IncidentKind::RecoveryPointLost.metric(), %database, %objects,
                     "This database has no whole recovery point from now on. If its region is lost, its recovery history cannot give it back. Where objects are named here, put their bytes back, from a version that the provider keeps. The next collection pass of the database then makes a new recovery point");
-                (IncidentKind::RecoveryPointLost, Some(*database))
+                Some((IncidentKind::RecoveryPointLost, Some(*database)))
             }
             Self::CensusKeyErased { issuer, position, database, entry } => {
                 tracing::error!(metric = IncidentKind::CensusKeyErased.metric(), %issuer, position, %database, ?entry,
                     "A census entry names an erased row or its place, so the erase waits. Replace the census register without it, once. The replaced declaration leaves with the roots cut after the history floor passed that edit, and RaiseFloor to a later commit does that at once");
-                (IncidentKind::CensusKeyErased, Some(*database))
+                Some((IncidentKind::CensusKeyErased, Some(*database)))
             }
             Self::PostingsHeldLate { issuer, position, erase_by, waits_for, members } => {
                 tracing::error!(metric = IncidentKind::PostingsHeldLate.metric(), %issuer, position, erase_by = erase_by.0, waits_for,
                     ?members, "Databases below the issuer have not resolved an erase whose deadline is near, so its unit postings are still stored. Open each of `members`, so that it resolves the erase and publishes a root, or drop it");
-                (IncidentKind::PostingsHeldLate, Some(*issuer))
+                Some((IncidentKind::PostingsHeldLate, Some(*issuer)))
             }
+            _ => None,
+        }
+    }
+
+    fn log_ledger_incident(&self) -> (rtdb_reclaim::IncidentKind, Option<Uuid>) {
+        use rtdb_reclaim::IncidentKind;
+        match self {
             Self::LostRegionHeld { database, erase, regions } => {
                 tracing::warn!(metric = IncidentKind::LostRegionHeld.metric(), %database, position = ?erase.map(|(at, _)| at),
                     erase_by = ?erase.map(|(_, by)| by.0), ?regions,
@@ -967,6 +1031,13 @@ impl ErasureIncident {
                     "The marker of a run of closed units is lost, so nobody can tell which units old erases of this database closed. Put the marker back from its recovery copy");
                 (IncidentKind::ClosedUnitsShort, Some(*issuer))
             }
+            _ => self.log_ledger_incident_extra(),
+        }
+    }
+
+    fn log_ledger_incident_extra(&self) -> (rtdb_reclaim::IncidentKind, Option<Uuid>) {
+        use rtdb_reclaim::IncidentKind;
+        match self {
             Self::LedgerSilent { issuer, position, descendants } => {
                 let (living, named, unlisted) = match descendants {
                     Ok(living) => (Some(living.len()), &living[..living.len().min(32)], None),
@@ -986,6 +1057,20 @@ impl ErasureIncident {
                     "An audit still reaches a row of an erase whose purge receipt is published");
                 (IncidentKind::ReachedAfterPurge, Some(*issuer))
             }
+            _ => (IncidentKind::AuditFailed, None),
+        }
+    }
+
+    /// Counts the incident and logs it, once, where it is found.
+    pub(crate) fn raise(&self, incidents: &dyn rtdb_observe::IncidentSink) {
+        use crate::incidents as erasure_incidents;
+        let found = self.log_pass_incident()
+            .or_else(|| self.log_deadline_incident())
+            .or_else(|| self.log_storage_incident())
+            .or_else(|| self.log_held_incident());
+        let (kind, database) = match found {
+            Some(pair) => pair,
+            None => self.log_ledger_incident(),
         };
         erasure_incidents::record(incidents, kind, database, format!("{self:?}"));
     }
@@ -1408,7 +1493,7 @@ impl Collector {
                 // Armed before coverage is recorded, so no covered member lacks the review of its frames and images.
                 let mut reviews = outcome.reached.clone();
                 // A failed pass may have registered another target after the previous review ended.
-                if !prior.recovery_settled() || outcome.patched > 0 || outcome.punctured > 0 {
+                if erasure_step::follow_up_reviews_need_prior(prior.recovery_settled(), outcome.patched, outcome.punctured) {
                     reviews.extend(prior.covered.keys().copied());
                 }
                 if !reviews.is_empty() {
@@ -1691,15 +1776,19 @@ impl Collector {
         Ok(false)
     }
 
+    async fn issuer_lineage_resolved(&self, issuer: Uuid) -> Result<bool> {
+        match rtdb_lineage::lineage_secrets::lineage_of(self.storage.store().as_ref(), issuer).await {
+            Err(error) if error.code == rtdb_lineage::errors::LINEAGE_UNRESOLVED => Ok(false),
+            founder => { founder?; Ok(true) }
+        }
+    }
+
     /// Records the settled disposal of `issuer` for each erase of `positions` that waits for a root of it, to be judged or to be
     /// searched by unit: no pass opens that root any more, and a receipt that relatives read would wait for it for good. A
     /// family without a birth record has lost the key that its records are sealed under, so nothing asks for them.
     async fn discharge_issuer(&self, issuer: Uuid, positions: impl Iterator<Item = u64>) -> Result<()> {
+        if !self.issuer_lineage_resolved(issuer).await? { return Ok(()); }
         let store = self.storage.store().as_ref();
-        match rtdb_lineage::lineage_secrets::lineage_of(store, issuer).await {
-            Err(error) if error.code == rtdb_lineage::errors::LINEAGE_UNRESOLVED => return Ok(()),
-            founder => { founder?; }
-        }
         let records = crate::progress::EraseProgressRecords::new(store, self.storage.domain_name());
         let mut owing = Vec::new();
         for position in positions {
@@ -1742,15 +1831,23 @@ impl Collector {
         Ok(Some(receipts.into_iter().map(|(database, receipt)| (database, receipt.end)).collect()))
     }
 
+    async fn check_disposed_archive(&self, issuer: Uuid) -> Result<Option<ArchiveVisit>> {
+        let Some(disposed) = CollectionRecords::new(self.storage.store().as_ref()).disposal_settled(issuer).await? else {
+            return Ok(None);
+        };
+        let past = disposed.lease_deadline.judge(self.time.witness_scope().await?) == DeadlineVerdict::Past;
+        Ok(Some(match erasure_step::disposed_archive_action(past) {
+            erasure_step::DisposedArchiveAction::Done => ArchiveVisit::Done,
+            erasure_step::DisposedArchiveAction::Pending => ArchiveVisit::Pending,
+        }))
+    }
+
     /// Run one exact invitation without requiring a live head or scanning the retirement prefix.
     /// A missing ledger or mask alone never discharges work.
     pub async fn resume_archive(&self, issuer: Uuid, position: u64, turn: u64) -> Result<ArchiveVisit> {
         let store = self.storage.store().as_ref();
-        if let Some(disposed) = CollectionRecords::new(store).disposal_settled(issuer).await? {
-            return Ok(match disposed.lease_deadline.judge(self.time.witness_scope().await?) {
-                DeadlineVerdict::Past => ArchiveVisit::Done,
-                DeadlineVerdict::NotYet | DeadlineVerdict::Undetermined => ArchiveVisit::Pending,
-            });
+        if let Some(visit) = self.check_disposed_archive(issuer).await? {
+            return Ok(visit);
         }
         let marks = self.storage.masking_marks().ok_or_else(|| {
             Anomaly::from_code(crate::errors::ERASE_PROGRESS, "An archive invitation requires the issuer's masking marks")
@@ -1809,8 +1906,9 @@ impl Collector {
             let lost = frames::lost_databases(store, issuer, evidence.covered.keys().copied()).await?;
             let members: BTreeSet<_> = evidence.covered.keys().chain(&lost).copied().collect();
             let mut missing: Vec<_> = members.iter().copied().filter(|&member| {
-                !evidence.images_retired_for(member, digest)
-                    || (self.follow_ups.is_some() && !evidence.frames_destroyed(member))
+                let missing_images = !evidence.images_retired_for(member, digest);
+                let missing_frames = !evidence.frames_destroyed(member);
+                erasure_step::member_needs_archive_review(!missing_images, self.follow_ups.is_some(), !missing_frames)
             }).collect();
             crate::progress::prioritize_review(&mut missing, turn);
             if let Some(dues) = &self.follow_ups {

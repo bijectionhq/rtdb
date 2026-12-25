@@ -10,7 +10,8 @@ use vstd::prelude::*;
 
 /// What the statement says of a snapshot token.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Asks {
     Nothing,
     /// `SNAPSHOT_TOKEN = NULL`.
@@ -20,7 +21,8 @@ pub(crate) enum Asks {
 
 /// The token that stands for the statement.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Stands {
     /// The one that the read was admitted with, if any.
     Admitted,

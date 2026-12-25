@@ -10,9 +10,7 @@
 
 use rtdb_effects::plan::{Next, Outcome, Plan};
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use rtdb_effects::plan::contract::{Law, leads};
+use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 pub enum Ask {
     /// Look for an earlier Abandon of the key.
@@ -66,7 +64,7 @@ pub enum AbandonRun {
 type End<E> = Result<u64, Refusal<E>>;
 type Step<E> = Next<Ask, AbandonRun, End<E>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 // The facts about the publication at hand. They have no definition, so whatever is proved holds for every log.
@@ -148,29 +146,12 @@ impl<E> Law<Ask, Told<E>, End<E>> for AbandonRun {
 
 }
 
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
-verus! {
-
-// `rtdb_effects::plan::Outcome` is not yet opted into Cargo Verus; this external `Law` impl keeps
-// `impl Plan` typechecking under Cargo Verus while `verification/verus/abandon_run` verifies it.
-#[verifier::external]
-impl<E> rtdb_effects::plan::contract::Law<Ask, Told<E>, End<E>> for AbandonRun {
-    type Goal = ();
-    open spec fn goal(&self) -> () { () }
-    open spec fn awaits(&self, _request: Ask) -> bool { false }
-    open spec fn answers(_request: Ask, _answer: Told<E>) -> bool { false }
-    open spec fn meets(_goal: (), _end: End<E>) -> bool { true }
-    open spec fn left(&self) -> (nat, nat) { (0, 0) }
-}
-
-}
-
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures leads::<Ask, Told<E>, End<E>, AbandonRun>(out, ()),
 ))]
 pub fn begin<E>() -> Step<E> { Next::Ask(Ask::Prior, AbandonRun::Looking) }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for AbandonRun {
     fn step(self, answer: Told<E>) -> Step<E> {
         match (self, answer) {

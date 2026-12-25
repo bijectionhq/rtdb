@@ -4,6 +4,7 @@
 //! Settings are typed once here through a single temporal-literal parser, with no `admitted_basis` parser fork
 //! and no `"infinity"` branch.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod token_step;
 
 #[cfg(test)]

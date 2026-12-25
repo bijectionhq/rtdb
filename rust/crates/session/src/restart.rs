@@ -16,7 +16,9 @@ use rtdb_value::error::{Anomaly, Code, ConflictKind, FaultKind, Kind, NotFoundKi
 
 use crate::StatementRead;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod told_step;
 
 pub use step::Snapshot;

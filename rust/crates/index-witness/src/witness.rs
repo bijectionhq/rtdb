@@ -19,7 +19,10 @@ pub use parts::DerivedFootprint;
 use parts::{ProjectionFootprint, Sections, census_alone, earliest};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod summary_stay;
-use summary_stay::{Stay, SummaryWindow, stay};
+use summary_stay::{SummaryWindow, stay};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod witness_step;
+use witness_step::{KeptBoundaryAction, ReadPlacesDecision, WitnessEncodeMode};
 
 /// The payload RTDB seals under the database's read-token key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,9 +64,11 @@ impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + Deserialize
     /// Validate against the same captured incarnation and effective read authority
     /// the evaluator uses. The evaluator also checks that the cut is retained.
     pub fn check_context(&self, database: [u8; 16], incarnation: u64, scope: &ReaderScope) -> Result<()> {
-        if self.cut.basis.database_id() != database || self.incarnation != incarnation
-            || self.scope != scope.read_fingerprint()
-        {
+        if !witness_step::witness_context_matches(
+            self.cut.basis.database_id() == database,
+            self.incarnation == incarnation,
+            self.scope == scope.read_fingerprint(),
+        ) {
             return Err(DerivedReadToken::invalid());
         }
         Ok(())
@@ -80,16 +85,21 @@ impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + Deserialize
     }
 
     fn try_encode(&self) -> Result<Option<Vec<u8>>> {
-        if self.footprint.memberships().next().is_some() {
-            if let Some(exact) = self.try_encode_as(Self::MEMBERSHIP_ENCODING, witness_encoding)? { return Ok(Some(exact)); }
-            return self.try_encode_as(Self::COMPACT_MEMBERSHIP_ENCODING, compact_witness_encoding);
+        match witness_step::witness_encode_mode(self.footprint.memberships().next().is_some()) {
+            WitnessEncodeMode::Membership => {
+                if let Some(exact) = self.try_encode_as(Self::MEMBERSHIP_ENCODING, witness_encoding)? { return Ok(Some(exact)); }
+                self.try_encode_as(Self::COMPACT_MEMBERSHIP_ENCODING, compact_witness_encoding)
+            }
+            WitnessEncodeMode::Plain => {
+                if let Some(exact) = self.try_encode_as(Self::ENCODING, witness_encoding)? { return Ok(Some(exact)); }
+                self.try_encode_as(Self::COMPACT_ENCODING, compact_witness_encoding)
+            }
         }
-        if let Some(exact) = self.try_encode_as(Self::ENCODING, witness_encoding)? { return Ok(Some(exact)); }
-        self.try_encode_as(Self::COMPACT_ENCODING, compact_witness_encoding)
     }
 
     fn try_encode_as<O: Options>(&self, prefix: &[u8], encoding: impl Fn() -> O) -> Result<Option<Vec<u8>>> {
         let size = encoding().serialized_size(self).map_err(|_| DerivedReadToken::invalid())?;
+        if !witness_step::witness_payload_fits(size, prefix.len(), DerivedReadToken::MAX_BYTES) { return Ok(None); }
         if size > (DerivedReadToken::MAX_BYTES - prefix.len()) as u64 { return Ok(None); }
         let mut bytes = Vec::with_capacity(prefix.len() + size as usize);
         bytes.extend_from_slice(prefix);
@@ -98,6 +108,9 @@ impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + Deserialize
     }
 
     pub fn decode(authenticated: &[u8]) -> Result<Self> {
+        if !witness_step::witness_token_len_valid(authenticated.len(), DerivedReadToken::MAX_BYTES) {
+            return Err(DerivedReadToken::invalid());
+        }
         if authenticated.len() > DerivedReadToken::MAX_BYTES { return Err(DerivedReadToken::invalid()); }
         if let Some(body) = authenticated.strip_prefix(Self::COMPACT_MEMBERSHIP_ENCODING) {
             return Self::decode_as(body, compact_witness_encoding(), true);
@@ -115,7 +128,9 @@ impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + Deserialize
     fn decode_as(body: &[u8], encoding: impl Options, membership: bool) -> Result<Self> {
         let evidence: Self = encoding.with_limit(DerivedReadToken::MAX_BYTES as u64)
             .deserialize(body).map_err(|_| DerivedReadToken::invalid())?;
-        if evidence.footprint.memberships().next().is_some() != membership { return Err(DerivedReadToken::invalid()); }
+        if !witness_step::witness_membership_tag_matches(evidence.footprint.memberships().next().is_some(), membership) {
+            return Err(DerivedReadToken::invalid());
+        }
         Ok(evidence)
     }
 }
@@ -253,7 +268,7 @@ pub fn ordered_member_value(key: &[u8], column: usize) -> Option<Vec<u8>> {
     let (_, mut rest) = split_ordered_place(key)?;
     for _ in 0..column { rest = skip_ordered_field(rest)?; }
     let (OrderedField::Binary(member) | OrderedField::Id(member), _) = split_ordered_field(rest)? else { return None; };
-    (!member.is_empty() && u16::try_from(member.len()).is_ok()).then_some(member)
+    witness_step::ordered_member_len_valid(member.len()).then_some(member)
 }
 
 pub fn ordered_member(key: &[u8], column: usize, family: &[u8]) -> Option<Vec<u8>> {
@@ -337,18 +352,29 @@ impl<A: Clone> DerivedFootprint<A> {
     /// The places of `table`, the table of the read's own predicate, that the read took rows from. The ranges of a
     /// registry select grants and not rows of `table`.
     pub fn read_places(&self, table: &TableRef) -> ReadPlaces {
-        if let Some((places, _)) = self.row_scope() { return ReadPlaces::Captured(places.clone()); }
-        if self.memberships().next().is_none() { return ReadPlaces::Selected; }
+        let row_scope = self.row_scope();
+        let has_membership = self.memberships().next().is_some();
         let mut places = BTreeSet::new();
         let mut unknown = false;
+        if row_scope.is_none() && has_membership {
+            self.collect_table_places(table, &mut places, &mut unknown);
+        }
+        match witness_step::read_places_decision(row_scope.is_some(), has_membership, unknown) {
+            ReadPlacesDecision::FromRowScope => row_scope.map_or(ReadPlaces::Selected, |(places, _)| ReadPlaces::Captured(places.clone())),
+            ReadPlacesDecision::Selected => ReadPlaces::Selected,
+            ReadPlacesDecision::Captured => ReadPlaces::Captured(places),
+            ReadPlacesDecision::Unknown => ReadPlaces::Unknown,
+        }
+    }
+
+    fn collect_table_places(&self, table: &TableRef, places: &mut BTreeSet<Vec<u8>>, unknown: &mut bool) {
         self.visit_ranges(|section, (lo, _)| {
             if section.table != *table { return; }
             match split_ordered_place(lo) {
                 Some((place, _)) => { places.insert(place); }
-                None => unknown = true,
+                None => *unknown = true,
             }
         });
-        if unknown { ReadPlaces::Unknown } else { ReadPlaces::Captured(places) }
     }
 
     /// The captured destinations of a membership read. Registry ranges select grants, not data rows.
@@ -463,32 +489,50 @@ impl<A: Clone> DerivedFootprint<A> {
         Some(SummaryClock::new(section.clone(), Arc::clone(keys), frame, valid, slices, kept))
     }
 
+    fn summary_for_kept(&self) -> Option<(&SectionKey, &A, &Arc<Footprint>)> {
+        self.projections.iter().find_map(|projection| match projection.sections.as_ref() {
+            Sections::Summary(section, summary) => Some((section, summary, &projection.keys)),
+            _ => None,
+        })
+    }
+
+    fn kept_valid_until(&self, valid: ValidSlice) -> i64 {
+        self.total_time.filter(|time| time.frame.moving_valid_time).map_or(valid.to, |_| i64::MAX)
+    }
+
+    fn kept_count_for_entry(
+        section: &SectionKey,
+        keys: &Footprint,
+        valid_until: i64,
+        observed: &mut BTreeSet<(Vec<u8>, i64, u64)>,
+        entry: &SignedEntry,
+        kept_at: &mut impl FnMut(&SectionKey, &[u8], Timestamp, u64) -> Option<u64>,
+    ) -> Option<KeptCount> {
+        let (place, _) = split_ordered_place(&entry.key)?;
+        let key = ordered_place(&place);
+        if entry.time >= valid_until || !keys.contains_candidate(&key)
+            || !observed.insert((place.clone(), entry.time, entry.at))
+        {
+            return None;
+        }
+        let at = Timestamp(entry.time);
+        let rows = kept_at(section, &place, at, entry.at)?;
+        Some(KeptCount { key, at, rows })
+    }
+
     /// Finds count transfers from the same commit as the admitted row retractions.
     pub fn kept_counts(
         &self, writes: &IndexDelta, valid: ValidSlice,
         mut kept_at: impl FnMut(&SectionKey, &[u8], Timestamp, u64) -> Option<u64>,
     ) -> Vec<KeptCount> where A: SummaryMatch {
-        let Some((section, summary, keys)) = self.projections.iter().find_map(|projection| {
-            match projection.sections.as_ref() {
-                Sections::Summary(section, summary) => Some((section, summary, &projection.keys)),
-                _ => None,
-            }
-        }) else { return Vec::new(); };
+        let Some((section, summary, keys)) = self.summary_for_kept() else { return Vec::new(); };
         if !summary.receives_kept_counts() { return Vec::new(); }
-        let valid_until = self.total_time.filter(|time| time.frame.moving_valid_time).map_or(valid.to, |_| i64::MAX);
+        let valid_until = self.kept_valid_until(valid);
         let mut observed = BTreeSet::new();
-        writes.get(section).into_iter().flatten().filter(|entry| entry.sign == Sign::Minus).filter_map(|entry| {
-            let (place, _) = split_ordered_place(&entry.key)?;
-            let key = ordered_place(&place);
-            if entry.time >= valid_until || !keys.contains_candidate(&key)
-                || !observed.insert((place.clone(), entry.time, entry.at))
-            {
-                return None;
-            }
-            let at = Timestamp(entry.time);
-            let rows = kept_at(section, &place, at, entry.at)?;
-            Some(KeptCount { key, at, rows })
-        }).collect()
+        writes.get(section).into_iter().flatten()
+            .filter(|entry| entry.sign == Sign::Minus)
+            .filter_map(|entry| Self::kept_count_for_entry(section, keys, valid_until, &mut observed, entry, &mut kept_at))
+            .collect()
     }
 
     pub fn summary_places(&self) -> impl Iterator<Item = Vec<u8>> {
@@ -549,28 +593,65 @@ impl<A: Clone> DerivedFootprint<A> {
             for (section, place) in projection.epochs.keys() {
                 visit(section, Some(place));
             }
-            match projection.sections.as_ref() {
-                Sections::Membership(member) => visit(&member.section, Some(&member.place)),
-                Sections::Partitioned(partitions) => {
-                    for (section, places) in partitions {
-                        if places.is_empty() { visit(section, None); }
-                        for place in places { visit(section, Some(place)); }
-                    }
+            Self::visit_watch_projection(projection, &mut visit);
+        }
+    }
+
+    fn visit_watch_projection(
+        projection: &ProjectionFootprint<A>,
+        visit: &mut impl FnMut(&SectionKey, Option<&[u8]>),
+    ) {
+        match projection.sections.as_ref() {
+            Sections::Membership(member) => visit(&member.section, Some(&member.place)),
+            Sections::Partitioned(partitions) => {
+                for (section, places) in partitions {
+                    if places.is_empty() { visit(section, None); }
+                    for place in places { visit(section, Some(place)); }
                 }
-                Sections::OrderedRanges(section) | Sections::ExactVector(section) | Sections::Summary(section, _) => {
-                    let mut ranges = projection.keys.ranges().peekable();
-                    if ranges.peek().is_none() { visit(section, None); }
-                    for (lo, hi) in ranges {
-                        let place = split_ordered_place(lo).and_then(|(place, _)| {
-                            let (_, end) = prefix_range(ordered_place(&place));
-                            (!hi.is_empty() && *hi <= end).then_some(place)
-                        });
-                        visit(section, place.as_deref());
-                    }
+            }
+            Sections::OrderedRanges(section) | Sections::ExactVector(section) | Sections::Summary(section, _) => {
+                Self::visit_ranged_watch_places(section, &projection.keys, visit);
+            }
+            other => Self::visit_watch_other(other, visit),
+        }
+    }
+
+    fn visit_watch_other(sections: &Sections<A>, visit: &mut impl FnMut(&SectionKey, Option<&[u8]>)) {
+        match sections {
+            Sections::PlaceCensus(premise) => visit(&premise.section, None),
+            Sections::PlaceCensusRange(premise) => visit(&premise.census.section, None),
+            _ => {}
+        }
+    }
+
+    fn visit_ranged_watch_places(
+        section: &SectionKey,
+        keys: &Footprint,
+        visit: &mut impl FnMut(&SectionKey, Option<&[u8]>),
+    ) {
+        let mut ranges = keys.ranges().peekable();
+        if ranges.peek().is_none() { visit(section, None); }
+        for (lo, hi) in ranges {
+            let place = split_ordered_place(lo).and_then(|(place, _)| {
+                let (_, end) = prefix_range(ordered_place(&place));
+                witness_step::watch_place_range_bounded(!hi.is_empty(), *hi <= end).then_some(place)
+            });
+            visit(section, place.as_deref());
+        }
+    }
+
+    fn visit_partitioned_ranges(
+        partitions: &BTreeMap<SectionKey, BTreeSet<Vec<u8>>>,
+        keys: &Footprint,
+        visit: &mut impl FnMut(&SectionKey, &KeyRange),
+    ) {
+        for (section, places) in partitions {
+            for place in places {
+                let range = prefix_range(ordered_place(place));
+                for held in keys.ranges_in(&range) {
+                    let shared = intersection(held.clone(), range.clone());
+                    if KeySpan::of(&shared).is_open() { visit(section, &shared); }
                 }
-                Sections::PlaceCensus(premise) => visit(&premise.section, None),
-                Sections::PlaceCensusRange(premise) => visit(&premise.census.section, None),
-                Sections::Rows { .. } => {} // The selection supplies the data table.
             }
         }
     }
@@ -586,17 +667,7 @@ impl<A: Clone> DerivedFootprint<A> {
                 Sections::PlaceCensus(premise) => visit(&premise.section, &rtdb_index::occupancy::after(None)),
                 Sections::PlaceCensusRange(premise) => visit(&premise.census.section, &premise.range),
                 Sections::Rows { .. } => {},
-                Sections::Partitioned(partitions) => {
-                    for (section, places) in partitions {
-                        for place in places {
-                            let range = prefix_range(ordered_place(place));
-                            for held in projection.keys.ranges_in(&range) {
-                                let shared = intersection(held.clone(), range.clone());
-                                if KeySpan::of(&shared).is_open() { visit(section, &shared); }
-                            }
-                        }
-                    }
-                }
+                Sections::Partitioned(partitions) => Self::visit_partitioned_ranges(partitions, &projection.keys, &mut visit),
             }
         }
     }
@@ -716,12 +787,20 @@ impl SummaryClock {
 
     /// The rows of `count` that count already. The others follow at the clock that admits them, and none of them leaves.
     fn admit_kept(&mut self, count: KeptCount, time: Timestamp) -> i128 {
-        if count.rows == 0 || !self.keys.contains_candidate(&count.key) { return 0; }
-        match stay(self.valid, self.start.0, None, count.at.0, time.0) {
-            None => 0,
-            Some(Stay { from: None, .. }) => i128::from(count.rows),
-            Some(Stay { from: Some(at), .. }) => {
-                self.pending.entry(Timestamp(at)).or_default().push(SummaryBoundary::KeptCount(count.rows));
+        let in_keys = self.keys.contains_candidate(&count.key);
+        let stayed = if count.rows > 0 && in_keys {
+            stay(self.valid, self.start.0, None, count.at.0, time.0)
+        } else {
+            None
+        };
+        let from = stayed.and_then(|s| s.from);
+        match witness_step::kept_boundary_action(count.rows, in_keys, stayed.is_some(), from.is_some()) {
+            KeptBoundaryAction::Ignore => 0,
+            KeptBoundaryAction::AdmitNow => i128::from(count.rows),
+            KeptBoundaryAction::ScheduleFuture => {
+                if let Some(at) = from {
+                    self.pending.entry(Timestamp(at)).or_default().push(SummaryBoundary::KeptCount(count.rows));
+                }
                 0
             }
         }
@@ -741,7 +820,7 @@ impl SummaryClock {
     pub fn next(&self) -> Option<Timestamp> { self.pending.first_key_value().map(|(when, _)| *when) }
 
     pub fn advance<A: SummaryMatch>(&mut self, through: Timestamp, matcher: &mut DerivedMatcher<A>) -> Effect {
-        while let Some(time) = self.next().filter(|time| *time <= through) {
+        while let Some(time) = self.next().filter(|time| witness_step::clock_boundary_due(time.0, through.0)) {
             let mut rows = Vec::new();
             let kept = self.due(time, &mut rows);
             let writes = IndexDelta::from([(self.section.clone(), rows)]);
@@ -756,8 +835,8 @@ impl SummaryClock {
     pub fn commit<A: SummaryMatch>(
         &mut self, time: Timestamp, mut writes: IndexDelta, kept: Vec<KeptCount>, matcher: &mut DerivedMatcher<A>,
     ) -> Effect {
-        let time = time.max(self.start);
-        if time.0.checked_sub(1).is_some_and(|before| self.advance(Timestamp(before), matcher) == Effect::Recheck) {
+        let time = Timestamp(witness_step::clock_effective_time(time.0, self.start.0));
+        if witness_step::clock_before_commit(time.0).is_some_and(|before| self.advance(Timestamp(before), matcher) == Effect::Recheck) {
             return Effect::Recheck;
         }
         let entries = writes.entry(self.section.clone()).or_default();
@@ -801,6 +880,50 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
         self.commit_with_kept(writes, None, admitted)
     }
 
+    fn commit_section_writes(
+        matcher: &mut MatchRule<A>,
+        writes: &IndexDelta,
+        section: &SectionKey,
+        kept_rows: i128,
+        admitted: &mut impl FnMut(&SectionKey, &SignedEntry) -> bool,
+    ) -> Effect {
+        let entries = writes.get(section).into_iter().flatten().filter(|entry| admitted(section, entry));
+        matcher.commit(entries, kept_rows)
+    }
+
+    fn commit_partitioned_writes(
+        matcher: &mut MatchRule<A>,
+        writes: &IndexDelta,
+        places: &BTreeMap<SectionKey, BTreeSet<Vec<u8>>>,
+        admitted: &mut impl FnMut(&SectionKey, &SignedEntry) -> bool,
+    ) -> Effect {
+        let entries = places.iter().filter_map(|(key, places)| Some((key, places, writes.get(key)?)))
+            .flat_map(|(key, places, entries)| entries.iter().filter(move |entry| {
+                split_ordered_place(&entry.key).is_some_and(|(place, _)| places.contains(&place))
+            }).map(move |entry| (key, entry)))
+            .filter_map(|(key, entry)| admitted(key, entry).then_some(entry));
+        matcher.commit(entries, 0)
+    }
+
+    fn commit_non_membership(
+        sections: &Sections<A>,
+        matcher: &mut MatchRule<A>,
+        writes: &IndexDelta,
+        kept: Option<(&SectionKey, i128)>,
+        admitted: &mut impl FnMut(&SectionKey, &SignedEntry) -> bool,
+    ) -> Effect {
+        match sections {
+            Sections::OrderedRanges(section) | Sections::ExactVector(section) | Sections::Summary(section, _) => {
+                Self::commit_section_writes(matcher, writes, section, sections.kept_rows(kept), admitted)
+            }
+            Sections::Rows { .. } | Sections::Membership(_) => Effect::Stable,
+            Sections::PlaceCensus(premise) => Self::commit_section_writes(matcher, writes, &premise.section, 0, admitted),
+            // The ordered census judge resolves the first retained put across all admitted runs.
+            Sections::PlaceCensusRange(_) => Effect::Recheck,
+            Sections::Partitioned(places) => Self::commit_partitioned_writes(matcher, writes, places, admitted),
+        }
+    }
+
     fn commit_with_kept(
         &mut self,
         writes: &IndexDelta,
@@ -810,29 +933,11 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
         let mut effect = Effect::Stable;
         for MatchedProjection { sections, rule: matcher, .. } in &mut self.projections {
             let result = match sections.as_ref() {
-                Sections::OrderedRanges(section) | Sections::ExactVector(section) | Sections::Summary(section, _) => {
-                    let entries = writes.get(section).into_iter().flatten().filter(|entry| admitted(section, entry));
-                    matcher.commit(entries, sections.kept_rows(kept))
-                }
                 Sections::Membership(membership) => {
                     let entries = writes.get(&membership.section).into_iter().flatten().filter(|entry| admitted(&membership.section, entry));
                     membership.changed(entries)
                 }
-                Sections::Rows { .. } => Effect::Stable,
-                Sections::PlaceCensus(premise) => {
-                    let entries = writes.get(&premise.section).into_iter().flatten().filter(|entry| admitted(&premise.section, entry));
-                    matcher.commit(entries, 0)
-                }
-                // The ordered census judge resolves the first retained put across all admitted runs.
-                Sections::PlaceCensusRange(_) => Effect::Recheck,
-                Sections::Partitioned(places) => {
-                    let entries = places.iter().filter_map(|(key, places)| Some((key, places, writes.get(key)?)))
-                        .flat_map(|(key, places, entries)| entries.iter().filter(move |entry| {
-                            split_ordered_place(&entry.key).is_some_and(|(place, _)| places.contains(&place))
-                        }).map(move |entry| (key, entry)))
-                        .filter_map(|(key, entry)| admitted(key, entry).then_some(entry));
-                    matcher.commit(entries, 0)
-                }
+                other => Self::commit_non_membership(other, matcher, writes, kept, &mut admitted),
             };
             if result == Effect::Recheck { effect = result; }
         }

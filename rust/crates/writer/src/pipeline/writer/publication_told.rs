@@ -9,10 +9,10 @@
 
 use rtdb_effects::plan::Outcome;
 use rtdb_value::{ending::WriteState, error::{ConflictKind, Kind, OutcomeEffect, PublicationMoveCause}};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// The lookup read a release that stands for this publication: its stock was let go undecided, by a lapse too, or the key is another
@@ -34,7 +34,7 @@ pub open spec fn moved_on(kind: Kind) -> bool {
 
 /// What a failed release lookup says of earlier sends. Only a release that stands excludes them. One past its retention does
 /// not: a receipt of the same key may be gone by then.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is NotSent || out is MaybeHeld,
     out is NotSent <==> reads_a_release(*kind),
 ))]
@@ -54,7 +54,7 @@ pub fn after_release_lookup(kind: &Kind) -> WriteState {
 
 /// What a refused decision says of earlier sends. `rechecked` says that the refusal names the grant or the reserved turn, which
 /// the order checks again after the staged parts were opened. Such a refusal judged the order and not the publication.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is NotSent || out is MaybeHeld,
     out is MaybeHeld <==> rechecked || moved_on(*kind),
 ))]
@@ -70,7 +70,7 @@ pub fn after_order(kind: &Kind, rechecked: bool) -> WriteState {
 }
 
 /// What the run hears of an act that failed with `why`, whose effect is `effect`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     effect is NotApplied ==> out == Outcome::<T, E, E>::NotDone(why),
     effect is MayHaveApplied ==> out == Outcome::<T, E, E>::Unknown(why),
 ))]

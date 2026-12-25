@@ -7,6 +7,7 @@ use std::{
 #[cfg(any(test, feature = "deterministic"))]
 use std::future::Future;
 
+use crate::deterministic_step::{self, SampledCallKind, SampledStreamKind};
 use rtdb_value::error::{Anomaly, Result};
 
 use logkeeper_contract::effects::{Monotonic, WallTime};
@@ -130,10 +131,11 @@ pub enum Occurrence {
 
 impl Occurrence {
     fn matches(self, seen: usize) -> bool {
-        match self {
-            Self::Every => true,
-            Self::At(target) => seen == target,
-        }
+        let target = match self {
+            Self::Every => None,
+            Self::At(n) => Some(n),
+        };
+        deterministic_step::occurrence_matches(target, seen)
     }
 }
 
@@ -263,10 +265,11 @@ impl SiteFilter {
     }
 
     fn matches(&self, process: &ProcessIdentity, domain: &str, operation: &str, detail: &str) -> bool {
-        self.process.as_ref().is_none_or(|p| p == process)
-            && self.domain.as_deref().is_none_or(|d| d == domain)
-            && self.operation.as_deref().is_none_or(|op| op == operation)
-            && self.detail.as_deref().is_none_or(|dt| dt == detail)
+        let process_ok = self.process.as_ref().is_none_or(|p| p == process);
+        let domain_ok = self.domain.as_deref().is_none_or(|d| d == domain);
+        let operation_ok = self.operation.as_deref().is_none_or(|op| op == operation);
+        let detail_ok = self.detail.as_deref().is_none_or(|dt| dt == detail);
+        deterministic_step::site_filter_matches(process_ok, domain_ok, operation_ok, detail_ok)
     }
 }
 
@@ -339,29 +342,25 @@ impl CallPolicy {
 
     fn sample(&self, rng: &mut FaultRng) -> CallDecision {
         let roll = (rng.next_u64() % u64::from(PPM_SCALE)) as u32;
-        let refuse_end = if self.refuse_anomaly.is_some() { self.refuse_ppm } else { 0 };
-        if roll < refuse_end {
-            if let Some(anomaly) = &self.refuse_anomaly {
-                return CallDecision::Refuse(anomaly.clone());
-            }
+        match deterministic_step::sample_call_policy(
+            roll,
+            self.refuse_anomaly.is_some(),
+            self.refuse_ppm,
+            self.lose_ack_ppm,
+            self.corrupt_ppm,
+            self.gray_delay_ppm,
+            self.delay_ppm,
+        ) {
+            SampledCallKind::Refuse => match &self.refuse_anomaly {
+                Some(anomaly) => CallDecision::Refuse(anomaly.clone()),
+                None => CallDecision::Proceed,
+            },
+            SampledCallKind::LoseAck => CallDecision::LoseAck,
+            SampledCallKind::CorruptBytes => CallDecision::CorruptBytes,
+            SampledCallKind::GrayDelay => CallDecision::Delay(rng.duration_in(self.gray_delay_min, self.gray_delay_max)),
+            SampledCallKind::Delay => CallDecision::Delay(rng.duration_in(self.delay_min, self.delay_max)),
+            SampledCallKind::Proceed => CallDecision::Proceed,
         }
-        let lose_end = refuse_end.saturating_add(self.lose_ack_ppm);
-        if roll < lose_end {
-            return CallDecision::LoseAck;
-        }
-        let corrupt_end = lose_end.saturating_add(self.corrupt_ppm);
-        if roll < corrupt_end {
-            return CallDecision::CorruptBytes;
-        }
-        let gray_end = corrupt_end.saturating_add(self.gray_delay_ppm);
-        if roll < gray_end {
-            return CallDecision::Delay(rng.duration_in(self.gray_delay_min, self.gray_delay_max));
-        }
-        let delay_end = gray_end.saturating_add(self.delay_ppm);
-        if roll < delay_end {
-            return CallDecision::Delay(rng.duration_in(self.delay_min, self.delay_max));
-        }
-        CallDecision::Proceed
     }
 }
 
@@ -405,28 +404,25 @@ impl StreamPolicy {
     }
 
     pub fn with_fragment(mut self, rate_ppm: u32, min_bytes: usize, max_bytes: usize) -> Self {
+        let (lo, hi) = deterministic_step::clamp_fragment_bounds(min_bytes, max_bytes);
         self.fragment_ppm = rate_ppm;
-        self.fragment_min = min_bytes.max(1);
-        self.fragment_max = max_bytes.max(self.fragment_min);
+        self.fragment_min = lo;
+        self.fragment_max = hi;
         self
     }
 
     fn sample(&self, rng: &mut FaultRng) -> StreamDecision {
         let roll = (rng.next_u64() % u64::from(PPM_SCALE)) as u32;
-        if roll < self.sever_ppm {
-            return StreamDecision::Sever;
+        match deterministic_step::sample_stream_policy(roll, self.sever_ppm, self.delay_ppm, self.fragment_ppm) {
+            SampledStreamKind::Sever => StreamDecision::Sever,
+            SampledStreamKind::Delay => StreamDecision::Delay(rng.duration_in(self.delay_min, self.delay_max)),
+            SampledStreamKind::Fragment => {
+                let span = (self.fragment_max - self.fragment_min) as u64;
+                let bytes = self.fragment_min + if span == 0 { 0 } else { (rng.next_u64() % (span + 1)) as usize };
+                StreamDecision::Fragment(bytes.max(1))
+            }
+            SampledStreamKind::Proceed => StreamDecision::Proceed,
         }
-        let delay_end = self.sever_ppm.saturating_add(self.delay_ppm);
-        if roll < delay_end {
-            return StreamDecision::Delay(rng.duration_in(self.delay_min, self.delay_max));
-        }
-        let frag_end = delay_end.saturating_add(self.fragment_ppm);
-        if roll < frag_end {
-            let span = (self.fragment_max - self.fragment_min) as u64;
-            let bytes = self.fragment_min + if span == 0 { 0 } else { (rng.next_u64() % (span + 1)) as usize };
-            return StreamDecision::Fragment(bytes.max(1));
-        }
-        StreamDecision::Proceed
     }
 }
 
@@ -441,7 +437,7 @@ pub struct CallWindow {
 
 impl CallWindow {
     fn active_at(&self, tick_micros: u128) -> bool {
-        tick_micros >= self.start.as_micros() && tick_micros < self.end.as_micros()
+        deterministic_step::window_active_at(tick_micros, self.start.as_micros(), self.end.as_micros())
     }
 }
 
@@ -456,7 +452,7 @@ pub struct StreamWindow {
 
 impl StreamWindow {
     fn active_at(&self, tick_micros: u128) -> bool {
-        tick_micros >= self.start.as_micros() && tick_micros < self.end.as_micros()
+        deterministic_step::window_active_at(tick_micros, self.start.as_micros(), self.end.as_micros())
     }
 }
 
@@ -495,10 +491,12 @@ impl DynamicFaults {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.call_policies.is_empty()
-            && self.stream_policies.is_empty()
-            && self.call_windows.is_empty()
-            && self.stream_windows.is_empty()
+        deterministic_step::dynamic_faults_is_empty(
+            self.call_policies.len(),
+            self.stream_policies.len(),
+            self.call_windows.len(),
+            self.stream_windows.len(),
+        )
     }
 }
 
@@ -553,6 +551,46 @@ impl FaultPlan {
         self
     }
 
+    fn call_rule_from_trace(
+        entry: &TraceEntry,
+        refuse_anomaly: &mut impl FnMut(&str) -> Anomaly,
+    ) -> Option<CallRule> {
+        let fault = match &entry.outcome {
+            TraceOutcome::Delay(d) => CallFault::Delay(*d),
+            TraceOutcome::Refuse(code) => CallFault::Refuse(refuse_anomaly(code)),
+            TraceOutcome::LoseAck => CallFault::LoseAck,
+            TraceOutcome::CorruptBytes => CallFault::CorruptBytes,
+            TraceOutcome::Proceed | TraceOutcome::Sever | TraceOutcome::Fragment(_) => return None,
+        };
+        Some(CallRule {
+            process: Some(entry.process.clone()),
+            domain: entry.domain.to_owned(),
+            operation: Some(entry.operation.to_owned()),
+            detail: Some(entry.detail.clone()),
+            occurrence: Occurrence::At(entry.occurrence),
+            fault,
+        })
+    }
+
+    fn stream_rule_from_trace(entry: &TraceEntry) -> Option<StreamRule> {
+        let fault = match &entry.outcome {
+            TraceOutcome::Delay(d) => StreamFault::Delay(*d),
+            TraceOutcome::Sever => StreamFault::Sever,
+            TraceOutcome::Fragment(n) => StreamFault::Fragment(*n),
+            TraceOutcome::Proceed | TraceOutcome::Refuse(_) | TraceOutcome::LoseAck | TraceOutcome::CorruptBytes => {
+                return None;
+            }
+        };
+        Some(StreamRule {
+            process: Some(entry.process.clone()),
+            domain: entry.domain.to_owned(),
+            operation: Some(entry.operation.to_owned()),
+            detail: Some(entry.detail.clone()),
+            occurrence: Occurrence::At(entry.occurrence),
+            fault,
+        })
+    }
+
     /// Reconstructs an explicit static [`FaultPlan`] from recorded [`TraceEntry`] verdicts so any
     /// dynamic failure can be replayed deterministically and shrunk with [`replay::reduce`].
     pub fn from_trace(
@@ -562,48 +600,19 @@ impl FaultPlan {
         let mut plan = Self::empty();
         for entry in entries {
             match entry.kind {
-                TraceKind::Call => {
-                    let fault = match &entry.outcome {
-                        TraceOutcome::Proceed => continue,
-                        TraceOutcome::Delay(d) => CallFault::Delay(*d),
-                        TraceOutcome::Refuse(code) => CallFault::Refuse(refuse_anomaly(code)),
-                        TraceOutcome::LoseAck => CallFault::LoseAck,
-                        TraceOutcome::CorruptBytes => CallFault::CorruptBytes,
-                        TraceOutcome::Sever | TraceOutcome::Fragment(_) => continue,
-                    };
-                    plan.call_rules.push(CallRule {
-                        process: Some(entry.process.clone()),
-                        domain: entry.domain.to_owned(),
-                        operation: Some(entry.operation.to_owned()),
-                        detail: Some(entry.detail.clone()),
-                        occurrence: Occurrence::At(entry.occurrence),
-                        fault,
-                    });
-                }
-                TraceKind::Stream => {
-                    let fault = match &entry.outcome {
-                        TraceOutcome::Proceed => continue,
-                        TraceOutcome::Delay(d) => StreamFault::Delay(*d),
-                        TraceOutcome::Sever => StreamFault::Sever,
-                        TraceOutcome::Fragment(n) => StreamFault::Fragment(*n),
-                        TraceOutcome::Refuse(_) | TraceOutcome::LoseAck | TraceOutcome::CorruptBytes => continue,
-                    };
-                    plan.stream_rules.push(StreamRule {
-                        process: Some(entry.process.clone()),
-                        domain: entry.domain.to_owned(),
-                        operation: Some(entry.operation.to_owned()),
-                        detail: Some(entry.detail.clone()),
-                        occurrence: Occurrence::At(entry.occurrence),
-                        fault,
-                    });
-                }
+                TraceKind::Call => plan.call_rules.extend(Self::call_rule_from_trace(entry, &mut refuse_anomaly)),
+                TraceKind::Stream => plan.stream_rules.extend(Self::stream_rule_from_trace(entry)),
             }
         }
         plan
     }
 
     pub fn is_empty(&self) -> bool {
-        self.call_rules.is_empty() && self.stream_rules.is_empty() && self.dynamic.is_empty()
+        deterministic_step::fault_plan_is_empty(
+            self.call_rules.len(),
+            self.stream_rules.len(),
+            self.dynamic.is_empty(),
+        )
     }
 }
 
@@ -726,37 +735,51 @@ impl SchedulerState {
         }
     }
 
-    fn decide_call(
-        &mut self,
-        tick_micros: u128,
+    fn call_rule_matches(
+        rule: &CallRule,
         process: &ProcessIdentity,
         site: &CallSite,
         occurrence: usize,
-    ) -> CallDecision {
+    ) -> bool {
+        let process_ok = rule.process.as_ref().is_none_or(|p| p == process);
+        let domain_ok = rule.domain == site.domain();
+        let op_ok = rule.operation.as_deref().is_none_or(|op| op == site.operation());
+        let detail_ok = rule.detail.as_deref().is_none_or(|detail| detail == site.detail());
+        deterministic_step::site_filter_matches(process_ok, domain_ok, op_ok, detail_ok)
+            && rule.occurrence.matches(occurrence)
+    }
+
+    fn stream_rule_matches(
+        rule: &StreamRule,
+        process: &ProcessIdentity,
+        site: &StreamSite,
+        occurrence: usize,
+    ) -> bool {
+        let process_ok = rule.process.as_ref().is_none_or(|p| p == process);
+        let domain_ok = rule.domain == site.domain();
+        let op_ok = rule.operation.as_deref().is_none_or(|op| op == site.operation());
+        let detail_ok = rule.detail.as_deref().is_none_or(|detail| detail == site.detail());
+        deterministic_step::site_filter_matches(process_ok, domain_ok, op_ok, detail_ok)
+            && rule.occurrence.matches(occurrence)
+    }
+
+    fn match_call_static(&self, process: &ProcessIdentity, site: &CallSite, occurrence: usize) -> Option<CallDecision> {
         for rule in &self.plan.call_rules {
-            let process_ok = rule.process.as_ref().is_none_or(|p| p == process);
-            let domain_ok = rule.domain == site.domain();
-            let op_ok = rule
-                .operation
-                .as_deref()
-                .is_none_or(|op| op == site.operation());
-            let detail_ok = rule.detail.as_deref().is_none_or(|detail| detail == site.detail());
-            if process_ok && domain_ok && op_ok && detail_ok && rule.occurrence.matches(occurrence) {
-                return Self::call_fault_decision(&rule.fault);
+            if Self::call_rule_matches(rule, process, site, occurrence) {
+                return Some(Self::call_fault_decision(&rule.fault));
             }
         }
         for (filter, fault) in &self.call_partitions {
             if filter.matches(process, site.domain(), site.operation(), site.detail()) {
-                return Self::call_fault_decision(fault);
+                return Some(Self::call_fault_decision(fault));
             }
         }
-        if !self.dynamic_enabled {
-            return CallDecision::Proceed;
-        }
+        None
+    }
+
+    fn match_call_dynamic(&mut self, tick_micros: u128, process: &ProcessIdentity, site: &CallSite) -> CallDecision {
         for window in &self.plan.dynamic.call_windows {
-            if window.active_at(tick_micros)
-                && window.filter.matches(process, site.domain(), site.operation(), site.detail())
-            {
+            if window.active_at(tick_micros) && window.filter.matches(process, site.domain(), site.operation(), site.detail()) {
                 return Self::call_fault_decision(&window.fault);
             }
         }
@@ -771,37 +794,39 @@ impl SchedulerState {
         CallDecision::Proceed
     }
 
-    fn decide_stream(
+    fn decide_call(
         &mut self,
         tick_micros: u128,
         process: &ProcessIdentity,
-        site: &StreamSite,
+        site: &CallSite,
         occurrence: usize,
-    ) -> StreamDecision {
+    ) -> CallDecision {
+        if let Some(decision) = self.match_call_static(process, site, occurrence) {
+            return decision;
+        }
+        if !self.dynamic_enabled {
+            return CallDecision::Proceed;
+        }
+        self.match_call_dynamic(tick_micros, process, site)
+    }
+
+    fn match_stream_static(&self, process: &ProcessIdentity, site: &StreamSite, occurrence: usize) -> Option<StreamDecision> {
         for rule in &self.plan.stream_rules {
-            let process_ok = rule.process.as_ref().is_none_or(|p| p == process);
-            let domain_ok = rule.domain == site.domain();
-            let op_ok = rule
-                .operation
-                .as_deref()
-                .is_none_or(|op| op == site.operation());
-            let detail_ok = rule.detail.as_deref().is_none_or(|detail| detail == site.detail());
-            if process_ok && domain_ok && op_ok && detail_ok && rule.occurrence.matches(occurrence) {
-                return Self::stream_fault_decision(&rule.fault);
+            if Self::stream_rule_matches(rule, process, site, occurrence) {
+                return Some(Self::stream_fault_decision(&rule.fault));
             }
         }
         for (filter, fault) in &self.stream_partitions {
             if filter.matches(process, site.domain(), site.operation(), site.detail()) {
-                return Self::stream_fault_decision(fault);
+                return Some(Self::stream_fault_decision(fault));
             }
         }
-        if !self.dynamic_enabled {
-            return StreamDecision::Proceed;
-        }
+        None
+    }
+
+    fn match_stream_dynamic(&mut self, tick_micros: u128, process: &ProcessIdentity, site: &StreamSite) -> StreamDecision {
         for window in &self.plan.dynamic.stream_windows {
-            if window.active_at(tick_micros)
-                && window.filter.matches(process, site.domain(), site.operation(), site.detail())
-            {
+            if window.active_at(tick_micros) && window.filter.matches(process, site.domain(), site.operation(), site.detail()) {
                 return Self::stream_fault_decision(&window.fault);
             }
         }
@@ -814,6 +839,22 @@ impl SchedulerState {
             }
         }
         StreamDecision::Proceed
+    }
+
+    fn decide_stream(
+        &mut self,
+        tick_micros: u128,
+        process: &ProcessIdentity,
+        site: &StreamSite,
+        occurrence: usize,
+    ) -> StreamDecision {
+        if let Some(decision) = self.match_stream_static(process, site, occurrence) {
+            return decision;
+        }
+        if !self.dynamic_enabled {
+            return StreamDecision::Proceed;
+        }
+        self.match_stream_dynamic(tick_micros, process, site)
     }
 
     fn next_occurrence(
@@ -1047,9 +1088,70 @@ impl Consultation {
 
 /// Generic sequence reduction for shrinking failing deterministic scenarios (Pass O §2, N10(a)).
 pub mod replay {
+    use crate::deterministic_step;
+
+    #[allow(clippy::indexing_slicing, reason = "Verus proves `ddmin_boundary` stays within `plan.len()`.")]
+    fn try_chunks<Step, Error>(
+        plan: &mut Vec<Step>,
+        parts: usize,
+        reproduces: &mut impl FnMut(&[Step]) -> std::result::Result<bool, Error>,
+    ) -> std::result::Result<bool, Error> {
+        let len = plan.len();
+        for i in 0..parts {
+            let start = deterministic_step::ddmin_boundary(len, parts, i);
+            let end = deterministic_step::ddmin_boundary(len, parts, i + 1);
+            if reproduces(&plan[start..end])? {
+                plan.truncate(end);
+                plan.drain(..start);
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    #[allow(clippy::indexing_slicing, reason = "Verus proves `ddmin_boundary` stays within `plan.len()`.")]
+    fn try_complements<Step, Error>(
+        plan: &mut Vec<Step>,
+        parts: usize,
+        reproduces: &mut impl FnMut(&[Step]) -> std::result::Result<bool, Error>,
+    ) -> std::result::Result<bool, Error> {
+        let len = plan.len();
+        for i in 0..parts {
+            let start = deterministic_step::ddmin_boundary(len, parts, i);
+            let end = deterministic_step::ddmin_boundary(len, parts, i + 1);
+            let kept = len - (end - start);
+            plan[start..].rotate_left(end - start);
+            if reproduces(&plan[..kept])? {
+                plan.truncate(kept);
+                return Ok(true);
+            }
+            plan[start..].rotate_right(end - start);
+        }
+        Ok(false)
+    }
+
+    fn reduce_step<Step, Error>(
+        plan: &mut Vec<Step>,
+        parts: &mut usize,
+        reproduces: &mut impl FnMut(&[Step]) -> std::result::Result<bool, Error>,
+    ) -> std::result::Result<bool, Error> {
+        if try_chunks(plan, *parts, reproduces)? {
+            *parts = 2;
+            return Ok(true);
+        }
+        if *parts > 2 && try_complements(plan, *parts, reproduces)? {
+            *parts -= 1;
+            return Ok(true);
+        }
+        if *parts == plan.len() {
+            return Ok(false);
+        }
+        *parts = deterministic_step::ddmin_next_parts(*parts, plan.len());
+        Ok(true)
+    }
+
     /// Zeller's ddmin, preserving order and returning a 1-minimal reproducer of `first_failure`.
     /// A single isolated cause takes logarithmically many trials, though arbitrary predicates can be quadratic.
-    #[allow(clippy::indexing_slicing, reason = "The boundaries split the plan into `parts` pieces, and the last is its length.")]
     pub fn reduce<Step, Failure: PartialEq, Error>(
         mut plan: Vec<Step>,
         first_failure: &Failure,
@@ -1061,137 +1163,121 @@ pub mod replay {
         if plan.is_empty() || reproduces(&[])? {
             return Ok(Vec::new());
         }
-
         let mut parts = 2;
-        'reduce: while plan.len() > 1 {
-            let len = plan.len();
-            let width = len / parts;
-            let extra = len % parts;
-            let boundary = |i: usize| i * width + i.min(extra);
-
-            for i in 0..parts {
-                let (start, end) = (boundary(i), boundary(i + 1));
-                if reproduces(&plan[start..end])? {
-                    plan.truncate(end);
-                    plan.drain(..start);
-                    parts = 2;
-                    continue 'reduce;
-                }
-            }
-
-            // At granularity two, each complement was already tested as the other half.
-            if parts > 2 {
-                for i in 0..parts {
-                    let (start, end) = (boundary(i), boundary(i + 1));
-                    let kept = len - (end - start);
-                    // Park the excluded chunk at the tail without requiring Step: Clone.
-                    plan[start..].rotate_left(end - start);
-                    if reproduces(&plan[..kept])? {
-                        plan.truncate(kept);
-                        parts -= 1;
-                        continue 'reduce;
-                    }
-                    plan[start..].rotate_right(end - start);
-                }
-            }
-            if parts == len {
-                break;
-            }
-            parts = parts.saturating_mul(2).min(len);
-        }
+        while plan.len() > 1 && reduce_step(&mut plan, &mut parts, &mut reproduces)? {}
         Ok(plan)
     }
 
-    /// Two-stage, complement-first ddmin for an ordered plan known to reproduce `first_failure`.
-    /// First minimize up to eight contiguous buckets, then refine only survivors down to steps.
-    /// Zero allows unlimited trials and yields a 1-minimal plan for deterministic replays.
-    /// A positive cap counts every replay, including the empty plan, and returns the smallest
-    /// reproducing plan found so far, which may still contain removable steps.
-    #[allow(clippy::indexing_slicing, reason = "The widths always sum to the length of the plan, so each partition ends inside it.")]
-    pub fn reduce_hierarchical<Step, Failure: PartialEq, Error>(
-        mut plan: Vec<Step>,
-        first_failure: &Failure,
+    struct HierarchicalState<'a, Failure, F> {
+        first_failure: &'a Failure,
         max_trials: usize,
-        mut replay: impl FnMut(&[Step]) -> std::result::Result<Option<Failure>, Error>,
-    ) -> std::result::Result<Vec<Step>, Error> {
-        let len = plan.len();
-        if len == 0 || replay(&[])?.as_ref() == Some(first_failure) {
-            return Ok(Vec::new());
-        }
+        trials: usize,
+        rejected: std::collections::HashSet<(usize, usize)>,
+        replay: F,
+    }
 
-        // A failed deletion stays failed only until the plan changes. Avoid
-        // replaying it when checking minimality at the end of a stage.
-        let mut rejected = std::collections::HashSet::new();
-        let mut trials = 1;
-        let mut discard = |plan: &mut Vec<Step>, start: usize, width: usize| {
-            if rejected.contains(&(start, width)) {
+    impl<'a, Failure: PartialEq, F> HierarchicalState<'a, Failure, F> {
+        #[allow(clippy::indexing_slicing, reason = "Partition widths always sum to `plan.len()`.")]
+        fn discard<Step, Error>(
+            &mut self,
+            plan: &mut Vec<Step>,
+            start: usize,
+            width: usize,
+        ) -> std::result::Result<Option<bool>, Error>
+        where
+            F: FnMut(&[Step]) -> std::result::Result<Option<Failure>, Error>,
+        {
+            if self.rejected.contains(&(start, width)) {
                 return Ok(Some(false));
             }
-            if max_trials != 0 && trials == max_trials {
-                return Ok::<_, Error>(None);
+            if deterministic_step::ddmin_trials_exhausted(self.max_trials, self.trials) {
+                return Ok(None);
             }
-            trials += 1;
+            self.trials += 1;
             let kept = plan.len() - width;
             plan[start..].rotate_left(width);
-            if replay(&plan[..kept])?.as_ref() == Some(first_failure) {
+            if (self.replay)(&plan[..kept])?.as_ref() == Some(self.first_failure) {
                 plan.truncate(kept);
-                rejected.clear();
+                self.rejected.clear();
                 Ok(Some(true))
             } else {
                 plan[start..].rotate_right(width);
-                rejected.insert((start, width));
+                self.rejected.insert((start, width));
                 Ok(Some(false))
             }
-        };
+        }
 
-        // Keep partition widths in plan order. Three bisections give eight balanced
-        // buckets. Continuing from those widths avoids rediscovering cross-bucket causes.
-        let mut widths = vec![len];
-        for rounds in [3, usize::BITS] {
+        fn bisect_width<Step, Error>(
+            &mut self,
+            plan: &mut Vec<Step>,
+            start: &mut usize,
+            width: usize,
+            next: &mut Vec<usize>,
+        ) -> std::result::Result<bool, Error>
+        where
+            F: FnMut(&[Step]) -> std::result::Result<Option<Failure>, Error>,
+        {
+            if width == 1 {
+                next.push(1);
+                *start += 1;
+                return Ok(true);
+            }
+            let (left, right) = deterministic_step::ddmin_bisect(width);
+            let Some(drop_right) = self.discard(plan, *start + left, right)? else { return Ok(false) };
+            if drop_right {
+                next.push(left);
+                *start += left;
+                return Ok(true);
+            }
+            let Some(drop_left) = self.discard(plan, *start, left)? else { return Ok(false) };
+            if !drop_left {
+                next.push(left);
+                *start += left;
+            }
+            next.push(right);
+            *start += right;
+            Ok(true)
+        }
+
+        fn bisect_rounds<Step, Error>(
+            &mut self,
+            plan: &mut Vec<Step>,
+            widths: &mut Vec<usize>,
+            rounds: u32,
+        ) -> std::result::Result<bool, Error>
+        where
+            F: FnMut(&[Step]) -> std::result::Result<Option<Failure>, Error>,
+        {
             for _ in 0..rounds {
                 if widths.len() == plan.len() {
                     break;
                 }
                 let mut next = Vec::new();
                 let mut start = 0;
-                for width in widths {
-                    if width == 1 {
-                        next.push(1);
-                        start += 1;
-                        continue;
+                for &width in widths.iter() {
+                    if !self.bisect_width(plan, &mut start, width, &mut next)? {
+                        return Ok(false);
                     }
-                    let left = width.div_ceil(2);
-                    let right = width - left;
-                    // Keep the other partitions as context. If neither half can be
-                    // dropped, both need finer examination in the next round.
-                    let Some(drop_right) = discard(&mut plan, start + left, right)? else {
-                        return Ok(plan);
-                    };
-                    if drop_right {
-                        next.push(left);
-                        start += left;
-                        continue;
-                    }
-                    let Some(drop_left) = discard(&mut plan, start, left)? else {
-                        return Ok(plan);
-                    };
-                    if !drop_left {
-                        next.push(left);
-                        start += left;
-                    }
-                    next.push(right);
-                    start += right;
                 }
-                widths = next;
+                *widths = next;
             }
+            Ok(true)
+        }
 
-            // Removing another partition can invalidate a previous rejection for
-            // non-monotone failures. Finish each stage with a full unchanged pass.
+        #[allow(clippy::indexing_slicing, reason = "`index < widths.len()` is checked by the loop condition.")]
+        fn sweep_stage<Step, Error>(
+            &mut self,
+            plan: &mut Vec<Step>,
+            widths: &mut Vec<usize>,
+        ) -> std::result::Result<bool, Error>
+        where
+            F: FnMut(&[Step]) -> std::result::Result<Option<Failure>, Error>,
+        {
             let mut index = 0;
             let mut start = 0;
             while widths.len() > 1 && index < widths.len() {
-                match discard(&mut plan, start, widths[index])? {
-                    None => return Ok(plan),
+                match self.discard(plan, start, widths[index])? {
+                    None => return Ok(false),
                     Some(true) => {
                         widths.remove(index);
                         index = 0;
@@ -1202,6 +1288,37 @@ pub mod replay {
                         index += 1;
                     }
                 }
+            }
+            Ok(true)
+        }
+    }
+
+    /// Two-stage, complement-first ddmin for an ordered plan known to reproduce `first_failure`.
+    /// First minimize up to eight contiguous buckets, then refine only survivors down to steps.
+    /// Zero allows unlimited trials and yields a 1-minimal plan for deterministic replays.
+    /// A positive cap counts every replay, including the empty plan, and returns the smallest
+    /// reproducing plan found so far, which may still contain removable steps.
+    pub fn reduce_hierarchical<Step, Failure: PartialEq, Error>(
+        mut plan: Vec<Step>,
+        first_failure: &Failure,
+        max_trials: usize,
+        mut replay: impl FnMut(&[Step]) -> std::result::Result<Option<Failure>, Error>,
+    ) -> std::result::Result<Vec<Step>, Error> {
+        let len = plan.len();
+        if len == 0 || replay(&[])?.as_ref() == Some(first_failure) {
+            return Ok(Vec::new());
+        }
+        let mut state = HierarchicalState {
+            first_failure,
+            max_trials,
+            trials: 1,
+            rejected: std::collections::HashSet::new(),
+            replay,
+        };
+        let mut widths = vec![len];
+        for rounds in [3, usize::BITS] {
+            if !state.bisect_rounds(&mut plan, &mut widths, rounds)? || !state.sweep_stage(&mut plan, &mut widths)? {
+                return Ok(plan);
             }
             if widths.len() == plan.len() {
                 break;

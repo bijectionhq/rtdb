@@ -9,9 +9,10 @@ use rtdb_value::instant_text::Instant;
 
 /// The connection's query clock: live, or fixed at an instant that restricts the session to read-only work (Pass A §2).
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum SessionClock {
-    #[cfg_attr(not(verus_keep_ghost), default)]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
     Live,
     Fixed(Instant),
 }

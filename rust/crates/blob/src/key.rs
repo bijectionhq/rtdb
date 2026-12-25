@@ -11,6 +11,8 @@ mod path;
 mod space;
 pub use space::FamilySpace;
 pub use path::{KEY_HOME_PREFIX, ObjectKey};
+#[cfg(verus_keep_ghost)]
+pub use path::{child, private_root};
 
 impl ObjectKey {
     pub fn new(key: impl rtdb_value::error::Wording) -> Result<Self> {

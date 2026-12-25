@@ -10,6 +10,7 @@ use rtdb_value::{
 };
 use serde::{Deserialize, Serialize};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod slice_step;
 use slice_step::id_slices;
 

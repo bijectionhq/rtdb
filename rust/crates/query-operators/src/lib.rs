@@ -52,6 +52,8 @@ fn field_at(schema: &rtdb_plan::Schema, position: usize) -> rtdb_value::error::R
 pub mod spill;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod spill_frames;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod spill_step;
 mod hash_spill;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod hash_split;

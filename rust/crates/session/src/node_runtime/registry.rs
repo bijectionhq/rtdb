@@ -2,6 +2,7 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex, MutexGuard, PoisonError}, ti
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lease_step;
 use lease_step::{lapses, presented, released};
 

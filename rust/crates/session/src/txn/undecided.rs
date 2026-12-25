@@ -13,7 +13,8 @@ use rtdb_value::outcome::{Fate, Turn};
 
 /// Why the writer decided nothing, as far as the commit acts on it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Cause {
     /// The writer compared the key and found another write decided under it.
     KeyTaken,
@@ -24,7 +25,8 @@ pub(crate) enum Cause {
 
 /// What the commit does next.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Next {
     /// Answers with the decision of the write that holds the key.
     TakenKey,

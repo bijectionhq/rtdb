@@ -17,6 +17,8 @@ mod burst_stage;
 mod group_budget;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod receipt_span;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod submission_step;
 use burst_stage::BurstStage;
 use group_budget::{GroupBudget, Intake, estimate_bytes};
 use burst_step::{Ended, holds_none, sends_again, write_state};
@@ -63,8 +65,14 @@ impl EvidenceArchiver {
     fn enqueue(&mut self, work: super::super::cut_evidence::FullEvidenceWork) {
         if self.active.is_none() {
             self.active = Some(AbortOnDropHandle::new(tokio::spawn(work.run())));
-        } else if self.pending.as_ref().is_none_or(|queued| work.through() > queued.through()) {
-            self.pending = Some(work);
+        } else {
+            let (has_pending, queued_through) = match self.pending.as_ref() {
+                Some(queued) => (true, queued.through().0),
+                None => (false, 0),
+            };
+            if submission_step::coalesce_pending_evidence(has_pending, work.through().0, queued_through) {
+                self.pending = Some(work);
+            }
         }
     }
 
@@ -139,10 +147,8 @@ const MAX_GROUP_BYTES: u64 = 2 * 1024 * 1024;
 impl Turn<'_> {
     /// What a burst of this turn may take in, over a pipeline of `depth` groups.
     fn intake(&self, capacity: usize, depth: usize) -> Intake {
-        Intake::over(capacity, match self {
-            Self::BeforePublication => 1,
-            Self::Foreground(_) => depth,
-        })
+        let is_before = matches!(self, Self::BeforePublication);
+        Intake::over(capacity, submission_step::turn_intake_depth(is_before, depth))
     }
 }
 
@@ -654,7 +660,7 @@ fn abort_burst<'a>(
     clock: &'a dyn logkeeper_contract::effects::Monotonic,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
     Box::pin(async move {
-        if !flight.is_empty() || !unclaimed.is_empty() || !pending_waiters.is_empty() {
+        if submission_step::abort_needs_abandon(flight.is_empty(), unclaimed.is_empty(), pending_waiters.is_empty()) {
             abandon(joined, flight, unclaimed, pending_waiters, time, clock).await;
         }
         side.withdraw().await;
@@ -882,23 +888,31 @@ async fn abandon(
     withdraw_unclaimed(joined, unclaimed);
 }
 
+async fn prepare_rewound_chunk(
+    database: &WriterCore,
+    snapshot: &DecisionSnapshot,
+    chunk: &mut [Work],
+) {
+    let seat = database.db_log.seat();
+    let features = database.write_view().write_features();
+    let memory = &database.write_state.prefetch_memory;
+    let reads = logkeeper_contract::effects::join_all(chunk.iter().map(|work| {
+        work.prepare(snapshot, seat, database.options.wall.as_ref(), features, &database.buffers, memory)
+    })).await;
+    for (work, result) in chunk.iter_mut().zip(reads) {
+        work.prefetched = match result { Ok(p) => Some(p), Err(_) => None };
+    }
+}
+
 /// A definite WallAhead breaks the old stand. Rebuild only the read evidence,
 /// after the rewind, on one immutable snapshot. The ordering pass acquires
 /// the new stamp and decides the original sequence, including any read miss.
 async fn prepare_rewound(database: &WriterCore, retry: &mut [Work]) {
     let Some(writer) = database.seat.phase.serving() else { return };
     let Ok(snapshot) = writer.pipeline.decision_snapshot() else { return };
-    let seat = database.db_log.seat();
-    let features = database.write_view().write_features();
-    let memory = &database.write_state.prefetch_memory;
-    let width = if database.options.monotonic.parallel() { PREPARE_WIDTH } else { 1 };
+    let width = submission_step::rewound_prepare_width(database.options.monotonic.parallel(), PREPARE_WIDTH);
     for chunk in retry.chunks_mut(width) {
-        let reads = logkeeper_contract::effects::join_all(chunk.iter().map(|work| {
-            work.prepare(&snapshot, seat, database.options.wall.as_ref(), features, &database.buffers, memory)
-        })).await;
-        for (work, result) in chunk.iter_mut().zip(reads) {
-            work.prefetched = result.ok();
-        }
+        prepare_rewound_chunk(database, &snapshot, chunk).await;
     }
     tracing::debug!(target: "rtdb::writer::burst", rewound_writes = retry.len(),
         rewound_prepared = retry.iter().filter(|work| work.prefetched.is_some()).count());
@@ -1086,7 +1100,7 @@ pub(super) struct SideRefresh {
 
 impl SideRefresh {
     fn is_empty(&self) -> bool {
-        self.active.is_none() && self.pending.is_empty() && self.held.is_empty()
+        submission_step::side_refresh_is_empty(self.active.is_some(), self.pending.is_empty(), self.held.is_empty())
     }
 
     fn has_priority(&self) -> bool {
@@ -1181,8 +1195,9 @@ impl SideRefresh {
         tracing::debug!(target: "rtdb::writer::commit",
             refresh_block_us = elapsed.as_micros() as u64, remaining = job.remaining);
         let hold_tail = job.hold_tail;
-        job.remaining -= batch.len();
-        if job.remaining == 0 { self.active = None; }
+        let (next_remaining, done) = submission_step::side_refresh_advance(job.remaining, batch.len());
+        job.remaining = next_remaining;
+        if done { self.active = None; }
         let mut queued = Vec::new();
         for work in batch { self.release(work, &mut queued); }
         if hold_tail {
@@ -1190,6 +1205,12 @@ impl SideRefresh {
             return Vec::new();
         }
         queued
+    }
+
+    fn fail_pending_and_held(&mut self, error: &Anomaly) {
+        for (work, _) in self.pending.drain(..) { work.origin.fail(error.clone()); }
+        for retry in std::mem::take(&mut self.blocked_keys).into_values().flatten() { retry.origin.fail(error.clone()); }
+        for work in self.held.drain(..) { work.origin.fail(error.clone()); }
     }
 
     async fn withdraw(&mut self) {
@@ -1200,9 +1221,7 @@ impl SideRefresh {
                 for work in batch { work.origin.fail(error.clone()); }
             }
         }
-        for (work, _) in self.pending.drain(..) { work.origin.fail(error.clone()); }
-        for retry in std::mem::take(&mut self.blocked_keys).into_values().flatten() { retry.origin.fail(error.clone()); }
-        for work in self.held.drain(..) { work.origin.fail(error.clone()); }
+        self.fail_pending_and_held(&error);
     }
 }
 
@@ -1278,125 +1297,191 @@ async fn stage_distinct_batch_individual(
     }
 }
 
-/// Advances prefetched durable receipt reads across intervening acknowledged commits in O(H + N)
-/// by scanning receipt `EventHeader` iids once for the entire batch instead of decoding Arrow
-/// receipt rows per write via `bring_forward`, falling back to `SpeculativeHead::advance_receipts`
-/// whenever a receipt iid was written or an index/renewal change occurred.
-fn advance_prepared_receipts(pipeline: &SpeculativeHead, queued: &mut [Work]) {
+fn collect_receipt_positions(pipeline: &SpeculativeHead, queued: &[Work]) -> Vec<u64> {
     let durable_cut = pipeline.durable().cut();
     let durable_pos = durable_cut.basis.position();
     let generation = pipeline.generation();
     let mut positions: Vec<u64> = queued.iter()
         .filter_map(|work| work.prefetched.as_ref())
-        .filter(|p| p.mark.generation == generation && p.durable.cut() != durable_cut)
-        .map(|p| p.durable.cut().basis.position())
-        .filter(|&pos| pos < durable_pos)
+        .filter_map(|p| {
+            let pos = p.durable.cut().basis.position();
+            submission_step::receipt_position_candidate(
+                p.mark.generation == generation, p.durable.cut() == durable_cut, pos, durable_pos,
+            ).then_some(pos)
+        })
         .collect();
     positions.sort_unstable();
     positions.dedup();
+    positions
+}
 
-    // O(1) fast path via `SpeculativeHead::footprint_index`: if the retained interval covers `min_pos`
-    // and no schema-wide write occurred after it, fresh non-retry receipts advance without scanning `written`.
-    let indexed_min = positions.iter().copied().find(|&min_pos| {
+fn rebase_untouched_receipt(
+    work: &mut Work,
+    durable_cut: rtdb_value::coord::TimedCut,
+    untouched: bool,
+    generation: SpeculativeGeneration,
+    examined: Examined,
+) -> bool {
+    let Some(prepared) = work.prefetched.as_mut() else { return true };
+    let from = prepared.durable.cut();
+    if from == durable_cut { return true; }
+    let from_pos = from.basis.position();
+    if !submission_step::receipt_fast_advance_eligible(prepared.mark.generation == generation, examined.covers(from_pos), untouched) {
+        return false;
+    }
+    let namespace = work.origin.receipt_namespace();
+    if !prepared.durable.advance_untouched_receipt(work.request.anchor, namespace, work.request.key.as_bytes(), durable_cut) {
+        return false;
+    }
+    let reads = std::mem::replace(&mut prepared.durable, ReadSet::empty(from));
+    match reads.rebase(durable_cut, ReadSet::empty(durable_cut)) {
+        Ok(current) => prepared.durable = current,
+        Err(error) => tracing::debug!(code = %error.code.name, "Receipt preparation needs a new snapshot"),
+    }
+    true
+}
+
+fn indexed_advance_one(
+    pipeline: &SpeculativeHead,
+    work: &mut Work,
+    durable_cut: Cut,
+    generation: u64,
+    examined: Examined,
+) -> bool {
+    let from_pos = work.prefetched.as_ref().map_or(0, |p| p.durable.cut().basis.position());
+    let namespace = work.origin.receipt_namespace();
+    let iid = pipeline.durable().anchored_receipt_iid(&work.request.key, namespace, work.request.anchor);
+    let untouched = !pipeline.footprint_index().receipt_iid_touched_after(iid, from_pos);
+    rebase_untouched_receipt(work, durable_cut, untouched, generation, examined)
+}
+
+fn try_indexed_receipt_advance(
+    pipeline: &SpeculativeHead,
+    queued: &mut [Work],
+    positions: &[u64],
+) -> bool {
+    let durable_cut = pipeline.durable().cut();
+    let durable_pos = durable_cut.basis.position();
+    let generation = pipeline.generation();
+    let Some(min_pos) = positions.iter().copied().find(|&min_pos| {
         pipeline.has_retained_range(SnapshotMark { generation, position: min_pos }, durable_pos)
             && !pipeline.footprint_index().has_everything_after(min_pos)
-    });
-    let mut needs_fallback_scan = false;
-    if let Some(min_pos) = indexed_min {
-        let index = pipeline.footprint_index();
-        let examined = Examined { from: min_pos, through: durable_pos, any: 0 };
-        for work in queued.iter_mut() {
-            let Some(prepared) = work.prefetched.as_mut() else { continue };
-            let from = prepared.durable.cut();
-            if from == durable_cut { continue; }
-            let from_pos = from.basis.position();
-            if prepared.mark.generation == generation && examined.covers(from_pos) {
-                let namespace = work.origin.receipt_namespace();
-                let iid = pipeline.durable().anchored_receipt_iid(&work.request.key, namespace, work.request.anchor);
-                if !index.receipt_iid_touched_after(iid, from_pos)
-                    && prepared.durable.advance_untouched_receipt(work.request.anchor, namespace, work.request.key.as_bytes(), durable_cut)
-                {
-                    let reads = std::mem::replace(&mut prepared.durable, ReadSet::empty(from));
-                    match reads.rebase(durable_cut, ReadSet::empty(durable_cut)) {
-                        Ok(current) => {
-                            prepared.durable = current;
-                            continue;
-                        }
-                        Err(error) => {
-                            tracing::debug!(code = %error.code.name, "Receipt preparation needs a new snapshot");
-                            continue;
-                        }
-                    }
-                }
-            }
-            needs_fallback_scan = true;
-        }
-        if !needs_fallback_scan {
-            return;
-        }
-    }
-
-    let summary = positions.into_iter().find_map(|min_pos| {
-        let (written, staged) = pipeline.staged_since(SnapshotMark { generation, position: min_pos })?;
-        let receipts_table = rtdb_fold_core::temporal::time_map::receipts_table();
-        let mut unsafe_pos = 0u64;
-        let mut receipt_pos = std::collections::BTreeMap::new();
-        for (footprint, write) in written.into_iter().zip(staged.into_iter()) {
-            let pos = footprint.position();
-            if pos > durable_pos { break; }
-            if !write.index_changes().is_empty() || write.renews_tables() {
-                unsafe_pos = pos;
-                continue;
-            }
-            if let Some(ledger) = write.tables().get(&receipts_table) {
-                match ledger.batch() {
-                    Some(batch) => {
-                        for header in batch.headers() {
-                            receipt_pos.insert(header.iid, pos);
-                        }
-                    }
-                    None => unsafe_pos = pos,
-                }
-            }
-        }
-        Some((Examined { from: min_pos, through: durable_pos, any: unsafe_pos }, receipt_pos))
-    });
-
+    }) else {
+        return false;
+    };
+    let examined = Examined { from: min_pos, through: durable_pos, any: 0 };
+    let mut all_advanced = true;
     for work in queued.iter_mut() {
-        let Some(prepared) = work.prefetched.as_mut() else { continue };
-        let from = prepared.durable.cut();
-        if from == durable_cut { continue; }
-        let from_pos = from.basis.position();
-        if let Some((examined, ref receipt_pos)) = summary
-            && prepared.mark.generation == generation
-            && examined.covers(from_pos)
-        {
-            let namespace = work.origin.receipt_namespace();
-            let iid = pipeline.durable().anchored_receipt_iid(&work.request.key, namespace, work.request.anchor);
-            if examined.untouched(from_pos, receipt_pos.get(&iid).copied())
-                && prepared.durable.advance_untouched_receipt(work.request.anchor, namespace, work.request.key.as_bytes(), durable_cut)
-            {
-                let reads = std::mem::replace(&mut prepared.durable, ReadSet::empty(from));
-                match reads.rebase(durable_cut, ReadSet::empty(durable_cut)) {
-                    Ok(current) => {
-                        prepared.durable = current;
-                        continue;
-                    }
-                    Err(error) => {
-                        tracing::debug!(code = %error.code.name, "Receipt preparation needs a new snapshot");
-                        continue;
-                    }
-                }
-            }
-        }
-        let reads = std::mem::replace(&mut prepared.durable, ReadSet::empty(from));
-        // An unprovable interval or exhausted preparation budget leaves no usable evidence.
-        match pipeline.advance_receipts(prepared.mark.generation, reads, &mut prepared.admission) {
-            Ok(Some(current)) => prepared.durable = current,
-            Ok(None) => {}
-            Err(error) => tracing::debug!(code = %error.code.name, "Receipt preparation needs a new snapshot"),
+        if !indexed_advance_one(pipeline, work, durable_cut, generation, examined) {
+            all_advanced = false;
         }
     }
+    all_advanced
+}
+
+fn scan_receipt_range(
+    pipeline: &SpeculativeHead,
+    min_pos: u64,
+    durable_pos: u64,
+    generation: u64,
+    receipts_table: &rtdb_value::TableRef,
+) -> Option<(Examined, std::collections::BTreeMap<rtdb_value::id::Iid, u64>)> {
+    let (written, staged) = pipeline.staged_since(SnapshotMark { generation, position: min_pos })?;
+    let mut unsafe_pos = 0u64;
+    let mut receipt_pos = std::collections::BTreeMap::new();
+    for (footprint, write) in written.into_iter().zip(staged.into_iter()) {
+        let pos = footprint.position();
+        if submission_step::receipt_scan_past_durable(pos, durable_pos) { break; }
+        if submission_step::receipt_write_invalidates_scan(!write.index_changes().is_empty(), write.renews_tables()) {
+            unsafe_pos = pos;
+            continue;
+        }
+        if let Some(ledger) = write.tables().get(receipts_table) {
+            record_receipt_headers(ledger, pos, &mut receipt_pos, &mut unsafe_pos);
+        }
+    }
+    Some((Examined { from: min_pos, through: durable_pos, any: unsafe_pos }, receipt_pos))
+}
+
+fn scan_receipt_summary(
+    pipeline: &SpeculativeHead,
+    positions: Vec<u64>,
+) -> Option<(Examined, std::collections::BTreeMap<rtdb_value::id::Iid, u64>)> {
+    let durable_pos = pipeline.durable().cut().basis.position();
+    let generation = pipeline.generation();
+    let receipts_table = rtdb_fold_core::temporal::time_map::receipts_table();
+    positions.into_iter().find_map(|min_pos| scan_receipt_range(pipeline, min_pos, durable_pos, generation, &receipts_table))
+}
+
+fn record_receipt_headers(
+    ledger: &rtdb_fold_persisted::live::TableWrite,
+    pos: u64,
+    receipt_pos: &mut std::collections::BTreeMap<rtdb_value::id::Iid, u64>,
+    unsafe_pos: &mut u64,
+) {
+    match ledger.batch() {
+        Some(batch) => {
+            for header in batch.headers() {
+                receipt_pos.insert(header.iid, pos);
+            }
+        }
+        None => *unsafe_pos = pos,
+    }
+}
+
+fn try_summary_receipt_advance(
+    pipeline: &SpeculativeHead,
+    work: &mut Work,
+    summary: &(Examined, std::collections::BTreeMap<rtdb_value::id::Iid, u64>),
+) -> bool {
+    let (examined, receipt_pos) = summary;
+    let durable_cut = pipeline.durable().cut();
+    let from_pos = work.prefetched.as_ref().map_or(0, |p| p.durable.cut().basis.position());
+    let namespace = work.origin.receipt_namespace();
+    let iid = pipeline.durable().anchored_receipt_iid(&work.request.key, namespace, work.request.anchor);
+    let untouched = examined.untouched(from_pos, receipt_pos.get(&iid).copied());
+    rebase_untouched_receipt(work, durable_cut, untouched, pipeline.generation(), *examined)
+}
+
+fn advance_single_receipt(
+    pipeline: &SpeculativeHead,
+    work: &mut Work,
+    summary: Option<&(Examined, std::collections::BTreeMap<rtdb_value::id::Iid, u64>)>,
+) {
+    if let Some(summary) = summary && try_summary_receipt_advance(pipeline, work, summary) {
+        return;
+    }
+    let durable_cut = pipeline.durable().cut();
+    let Some(prepared) = work.prefetched.as_mut() else { return };
+    let from = prepared.durable.cut();
+    if from == durable_cut { return; }
+    let reads = std::mem::replace(&mut prepared.durable, ReadSet::empty(from));
+    match pipeline.advance_receipts(prepared.mark.generation, reads, &mut prepared.admission) {
+        Ok(Some(current)) => prepared.durable = current,
+        Ok(None) => {}
+        Err(error) => tracing::debug!(code = %error.code.name, "Receipt preparation needs a new snapshot"),
+    }
+}
+
+/// Advances prefetched durable receipt reads across intervening acknowledged commits in O(H + N)
+/// by scanning receipt `EventHeader` iids once for the entire batch instead of decoding Arrow
+/// receipt rows per write via `bring_forward`, falling back to `SpeculativeHead::advance_receipts`
+/// whenever a receipt iid was written or an index/renewal change occurred.
+fn advance_prepared_receipts(pipeline: &SpeculativeHead, queued: &mut [Work]) {
+    let positions = collect_receipt_positions(pipeline, queued);
+    if try_indexed_receipt_advance(pipeline, queued, &positions) {
+        return;
+    }
+    let summary = scan_receipt_summary(pipeline, positions);
+    for work in queued.iter_mut() {
+        advance_single_receipt(pipeline, work, summary.as_ref());
+    }
+}
+
+fn fail_staged_work(joined: &mut JoinedRetries, work: Work, error: Anomaly) {
+    let key = work.key();
+    joined.unleased.remove(&key);
+    JoinedRetries::fail_parts(joined.retries.remove(&key), work.origin, error);
 }
 
 fn stage_sync(
@@ -1417,12 +1502,12 @@ fn stage_sync(
             let Work { origin, timing, .. } = work;
             Some(Held { origin, timing, unsent })
         }
-        // The decision's own refusal, already judged by [`WriterCore::answer_decided`]. No group rehearses.
-        decision @ (Err(_) | Ok(Planned::Rehearsed(_))) => {
-            let error = decision.err().unwrap_or_else(|| order_error("A member of a group was only rehearsed"));
-            let key = work.key();
-            joined.unleased.remove(&key);
-            JoinedRetries::fail_parts(joined.retries.remove(&key), work.origin, error);
+        Ok(Planned::Rehearsed(_)) => {
+            fail_staged_work(joined, work, order_error("A member of a group was only rehearsed"));
+            None
+        }
+        Err(error) => {
+            fail_staged_work(joined, work, error);
             None
         }
     }
@@ -1544,7 +1629,7 @@ impl JoinedRetries {
         let has_labels = origin.transaction().authority().and_then(|authority| authority.labels).is_some();
         let owes_frame = matches!(origin, Origin::Typed { .. });
         // A replay carries the admission its receipt row holds, so it needs no read before it answers.
-        if retries.is_none() && !has_labels && !owes_frame {
+        if submission_step::settle_parts_fast_path(retries.is_some(), has_labels, owes_frame) {
             if let Some(timing) = timing { timing.report(database.options.monotonic.now()); }
             origin.reply_sync(database, Ok(answer));
             return;

@@ -41,6 +41,8 @@ pub(crate) mod slice_rules;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod validity;
 pub mod write;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod write_step;
 
 pub use admission::*;
 pub use read::*;

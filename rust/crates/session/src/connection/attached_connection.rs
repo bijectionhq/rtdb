@@ -27,6 +27,7 @@ use crate::txn::{ClientKey, SubmissionKey, Submitting};
 use crate::key_births::{KeyOrigin, settle_origin};
 use placement_step::{Absent, absent, takes};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod placement_step;
 
 /// What a commit submits under: its transaction's client key, if it declared one, and the statement timeout bounding

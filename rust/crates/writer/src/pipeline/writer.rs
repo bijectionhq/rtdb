@@ -28,8 +28,11 @@ mod ports;
 mod publication;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod publication_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publication_told;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publish_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod abandon_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod commit_run;

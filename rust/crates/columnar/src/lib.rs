@@ -17,6 +17,8 @@ pub mod documents;
 mod entity_id;
 mod execution;
 pub mod funded;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod funded_step;
 mod iid;
 #[allow(clippy::indexing_slicing, reason = "A cell names one of the arrays it is copied from and a row of it: each caller takes its cells from those arrays.")]
 mod interleave;

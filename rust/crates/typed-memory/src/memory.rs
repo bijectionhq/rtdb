@@ -68,6 +68,8 @@ mod erase_turn;
 mod memory_step;
 mod place_census;
 mod purge;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod purge_step;
 mod reads;
 mod points;
 mod retention;

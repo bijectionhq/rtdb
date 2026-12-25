@@ -1,6 +1,6 @@
 #![allow(clippy::disallowed_types, reason = "Located leaves are looked up by address and never walked.")]
 
-use super::{*, masked_row::{MaskedRow, masked_row}, time_step::{may_follow, reached}};
+use super::{*, masked_row::{MaskedRow, masked_row}, table_step, time_step::{may_follow, reached}};
 
 #[derive(Clone, Debug)]
 pub struct LiveTable {
@@ -27,8 +27,9 @@ pub(super) struct BinaryKeys {
 impl BinaryKeys {
     pub(super) fn for_table(table: &TableRef) -> Option<Self> {
         let name = table.table.strip_suffix("$units").unwrap_or(&table.table);
-        (rtdb_typed::model::typed_table(&table.schema, name)
-            || *table == rtdb_fold_core::temporal::time_map::receipts_table()).then(Self::default)
+        let is_typed = rtdb_typed::model::typed_table(&table.schema, name);
+        let is_receipts = *table == rtdb_fold_core::temporal::time_map::receipts_table();
+        table_step::binary_keys_eligible(is_typed, is_receipts).then(Self::default)
     }
 
     pub(super) fn append_batches(&mut self, batches: &[&IndexBatch]) -> Result<bool> {
@@ -40,63 +41,86 @@ impl BinaryKeys {
         Ok(true)
     }
 
-    fn append_in_budget(&mut self, batches: &[&IndexBatch]) -> Result<bool> {
-        use arrow_array::BinaryArray;
+    fn fast_put_id_column(batch: &IndexBatch) -> Option<(&UnionArray, i8, &arrow_array::BinaryArray)> {
+        let union = batch.arrow().column_by_name("op")?.as_any().downcast_ref::<UnionArray>()?;
+        let DataType::Union(fields, UnionMode::Dense) = union.data_type() else { return None };
+        let (tag, _) = fields.iter().find(|(_, field)| field.name() == "put")?;
+        let put = union.child(tag).as_any().downcast_ref::<StructArray>()?;
+        let slot = put.fields().iter().position(|field| field.name() == "_id")?;
+        let ids = put.column(slot).as_any().downcast_ref::<arrow_array::BinaryArray>()?;
+        Some((union, tag, ids))
+    }
 
+    fn collect_fast_keys(
+        headers: &[EventHeader],
+        union: &UnionArray,
+        put_tag: i8,
+        ids: &arrow_array::BinaryArray,
+        pending_keys: &mut Vec<(Arc<[u8]>, Iid)>,
+    ) -> bool {
+        for (row, header) in headers.iter().enumerate() {
+            if header.op != EventOp::Put || union.type_id(row) != put_tag { continue; }
+            let offset = union.value_offset(row);
+            if ids.is_null(offset) { return false; }
+            pending_keys.push((Arc::<[u8]>::from(ids.value(offset)), header.iid));
+        }
+        true
+    }
+
+    fn collect_slow_keys(
+        batch: &IndexBatch,
+        pending_keys: &mut Vec<(Arc<[u8]>, Iid)>,
+    ) -> Result<bool> {
+        for (row, header) in batch.headers().iter().enumerate() {
+            if header.op != EventOp::Put { continue; }
+            let event = batch.view().borrow_event(row)?;
+            let Some((field, array, offset)) = event.put_column("_id") else { continue; };
+            let id = rtdb_columnar::ColumnReader::new(field)?.read_owned_entity_id(array, offset)?;
+            let Some(rtdb_columnar::EntityIdRef::Binary(bytes)) = id else { return Ok(false); };
+            pending_keys.push((Arc::<[u8]>::from(bytes), header.iid));
+        }
+        Ok(true)
+    }
+
+    fn insert_pending_keys(
+        &mut self,
+        mut pending_keys: Vec<(Arc<[u8]>, Iid)>,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<()> {
+        if table_step::binary_keys_should_sort(self.entries.is_empty(), pending_keys.len()) {
+            pending_keys.sort_unstable();
+        }
+        let mut deduped_bytes = 0usize;
+        let mut inserted = false;
+        for key in pending_keys {
+            let key_len = key.0.len();
+            if self.entries.insert(key, ()).is_none() {
+                deduped_bytes = table_step::binary_key_bytes_step(deduped_bytes, key_len);
+                inserted = true;
+            }
+        }
+        if inserted {
+            let reserved = memory.reserve(deduped_bytes)?;
+            self.bytes = self.bytes.saturating_add(reserved.bytes() as u64);
+            self.reservations.push_back(reserved);
+        }
+        Ok(())
+    }
+
+    fn append_in_budget(&mut self, batches: &[&IndexBatch]) -> Result<bool> {
         let Some(first) = batches.first() else { return Ok(true); };
         let memory = first.arrow_reservation().budget();
         let total_rows: usize = batches.iter().map(|b| b.len()).sum();
         let mut pending_keys: Vec<(Arc<[u8]>, Iid)> = Vec::with_capacity(total_rows);
         for &batch in batches {
-            let headers = batch.headers();
-            // Fast path: directly index the put struct's BinaryArray `_id` column once per batch.
-            let fast = batch.arrow().column_by_name("op")
-                .and_then(|col| col.as_any().downcast_ref::<UnionArray>())
-                .and_then(|union| {
-                    let DataType::Union(fields, UnionMode::Dense) = union.data_type() else { return None };
-                    let (tag, _) = fields.iter().find(|(_, field)| field.name() == "put")?;
-                    let put = union.child(tag).as_any().downcast_ref::<StructArray>()?;
-                    let slot = put.fields().iter().position(|field| field.name() == "_id")?;
-                    let ids = put.column(slot).as_any().downcast_ref::<BinaryArray>()?;
-                    Some((union, tag, ids))
-                });
-            if let Some((union, put_tag, ids)) = fast {
-                for (row, header) in headers.iter().enumerate() {
-                    if header.op != EventOp::Put || union.type_id(row) != put_tag { continue; }
-                    let offset = union.value_offset(row);
-                    if ids.is_null(offset) { return Ok(false); }
-                    let bytes = ids.value(offset);
-                    pending_keys.push((Arc::<[u8]>::from(bytes), header.iid));
-                }
-                continue;
-            }
-            for (row, header) in headers.iter().enumerate() {
-                if header.op != EventOp::Put { continue; }
-                let event = batch.view().borrow_event(row)?;
-                let Some((field, array, offset)) = event.put_column("_id") else { continue; };
-                let id = rtdb_columnar::ColumnReader::new(field)?.read_owned_entity_id(array, offset)?;
-                let Some(rtdb_columnar::EntityIdRef::Binary(bytes)) = id else { return Ok(false); };
-                pending_keys.push((Arc::<[u8]>::from(bytes), header.iid));
-            }
+            let ok = match Self::fast_put_id_column(batch) {
+                Some((union, put_tag, ids)) => Self::collect_fast_keys(batch.headers(), union, put_tag, ids, &mut pending_keys),
+                None => Self::collect_slow_keys(batch, &mut pending_keys)?,
+            };
+            if !ok { return Ok(false); }
         }
         if !pending_keys.is_empty() {
-            if self.entries.is_empty() && pending_keys.len() > 1 {
-                pending_keys.sort_unstable();
-            }
-            let mut deduped_bytes = 0usize;
-            let mut inserted = false;
-            for key in pending_keys {
-                let key_len = key.0.len();
-                if self.entries.insert(key, ()).is_none() {
-                    deduped_bytes = deduped_bytes.saturating_add(key_len.saturating_add(128));
-                    inserted = true;
-                }
-            }
-            if inserted {
-                let reserved = memory.reserve(deduped_bytes)?;
-                self.bytes = self.bytes.saturating_add(reserved.bytes() as u64);
-                self.reservations.push_back(reserved);
-            }
+            self.insert_pending_keys(pending_keys, memory)?;
         }
         Ok(true)
     }
@@ -148,7 +172,9 @@ impl LiveTable {
         self.relation.from_row(row).map(move |(start, batch)| (batch, row.saturating_sub(*start) as usize))
     }
     pub(super) fn locate_row(&self, row: u32) -> Result<(usize, u32)> {
-        if row >= self.row_count { return Err(invalid("Live table row exceeds its retained batches")); }
+        if !table_step::row_in_table_bounds(row, self.row_count) {
+            return Err(invalid("Live table row exceeds its retained batches"));
+        }
         self.relation.last_started(row)
             .ok_or_else(|| invalid("Live table row has no owning batch"))
     }
@@ -201,7 +227,8 @@ impl LiveTable {
     }
 
     pub(super) fn located_row_bytes(count: usize) -> Result<usize> {
-        ByteSum::of(count).times(std::mem::size_of::<(u32, u32)>() + std::mem::size_of::<EventHeader>()).plus(256).get()
+        let entry = std::mem::size_of::<(u32, u32)>() + std::mem::size_of::<EventHeader>();
+        table_step::located_row_bytes_total(count, entry)
             .ok_or_else(|| invalid("Located leaf rows exceed addressable memory"))
     }
 
@@ -321,6 +348,60 @@ impl LiveTable {
         Ok(erases)
     }
 
+    fn prepare_event_horizon(event: &mut PageEvent, is_receipts: bool) -> Result<()> {
+        event.retry_horizon = if is_receipts { crate::live::receipt_horizon(event)? } else { None };
+        Ok(())
+    }
+
+    fn clear_masked_horizon(event: &mut PageEvent) {
+        if table_step::mask_clears_retry_horizon(event.op == EventOp::Delete, event.op == EventOp::Erase) {
+            event.retry_horizon = None;
+        }
+    }
+
+    fn mask_one_event(
+        &self,
+        mut event: PageEvent,
+        erased: &LineageErasures,
+        is_receipts: bool,
+        memory: &Arc<MemoryBudget>,
+        tombstones: &mut BTreeSet<VersionId>,
+    ) -> Result<(PageEvent, bool)> {
+        Self::prepare_event_horizon(&mut event, is_receipts)?;
+        let deletes = event.op == EventOp::Delete;
+        let carries = table_step::mask_carries_payload(deletes, event.admission_bytes().is_some(), event.delete_units().is_some());
+        let changed = match masked_row(page_event_mask(erased, &self.table, &event, memory)?, deletes, carries) {
+            MaskedRow::Kept => false,
+            MaskedRow::Erased => {
+                event.mask_as(EventOp::Erase);
+                event.valid_time = Interval::ALL;
+                event.recency = None;
+                true
+            }
+            MaskedRow::Tombstone { redacted } => {
+                tombstones.insert(VersionId {
+                    iid: event.iid.0, system_from: event.system_from.0, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),
+                });
+                event.mask_as(if redacted { EventOp::Redacted } else { EventOp::Delete });
+                true
+            }
+            MaskedRow::Stripped { changed } => { event.mask_as(EventOp::Delete); changed }
+        };
+        Self::clear_masked_horizon(&mut event);
+        Ok((event, changed))
+    }
+
+    fn rebuild_masked_table(&self, events: &[PageEvent], memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let mut rebuilt = Self::new(self.table.clone(), self.trie.config());
+        for group in events.chunk_by(|a, b| a.system_from == b.system_from) {
+            let [first, ..] = group else { continue };
+            let rows = IndexBatch::copy_page_events(group, &self.column_types, memory)?;
+            let write = TableWrite::new((*self.column_types).clone(), Some(rows)).with_declarations((*self.declared_columns).clone());
+            rebuilt = rebuilt.append(&write, first.system_from)?;
+        }
+        Ok(rebuilt)
+    }
+
     /// The mask is asked by the header and the units of a row, and the rows that stay are copied as they lie. So a row with a
     /// cell that no reader decodes stops no erase of another row, and it is itself erased by its id. A row whose units cannot be
     /// read stays, and the flush tells it by name.
@@ -330,43 +411,38 @@ impl LiveTable {
         let mut masked = false;
         let mut tombstones = BTreeSet::new();
         for (_, batch) in self.relation.iter() {
-            for mut event in batch.view().page_events()? {
-                event.retry_horizon = if is_receipts { crate::live::receipt_horizon(&event)? } else { None };
-                let deletes = event.op == EventOp::Delete;
-                let carries = !deletes || event.admission_bytes().is_some() || event.delete_units().is_some();
-                match masked_row(page_event_mask(erased, &self.table, &event, memory)?, deletes, carries) {
-                    MaskedRow::Kept => {}
-                    MaskedRow::Erased => {
-                        event.mask_as(EventOp::Erase);
-                        event.valid_time = Interval::ALL;
-                        event.recency = None;
-                        masked = true;
-                    }
-                    MaskedRow::Tombstone { redacted } => {
-                        tombstones.insert(VersionId {
-                            iid: event.iid.0, system_from: event.system_from.0, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),
-                        });
-                        event.mask_as(if redacted { EventOp::Redacted } else { EventOp::Delete });
-                        masked = true;
-                    }
-                    MaskedRow::Stripped { changed } => {
-                        event.mask_as(EventOp::Delete);
-                        masked |= changed;
-                    }
-                }
-                if matches!(event.op, EventOp::Delete | EventOp::Erase) { event.retry_horizon = None; }
+            for event in batch.view().page_events()? {
+                let (event, changed) = self.mask_one_event(event, erased, is_receipts, memory, &mut tombstones)?;
+                masked |= changed;
                 events.push(event);
             }
         }
         if !masked { return Ok(None); }
-        let mut rebuilt = Self::new(self.table.clone(), self.trie.config());
-        for group in events.chunk_by(|a, b| a.system_from == b.system_from) {
-            let [first, ..] = group else { continue };
-            let rows = IndexBatch::copy_page_events(group, &self.column_types, memory)?;
-            let write = TableWrite::new((*self.column_types).clone(), Some(rows)).with_declarations((*self.declared_columns).clone());
-            rebuilt = rebuilt.append(&write, first.system_from)?;
+        Ok(Some((self.rebuild_masked_table(&events, memory)?, tombstones)))
+    }
+
+    fn apply_group_write(
+        &self,
+        prev_time: &mut Option<Timestamp>,
+        column_types: &mut Arc<StructFields<LogicalType>>,
+        declared_columns: &mut Arc<StructFields<LogicalType>>,
+        write: &TableWrite,
+        system_time: Timestamp,
+    ) -> Result<()> {
+        if !table_step::system_time_nondecreasing(prev_time.map(|t| t.0), system_time.0) {
+            return Err(invalid("Live table system time moved backwards"));
         }
-        Ok(Some((rebuilt, tombstones)))
+        *prev_time = Some(system_time);
+        if !absorbs_column_types(column_types, &write.column_types) {
+            *column_types = Arc::new(merge_column_types(column_types, &write.column_types));
+        }
+        if !write.declared_columns.is_empty() {
+            rtdb_format::relation_types::add_declarations(Arc::make_mut(declared_columns), &write.declared_columns);
+        }
+        if let Some(batch) = &write.batch {
+            self.validate_append(std::iter::once(batch.as_ref()), system_time)?;
+        }
+        Ok(())
     }
 
     /// Appends a contiguous group of writes to this table in one clone, one bulk trie insertion,
@@ -376,19 +452,7 @@ impl LiveTable {
         let mut column_types = Arc::clone(&self.column_types);
         let mut declared_columns = Arc::clone(&self.declared_columns);
         for &(write, system_time) in writes {
-            if prev_time.is_some_and(|previous| previous > system_time) {
-                return Err(invalid("Live table system time moved backwards"));
-            }
-            prev_time = Some(system_time);
-            if !absorbs_column_types(&column_types, &write.column_types) {
-                column_types = Arc::new(merge_column_types(&column_types, &write.column_types));
-            }
-            if !write.declared_columns.is_empty() {
-                rtdb_format::relation_types::add_declarations(Arc::make_mut(&mut declared_columns), &write.declared_columns);
-            }
-            if let Some(batch) = &write.batch {
-                self.validate_append(std::iter::once(batch.as_ref()), system_time)?;
-            }
+            self.apply_group_write(&mut prev_time, &mut column_types, &mut declared_columns, write, system_time)?;
         }
         let next = Self {
             table: self.table.clone(),
@@ -454,7 +518,7 @@ impl LiveTable {
         let first = self.row_count;
         let (incoming, end) = self.relation.append(first, writes, batch, pack)
             .ok_or_else(|| invalid("Live table exceeds u32 row address space"))?;
-        if end == first { return Ok(self); }
+        if !table_step::append_has_new_rows(first, end) { return Ok(self); }
         self.row_count = end;
         self.trie = if let [(_, batch)] = incoming.as_slice() {
             self.trie.add_range(&AppendIids { table: &self, first, batch }, first, end - first)?
@@ -489,34 +553,52 @@ impl LiveTable {
         self.batches().any(|batch| batch.arrow().column_by_name(rtdb_format::event::DELETE_UNITS_FIELD).is_some())
     }
 
+    fn block_page_evidence_fields(&self) -> Vec<Field> {
+        [
+            rtdb_format::event::write_admission_field(),
+            rtdb_format::event::delete_units_field(),
+            rtdb_format::event::retry_horizon_field(),
+        ].into_iter()
+            .filter(|field| self.relation.iter().any(|(_, batch)| batch.arrow().column_by_name(field.name()).is_some()))
+            .collect()
+    }
+
+    fn extend_block_schema(
+        schema: arrow_schema::Schema,
+        include_origins: bool,
+        include_positions: bool,
+        evidence: Vec<Field>,
+    ) -> arrow_schema::Schema {
+        if !table_step::block_pages_needs_extra_fields(include_origins, include_positions, evidence.is_empty()) {
+            return schema;
+        }
+        let mut fields = schema.fields().to_vec();
+        if include_origins { fields.push(Arc::new(rtdb_format::event::event_origin_field())); }
+        if include_positions { fields.push(Arc::new(rtdb_format::event::event_position_field())); }
+        fields.extend(evidence.into_iter().map(Arc::new));
+        arrow_schema::Schema::new(fields)
+    }
+
+    fn block_page_sources(&self, recency: bool, schema: &arrow_schema::Schema) -> Option<Vec<&FundedBatch>> {
+        let all_match = self.relation.iter().all(|(_, batch)| batch.arrow().schema_ref().as_ref() == schema);
+        table_step::block_pages_reuse_sources(recency, all_match)
+            .then(|| self.relation.iter().map(|(_, batch)| batch.funded()).collect())
+    }
+
     pub fn block_pages(&self, memory: &Arc<MemoryBudget>) -> Result<BlockPages<'_>> {
         let _reservation = memory.reserve(ByteSum::of(self.relation.len()).times(64).plus(4096).get().ok_or_else(|| invalid("Invalid block page inventory size"))?)?;
         let include_origins = self.relation.iter().any(|(_, batch)| batch.view().has_origin_column());
         let redacted_leg = self.relation.iter().any(|(_, batch)| batch.view().has_redacted_leg());
-        let recency = !self.relation.is_empty() && self.relation.iter().all(|(_, batch)| batch.arrow().column_by_name("_recency").is_some());
+        let all_recency = self.relation.iter().all(|(_, batch)| batch.arrow().column_by_name("_recency").is_some());
+        let recency = table_step::block_pages_use_recency(self.relation.is_empty(), all_recency);
         let (schema, schema_reservation) = rtdb_format::batch::owned_live_event_schema(&self.column_types, recency, redacted_leg, memory)?;
         // Run ends inside a PUT still go through the live index's plain union admission.
         if let Ok(op) = schema.field_with_name("op") && has_run_end(op.data_type()) {
             from_field(op)?;
         }
         let include_positions = self.relation.iter().any(|(_, batch)| batch.view().has_position_column());
-        let evidence: Vec<_> = [
-            rtdb_format::event::write_admission_field(),
-            rtdb_format::event::delete_units_field(),
-            rtdb_format::event::retry_horizon_field(),
-        ].into_iter()
-            .filter(|field| self.relation.iter().any(|(_, batch)| batch.arrow().column_by_name(field.name()).is_some())).collect();
-        let schema = if include_origins || include_positions || !evidence.is_empty() {
-            let mut fields = schema.fields().to_vec();
-            if include_origins {
-                fields.push(Arc::new(rtdb_format::event::event_origin_field()));
-            }
-            if include_positions { fields.push(Arc::new(rtdb_format::event::event_position_field())); }
-            fields.extend(evidence.into_iter().map(Arc::new));
-            arrow_schema::Schema::new(fields)
-        } else { schema };
-        let sources: Option<Vec<_>> = (!recency && self.relation.iter().all(|(_, batch)| batch.arrow().schema_ref().as_ref() == &schema))
-            .then(|| self.relation.iter().map(|(_, batch)| batch.funded()).collect());
+        let schema = Self::extend_block_schema(schema, include_origins, include_positions, self.block_page_evidence_fields());
+        let sources = self.block_page_sources(recency, &schema);
         let (schema, _schema_reservation) = match sources.as_ref().and_then(|batches| batches.first()) {
             Some(batch) => (Arc::clone(batch.schema()), None),
             None => (Arc::new(schema), Some(schema_reservation)),
@@ -630,32 +712,26 @@ impl BlockPages<'_> {
         }).collect()
     }
 
-    /// Writes a leaf's distinct, ordered rows using the captured table layout.
-    pub fn copy(&self, rows: &[u32]) -> Result<FundedBatch> {
-        if let Some(sources) = &self.sources {
-            let bytes = ByteSum::of(rows.len()).times(32).plus(1024).get().ok_or_else(|| invalid("Invalid block row selection size"))?;
-            let result = self.memory.reserve(bytes).and_then(|_scratch| {
-                let positions = rows.iter().map(|&row| {
-                    let (index, offset) = self.table.relation.last_started(row)
-                        .ok_or_else(|| invalid("Live table row has no owning batch"))?;
-                    Ok((index, offset as usize))
-                }).collect::<Result<Vec<_>>>()?;
-                FundedBatch::interleave_distinct_rows(sources, &positions, &self.memory)
-            });
-            match result {
-                Ok(batch) => return Ok(batch),
-                Err(error) if error.is_memory_exhausted() => (),
-                Err(error) => return Err(error),
-            }
+    fn copy_from_sources(&self, sources: &[&FundedBatch], rows: &[u32]) -> Result<Option<FundedBatch>> {
+        let bytes = ByteSum::of(rows.len()).times(32).plus(1024).get().ok_or_else(|| invalid("Invalid block row selection size"))?;
+        let result = self.memory.reserve(bytes).and_then(|_scratch| {
+            let positions = rows.iter().map(|&row| {
+                let (index, offset) = self.table.relation.last_started(row)
+                    .ok_or_else(|| invalid("Live table row has no owning batch"))?;
+                Ok((index, offset as usize))
+            }).collect::<Result<Vec<_>>>()?;
+            FundedBatch::interleave_distinct_rows(sources, &positions, &self.memory)
+        });
+        match result {
+            Ok(batch) => Ok(Some(batch)),
+            Err(error) => match table_step::copy_error_fallback(error.is_memory_exhausted()) {
+                table_step::CopyFallback::ExhaustedFallback => Ok(None),
+                table_step::CopyFallback::PropagateError => Err(error),
+            },
         }
-        if self.sources.is_none() {
-            match self.copy_relayout(rows) {
-                Ok(Some(batch)) => return Ok(batch),
-                Ok(None) => (),
-                Err(error) if error.is_memory_exhausted() => (),
-                Err(error) => return Err(error),
-            }
-        }
+    }
+
+    fn copy_via_event_refs(&self, rows: &[u32]) -> Result<FundedBatch> {
         let mut bound = ByteSum::of(rows.len()).times(std::mem::size_of::<EventRef<'_>>()).plus(4096);
         for (name, ty) in self.table.column_types.iter() {
             bound = bound.plus(document_type_bytes(name, ty, None)?);
@@ -680,6 +756,39 @@ impl BlockPages<'_> {
         rtdb_format::batch::with_evidence_columns(batch, &self.schema, &self.memory)
     }
 
+    /// Writes a leaf's distinct, ordered rows using the captured table layout.
+    pub fn copy(&self, rows: &[u32]) -> Result<FundedBatch> {
+        if let Some(sources) = &self.sources {
+            if let Some(batch) = self.copy_from_sources(sources, rows)? { return Ok(batch); }
+        } else {
+            match self.copy_relayout(rows) {
+                Ok(Some(batch)) => return Ok(batch),
+                Ok(None) => (),
+                Err(error) => match table_step::copy_error_fallback(error.is_memory_exhausted()) {
+                    table_step::CopyFallback::ExhaustedFallback => (),
+                    table_step::CopyFallback::PropagateError => return Err(error),
+                },
+            }
+        }
+        self.copy_via_event_refs(rows)
+    }
+
+    fn align_selected_chunks(
+        &self,
+        selected: BTreeMap<usize, Vec<usize>>,
+        reservation: &mut Vec<Arc<MemoryReservation>>,
+    ) -> Result<Option<(Vec<Vec<ArrayRef>>, BTreeMap<usize, usize>)>> {
+        let mut aligned = Vec::with_capacity(selected.len());
+        let mut slots = BTreeMap::new();
+        for (chunk, rows) in selected {
+            let input = self.table.chunk(chunk)?.arrow();
+            let Some(columns) = self.align_chunk(input, &rows, reservation)? else { return Ok(None); };
+            slots.insert(chunk, aligned.len());
+            aligned.push(columns);
+        }
+        Ok(Some((aligned, slots)))
+    }
+
     pub(super) fn copy_relayout(&self, rows: &[u32]) -> Result<Option<FundedBatch>> {
         if rows.is_empty() { return Ok(None); }
         let bound = ByteSum::of(rows.len()).times(96).plus(4096).get()
@@ -693,14 +802,7 @@ impl BlockPages<'_> {
             positions.push((chunk, offset as usize));
         }
         let mut reservation = Vec::new();
-        let mut aligned = Vec::with_capacity(selected.len());
-        let mut slots = BTreeMap::new();
-        for (chunk, rows) in selected {
-            let input = self.table.chunk(chunk)?.arrow();
-            let Some(columns) = self.align_chunk(input, &rows, &mut reservation)? else { return Ok(None); };
-            slots.insert(chunk, aligned.len());
-            aligned.push(columns);
-        }
+        let Some((aligned, slots)) = self.align_selected_chunks(selected, &mut reservation)? else { return Ok(None); };
         let unaligned = || invalid("A selected live row has no aligned column");
         let positions = positions.into_iter()
             .map(|(chunk, row)| slots.get(&chunk).map(|slot| Some((*slot, row))).ok_or_else(unaligned)).collect::<Result<Vec<_>>>()?;
@@ -752,6 +854,44 @@ impl BlockPages<'_> {
         FundedColumn::from_union(legs.clone(), tags.finish_scalar(), Some(offsets.finish_scalar()), children)
     }
 
+    fn is_optional_evidence_field(name: &str) -> bool {
+        [
+            rtdb_format::event::EVENT_ORIGIN_FIELD, rtdb_format::event::WRITE_ADMISSION_FIELD,
+            rtdb_format::event::DELETE_UNITS_FIELD, rtdb_format::event::RETRY_HORIZON_FIELD,
+        ].contains(&name)
+    }
+
+    fn align_chunk_field(
+        &self,
+        input: &RecordBatch,
+        field: &Field,
+        selected: &[usize],
+        scratch: &mut Vec<Arc<MemoryReservation>>,
+    ) -> Result<Option<ArrayRef>> {
+        let source = input.schema_ref().column_with_name(field.name());
+        let same_field = source.is_some_and(|(_, src)| src == field);
+        let action = table_step::align_field_action(
+            source.is_some(),
+            same_field,
+            field.name() == "op",
+            Self::is_optional_evidence_field(field.name()),
+        );
+        match action {
+            table_step::AlignFieldAction::ReuseColumn => Ok(source.map(|(index, _)| Arc::clone(input.column(index)))),
+            table_step::AlignFieldAction::AlignOp => {
+                let Some((index, src)) = source else { return Ok(None); };
+                self.align_operations(src, input.column(index), field, selected, scratch)
+            }
+            table_step::AlignFieldAction::SynthesizeNull => {
+                let bytes = ByteSum::of(input.num_rows()).times(64).plus(1024).get()
+                    .ok_or_else(|| invalid("Page row allocation overflow"))?;
+                scratch.push(self.memory.reserve(bytes)?);
+                Ok(Some(arrow_array::new_null_array(field.data_type(), input.num_rows())))
+            }
+            table_step::AlignFieldAction::Unsupported => Ok(None),
+        }
+    }
+
     pub(super) fn align_chunk(
         &self, input: &RecordBatch, selected: &[usize], scratch: &mut Vec<Arc<MemoryReservation>>,
     ) -> Result<Option<Vec<ArrayRef>>> {
@@ -760,35 +900,16 @@ impl BlockPages<'_> {
         }
         let mut columns = Vec::with_capacity(self.schema.fields().len());
         for field in self.schema.fields() {
-            let source = input.schema_ref().column_with_name(field.name());
-            let array = match source {
-                Some((index, source)) if source == field.as_ref() && field.name() != "op" => Arc::clone(input.column(index)),
-                Some((index, source)) if field.name() == "op" => {
-                    let Some(array) = self.align_operations(source, input.column(index), field, selected, scratch)? else { return Ok(None); };
-                    array
-                }
-                None if [
-                    rtdb_format::event::EVENT_ORIGIN_FIELD, rtdb_format::event::WRITE_ADMISSION_FIELD,
-                    rtdb_format::event::DELETE_UNITS_FIELD, rtdb_format::event::RETRY_HORIZON_FIELD,
-                ].contains(&field.name().as_str()) => {
-                    let bytes = ByteSum::of(input.num_rows()).times(64).plus(1024).get()
-                        .ok_or_else(|| invalid("Page row allocation overflow"))?;
-                    scratch.push(self.memory.reserve(bytes)?);
-                    arrow_array::new_null_array(field.data_type(), input.num_rows())
-                }
-                _ => return Ok(None),
-            };
+            let Some(array) = self.align_chunk_field(input, field, selected, scratch)? else { return Ok(None); };
             columns.push(array);
         }
         Ok(Some(columns))
     }
 
-    pub(super) fn align_operations(
-        &self, source: &Field, array: &ArrayRef, target: &Field, selected: &[usize],
-        scratch: &mut Vec<Arc<MemoryReservation>>,
-    ) -> Result<Option<ArrayRef>> {
-        let DataType::Union(source_legs, UnionMode::Dense) = source.data_type() else { return Ok(None); };
-        let DataType::Union(target_legs, UnionMode::Dense) = target.data_type() else { return Ok(None); };
+    fn build_tag_remap(
+        source_legs: &arrow_schema::UnionFields,
+        target_legs: &arrow_schema::UnionFields,
+    ) -> Result<Option<([i8; 128], bool)>> {
         let unknown_tag = || invalid("Live operations have an unknown leg");
         let mut target_tags = [0; 128];
         let mut remap = false;
@@ -797,32 +918,72 @@ impl BlockPages<'_> {
             *target_tags.get_mut(source_tag as usize).ok_or_else(unknown_tag)? = target_tag;
             remap |= source_tag != target_tag;
         }
+        Ok(Some((target_tags, remap)))
+    }
+
+    fn put_leg_blocked(
+        ops: &UnionArray,
+        source_tag: i8,
+        source: &Field,
+        source_array: &ArrayRef,
+        target: &Field,
+        selected: &[usize],
+        remap: bool,
+    ) -> bool {
+        let uncopyable = selected.iter().any(|&row| ops.type_id(row) == source_tag
+            && !rtdb_format::batch::can_copy_put_cell(source, source_array.as_ref(), ops.value_offset(row)));
+        table_step::put_leg_copy_blocked(remap, source == target, has_run_end(target.data_type()), source_array.null_count(), uncopyable)
+    }
+
+    fn relayout_child_array(
+        &self,
+        source_array: &ArrayRef,
+        source: &Field,
+        target: &Field,
+        scratch: &mut Vec<Arc<MemoryReservation>>,
+    ) -> Result<Option<ArrayRef>> {
+        let Ok(bound) = event_relayout_bound(source_array.as_ref(), source, target) else { return Ok(None); };
+        scratch.push(self.memory.reserve(bound)?);
+        let Ok((field, aligned)) = relayout_event_column(Arc::clone(source_array), source, target) else { return Ok(None); };
+        Ok((field == *target).then_some(aligned))
+    }
+
+    fn align_operation_child(
+        &self,
+        source_legs: &arrow_schema::UnionFields,
+        ops: &UnionArray,
+        target: &Field,
+        selected: &[usize],
+        remap: bool,
+        scratch: &mut Vec<Arc<MemoryReservation>>,
+    ) -> Result<Option<ArrayRef>> {
+        let Some((source_tag, source)) = source_legs.iter().find(|(_, source)| source.name() == target.name()) else {
+            return Ok(Some(arrow_array::new_empty_array(target.data_type())));
+        };
+        let source_array = ops.child(source_tag);
+        if target.name() == "put" && Self::put_leg_blocked(ops, source_tag, source, source_array, target, selected, remap) {
+            return Ok(None);
+        }
+        if source.as_ref() == target {
+            return Ok(Some(Arc::clone(source_array)));
+        }
+        self.relayout_child_array(source_array, source, target, scratch)
+    }
+
+    pub(super) fn align_operations(
+        &self, source: &Field, array: &ArrayRef, target: &Field, selected: &[usize],
+        scratch: &mut Vec<Arc<MemoryReservation>>,
+    ) -> Result<Option<ArrayRef>> {
+        let DataType::Union(source_legs, UnionMode::Dense) = source.data_type() else { return Ok(None); };
+        let DataType::Union(target_legs, UnionMode::Dense) = target.data_type() else { return Ok(None); };
+        let Some((target_tags, remap)) = Self::build_tag_remap(source_legs, target_legs)? else { return Ok(None); };
         let ops = array.as_any().downcast_ref::<UnionArray>().ok_or_else(|| invalid("Live operations must be a union"))?;
         let mut children = Vec::with_capacity(target_legs.len());
         for (_, target) in target_legs.iter() {
-            let Some((source_tag, source)) = source_legs.iter().find(|(_, source)| source.name() == target.name()) else {
-                children.push(arrow_array::new_empty_array(target.data_type()));
-                continue;
-            };
-            let source_array = ops.child(source_tag);
-            if target.name() == "put" {
-                if (remap && source != target) || has_run_end(target.data_type()) || source_array.null_count() != 0
-                    || selected.iter().any(|&row| ops.type_id(row) == source_tag
-                        && !rtdb_format::batch::can_copy_put_cell(source, source_array.as_ref(), ops.value_offset(row))) {
-                    return Ok(None);
-                }
-            }
-            let aligned = if source == target {
-                Arc::clone(source_array)
-            } else {
-                let Ok(bound) = event_relayout_bound(source_array.as_ref(), source, target) else { return Ok(None); };
-                scratch.push(self.memory.reserve(bound)?);
-                let Ok((field, aligned)) = relayout_event_column(Arc::clone(source_array), source, target) else { return Ok(None); };
-                if field != **target { return Ok(None); }
-                aligned
-            };
-            children.push(aligned);
+            let Some(child) = self.align_operation_child(source_legs, ops, target, selected, remap, scratch)? else { return Ok(None); };
+            children.push(child);
         }
+        let unknown_tag = || invalid("Live operations have an unknown leg");
         let tags = if remap {
             let bytes = ByteSum::of(ops.len()).plus(1024).get().ok_or_else(|| invalid("Page operation allocation overflow"))?;
             scratch.push(self.memory.reserve(bytes)?);

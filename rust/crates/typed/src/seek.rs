@@ -188,6 +188,8 @@ mod posting;
 mod reach;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod row_postings;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod seek_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod term;
@@ -389,7 +391,9 @@ impl AggregateIndex<'_> {
 }
 
 /// The bytes of `key` before `rest`, which a reader of `key` left.
-pub(crate) fn consumed<'a>(key: &'a [u8], rest: &[u8]) -> Option<&'a [u8]> { key.get(..key.len().checked_sub(rest.len())?) }
+pub(crate) fn consumed<'a>(key: &'a [u8], rest: &[u8]) -> Option<&'a [u8]> {
+    key.get(..seek_step::consumed_prefix_len(key.len(), rest.len())?)
+}
 
 fn aggregate_prefix<'a>(entry: &'a [u8], columns: &[String], includes_id: bool) -> Option<AggregatePrefix<'a>> {
     let mut rest = skip_ordered_place(entry)?;
@@ -419,95 +423,180 @@ impl AggregatePrefix<'_> {
     }
 }
 
+fn aggregate_shape_targets<'a>(
+    shape: &'a Shape,
+    minimum: &'a mut Option<Measure>,
+) -> Option<(&'a [String], &'a [Measure])> {
+    match shape {
+        Shape::Count | Shape::CompleteCount => Some((&[][..], &[][..])),
+        Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } => {
+            Some((group_by.as_slice(), measures.as_slice()))
+        }
+        Shape::LiveMin { column, .. } => {
+            let m = minimum.insert(Measure::Min(column.clone()));
+            Some((&[][..], std::slice::from_ref(m)))
+        }
+        _ => None,
+    }
+}
+
+fn aggregate_label_constraint<'a>(
+    def: &TableDef,
+    query: &Query,
+    filter: Option<&Filter>,
+    labels: Option<(&'a str, &BTreeSet<Vec<u8>>)>,
+) -> Option<Option<(&'a str, BTreeSet<WrittenValue>)>> {
+    let Some((name, labels)) = labels else { return Some(None); };
+    let is_count = matches!(query.shape, Shape::Count | Shape::CompleteCount);
+    let ordered_ok = crate::read::ordered_rows_admitted(
+        &query.predicate, Some(crate::model::PLACE), rtdb_value::labels::RowAccess::Labels(labels),
+    );
+    match seek_step::place_label_count_verdict(name == crate::model::PLACE, is_count, ordered_ok) {
+        seek_step::PlaceLabelCountVerdict::AdmittedPlaceCount => return Some(None),
+        seek_step::PlaceLabelCountVerdict::Refused => return None,
+        seek_step::PlaceLabelCountVerdict::PassThrough => {}
+    }
+    aggregate_stored_label_values(def, filter, name, labels).map(Some)
+}
+
+fn label_value_ctor(ty: &ColumnType) -> Option<fn(Vec<u8>) -> Value> {
+    match ty {
+        ColumnType::Binary => Some(Value::Binary),
+        ColumnType::Id => Some(Value::Id),
+        _ => None,
+    }
+}
+
+fn aggregate_stored_label_values<'a>(
+    def: &TableDef,
+    filter: Option<&Filter>,
+    name: &'a str,
+    labels: &BTreeSet<Vec<u8>>,
+) -> Option<(&'a str, BTreeSet<WrittenValue>)> {
+    let column = def.column(name)?;
+    if !column.has_stored_label_key() { return None; }
+    let value = label_value_ctor(&column.ty)?;
+    let pinned = filter.and_then(|filter| pinned(filter, name));
+    let admitted = labels.iter().filter(|label| !label.is_empty())
+        .filter_map(|label| WrittenValue::of(value(label.clone())).ok())
+        .filter(|value| pinned.as_ref().is_none_or(|pinned| pinned.contains(value)))
+        .take(MAX_ORDERED_PREFIXES + 1).collect::<BTreeSet<_>>();
+    Some((name, admitted))
+}
+
+fn aggregate_measure_covered(def: &TableDef, columns: &[String], measure: &Measure) -> bool {
+    match measure {
+        Measure::Count => true,
+        Measure::Sum(name) => columns.contains(name) && def.column(name).is_some_and(|column| column.ty == ColumnType::Int64),
+        Measure::Min(name) | Measure::Max(name) => columns.contains(name),
+    }
+}
+
+fn aggregate_index_covers(
+    def: &TableDef,
+    columns: &[String],
+    keys: &[String],
+    measures: &[Measure],
+    filter: Option<&Filter>,
+) -> bool {
+    let covered = |column: &Column| match column {
+        Column::Id => true,
+        Column::Field(name) => columns.contains(name),
+        _ => false,
+    };
+    keys.iter().all(|name| columns.contains(name))
+        && filter.is_none_or(|filter| filter.references_only(&covered))
+        && measures.iter().all(|measure| aggregate_measure_covered(def, columns, measure))
+}
+
+fn width_covers_measure(prefix: &[String], measure: &Measure) -> bool {
+    match measure {
+        Measure::Count => true,
+        Measure::Sum(name) | Measure::Min(name) | Measure::Max(name) => prefix.contains(name),
+    }
+}
+
+fn width_covers_filter(prefix: &[String], predicate_in_ranges: bool, filter: Option<&Filter>) -> bool {
+    predicate_in_ranges || filter.is_none_or(|filter| {
+        filter.references_only(&|column| matches!(column, Column::Field(name) if prefix.contains(name)))
+    })
+}
+
+fn aggregate_width_covers(
+    columns: &[String],
+    width: usize,
+    keys: &[String],
+    measures: &[Measure],
+    predicate_in_ranges: bool,
+    filter: Option<&Filter>,
+) -> bool {
+    let Some(prefix) = columns.get(..width) else { return false };
+    keys.iter().all(|name| prefix.contains(name))
+        && measures.iter().all(|measure| width_covers_measure(prefix, measure))
+        && width_covers_filter(prefix, predicate_in_ranges, filter)
+}
+
+fn aggregate_summary_fields(
+    columns: &[String],
+    keys: &[String],
+    measures: &[Measure],
+    predicate_in_ranges: bool,
+    filter: Option<&Filter>,
+) -> Option<(usize, bool)> {
+    let filter_uses_id = filter.is_some_and(|filter| !filter.references_only(&|column| *column != Column::Id));
+    let summary_id = seek_step::aggregate_summary_needs_id(predicate_in_ranges, filter_uses_id);
+    let summary_fields = if summary_id {
+        columns.len()
+    } else {
+        (0..=columns.len()).find(|&width| aggregate_width_covers(columns, width, keys, measures, predicate_in_ranges, filter))?
+    };
+    Some((summary_fields, summary_id))
+}
+
+fn aggregate_candidate<'a>(
+    name: &'a str,
+    columns: &'a [String],
+    query: &Query,
+    keys: &[String],
+    measures: &[Measure],
+    filter: Option<&Filter>,
+    labels: Option<(&str, &BTreeSet<WrittenValue>)>,
+) -> Option<(AggregateIndex<'a>, (usize, bool, std::cmp::Reverse<usize>))> {
+    let (sets, next) = ordered_constraints_with(columns, filter, labels);
+    let pinned = sets.len();
+    if let Some((label, _)) = labels && !columns.iter().take(pinned).any(|column| column == label) { return None; }
+    let bounded = seek_step::next_range_bounded(next.0.is_empty(), next.1.is_empty());
+    let predicate_in_ranges = ranges_enforce(columns, pinned, &next, filter);
+    if let Shape::LiveMin { index, column } = &query.shape
+        && !seek_step::live_min_index_admitted(name == index, predicate_in_ranges, columns.get(pinned) == Some(column))
+    {
+        return None;
+    }
+    let (summary_fields, summary_id) = aggregate_summary_fields(columns, keys, measures, predicate_in_ranges, filter)?;
+    let plan = AggregateIndex {
+        name, columns, window: OrderedWindow { prefixes: pinned_prefixes(sets), next },
+        summary_fields, summary_id, predicate_in_ranges,
+    };
+    Some((plan, (pinned, bounded, std::cmp::Reverse(columns.len()))))
+}
+
 /// Chooses a section covering every column the predicate and measurements observe.
 /// A floating sum keeps the row path, because a section fragment carries no exact floating state.
 pub fn aggregate_index<'a>(
     def: &'a TableDef, query: &Query, labels: Option<(&str, &BTreeSet<Vec<u8>>)>,
 ) -> Option<AggregateIndex<'a>> {
-    let minimum;
-    let (keys, measures) = match &query.shape {
-        Shape::Count | Shape::CompleteCount => (&[][..], &[][..]),
-        Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } => (group_by.as_slice(), measures.as_slice()),
-        Shape::LiveMin { column, .. } => {
-            minimum = Measure::Min(column.clone());
-            (&[][..], std::slice::from_ref(&minimum))
-        }
-        _ => return None,
-    };
+    let mut minimum = None;
+    let (keys, measures) = aggregate_shape_targets(&query.shape, &mut minimum)?;
     let filter = query.predicate.row_filter();
-    // Every ordered key already starts with its place. The same proof must
-    // hold when replaying a recorded count or redeeming its contributors.
-    let labels = match labels {
-        Some((crate::model::PLACE, admitted)) if matches!(query.shape, Shape::Count | Shape::CompleteCount) => {
-            if !crate::read::ordered_rows_admitted(
-                &query.predicate, Some(crate::model::PLACE), rtdb_value::labels::RowAccess::Labels(admitted),
-            ) { return None; }
-            None
-        }
-        other => other,
-    };
-    let label_constraint = if let Some((name, labels)) = labels {
-        let column = def.column(name)?;
-        // Visibility reads the stored cell; an older version's virtual backfill is not authority.
-        if !column.has_stored_label_key() { return None; }
-        let value = match column.ty {
-            ColumnType::Binary => Value::Binary,
-            ColumnType::Id => Value::Id,
-            _ => return None,
-        };
-        let pinned = filter.and_then(|filter| pinned(filter, name));
-        let admitted = labels.iter().filter(|label| !label.is_empty()).cloned().filter_map(|label| WrittenValue::of(value(label)).ok())
-            .filter(|value| pinned.as_ref().is_none_or(|pinned| pinned.contains(value)))
-            .take(MAX_ORDERED_PREFIXES + 1).collect::<BTreeSet<_>>();
-        Some((name, admitted))
-    } else { None };
-    ordered_indexes(def).filter(|(_, columns)| {
-        let field = |name: &String| columns.contains(name);
-        let covered = |column: &Column| match column {
-            Column::Id => true,
-            Column::Field(name) => field(name),
-            _ => false,
-        };
-        keys.iter().all(field)
-            && filter.is_none_or(|filter| filter.references_only(&covered))
-            && measures.iter().all(|measure| match measure {
-                Measure::Count => true,
-                Measure::Sum(name) => field(name) && def.column(name).is_some_and(|column| column.ty == ColumnType::Int64),
-                Measure::Min(name) | Measure::Max(name) => field(name),
-            })
-    }).filter_map(|(name, columns)| {
-        let labels = label_constraint.as_ref().map(|(name, values)| (*name, values));
-        let (sets, next) = ordered_constraints_with(columns, filter, labels);
-        let pinned = sets.len();
-        // Every sought range must hold only admitted labels, including ranges visited by a sparse page.
-        if let Some((label, _)) = labels && !columns.iter().take(pinned).any(|column| column == label) { return None; }
-        let bounded = !next.0.is_empty() || !next.1.is_empty();
-        let predicate_in_ranges = ranges_enforce(columns, pinned, &next, filter);
-        if let Shape::LiveMin { index, column } = &query.shape
-            && (name != index || !predicate_in_ranges || columns.get(pinned) != Some(column))
-        {
-            return None;
-        }
-        let summary_id = !predicate_in_ranges && filter.is_some_and(|filter| !filter.references_only(&|column| *column != Column::Id));
-        let summary_fields = if summary_id { columns.len() } else {
-            (0..=columns.len()).find(|&width| {
-                let within = |name: &String| columns.iter().take(width).any(|column| column == name);
-                keys.iter().all(within)
-                    && measures.iter().all(|measure| match measure {
-                        Measure::Count => true,
-                        Measure::Sum(name) | Measure::Min(name) | Measure::Max(name) => within(name),
-                    })
-                    && (predicate_in_ranges || filter.is_none_or(|filter| {
-                        filter.references_only(&|column| matches!(column, Column::Field(name) if within(name)))
-                    }))
-            })?
-        };
-        let plan = AggregateIndex {
-            name, columns, window: OrderedWindow { prefixes: pinned_prefixes(sets), next },
-            summary_fields, summary_id, predicate_in_ranges,
-        };
-        Some((plan, (pinned, bounded, std::cmp::Reverse(columns.len()))))
-    }).max_by_key(|(_, quality)| *quality).map(|(plan, _)| plan)
+    let label_constraint = aggregate_label_constraint(def, query, filter, labels)?;
+    ordered_indexes(def)
+        .filter(|(_, columns)| aggregate_index_covers(def, columns, keys, measures, filter))
+        .filter_map(|(name, columns)| {
+            let labels = label_constraint.as_ref().map(|(name, values)| (*name, values));
+            aggregate_candidate(name, columns, query, keys, measures, filter, labels)
+        })
+        .max_by_key(|(_, quality)| *quality)
+        .map(|(plan, _)| plan)
 }
 
 /// The entries at `place` whose leading indexed values are `prefix`.
@@ -557,7 +646,7 @@ pub struct OrderedWindow {
 
 impl OrderedWindow {
     pub(crate) fn range_count(&self) -> usize {
-        if crate::key_walk::open(&self.next.0, &self.next.1) { self.prefixes.len() } else { 0 }
+        seek_step::ordered_window_range_count(crate::key_walk::open(&self.next.0, &self.next.1), self.prefixes.len())
     }
 
     pub(crate) fn admits_row(&self, columns: &[String], row: &super::model::Row) -> bool {
@@ -565,7 +654,8 @@ impl OrderedWindow {
     }
 
     pub fn is_restricted(&self) -> bool {
-        !matches!(self.prefixes.as_slice(), [prefix] if prefix.is_empty()) || !self.next.0.is_empty() || !self.next.1.is_empty()
+        let first_empty = self.prefixes.first().is_some_and(Vec::is_empty);
+        seek_step::ordered_window_restricted(self.prefixes.len(), first_empty, self.next.0.is_empty(), self.next.1.is_empty())
     }
 
     pub fn ranges<'a>(&'a self, place: &'a [u8]) -> impl Iterator<Item = KeyRange> + 'a {
@@ -628,17 +718,23 @@ fn window_value(value: &Value) -> Option<Scalar<'_>> {
     if value.is_null() { None } else { value.ordered_scalar() }
 }
 
+fn term_discharged(columns: &[String], pinned: usize, next_bounded: bool, term: &Filter) -> bool {
+    let Some((Column::Field(name), needs)) = needed(term) else { return false };
+    let in_pinned = columns.iter().take(pinned).any(|column| column == name);
+    let by = match seek_step::sought_column_role(in_pinned, columns.get(pinned) == Some(name), next_bounded) {
+        seek_step::SoughtRole::Pinned => Sought::Pinned,
+        seek_step::SoughtRole::Window => Sought::Window,
+        seek_step::SoughtRole::Free => Sought::Free,
+    };
+    let keyed = matches!(&needs, Needs::Compared(_, value) if window_value(value).is_some());
+    discharged(by, &needs, keyed)
+}
+
 /// Only the constraints actually consumed by this window can discharge a term.
 /// In particular a prefix stopped by the product cap leaves later memberships residual.
 fn ranges_enforce(columns: &[String], pinned: usize, next: &KeyRange, filter: Option<&Filter>) -> bool {
-    filter.is_none_or(|filter| conjuncts(filter).into_iter().all(|term| {
-        let Some((Column::Field(name), needs)) = needed(term) else { return false };
-        let by = if columns.iter().take(pinned).any(|column| column == name) { Sought::Pinned }
-            else if columns.get(pinned) == Some(name) && (!next.0.is_empty() || !next.1.is_empty()) { Sought::Window }
-            else { Sought::Free };
-        let keyed = matches!(&needs, Needs::Compared(_, value) if window_value(value).is_some());
-        discharged(by, &needs, keyed)
-    }))
+    let next_bounded = seek_step::next_range_bounded(next.0.is_empty(), next.1.is_empty());
+    filter.is_none_or(|filter| conjuncts(filter).into_iter().all(|term| term_discharged(columns, pinned, next_bounded, term)))
 }
 
 /// An order served directly by ordered sections at the selected places.
@@ -673,24 +769,22 @@ impl OrderedPage {
     /// One fully pinned tuple leaves only the row ID in the merge key.
     /// Use the actual intersection, including duplicate and null removal.
     pub fn has_single_id_run(&self) -> bool {
-        self.omitted == self.columns.len() && self.window.prefixes.len() == 1
+        seek_step::has_single_id_run(self.omitted, self.columns.len(), self.window.prefixes.len())
     }
 
     /// After matching the entry key or decoding a covering entry, only
     /// the row filter can be discharged by the index constraints. A tied
     /// key can still have pieces on either side of the continuation.
     pub fn matches_candidate(&self, predicate: &Predicate, order: &[OrderKey], after: Option<&Keyset>, row: &Row) -> bool {
-        let eligible = if self.predicate_in_ranges {
-            predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid)
-        } else {
-            predicate.matches(row)
-        };
-        eligible && after.is_none_or(|cursor| cursor.precedes_row(order, row))
+        let place_and_valid = predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid);
+        let pred_ok = if self.predicate_in_ranges { place_and_valid } else { predicate.matches(row) };
+        let precedes = after.is_none_or(|cursor| cursor.precedes_row(order, row));
+        seek_step::candidate_row_admitted(self.predicate_in_ranges, place_and_valid, pred_ok, precedes)
     }
 
     /// Each point owns one history slot, even when no visible version survives.
     pub fn require_histories(&self, requested: usize, received: usize) -> rtdb_value::error::Result<()> {
-        if received != requested {
+        if !seek_step::histories_cover_batch(requested, received) {
             return Err(rtdb_value::error::Anomaly::from_code(
                 rtdb_index::errors::CORRUPT_SECTION, "Ordered point histories do not cover the candidate batch",
             ));
@@ -737,61 +831,84 @@ pub(crate) fn ordered_row_key(columns: &[String], row: &super::model::Row) -> Op
     Some(key)
 }
 
-pub fn ordered_page(def: &TableDef, predicate: &Predicate, order: &[OrderKey], after: Option<&Keyset>) -> Option<OrderedPage> {
+fn ordered_page_cursor(order: &[OrderKey], order_fields: &[OrderKey], explicit_id: bool, after: &Keyset) -> Option<OrderedCursor> {
+    let last = after.0.get(order.len())?;
+    let Value::Id(id) = last else { return None };
+    if explicit_id && after.0.get(order_fields.len()) != Some(last) { return None; }
+    let mut resume = Vec::new();
+    for value in after.0.get(..order_fields.len())? {
+        if !ordered_field(&value.field(), &mut resume) { return None; }
+    }
+    resume.reserve(id.len().saturating_add(2));
+    ordered_bytes(id, &mut resume);
+    Some(OrderedCursor {
+        suffix: resume, place: after.place(order).map(<[u8]>::to_vec), within_row: after.valid_start(order).is_some(),
+    })
+}
+
+fn ordered_page_matches_prefix<'a>(
+    columns: &'a [String],
+    order_fields: &[OrderKey],
+    previous: Option<&[String]>,
+) -> Option<&'a [String]> {
+    let leading = columns.len().checked_sub(order_fields.len())?;
+    let (pinned, ordered) = columns.split_at_checked(leading)?;
+    if !ordered.iter().zip(order_fields).all(|(column, key)| key.column == Column::Field(column.clone())) {
+        return None;
+    }
+    if let Some(prefix) = previous
+        && !seek_step::ordered_page_refinement_admitted(leading, prefix.len(), prefix.iter().all(|field| pinned.contains(field)))
+    {
+        return None;
+    }
+    Some(pinned)
+}
+
+fn ordered_page_candidate(
+    name: &str,
+    columns: &[String],
+    order_fields: &[OrderKey],
+    reverse: bool,
+    filter: Option<&Filter>,
+    previous: Option<&[String]>,
+) -> Option<OrderedPage> {
+    let pinned = ordered_page_matches_prefix(columns, order_fields, previous)?;
+    let (sets, next) = ordered_constraints(columns, filter);
+    let extra_multi = previous.is_some_and(|prefix| {
+        pinned.iter().zip(&sets).any(|(field, values)| !prefix.contains(field) && values.len() > 1)
+    });
+    if !seek_step::ordered_page_sets_admitted(sets.len(), pinned.len(), previous.is_some(), extra_multi) {
+        return None;
+    }
+    let predicate_in_ranges = ranges_enforce(columns, sets.len(), &next, filter);
+    let window = OrderedWindow { prefixes: pinned_prefixes(sets), next };
+    Some(OrderedPage { index: name.to_owned(), columns: columns.to_vec(), reverse, window, predicate_in_ranges, omitted: pinned.len(), cursor: None })
+}
+
+fn ordered_page_direction(order: &[OrderKey]) -> Option<(bool, bool, &[OrderKey])> {
     let explicit_id = order.last().filter(|key| key.column == Column::Id);
     let reverse = explicit_id.is_some_and(|key| key.descending);
     let order_fields = match order {
         [fields @ .., last] if last.column == Column::Id => fields,
         _ => order,
     };
-    if order_fields.iter().any(|key| key.descending != reverse) {
-        return None;
-    }
-    let cursor = if let Some(after) = after {
-        let last = after.0.get(order.len())?;
-        let Value::Id(id) = last else { return None };
-        if explicit_id.is_some() && after.0.get(order_fields.len()) != Some(last) {
-            return None;
-        }
-        let mut resume = Vec::new();
-        for value in after.0.get(..order_fields.len())? {
-            if !ordered_field(&value.field(), &mut resume) { return None; }
-        }
-        resume.reserve(id.len().saturating_add(2));
-        ordered_bytes(id, &mut resume);
-        Some(OrderedCursor {
-            suffix: resume, place: after.place(order).map(<[u8]>::to_vec), within_row: after.valid_start(order).is_some(),
-        })
-    } else {
-        None
+    if order_fields.iter().any(|key| key.descending != reverse) { return None; }
+    Some((explicit_id.is_some(), reverse, order_fields))
+}
+
+pub fn ordered_page(def: &TableDef, predicate: &Predicate, order: &[OrderKey], after: Option<&Keyset>) -> Option<OrderedPage> {
+    let (explicit_id, reverse, order_fields) = ordered_page_direction(order)?;
+    let cursor = match after {
+        Some(after) => Some(ordered_page_cursor(order, order_fields, explicit_id, after)?),
+        None => None,
     };
     let filter = predicate.row_filter();
     let mut best: Option<OrderedPage> = None;
     for (name, columns) in ordered_indexes(def) {
-        let split = columns.len().checked_sub(order_fields.len()).and_then(|leading| columns.split_at_checked(leading));
-        let Some((pinned, ordered)) = split else { continue };
-        let leading = pinned.len();
-        if !ordered.iter().zip(order_fields).all(|(column, key)| key.column == Column::Field(column.clone())) {
-            continue;
-        }
-        // Preserve the entire ordered suffix and all previous constraints. An extra
-        // singleton prefix can eliminate residual misses without adding merge runs.
         let previous = best.as_ref().and_then(|page| page.columns.get(..page.omitted));
-        if let Some(prefix) = previous
-            && (leading <= prefix.len() || !prefix.iter().all(|field| pinned.contains(field)))
-        {
-            continue;
+        if let Some(candidate) = ordered_page_candidate(name, columns, order_fields, reverse, filter, previous) {
+            best = Some(candidate);
         }
-        let (sets, next) = ordered_constraints(columns, filter);
-        if sets.len() < leading { continue; }
-        if let Some(prefix) = previous
-            && pinned.iter().zip(&sets).any(|(field, values)| !prefix.contains(field) && values.len() > 1)
-        {
-            continue;
-        }
-        let predicate_in_ranges = ranges_enforce(columns, sets.len(), &next, filter);
-        let window = OrderedWindow { prefixes: pinned_prefixes(sets), next };
-        best = Some(OrderedPage { index: name.to_owned(), columns: columns.to_vec(), reverse, window, predicate_in_ranges, omitted: leading, cursor: None });
     }
     let mut page = best?;
     page.cursor = cursor;
@@ -810,8 +927,9 @@ pub fn read_seeks(def: &TableDef, filter: Option<&Filter>) -> Vec<ReadSeek> {
     let Some(filter) = filter else { return Vec::new() };
     let mut candidates: Vec<_> = ordered_indexes(def).filter_map(|(name, columns)| {
         let (sets, next) = ordered_constraints(columns, Some(filter));
-        let score = (sets.len(), !next.0.is_empty() || !next.1.is_empty());
-        (score > (0, false)).then(|| (score, ReadSeek::Ordered {
+        let bounded = seek_step::next_range_bounded(next.0.is_empty(), next.1.is_empty());
+        let score = (sets.len(), bounded);
+        seek_step::read_seek_score_admitted(sets.len(), bounded).then(|| (score, ReadSeek::Ordered {
             index: name.to_owned(), arity: columns.len(), window: OrderedWindow { prefixes: pinned_prefixes(sets), next },
         }))
     }).collect();
@@ -834,8 +952,7 @@ fn ordered_constraints_with(
             _ => filter.and_then(|filter| pinned(filter, column)),
         };
         let Some(values) = values else { break };
-        let next = product.saturating_mul(values.len().max(1));
-        if next > MAX_ORDERED_PREFIXES { break; }
+        let Some(next) = seek_step::prefix_product_step(product, values.len()) else { break };
         product = next;
         sets.push(values);
     }
@@ -855,7 +972,7 @@ fn pinned_prefixes(sets: Vec<BTreeSet<WrittenValue>>) -> Vec<Vec<Value>> {
 /// A spatial read fixes the whole declared partition tuple by equality or membership.
 pub(super) fn spatial_prefixes(columns: &[String], filter: Option<&Filter>) -> Option<Vec<Vec<Value>>> {
     let (sets, _) = ordered_constraints(columns, filter);
-    (sets.len() == columns.len()).then(|| pinned_prefixes(sets))
+    seek_step::spatial_prefixes_complete(sets.len(), columns.len()).then(|| pinned_prefixes(sets))
 }
 
 /// How a read seeks the rows `predicate` may match: through the `units` index where its filter requires a unit

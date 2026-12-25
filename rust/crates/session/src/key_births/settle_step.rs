@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// What became of the database that a key was first used at.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Original {
     /// Its log can still take the first send, which can be on its way or wait at the writer.
     Live,
@@ -21,7 +22,8 @@ pub enum Original {
 
 /// How much of the original birth's history a lookup read.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum History {
     /// All of it so far, to a position at or above the first use of the key. More can follow.
     SoFar,
@@ -33,7 +35,8 @@ pub enum History {
 
 /// What became of the lookup of a key that has no receipt to answer with.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Lookup {
     Missed(History),
     /// It failed, so it says nothing of the key.
@@ -42,7 +45,8 @@ pub(crate) enum Lookup {
 
 /// What the caller is told of the key.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Key {
     /// Nothing was decided under it.
     Released,

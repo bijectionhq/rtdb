@@ -10,7 +10,7 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-format/verus", "rtdb-plan/verus", "rtdb-value/verus", "rtdb-wire/verus"]
+verus = ["rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-format/verus", "rtdb-plan/verus", "rtdb-tx/verus", "rtdb-value/verus", "rtdb-wire/verus"]
 
 [dependencies]
 logkeeper-contract.workspace = true

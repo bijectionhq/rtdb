@@ -6,9 +6,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_store::register::{GrantClass, ScopeKind};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use rtdb_store::register::{creates_only, pool_scoped};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 use GrantClass::{
@@ -20,6 +18,7 @@ use Reach::{EveryPool, OwnPool, Scope};
 /// The principal classes that touch the registers bucket, one per process role.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Principal {
     Node,
     Worker,
@@ -33,6 +32,7 @@ pub enum Principal {
 /// scope, never a list of pools), or the one cell or domain of a cell- or domain-scoped class.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Reach {
     OwnPool,
     EveryPool,
@@ -42,6 +42,7 @@ pub enum Reach {
 /// What a principal may write under a class.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Write {
     /// `s3:PutObject` only with `s3:if-none-match = "*"`.
     CreateOnly,
@@ -56,6 +57,7 @@ pub enum Write {
 /// One principal's access to one grant class.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Grant {
     pub read: Option<Reach>,
     pub write: Option<(Write, Reach)>,
@@ -64,6 +66,7 @@ pub struct Grant {
 /// The scopes that one pattern of a policy names.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum RegisterScope {
     Cell,
     Domain,
@@ -71,11 +74,21 @@ pub(super) enum RegisterScope {
     EveryPool,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
+/// The class covers one pool (mirrors `rtdb_store::register::family::pool_scoped`).
+pub open spec fn is_pool_scoped(class: GrantClass) -> bool {
+    class is SelfOwned || class is PoolCreateOnly || class is PoolMutable
+}
+
+/// The class lets its holder create a record and never replace one (mirrors `rtdb_store::register::family::creates_only`).
+pub open spec fn is_create_only(class: GrantClass) -> bool {
+    class is PoolCreateOnly || class is CellCreateOnly || class is CellTrustCreateOnly
+}
+
 /// Only the records of a pool are told apart by pool.
-pub open spec fn suits(class: GrantClass, reach: Reach) -> bool { reach is Scope <==> !pool_scoped(class) }
+pub open spec fn suits(class: GrantClass, reach: Reach) -> bool { reach is Scope <==> !is_pool_scoped(class) }
 
 /// The records by which Control rules the cell.
 pub open spec fn rules_the_cell(class: GrantClass) -> bool {
@@ -103,7 +116,7 @@ pub open spec fn keeps_to(principal: Principal, class: GrantClass, out: Grant) -
     &&& !(principal is Control) && class is CellControlOnly ==> out.read is None
     // Only the writers, which judge a commit by the trust facts, and Control read them.
     &&& !(principal is Control || principal is Node) && class is CellTrustCreateOnly ==> out.read is None
-    &&& !(principal is Control) && creates_only(class) ==> !overwrites(out.write)
+    &&& !(principal is Control) && is_create_only(class) ==> !overwrites(out.write)
     // Trust is told once, also by Control.
     &&& class is CellTrustCreateOnly ==> !overwrites(out.write)
     // Control never makes or removes a member's presence.
@@ -116,30 +129,30 @@ pub open spec fn keeps_to(principal: Principal, class: GrantClass, out: Grant) -
 /// What each role needs in order to work at all.
 pub open spec fn suffices(principal: Principal, class: GrantClass, out: Grant) -> bool {
     &&& principal is Node ==> (out.write is Some <==> !rules_the_cell(class)) && (out.read is Some <==> !(class is CellControlOnly))
-    &&& principal is Node && !rules_the_cell(class) && !creates_only(class) ==> overwrites_by_condition(out.write)
+    &&& principal is Node && !rules_the_cell(class) && !is_create_only(class) ==> overwrites_by_condition(out.write)
     &&& principal is Control && rules_the_cell(class) ==> out.read is Some && out.write is Some
     &&& class is SelfOwned ==> out.read is Some
 }
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Grant {
     const NONE: Self = Self { read: None, write: None };
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.read == Some(reach), out.write is None))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.read == Some(reach), out.write is None))]
     const fn read(reach: Reach) -> Self {
         Self { read: Some(reach), write: None }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.read == Some(read), out.write == Some((write, reach))))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.read == Some(read), out.write == Some((write, reach))))]
     const fn write(read: Reach, write: Write, reach: Reach) -> Self {
         Self { read: Some(read), write: Some((write, reach)) }
     }
 }
 
 /// The one access decision: what `principal` may do under `class`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures keeps_to(principal, class, out), suffices(principal, class, out)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures keeps_to(principal, class, out), suffices(principal, class, out)))]
 pub const fn grant(principal: Principal, class: GrantClass) -> Grant {
     match (principal, class) {
         (Control, CellControlOnly) => Grant::write(Scope, Write::Conditional, Scope),
@@ -167,18 +180,18 @@ pub const fn grant(principal: Principal, class: GrantClass) -> Grant {
 
 /// Whether a role that lists the records of a cell by class lists this one, given its grant there. The names of records say
 /// something too, so who may not read a class doesn't learn its names.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (own.read is Some)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (own.read is Some)))]
 pub(super) const fn may_list(own: Grant) -> bool { own.read.is_some() }
 
 /// Whether the bucket's own policy refuses a node every replacement and deletion in a class, given the node's grant there: it
 /// reads the records and may overwrite none. So a wrong role policy alone gives no node such a right.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (node.read is Some && !overwrites_by_condition(node.write))))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (node.read is Some && !overwrites_by_condition(node.write))))]
 pub(super) const fn shields(node: Grant) -> bool {
     node.read.is_some() && !matches!(node.write, Some((Write::Conditional | Write::Membership, _)))
 }
 
 /// The pattern that a grant writes for the scope, or `None` for a reach that the scope kind does not have.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> (reach is Scope <==> !(kind is Pool)),
     out matches Some(scope) ==> match scope {
         RegisterScope::Cell => kind is Cell,

@@ -5,13 +5,16 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use {vstd::prelude::*, crate::basis::Found};
-#[cfg(not(verus_keep_ghost))]
+use vstd::prelude::*;
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+use crate::basis::Found;
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::txn::basis::Found;
 
 /// How the resolution ended.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Came {
     Resolved { empty: bool },
     Failed,

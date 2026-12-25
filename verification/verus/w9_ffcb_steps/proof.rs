@@ -1,0 +1,20 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/fold-persisted/src/live/state/table_step.rs"]
+mod table_step;
+#[path = "../../../rust/crates/fold-persisted/src/history/history_step.rs"]
+mod history_step;
+#[path = "../../../rust/crates/format/src/ipc/write_step.rs"]
+mod write_step;
+#[path = "../../../rust/crates/format/src/timeseries/series_step.rs"]
+mod series_step;
+#[path = "../../../rust/crates/columnar/src/funded_step.rs"]
+mod funded_step;
+#[path = "../../../rust/crates/blob/src/spaces_step.rs"]
+mod spaces_step;
+#[path = "../../../rust/crates/value/src/list_value_step.rs"]
+mod list_value_step;
+
+mod laws;
+
+fn main() {}

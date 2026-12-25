@@ -20,6 +20,7 @@ use crate::node_runtime::Database;
 use crate::serving::Attachment;
 use crate::{QueryCapture, TransactionCapture, capture::HeldTransactionRead, txn::basis::{JudgedAt, judged_at, opens_confirmed, settled}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod found_step;
 
 use found_step::{Came, found};

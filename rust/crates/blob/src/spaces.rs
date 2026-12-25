@@ -17,6 +17,7 @@ use crate::{
     profile::ProviderProfile,
     publish::{Published, publish, publish_file, publish_staged, verify_occupied},
     read_back::{ByHead, by_head, holds},
+    spaces_step,
     store::{BlobRetirement, BlobStore, DEFAULT_LIST_PAGE_LIMIT, list_all},
 };
 
@@ -37,7 +38,7 @@ fn own_completion(prefix: &ObjectKey, token: &ObjectKey, meta: BlobMeta) -> Resu
     let contradicts = || Error::CorruptUnit {
         key: token.to_string(), reason: "completion metadata names another object than the staged upload".into(),
     };
-    if meta.key != *token { return Err(contradicts()); }
+    if !spaces_step::completion_key_matches(meta.key == *token) { return Err(contradicts()); }
     unqualify_meta(prefix, meta).ok_or_else(contradicts)
 }
 
@@ -59,14 +60,17 @@ impl MountedSpace {
 
     fn check_upload_token(&self, token: &UploadToken) -> Result<()> {
         token.verify_namespace(self.namespace())?;
-        if token.key().strip_prefix(&self.prefix).is_none() {
+        if !spaces_step::upload_token_in_mount(token.key().strip_prefix(&self.prefix).is_some()) {
             return Err(Error::InvalidKey(token.key().to_string()));
         }
         Ok(())
     }
 
     fn list_prefix(&self, subprefix: Option<&ObjectKey>) -> Result<ObjectKey> {
-        subprefix.map_or_else(|| Ok(self.prefix.clone()), |key| self.qualify(key))
+        match (spaces_step::list_prefix_mode(subprefix.is_some()), subprefix) {
+            (spaces_step::ListPrefixMode::Subprefix, Some(key)) => self.qualify(key),
+            _ => Ok(self.prefix.clone()),
+        }
     }
 
     fn namespace(&self) -> &NamespaceId {
@@ -313,7 +317,7 @@ impl ForkSpace<'_> {
             return Ok(None);
         };
         let said = by_head(&expected.sha256, expected.length, meta.sha256.as_ref(), meta.size);
-        if &meta.key != token.key() || matches!(said, ByHead::Other) {
+        if spaces_step::fork_completion_contradicts(&meta.key == token.key(), matches!(said, ByHead::Other)) {
             return Err(Error::CorruptUnit {
                 key: key.to_string(),
                 reason: "completion metadata contradicts the admitted fork upload".into(),
@@ -399,7 +403,8 @@ impl ForkSpace<'_> {
 
     fn check_fork_token(&self, key: &ObjectKey, id: ForkUploadId, token: &ForkUploadToken) -> Result<()> {
         token.verify_namespace(self.0.namespace())?;
-        if token.id() != id || token.key() != &self.0.qualify(key)? {
+        let qualified = self.0.qualify(key)?;
+        if !spaces_step::fork_token_matches(token.id() == id, token.key() == &qualified) {
             return Err(Error::CorruptUnit {
                 key: key.to_string(),
                 reason: "fork upload handle does not match the admitted upload".into(),
@@ -578,6 +583,9 @@ impl LeaseSpace {
     const MARKER: &'static [u8] = b"rtdb.pending-witness\0";
 
     fn marker_nonce(bytes: &[u8]) -> Option<&[u8; 32]> {
+        if !spaces_step::pending_marker_len_valid(bytes.len(), Self::MARKER.len(), 32) {
+            return None;
+        }
         bytes.strip_prefix(Self::MARKER)?.try_into().ok()
     }
 
@@ -725,7 +733,7 @@ impl RegisterSpace {
         let ChildPage { keys, child_prefixes, mut unreadable, missing_names, tail } = self.0.store.list_children(&full, request, ctx).await?;
         let keys = keys.into_iter().filter_map(|key| {
             let logical = key.strip_prefix(&self.0.prefix);
-            unreadable += u64::from(logical.is_none());
+            unreadable += spaces_step::child_key_unreadable_inc(logical.is_some());
             logical
         }).collect();
         Ok(ChildPage { keys, child_prefixes, unreadable, missing_names, tail })
@@ -761,7 +769,7 @@ impl RetirementHandle {
     pub fn new(retirement: Arc<dyn BlobRetirement>, root: &StorageRoot) -> Result<Self> {
         for space in [FamilySpace::Unit, FamilySpace::Immutable, FamilySpace::Register, FamilySpace::Lease] {
             let size = space.extent(root.prefix(), None);
-            if size > isize::MAX as usize {
+            if !spaces_step::space_extent_fits(size, isize::MAX as usize) {
                 return Err(Error::MessageTooLarge { size, maximum: isize::MAX as usize });
             }
         }
@@ -775,13 +783,17 @@ impl RetirementHandle {
     /// The namespace alone does not distinguish two roots of one bucket.
     /// Agreement on one mounted directory fixes the root for every space.
     pub fn covers_registers(&self, registers: &RegisterSpace) -> bool {
-        self.namespace() == registers.namespace()
-            && FamilySpace::Register.covers(self.root.prefix(), registers.prefix())
+        spaces_step::retirement_covers_space(
+            self.namespace() == registers.namespace(),
+            FamilySpace::Register.covers(self.root.prefix(), registers.prefix()),
+        )
     }
 
     pub fn covers_leases(&self, leases: &LeaseSpace) -> bool {
-        self.namespace() == leases.namespace()
-            && FamilySpace::Lease.covers(self.root.prefix(), leases.prefix())
+        spaces_step::retirement_covers_space(
+            self.namespace() == leases.namespace(),
+            FamilySpace::Lease.covers(self.root.prefix(), leases.prefix()),
+        )
     }
 
     /// Exact all-versions erasure in the space selected by the key's family.
@@ -844,7 +856,7 @@ impl OpenedProvider {
         leases: Arc<dyn BlobStore>,
         root: &StorageRoot,
     ) -> Result<Self> {
-        if leases.namespace() != store.namespace() {
+        if !spaces_step::lease_namespace_matches(leases.namespace() == store.namespace()) {
             return Err(Error::Task("a lease store must share its leaf's namespace".into()));
         }
         let units = UnitSpace::new(Arc::clone(&store), root)?;

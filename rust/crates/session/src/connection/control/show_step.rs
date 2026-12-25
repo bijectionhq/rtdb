@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// The names that SHOW answers from the progress of the database, and all others.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Shown {
     AwaitToken,
     LatestSubmitted,
@@ -20,7 +21,8 @@ pub(super) enum Shown {
 
 /// What a statement asks of the progress of the database.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum ProgressAsked {
     Nothing,
     /// It sets the version that later reads wait for.
@@ -30,7 +32,8 @@ pub(super) enum ProgressAsked {
 
 /// What a SHOW reads of the progress of the database.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Progress {
     pub await_token: bool,
     pub snapshot_token: bool,

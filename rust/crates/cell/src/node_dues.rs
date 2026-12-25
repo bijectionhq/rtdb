@@ -39,8 +39,14 @@ use rtdb_cell_records::standing::{Service, Standing, SuspensionId, TerminalDecis
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drop_due_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod node_dues_step;
 mod segment_fence;
 use drop_due_step::{DropDue, drop_due};
+use node_dues_step::{
+    DestroyLateAction, HeadStateDecision, MaintenanceAction, PinExpiryAction, PlaceKind,
+    RowExpiryAction, StandingKind,
+};
 use segment_fence::{ConfirmedSegmentFence, certified_predecessor};
 
 /// What an operator does about a restore that [`rtdb_writer::errors::RESTORE_EVIDENCE`] holds.
@@ -110,7 +116,12 @@ fn unended(standing: &Standing, waited: Millis) -> Unended<'_> {
 
 /// Whether a suspension that began at `began` has stood for longer than `window` by `now`.
 fn outlasts(began: Millis, now: Millis, window: std::time::Duration) -> bool {
-    i64::try_from(window.as_millis()).is_ok_and(|window| now.saturating_sub(began) > window)
+    let window_ms = i64::try_from(window.as_millis());
+    node_dues_step::suspension_elapsed_outlasts(
+        now.saturating_sub(began),
+        window_ms.is_ok(),
+        window_ms.unwrap_or(0),
+    )
 }
 
 /// Narrow passive port for pool-level storage, disposal and reclaim work invoked
@@ -312,6 +323,28 @@ impl NodePoolDueWork {
         turn
     }
 
+    async fn drive_local_head_drops(
+        &self, issuer: Db, member: Db, collector: &rtdb_erasure::Collector, erase: Option<u64>,
+        held_back: Result<()>,
+    ) -> Result<()> {
+        let head = match self.log.database(member.0).head().await {
+            Ok(head) => head,
+            Err(Refusal::NotFound) => return held_back,
+            Err(error) => return Err(log_error(error)),
+        };
+        let writer_helps = async || -> Result<bool> {
+            let Some(position) = erase else { return Ok(true) };
+            Ok(collector.awaits_writer(issuer.0, position, member.0).await?
+                || collector.owes_puncture_record(issuer.0, position, member.0).await?)
+        };
+        match (&head.value, &self.family_peers) {
+            (Head::Cold(..), Some(mover)) => self.wake_parked(mover, member, writer_helps()).await?,
+            (Head::Hot { .. }, _) => arm_member_drops(&self.registers, &self.cell, &self.pool, member, issuer, &[DueKind::Maintenance]).await?,
+            _ => {}
+        }
+        held_back
+    }
+
     /// Retries `member`'s admitted segment drops, and parks a cold member again so that its last segment is covered and
     /// dropped. A hot member's current writer flushes and drops what it already rolled. Nothing rolls it early, so its
     /// lease and sessions stand, and the open segment leaves at its own roll within a segment's lifetime.
@@ -322,13 +355,13 @@ impl NodePoolDueWork {
     async fn drive_frame_drops(
         &self, issuer: Db, member: Db, collector: &rtdb_erasure::Collector, erase: Option<u64>,
     ) -> Result<()> {
-        let writer_helps = async || -> Result<bool> {
-            let Some(position) = erase else { return Ok(true) };
-            Ok(collector.awaits_writer(issuer.0, position, member.0).await?
-                || collector.owes_puncture_record(issuer.0, position, member.0).await?)
-        };
         if member_pool(&self.registers, &self.cell, &self.pool, member).await?.is_some() {
-            let kinds: &[DueKind] = if writer_helps().await? { &[DueKind::Collect, DueKind::Maintenance] } else { &[DueKind::Collect] };
+            let helps = match erase {
+                None => true,
+                Some(position) => collector.awaits_writer(issuer.0, position, member.0).await?
+                    || collector.owes_puncture_record(issuer.0, position, member.0).await?,
+            };
+            let kinds: &[DueKind] = if helps { &[DueKind::Collect, DueKind::Maintenance] } else { &[DueKind::Collect] };
             return arm_member_drops(&self.registers, &self.cell, &self.pool, member, issuer, kinds).await;
         }
         // A restore that was not finished hides the head from the reads below.
@@ -339,17 +372,7 @@ impl NodePoolDueWork {
             Err(error) if error.code == rtdb_erasure::errors::RECOVERY_POINT_INCOMPLETE => Err(error),
             Err(error) => return Err(error),
         };
-        let head = match self.log.database(member.0).head().await {
-            Ok(head) => head,
-            Err(Refusal::NotFound) => return held_back,
-            Err(error) => return Err(log_error(error)),
-        };
-        match (&head.value, &self.family_peers) {
-            (Head::Cold(..), Some(mover)) => self.wake_parked(mover, member, writer_helps()).await?,
-            (Head::Hot { .. }, _) => arm_member_drops(&self.registers, &self.cell, &self.pool, member, issuer, &[DueKind::Maintenance]).await?,
-            _ => {}
-        }
-        held_back
+        self.drive_local_head_drops(issuer, member, collector, erase, held_back).await
     }
 
     /// Wakes the parked `member` for its erases and parks it again, unless `writer_helps` denies it. That is asked once no
@@ -404,6 +427,225 @@ impl NodePoolDueWork {
     pub(crate) fn with_family_peers(mut self, peers: Arc<crate::agent::mover::Mover>) -> Self {
         self.family_peers = Some(peers);
         self
+    }
+
+    async fn rewrite_condemned_at_writer(&self, issuer: Db, after: &AfterErase) -> Result<()> {
+        let pending = || Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(), "The reader still holds a condemned inherited file");
+        let seated = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).ok_or_else(pending)?;
+        seated.seat.writer().rewrite_inherited_files(self.databases.jobs()).await?;
+        if self.after_erase_owed(issuer, after).await? {
+            return Err(pending());
+        }
+        Ok(())
+    }
+
+    async fn retire_routers_at_writer(&self, issuer: Db, after: &AfterErase) -> Result<()> {
+        use rtdb_erasure::progress::{EraseProgress, EraseProgressRecords};
+        use rtdb_erase_ledger::erase_ledger;
+        use rtdb_unit_store::{keyrings::PublicationKeys, publication::UploadTag};
+        use rtdb_value::coord::Version;
+
+        let opener = self.databases.opener();
+        let store = opener.store();
+        let domain = opener.domain_name();
+        let entry = erase_ledger::written_entry(store.as_ref(), domain, issuer.0, after.position).await?
+            .ok_or_else(router_retirement_pending)?;
+        let seated = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held())
+            .ok_or_else(router_retirement_pending)?;
+        let writer = seated.seat.writer();
+        let head = writer.confirmed_head().await?;
+        let keys = Arc::new(PublicationKeys::new(Arc::clone(opener.units().keys()), head.meta.lineage_id()));
+        let marking = opener.units().sealing(Arc::clone(&keys), UploadTag::erase_job(Arc::clone(store), issuer.0, after.position));
+        let progress = EraseProgressRecords::new(&marking, domain);
+        let models = erased_models(opener, issuer, after.position, &entry).await?;
+        let retired = writer.retire_erased_routers(Version(after.position), models).await?;
+        if !retired.is_empty() {
+            // Read after the confirmation, so the retirement is dated no earlier than it happened.
+            let at_micros = KeeperTime::new(&self.log.database(issuer.0)).witness().await?.upper().0;
+            for retirement in retired {
+                progress.write(issuer.0, after.position, &EraseProgress::RouterRetired { retirement, at_micros }).await?;
+            }
+        }
+        keys.publish().await
+    }
+
+    async fn review_erase_surfaces(
+        &self,
+        collector: &rtdb_erasure::Collector<'_>,
+        log: &rtdb_log::DatabaseLog,
+        issuer: Db,
+        position: u64,
+        member: Db,
+    ) -> Result<(
+        rtdb_erasure::Standing<rtdb_erasure::FramesHeld>,
+        rtdb_erasure::Standing<rtdb_erasure::ImagesHeld>,
+        rtdb_erasure::Standing<rtdb_erasure::LostRegionsHeld>,
+    )> {
+        use rtdb_erasure::Standing;
+        let (frames, images, regions) = futures::join!(
+            collector.review_frames(log, issuer.0, position),
+            collector.review_images(log, issuer.0, position),
+            // The issuer's own follow-up looks for the whole family.
+            async {
+                if member != issuer { return Ok(Standing::Settled); }
+                collector.review_lost_regions(issuer.0, position).await
+            },
+        );
+        collector.paging(issuer.0, position, frames.and_then(|frames| Ok((frames, images?, regions?)))).await
+    }
+
+    fn unwrap_drive(drive: Option<rtdb_erasure::Drive>) -> rtdb_erasure::Drive {
+        drive.unwrap_or(rtdb_erasure::Drive::Waits)
+    }
+
+    fn erase_target_position(drive: rtdb_erasure::Drive, position: u64) -> Option<u64> {
+        (drive != rtdb_erasure::Drive::Pressing).then_some(position)
+    }
+
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    async fn destroy_frames_early<'a>(
+        &self, issuer: Db, member: Db, position: u64,
+        collector: rtdb_erasure::Collector<'a>,
+        frames: rtdb_erasure::Standing<rtdb_erasure::FramesHeld>,
+        images: rtdb_erasure::Standing<rtdb_erasure::ImagesHeld>,
+        review_at: rtdb_value::timestamp::Timestamp, late: bool,
+    ) -> std::result::Result<
+        FireOutcome,
+        (rtdb_erasure::Collector<'a>, rtdb_erasure::Standing<rtdb_erasure::FramesHeld>, rtdb_erasure::Standing<rtdb_erasure::ImagesHeld>),
+    > {
+        use rtdb_erasure::{Drive, Standing};
+        if !late {
+            // Nothing else makes a quiet member publish past a turn that lapsed, and its root names the turn's keys until then.
+            let lapsed = matches!(images, Standing::Owed { held: rtdb_erasure::ImagesHeld::Turns { current: true }, .. });
+            let drive = Self::unwrap_drive([
+                match frames { Standing::Settled => Drive::Waits, Standing::Owed { drive, .. } => drive },
+                match images { Standing::Settled => Drive::Waits, Standing::Owed { drive, .. } => drive },
+            ].into_iter().max());
+            // The work starts at the member's own instant, early enough for the purge target. One wake there serves every
+            // erase that the member owes, so a later visit only collects. A day before the incident everything is tried again.
+            let erase = Self::erase_target_position(drive, position);
+            if (lapsed || drive != Drive::Waits)
+                && let Err(error) = self.drive_frame_drops(issuer, member, &collector, erase).await
+            {
+                tracing::warn!(%issuer, position, %member, code = %error.code.name,
+                    "The work that a member still owes an erase did not finish; the next review retries it");
+            }
+            return Ok(FireOutcome::Later { at: rtdb_cell_due::pacing::pacing_millis(review_at.0) });
+        }
+        Err((collector, frames, images))
+    }
+
+    async fn raise_late_surfaces(
+        collector: &rtdb_erasure::Collector<'_>,
+        issuer: Db,
+        position: u64,
+        member: Db,
+        frames: rtdb_erasure::Standing<rtdb_erasure::FramesHeld>,
+        images: rtdb_erasure::Standing<rtdb_erasure::ImagesHeld>,
+        regions: rtdb_erasure::Standing<rtdb_erasure::LostRegionsHeld>,
+        code: Option<String>,
+    ) -> (Vec<Anomaly>, bool) {
+        use rtdb_erasure::Standing;
+        let mut held_late = Vec::new();
+        let elsewhere = match regions {
+            Standing::Owed { held, erase_by, .. } => { collector.raise_lost_regions(issuer.0, position, erase_by, held); true }
+            Standing::Settled => false,
+        };
+        if let Standing::Owed { held, erase_by, .. } = frames {
+            held_late.push(collector.raise_frames_held(issuer.0, position, member.0, erase_by, held, code.clone()).await);
+        }
+        if let Standing::Owed { held, erase_by, .. } = images {
+            held_late.push(collector.raise_images_held(issuer.0, position, member.0, erase_by, held, code).await);
+        }
+        (held_late, elsewhere)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn destroy_frames_late(
+        &self,
+        issuer: Db,
+        member: Db,
+        position: u64,
+        collector: &rtdb_erasure::Collector<'_>,
+        log: &rtdb_log::DatabaseLog,
+        frames: &rtdb_erasure::Standing<rtdb_erasure::FramesHeld>,
+        images: &rtdb_erasure::Standing<rtdb_erasure::ImagesHeld>,
+    ) -> Result<FireOutcome> {
+        use rtdb_erasure::Standing;
+        let driven = if matches!((frames, images), (Standing::Settled, Standing::Settled)) {
+            Ok(())
+        } else {
+            self.drive_frame_drops(issuer, member, collector, None).await
+        };
+        let code = driven.err().map(|error| error.code.name.to_owned());
+        let (frames, images, regions) = self.review_erase_surfaces(collector, log, issuer, position, member).await?;
+        let (held_late, elsewhere) = Self::raise_late_surfaces(collector, issuer, position, member, frames, images, regions, code).await;
+        match node_dues_step::destroy_late_result_action(held_late.is_empty(), elsewhere) {
+            DestroyLateAction::Done => Ok(FireOutcome::Done),
+            DestroyLateAction::RemindTomorrow => {
+                let tomorrow = self.hold_close_now(issuer).await?.0.saturating_add(LOST_REGION_REMINDER_MICROS);
+                Ok(FireOutcome::Later { at: rtdb_cell_due::pacing::pacing_millis(tomorrow) })
+            }
+            DestroyLateAction::Failed => {
+                let errors: Vec<_> = held_late.iter().map(|error| error.code.name).collect();
+                Ok(FireOutcome::Failed { error: errors.join("; ") })
+            }
+        }
+    }
+
+    async fn arm_live_retired_segments(&self, db: Db, log: &rtdb_log::DatabaseLog) -> Result<()> {
+        let opener = self.databases.opener();
+        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(opener.store().as_ref());
+        for id in records.retired_key_leases(db.0).await?.pending_segments {
+            let segment = logkeeper_contract::SegmentId(id.as_u128());
+            if matches!(log.segment_key_state(&log.db, segment).await, rtdb_log::SegmentKeyState::Live) {
+                // Only the writer can reconstruct pre-barrier authority.
+                #[cfg(feature = "test-support")]
+                self.databases.collection().observed_live_registration(db.0, segment);
+                arm_member_drops(&self.registers, &self.cell, &self.pool, db, db, &[DueKind::Maintenance]).await?;
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    async fn drive_history_writer(
+        &self, db: Db, log: &rtdb_log::DatabaseLog, head: &logkeeper_contract::Versioned<Head>, mover: &crate::agent::mover::Mover,
+    ) -> Result<()> {
+        use rtdb_erasure::HistoryWriter;
+        let collection = self.databases.collection();
+        let opener = self.databases.opener();
+        match (collection.history_writer_needed(opener, log, head).await?, &head.value) {
+            (HistoryWriter::NotNeeded, _) => {}
+            // The writer cannot know which root is damaged: only this pass read the object. It can sit on another node.
+            (HistoryWriter::ReplaceRoot(root), Head::Hot { .. }) => {
+                mover.maintain(db, &MaintenanceWork::ReplaceDamagedRoot { root }).await?;
+            }
+            (HistoryWriter::Prune, Head::Hot { .. }) => {
+                mover.maintain(db, &MaintenanceWork::PruneHistory).await?;
+            }
+            (_, _) => mover.prune_parked_history(db).await?,
+        }
+        Ok(())
+    }
+
+    async fn collect_follow_up(&self, db: Db, mover: &crate::agent::mover::Mover) -> Result<()> {
+        let log = self.log.database(db.0);
+        let head = match log.head().await {
+            Ok(head) => head,
+            Err(Refusal::NotFound) => return Ok(()),
+            Err(error) => return Err(log_error(error)),
+        };
+        if matches!(head.value, Head::Hot { .. } | Head::Cold(..)) {
+            self.arm_live_retired_segments(db, &log).await?;
+        }
+        self.drive_history_writer(db, &log, &head, mover).await
+    }
+
+    async fn archive_frontier_below(&self, issuer: Db, position: u64) -> Result<bool> {
+        let opener = self.databases.opener();
+        Ok(rtdb_erase_ledger::settled::frontier(opener.store().as_ref(), opener.domain_name(), issuer.0).await?
+            .is_none_or(|settled| settled.through < position))
     }
 }
 
@@ -537,14 +779,10 @@ impl PoolDueWork for NodePoolDueWork {
         use rtdb_erasure::ArchiveVisit;
         let visit = collector.resume_archive(issuer.0, position, turn).await?;
         // The collection raises through which erase the ledger is settled, and retires where the policy says so.
-        let owes_collection = match visit {
-            ArchiveVisit::Pending => true,
-            ArchiveVisit::Reviewed => collection.erase_retirement_windows().is_some()
-                || rtdb_erase_ledger::settled::frontier(opener.store().as_ref(), opener.domain_name(), issuer.0).await?
-                    .is_none_or(|settled| settled.through < position),
-            ArchiveVisit::Done => false,
-        };
-        if owes_collection {
+        let has_windows = collection.erase_retirement_windows().is_some();
+        let is_reviewed = matches!(visit, ArchiveVisit::Reviewed);
+        let settled_below = if is_reviewed && !has_windows { self.archive_frontier_below(issuer, position).await? } else { false };
+        if node_dues_step::archive_owes_collection(matches!(visit, ArchiveVisit::Pending), is_reviewed, has_windows, settled_below) {
             let reporter = opener.due_reporter().ok_or_else(|| {
                 Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "Archive retirement has no collection reporter")
             })?;
@@ -588,44 +826,9 @@ impl PoolDueWork for NodePoolDueWork {
     async fn after_erase(&self, issuer: Db, after: &AfterErase) -> Result<()> {
         require_base_erase_follow_up(issuer, after)?;
         if let rtdb_cell_due::due::AfterErasePurpose::RewriteCondemned { .. } = &after.purpose {
-            let pending = || Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(), "The reader still holds a condemned inherited file");
-            let seated = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).ok_or_else(pending)?;
-            seated.seat.writer().rewrite_inherited_files(self.databases.jobs()).await?;
-            if self.after_erase_owed(issuer, after).await? {
-                return Err(pending());
-            }
-            return Ok(());
+            return self.rewrite_condemned_at_writer(issuer, after).await;
         }
-        use rtdb_erasure::progress::{EraseProgress, EraseProgressRecords};
-        use rtdb_erase_ledger::erase_ledger;
-        use rtdb_unit_store::{keyrings::PublicationKeys, publication::UploadTag};
-        use rtdb_value::coord::Version;
-
-        let opener = self.databases.opener();
-        let store = opener.store();
-        let domain = opener.domain_name();
-        let entry = erase_ledger::written_entry(store.as_ref(), domain, issuer.0, after.position).await?
-            .ok_or_else(router_retirement_pending)?;
-        let seated = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held())
-            .ok_or_else(router_retirement_pending)?;
-        let writer = seated.seat.writer();
-        let head = writer.confirmed_head().await?;
-        {
-            let keys = Arc::new(PublicationKeys::new(Arc::clone(opener.units().keys()), head.meta.lineage_id()));
-            let marking = opener.units().sealing(Arc::clone(&keys), UploadTag::erase_job(Arc::clone(store), issuer.0, after.position));
-            let progress = EraseProgressRecords::new(&marking, domain);
-            let erased_at = Version(after.position);
-            let models = erased_models(opener, issuer, after.position, &entry).await?;
-            let retired = writer.retire_erased_routers(erased_at, models).await?;
-            if !retired.is_empty() {
-                // Read after the confirmation, so the retirement is dated no earlier than it happened.
-                let at_micros = KeeperTime::new(&self.log.database(issuer.0)).witness().await?.upper().0;
-                for retirement in retired {
-                    progress.write(issuer.0, after.position, &EraseProgress::RouterRetired { retirement, at_micros }).await?;
-                }
-            }
-            keys.publish().await?;
-        }
+        self.retire_routers_at_writer(issuer, after).await?;
         if self.after_erase_owed(issuer, after).await? {
             return Err(router_retirement_pending());
         }
@@ -640,25 +843,14 @@ impl PoolDueWork for NodePoolDueWork {
     }
 
     async fn destroy_frames(&self, issuer: Db, position: u64, member: Db) -> Result<FireOutcome> {
-        use rtdb_erasure::{Drive, Standing};
+        use rtdb_erasure::Standing;
 
         let opener = self.databases.opener();
         let storage = self.databases.collection().erasure(opener);
         let log = self.log.database(member.0);
         let collector = rtdb_erasure::Collector::over(&storage, KeeperTime::new(&log));
         // A review that cannot answer leaves the erase owed, so near the deadline it pages like one that finds something.
-        let review = async || {
-            let (frames, images, regions) = futures::join!(
-                collector.review_frames(&log, issuer.0, position),
-                collector.review_images(&log, issuer.0, position),
-                // The issuer's own follow-up looks for the whole family.
-                async {
-                    if member != issuer { return Ok(Standing::Settled); }
-                    collector.review_lost_regions(issuer.0, position).await
-                },
-            );
-            collector.paging(issuer.0, position, frames.and_then(|frames| Ok((frames, images?, regions?)))).await
-        };
+        let review = async || self.review_erase_surfaces(&collector, &log, issuer, position, member).await;
         let reviewed = review().await;
         let (frames, images, regions) = self.arming_damaged(issuer, member, reviewed).await?;
         let reviews = [
@@ -669,54 +861,12 @@ impl PoolDueWork for NodePoolDueWork {
         let Some((review_at, late)) = reviews.into_iter().flatten().reduce(|left, right| (left.0.min(right.0), left.1 || right.1)) else {
             return Ok(FireOutcome::Done);
         };
-        if !late {
-            // Nothing else makes a quiet member publish past a turn that lapsed, and its root names the turn's keys until then.
-            let lapsed = matches!(images, Standing::Owed { held: rtdb_erasure::ImagesHeld::Turns { current: true }, .. });
-            let drive = [
-                match frames { Standing::Settled => Drive::Waits, Standing::Owed { drive, .. } => drive },
-                match images { Standing::Settled => Drive::Waits, Standing::Owed { drive, .. } => drive },
-            ].into_iter().max().unwrap_or(Drive::Waits);
-            // The work starts at the member's own instant, early enough for the purge target. One wake there serves every
-            // erase that the member owes, so a later visit only collects. A day before the incident everything is tried again.
-            let erase = (drive != Drive::Pressing).then_some(position);
-            if (lapsed || drive != Drive::Waits)
-                && let Err(error) = self.drive_frame_drops(issuer, member, &collector, erase).await
-            {
-                tracing::warn!(%issuer, position, %member, code = %error.code.name,
-                    "The work that a member still owes an erase did not finish; the next review retries it");
+        match self.destroy_frames_early(issuer, member, position, collector, frames, images, review_at, late).await {
+            Ok(early) => Ok(early),
+            Err((collector, frames, images)) => {
+                self.destroy_frames_late(issuer, member, position, &collector, &log, &frames, &images).await
             }
-            return Ok(FireOutcome::Later { at: rtdb_cell_due::pacing::pacing_millis(review_at.0) });
         }
-        // Both surfaces leave by the same work: collection takes what is superseded, and a parked member resolves the
-        // erase, covers its last segment and publishes a root past it.
-        // Nothing here reaches a lost region.
-        let driven = if matches!((&frames, &images), (Standing::Settled, Standing::Settled)) {
-            Ok(())
-        } else {
-            self.drive_frame_drops(issuer, member, &collector, None).await
-        };
-        let code = driven.err().map(|error| error.code.name.to_owned());
-        let mut held_late = Vec::new();
-        let (frames, images, regions) = review().await?;
-        let mut elsewhere = false;
-        if let Standing::Owed { held, erase_by, .. } = regions {
-            collector.raise_lost_regions(issuer.0, position, erase_by, held);
-            elsewhere = true;
-        }
-        if let Standing::Owed { held, erase_by, .. } = frames {
-            held_late.push(collector.raise_frames_held(issuer.0, position, member.0, erase_by, held, code.clone()).await);
-        }
-        if let Standing::Owed { held, erase_by, .. } = images {
-            held_late.push(collector.raise_images_held(issuer.0, position, member.0, erase_by, held, code).await);
-        }
-        if held_late.is_empty() {
-            if !elsewhere { return Ok(FireOutcome::Done); }
-            // A person decides about the lost region, so one reminder a day is enough.
-            let tomorrow = self.hold_close_now(issuer).await?.0.saturating_add(LOST_REGION_REMINDER_MICROS);
-            return Ok(FireOutcome::Later { at: rtdb_cell_due::pacing::pacing_millis(tomorrow) });
-        }
-        let errors: Vec<_> = held_late.iter().map(|error| error.code.name).collect();
-        Ok(FireOutcome::Failed { error: errors.join("; ") })
     }
 
     async fn hold_close_now(&self, issuer: Db) -> Result<rtdb_value::timestamp::Timestamp> {
@@ -753,37 +903,7 @@ impl PoolDueWork for NodePoolDueWork {
         let collected = self.arming_damaged(db, db, collected).await?;
         wake?;
         if collected.pending > 0 && let Some(mover) = &self.family_peers {
-            let log = self.log.database(db.0);
-            let head = match log.head().await {
-                Ok(head) => head,
-                Err(Refusal::NotFound) => return Ok(collected),
-                Err(error) => return Err(log_error(error)),
-            };
-            if matches!(head.value, Head::Hot { .. } | Head::Cold(..)) {
-                let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(opener.store().as_ref());
-                for id in records.retired_key_leases(db.0).await?.pending_segments {
-                    let segment = logkeeper_contract::SegmentId(id.as_u128());
-                    if matches!(log.segment_key_state(&log.db, segment).await, rtdb_log::SegmentKeyState::Live) {
-                        // Only the writer can reconstruct pre-barrier authority.
-                        #[cfg(feature = "test-support")]
-                        self.databases.collection().observed_live_registration(db.0, segment);
-                        arm_member_drops(&self.registers, &self.cell, &self.pool, db, db, &[DueKind::Maintenance]).await?;
-                        break;
-                    }
-                }
-            }
-            use rtdb_erasure::HistoryWriter;
-            match (collection.history_writer_needed(opener, &log, &head).await?, &head.value) {
-                (HistoryWriter::NotNeeded, _) => {}
-                // The writer cannot know which root is damaged: only this pass read the object. It can sit on another node.
-                (HistoryWriter::ReplaceRoot(root), Head::Hot { .. }) => {
-                    mover.maintain(db, &MaintenanceWork::ReplaceDamagedRoot { root }).await?;
-                }
-                (HistoryWriter::Prune, Head::Hot { .. }) => {
-                    mover.maintain(db, &MaintenanceWork::PruneHistory).await?;
-                }
-                (_, _) => mover.prune_parked_history(db).await?,
-            }
+            self.collect_follow_up(db, mover).await?;
         }
         Ok(collected)
     }
@@ -821,11 +941,16 @@ impl PoolDueWork for NodePoolDueWork {
 
         let store = self.databases.opener().store();
         let store = store.as_ref();
-        if rtdb_reclaim_ledger::collection::CollectionRecords::new(store).disposal_admitted(db.0).await?
-            || !lineage_secrets::family_root(store, db.0).await?.is_some_and(|founder| founder != db.0)
-            // The successor of a lost replacement joins the family too, and its own birth timers settle it.
-            || lineage::lineage(store, db.0).await?.parent().is_some()
-        {
+        let disposal_admitted = rtdb_reclaim_ledger::collection::CollectionRecords::new(store).disposal_admitted(db.0).await?;
+        let distinct_founder = !disposal_admitted
+            && lineage_secrets::family_root(store, db.0).await?.is_some_and(|founder| founder != db.0);
+        // The successor of a lost replacement joins the family too, and its own birth timers settle it.
+        let has_parent = if distinct_founder {
+            lineage::lineage(store, db.0).await?.parent().is_some()
+        } else {
+            false
+        };
+        if !node_dues_step::import_window_eligible(disposal_admitted, distinct_founder, has_parent) {
             return Ok(None);
         }
         Ok(lineage_secrets::replaced_regions(store, db.0).await?.images_end().map(rtdb_reclaim::ImportWindow::until))
@@ -839,7 +964,9 @@ impl PoolDueWork for NodePoolDueWork {
         if let ForkStagingPhase::Preparing { deadline } = observed.value {
             // The timer can fire early. Until its deadline has passed for the keepers, the attempt can still start.
             let time = KeeperTime::new(&self.log.database(child.0)).witness().await?;
-            if time.lower().0.div_euclid(1_000) <= deadline { return Ok(FireOutcome::NotYet); }
+            if !node_dues_step::staging_preparing_lapsed(time.lower().0.div_euclid(1_000), deadline) {
+                return Ok(FireOutcome::NotYet);
+            }
             stages.settle_identified(&observed).await?;
             return Ok(FireOutcome::Done);
         }
@@ -953,6 +1080,42 @@ impl NodeDueExecutor {
         }
     }
 
+    fn standing_kind(standing: &Standing) -> StandingKind {
+        match standing {
+            Standing::Ended(TerminalDecision::Dropped { .. }) => StandingKind::EndedDropped,
+            Standing::Ended(
+                TerminalDecision::Sealed { .. }
+                | TerminalDecision::Split { .. }
+                | TerminalDecision::Lost { .. },
+            ) => StandingKind::EndedOther,
+            Standing::Live { service: Service::Suspended { .. } | Service::Suspending { .. }, .. } => {
+                StandingKind::Suspended
+            }
+            Standing::Live { service: Service::Serving { .. } | Service::Resuming { .. }, .. } => {
+                StandingKind::ServingOrResuming
+            }
+        }
+    }
+
+    fn place_kind(place: Option<&Place>) -> PlaceKind {
+        match place {
+            Some(Place::Here | Place::Writer(_)) => PlaceKind::Hot,
+            Some(Place::Parked { .. }) => PlaceKind::Parked,
+            Some(Place::Ended { .. }) | None => PlaceKind::Other,
+        }
+    }
+
+    fn head_state_from_standing(standing: &Standing, place: Option<&Place>) -> HeadFireState {
+        match node_dues_step::classify_standing_head(Self::standing_kind(standing), Self::place_kind(place)) {
+            HeadStateDecision::Hot => HeadFireState::Hot,
+            HeadStateDecision::Cold => HeadFireState::Cold,
+            HeadStateDecision::Suspended => HeadFireState::Suspended,
+            HeadStateDecision::EndDropped => HeadFireState::EndDropped,
+            HeadStateDecision::EndMoved => HeadFireState::EndMoved,
+            HeadStateDecision::OtherEnd => HeadFireState::OtherEnd,
+        }
+    }
+
     /// A restore that its caller left pending hides the head, and nobody else may come: the due finishes it under the turn
     /// that a caller's retry takes. While it cannot be finished, the error gives this due its growing wait.
     /// A Resume that its caller left is finished likewise, because the head refuses every other act until it is complete.
@@ -970,24 +1133,7 @@ impl NodeDueExecutor {
             place = self.acts.heads().locate(db).await?;
             view = self.acts.heads().head_view(db).await?.ok_or_else(rtdb_log::no_head)?;
         }
-        match &view.standing {
-            Standing::Ended(TerminalDecision::Dropped { .. }) => Ok(HeadFireState::EndDropped),
-            Standing::Ended(
-                TerminalDecision::Sealed { .. }
-                | TerminalDecision::Split { .. }
-                | TerminalDecision::Lost { .. },
-            ) => Ok(HeadFireState::OtherEnd),
-            Standing::Live { service: Service::Suspended { .. } | Service::Suspending { .. }, .. } => {
-                Ok(HeadFireState::Suspended)
-            }
-            Standing::Live { service: Service::Serving { .. } | Service::Resuming { .. }, .. } => {
-                match place {
-                    Some((_, Place::Here | Place::Writer(_))) => Ok(HeadFireState::Hot),
-                    Some((_, Place::Parked { .. })) => Ok(HeadFireState::Cold),
-                    Some((_, Place::Ended { .. })) | None => Ok(HeadFireState::OtherEnd),
-                }
-            }
-        }
+        Ok(Self::head_state_from_standing(&view.standing, place.as_ref().map(|(_, p)| p)))
     }
 
     /// What the awake timer does with `db`'s `Hot` head. This node's own head is reevaluated. Another node's writer
@@ -1027,18 +1173,27 @@ impl NodeDueExecutor {
         self.registers.arm_database_dues(&self.cell, successor, Some(&self.pool), &due).await.map(drop)
     }
 
-    /// Fires `after`, a follow-up the erase of `issuer` owes (SHARD-v2 R52, R53), at the writer of the owner that owes
-    /// it: a follow-up whose owner's witness is recorded is done without waking anything; else the issuer's writer, which
-    /// runs every shard of its process and home, is reached here, waking a cold or suspended database for it as a due that
-    /// reaches a writer does, under a transient erase-only seat that parks again once the follow-up ran. A reader that was
-    /// declared lost runs nothing any more, and its rewrite passes to its successor. One that was dropped owes none.
-    async fn fire_after_erase(&self, issuer: Db, after: &AfterErase) -> Result<FireOutcome> {
+    async fn maybe_hand_on_lost_rewrite(&self, issuer: Db, after: &AfterErase) -> Result<bool> {
+        if let rtdb_cell_due::due::AfterErasePurpose::RewriteCondemned { issuer: erased_by, cell, due } = &after.purpose
+            && let Some(rtdb_cell_records::records::DatabaseEnd::Lost(loss)) = self.acts.heads().database_end(issuer).await?
+        {
+            let taken = AfterErase::rewrite_condemned(*erased_by, after.position, loss.successor.0, cell.clone(), *due);
+            self.hand_on_rewrite(loss.successor, &taken).await?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn head_is_ended(state: HeadFireState) -> bool {
+        matches!(state, HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd)
+    }
+
+    async fn fire_after_erase_non_writer(&self, issuer: Db, after: &AfterErase) -> Result<Option<FireOutcome>> {
         use rtdb_cell_due::due::AfterErasePurpose;
-        require_base_erase_follow_up(issuer, after)?;
         match after.purpose {
             AfterErasePurpose::ReviewArchive { turn } => {
                 use rtdb_erasure::ArchiveVisit;
-                return Ok(match self.work.resume_archive(issuer, after.position, turn).await? {
+                Ok(Some(match self.work.resume_archive(issuer, after.position, turn).await? {
                     ArchiveVisit::Done => FireOutcome::Done,
                     ArchiveVisit::Pending => FireOutcome::NotYet,
                     ArchiveVisit::Reviewed => {
@@ -1047,24 +1202,33 @@ impl NodeDueExecutor {
                         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
                         FireOutcome::Later { at: now.saturating_add(ARCHIVE_REVIEW_MS) }
                     }
-                });
+                }))
             }
-            AfterErasePurpose::DestroyFrames { member, .. } => return self.work.destroy_frames(issuer, after.position, Db(member)).await,
-            AfterErasePurpose::RouterRetirement | AfterErasePurpose::RewriteCondemned { .. } => {}
+            AfterErasePurpose::DestroyFrames { member, .. } => {
+                self.work.destroy_frames(issuer, after.position, Db(member)).await.map(Some)
+            }
+            AfterErasePurpose::RouterRetirement | AfterErasePurpose::RewriteCondemned { .. } => Ok(None),
         }
-        if let AfterErasePurpose::RewriteCondemned { issuer: erased_by, cell, due } = &after.purpose
-            && let Some(rtdb_cell_records::records::DatabaseEnd::Lost(loss)) = self.acts.heads().database_end(issuer).await?
-        {
-            let taken = AfterErase::rewrite_condemned(*erased_by, after.position, loss.successor.0, cell.clone(), *due);
-            self.hand_on_rewrite(loss.successor, &taken).await?;
+    }
+
+    /// Fires `after`, a follow-up the erase of `issuer` owes (SHARD-v2 R52, R53), at the writer of the owner that owes
+    /// it: a follow-up whose owner's witness is recorded is done without waking anything; else the issuer's writer, which
+    /// runs every shard of its process and home, is reached here, waking a cold or suspended database for it as a due that
+    /// reaches a writer does, under a transient erase-only seat that parks again once the follow-up ran. A reader that was
+    /// declared lost runs nothing any more, and its rewrite passes to its successor. One that was dropped owes none.
+    async fn fire_after_erase(&self, issuer: Db, after: &AfterErase) -> Result<FireOutcome> {
+        require_base_erase_follow_up(issuer, after)?;
+        if let Some(outcome) = self.fire_after_erase_non_writer(issuer, after).await? {
+            return Ok(outcome);
+        }
+        if self.maybe_hand_on_lost_rewrite(issuer, after).await? {
             return Ok(FireOutcome::Superseded);
         }
         if !self.work.after_erase_owed(issuer, after).await? {
             return Ok(FireOutcome::Done);
         }
-        match self.classify_head(issuer).await? {
-            HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => return Ok(FireOutcome::Superseded),
-            HeadFireState::Hot | HeadFireState::Cold | HeadFireState::Suspended => {}
+        if Self::head_is_ended(self.classify_head(issuer).await?) {
+            return Ok(FireOutcome::Superseded);
         }
         let (work, after) = (Arc::clone(&self.work), after.clone());
         self.at_issuer(issuer, async move { work.after_erase(issuer, &after).await }).await?;
@@ -1159,6 +1323,10 @@ impl NodeDueExecutor {
             Err(Refusal::NotFound) => return Ok(FireOutcome::Superseded),
             Err(error) => return Err(log_error(error)),
         };
+        self.dispose_head(db, head, since).await
+    }
+
+    async fn dispose_head(&self, db: Db, head: Head, since: Millis) -> Result<FireOutcome> {
         match head {
             head @ Head::End { cause: EndCause::Terminal { .. } | EndCause::Split { .. }, .. } => {
                 match LogEnded::read(self.registers.directory().shared(), &self.cell, db.0, &head).await {
@@ -1182,7 +1350,8 @@ impl NodeDueExecutor {
 
     async fn look_at_unended(&self, db: Db, since: Millis) -> Result<FireOutcome> {
         let Some(view) = self.acts.heads().head_view(db).await? else { return Ok(FireOutcome::Superseded) };
-        let waited = if since == 0 { 0 } else { rtdb_cell_records::timing::wall_millis(self.wall.as_ref()).saturating_sub(since) };
+        let elapsed = rtdb_cell_records::timing::wall_millis(self.wall.as_ref()).saturating_sub(since);
+        let waited = node_dues_step::dispose_waited_since(since, elapsed);
         match unended(&view.standing, waited) {
             Unended::Wait => {}
             Unended::Left(suspension) => {
@@ -1219,6 +1388,214 @@ impl NodeDueExecutor {
         }
         Ok(())
     }
+    fn head_state_decision(state: HeadFireState) -> HeadStateDecision {
+        match state {
+            HeadFireState::Hot => HeadStateDecision::Hot,
+            HeadFireState::Cold => HeadStateDecision::Cold,
+            HeadFireState::Suspended => HeadStateDecision::Suspended,
+            HeadFireState::EndDropped => HeadStateDecision::EndDropped,
+            HeadFireState::EndMoved => HeadStateDecision::EndMoved,
+            HeadFireState::OtherEnd => HeadStateDecision::OtherEnd,
+        }
+    }
+
+    async fn run_suspended_pass(&self, db: Db) -> Result<FireOutcome> {
+        self.work.wake_suspended_for_erases(db).await?;
+        if let Err(error) = self.look_at_suspension(db).await {
+            tracing::warn!(database = %db, code = %error.code.name, "Could not tell how long the database is suspended; the next pass looks again");
+        }
+        // The rest of the pass waits for the resume, and another erase can come before it.
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        Ok(FireOutcome::Later { at: now.saturating_add(SUSPENDED_PASS_EVERY) })
+    }
+
+    async fn fire_pin_expiry(&self, db: Db, at_micros: i64) -> Result<FireOutcome> {
+        let ended = Self::head_is_ended(self.classify_head(db).await?);
+        let lo = if ended {
+            0
+        } else {
+            self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros()
+        };
+        match node_dues_step::pin_expiry_action(ended, lo, at_micros) {
+            PinExpiryAction::Superseded => Ok(FireOutcome::Superseded),
+            PinExpiryAction::CollectDone => { self.work.collect(db).await?; Ok(FireOutcome::Done) }
+            PinExpiryAction::NotYet => Ok(FireOutcome::NotYet),
+        }
+    }
+
+    async fn fire_unbound(&self, db: Db, at_micros: i64) -> Result<FireOutcome> {
+        if at_micros > 0 {
+            let lower = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
+            if !rtdb_value::lapse::lapsed(rtdb_value::timestamp::Timestamp(at_micros), Some(lower)) {
+                return Ok(FireOutcome::NotYet);
+            }
+        }
+        // The attempt that armed this has given up by now, and may have written after the id was disposed.
+        self.work.withdraw_late_birth(db).await?;
+        let end = self.acts.end_unbound(db).await?;
+        self.awaited_births.reviewed(db, match end {
+            UnboundEnd::Awaited { asked_micros } => asked_micros,
+            UnboundEnd::Ended | UnboundEnd::Settled | UnboundEnd::Held => None,
+        });
+        Ok(match end {
+            UnboundEnd::Ended => FireOutcome::Done,
+            UnboundEnd::Settled => FireOutcome::Superseded,
+            // The timer stays armed. So the pool cannot close over the birth, and a drain ends it at the next review.
+            UnboundEnd::Awaited { .. } | UnboundEnd::Held => FireOutcome::Later {
+                at: rtdb_cell_records::timing::wall_millis(self.wall.as_ref()).saturating_add(rtdb_cell_records::timing::millis(crate::lifecycle::UNBORN_REVIEW)),
+            },
+        })
+    }
+
+    async fn fire_fork(&self, db: Db, at_micros: i64) -> Result<FireOutcome> {
+        let lower = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
+        if !rtdb_value::lapse::lapsed(rtdb_value::timestamp::Timestamp(at_micros), Some(lower)) {
+            return Ok(FireOutcome::NotYet);
+        }
+        Ok(if self.acts.expire_fork(db).await? { FireOutcome::Done } else { FireOutcome::Superseded })
+    }
+
+    async fn fire_fork_edge(&self, db: Db, parent: Uuid, attempt: Uuid, at_micros: i64) -> Result<FireOutcome> {
+        let lower = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
+        if !rtdb_value::lapse::lapsed(rtdb_value::timestamp::Timestamp(at_micros), Some(lower)) {
+            return Ok(FireOutcome::NotYet);
+        }
+        self.work.withdraw_late_birth(db).await?;
+        let closed = self.work.close_fork_edge_attempt(Db(parent), db, attempt, lower).await?;
+        Ok(if closed { FireOutcome::Done } else { FireOutcome::NotYet })
+    }
+
+    async fn settle_unborn_import_for_late_birth(&self, db: Db, images: Option<rtdb_reclaim::ImportWindow>) -> Result<Option<FireOutcome>> {
+        match self.acts.end_unborn_import(db, images).await? {
+            ImportEnd::Open => Ok(Some(FireOutcome::NotYet)),
+            ImportEnd::Unrecorded => {
+                tracing::error!(target: "rtdb::incident", %db,
+                    "An imported database was born and no import record admits it; it keeps its family's lineage key until an operator, without a grant, suspends it and drops it by its id");
+                Ok(Some(FireOutcome::NotYet))
+            }
+            ImportEnd::Unpublished => {
+                tracing::error!(target: "rtdb::incident", %db,
+                    "An import stopped before it published its database and can no longer be repeated; nobody is served, and it keeps its family's lineage key until an operator, without a grant, suspends it and drops it by its id");
+                Ok(Some(FireOutcome::NotYet))
+            }
+            ImportEnd::Settled | ImportEnd::Unborn => Ok(None),
+        }
+    }
+
+    async fn fire_late_birth(&self, db: Db, at_micros: i64, import: bool) -> Result<FireOutcome> {
+        let lower = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
+        if !rtdb_value::lapse::lapsed(rtdb_value::timestamp::Timestamp(at_micros), Some(lower)) {
+            return Ok(FireOutcome::NotYet);
+        }
+        // The attempt is over. It may have recorded an import and stopped before the database was born.
+        let images = self.work.import_window(db).await?;
+        if node_dues_step::late_birth_checks_import(images.is_some(), import)
+            && let Some(outcome) = self.settle_unborn_import_for_late_birth(db, images).await?
+        {
+            return Ok(outcome);
+        }
+        Ok(if self.work.withdraw_late_birth(db).await? { FireOutcome::Done } else { FireOutcome::NotYet })
+    }
+
+    fn awake_recover_outcome(result: Result<Outcome>) -> Result<FireOutcome> {
+        match result {
+            Ok(Outcome::Redirect { .. }) => Ok(FireOutcome::NotYet),
+            Ok(Outcome::Gone | Outcome::Elsewhere { .. }) => Ok(FireOutcome::Superseded),
+            Ok(_) => Ok(FireOutcome::Done),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn fire_awake(&self, db: Db) -> Result<FireOutcome> {
+        match self.classify_head(db).await? {
+            HeadFireState::Hot => match self.awake_basis(db).await? {
+                None => Ok(FireOutcome::NotYet),
+                Some(AwakeAct::Ask) => self.work.maintain(db, &MaintenanceWork::SettleHoldLease).await,
+                Some(AwakeAct::Wake(basis)) => {
+                    let acts = Arc::clone(&self.acts);
+                    match woken(self.seat_to_serve(db, async move { acts.wake(db, basis, SeatKind::Serving).await }).await?) { Some(left) => Ok(left), None => self.work.maintain(db, &MaintenanceWork::SettleHoldLease).await }
+                }
+                Some(AwakeAct::Recover(certified)) => {
+                    let (database, predecessor) = certified.into_handoff();
+                    let acts = Arc::clone(&self.acts);
+                    match self.seat_to_serve(database, async move { acts.handoff(database, predecessor).await }).await {
+                        Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => Ok(FireOutcome::NotYet), other => Self::awake_recover_outcome(other),
+                    }
+                }
+            },
+            _ => Ok(FireOutcome::Superseded),
+        }
+    }
+
+    async fn fire_row_expiry(&self, db: Db) -> Result<FireOutcome> {
+        match node_dues_step::row_expiry_dispatch(Self::head_state_decision(self.classify_head(db).await?)) {
+            RowExpiryAction::WakeCold => {
+                let acts = Arc::clone(&self.acts);
+                let seat = async move { acts.wake(db, WakeBasis::Ordinary, SeatKind::Serving).await };
+                match self.seat_to_serve(db, seat).await? {
+                    Outcome::Writing { .. } => Ok(FireOutcome::Done),
+                    // Another node won the head since it was read. The next fire asks that writer.
+                    Outcome::Redirect { .. } => Ok(FireOutcome::NotYet),
+                    Outcome::Done | Outcome::Created { .. } | Outcome::Gone | Outcome::Elsewhere { .. } => Ok(FireOutcome::Superseded),
+                }
+            }
+            // The writer may be dead. Its successor sweeps, and a live one names the next time.
+            RowExpiryAction::MaintainHot => self.work.maintain(db, &MaintenanceWork::RowExpiry).await,
+            RowExpiryAction::DeferSuspended => Ok(FireOutcome::Deferred),
+            RowExpiryAction::Superseded => Ok(FireOutcome::Superseded),
+        }
+    }
+
+    async fn run_lifecycle_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome> {
+        match purpose {
+            DuePurpose::PinExpiry { at_micros } => self.fire_pin_expiry(db, *at_micros).await,
+            DuePurpose::Dispose { at_micros } => self.run_dispose(db, rtdb_cell_due::pacing::pacing_millis(*at_micros)).await,
+            DuePurpose::Unbound { at_micros } => self.fire_unbound(db, *at_micros).await,
+            DuePurpose::Fork { at_micros } => self.fire_fork(db, *at_micros).await,
+            DuePurpose::ForkEdge { parent, attempt, at_micros } => self.fire_fork_edge(db, *parent, *attempt, *at_micros).await,
+            DuePurpose::LateBirth { at_micros, import, .. } => self.fire_late_birth(db, *at_micros, *import).await,
+            DuePurpose::ForkStaging { attempt, .. } => {
+                let attempt_id = Uuid::parse_str(attempt).map_err(|_| staging_pending())?;
+                self.work.collect_fork_staging(db, attempt_id).await
+            }
+            _ => self.run_maintenance_purpose(db, purpose).await,
+        }
+    }
+
+    async fn run_maintenance_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome> {
+        match purpose {
+            DuePurpose::Awake { .. } => self.fire_awake(db).await,
+            DuePurpose::RowExpiry { .. } => self.fire_row_expiry(db).await,
+            DuePurpose::ReceiptReclamation { .. } => self.maintain(db, &MaintenanceWork::Pass).await,
+            DuePurpose::HeldCopies => self.maintain(db, &MaintenanceWork::HeldCopies).await,
+            DuePurpose::App(app) => self.work.run_app_due(db, app).await,
+            _ => Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "Row deadlines are dispatched directly by DueRunner")),
+        }
+    }
+    fn classify_maintenance(state: HeadFireState, work: &MaintenanceWork) -> MaintenanceAction {
+        node_dues_step::maintenance_dispatch(
+            Self::head_state_decision(state),
+            matches!(work, MaintenanceWork::Pass),
+            matches!(work, MaintenanceWork::HeldCopies),
+        )
+    }
+
+    async fn run_collect_or_lifecycle_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome> {
+        match purpose {
+            DuePurpose::Collect { .. } => {
+                let collected = self.work.collect(db).await?;
+                let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+                Ok(match collected.revisit.map(|at| rtdb_cell_due::pacing::pacing_millis(at.0)) {
+                    _ if collected.pending != 0 => FireOutcome::NotYet,
+                    None => FireOutcome::Done,
+                    // The keepers' lower bound can trail this node's clock past the instant.
+                    Some(at) if at <= now => FireOutcome::NotYet,
+                    Some(at) => FireOutcome::Later { at },
+                })
+            }
+            other => self.run_lifecycle_purpose(db, other).await,
+        }
+    }
 }
 
 #[async_trait]
@@ -1247,23 +1624,15 @@ impl DueExecutor for NodeDueExecutor {
     }
 
     async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome> {
-        match self.classify_head(db).await? {
-            HeadFireState::Hot | HeadFireState::Cold => self.work.maintain(db, work).await,
-            HeadFireState::Suspended if matches!(work, MaintenanceWork::Pass) => {
-                self.work.wake_suspended_for_erases(db).await?;
-                if let Err(error) = self.look_at_suspension(db).await {
-                    tracing::warn!(database = %db, code = %error.code.name, "Could not tell how long the database is suspended; the next pass looks again");
-                }
-                // The rest of the pass waits for the resume, and another erase can come before it.
-                let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-                Ok(FireOutcome::Later { at: now.saturating_add(SUSPENDED_PASS_EVERY) })
-            }
+        match Self::classify_maintenance(self.classify_head(db).await?, work) {
+            MaintenanceAction::RunWork => self.work.maintain(db, work).await,
+            MaintenanceAction::SuspendedPass => self.run_suspended_pass(db).await,
             // An erase that nobody was told of, and copies that no erase keeps, do not wait for the resume.
-            HeadFireState::Suspended if matches!(work, MaintenanceWork::HeldCopies) =>
+            MaintenanceAction::SuspendedHeldCopies =>
                 Ok(if self.work.wake_suspended_for_held_copies(db).await? { FireOutcome::Done } else { FireOutcome::NotYet }),
-            HeadFireState::Suspended => Ok(FireOutcome::Deferred),
-            HeadFireState::EndMoved => Ok(FireOutcome::Rerouted),
-            HeadFireState::EndDropped | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),
+            MaintenanceAction::Deferred => Ok(FireOutcome::Deferred),
+            MaintenanceAction::Rerouted => Ok(FireOutcome::Rerouted),
+            MaintenanceAction::Superseded => Ok(FireOutcome::Superseded),
         }
     }
 
@@ -1286,11 +1655,13 @@ impl DueExecutor for NodeDueExecutor {
         if let Err(error) = &ended {
             let waited = rtdb_cell_records::timing::wall_millis(self.wall.as_ref()).saturating_sub(due_since);
             if waited >= RESTORE_UNFINISHED_AFTER {
-                // The detail is logged, so it names the error by its code alone.
-                let detail = format!("A restore is unfinished {0} minutes after its due, and its database does not open: {2}{1}", waited / 60_000, restore_advice(error), error.code.name);
-                self.incidents.record(rtdb_observe::Incident::new(
-                    RESTORE_UNFINISHED_TOTAL, rtdb_log::errors::REFUSED_BUSY.name, detail,
-                ).with_database(db.to_string()));
+                if node_dues_step::restore_incident_due(waited, RESTORE_UNFINISHED_AFTER) {
+                    // The detail is logged, so it names the error by its code alone.
+                    let detail = format!("A restore is unfinished {0} minutes after its due, and its database does not open: {2}{1}", waited / 60_000, restore_advice(error), error.code.name);
+                    self.incidents.record(rtdb_observe::Incident::new(
+                        RESTORE_UNFINISHED_TOTAL, rtdb_log::errors::REFUSED_BUSY.name, detail,
+                    ).with_database(db.to_string()));
+                }
             }
         }
         ended
@@ -1316,155 +1687,7 @@ impl DueExecutor for NodeDueExecutor {
             DuePurpose::ScopeJob { due, .. } => match due {
                 ScopeJobDue::HoldFenceClose(due) => self.fire_hold_fence_close(db, *due).await,
             },
-            DuePurpose::Collect { .. } => {
-                let collected = self.work.collect(db).await?;
-                let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-                Ok(match collected.revisit.map(|at| rtdb_cell_due::pacing::pacing_millis(at.0)) {
-                    _ if collected.pending != 0 => FireOutcome::NotYet,
-                    None => FireOutcome::Done,
-                    // The keepers' lower bound can trail this node's clock past the instant.
-                    Some(at) if at <= now => FireOutcome::NotYet,
-                    Some(at) => FireOutcome::Later { at },
-                })
-            }
-            DuePurpose::PinExpiry { at_micros } => match self.classify_head(db).await? {
-                HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => {
-                    Ok(FireOutcome::Superseded)
-                }
-                HeadFireState::Hot | HeadFireState::Cold | HeadFireState::Suspended => {
-                    let lo = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros();
-                    if lo > *at_micros {
-                        self.work.collect(db).await?;
-                        Ok(FireOutcome::Done)
-                    } else {
-                        Ok(FireOutcome::NotYet)
-                    }
-                }
-            },
-            DuePurpose::Dispose { at_micros } => self.run_dispose(db, rtdb_cell_due::pacing::pacing_millis(*at_micros)).await,
-            DuePurpose::Unbound { at_micros } => {
-                if *at_micros > 0 {
-                    let lower = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
-                    if !rtdb_value::lapse::lapsed(rtdb_value::timestamp::Timestamp(*at_micros), Some(lower)) {
-                        return Ok(FireOutcome::NotYet);
-                    }
-                }
-                // The attempt that armed this has given up by now, and may have written after the id was disposed.
-                self.work.withdraw_late_birth(db).await?;
-                let end = self.acts.end_unbound(db).await?;
-                self.awaited_births.reviewed(db, match end {
-                    UnboundEnd::Awaited { asked_micros } => asked_micros,
-                    UnboundEnd::Ended | UnboundEnd::Settled | UnboundEnd::Held => None,
-                });
-                Ok(match end {
-                    UnboundEnd::Ended => FireOutcome::Done,
-                    UnboundEnd::Settled => FireOutcome::Superseded,
-                    // The timer stays armed. So the pool cannot close over the birth, and a drain ends it at the next review.
-                    UnboundEnd::Awaited { .. } | UnboundEnd::Held => FireOutcome::Later {
-                        at: rtdb_cell_records::timing::wall_millis(self.wall.as_ref()).saturating_add(rtdb_cell_records::timing::millis(crate::lifecycle::UNBORN_REVIEW)),
-                    },
-                })
-            }
-            DuePurpose::Fork { at_micros } => {
-                let lower = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
-                if !rtdb_value::lapse::lapsed(rtdb_value::timestamp::Timestamp(*at_micros), Some(lower)) {
-                    return Ok(FireOutcome::NotYet);
-                }
-                if self.acts.expire_fork(db).await? {
-                    Ok(FireOutcome::Done)
-                } else {
-                    Ok(FireOutcome::Superseded)
-                }
-            }
-            DuePurpose::ForkEdge { parent, attempt, at_micros } => {
-                let lower = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
-                if !rtdb_value::lapse::lapsed(rtdb_value::timestamp::Timestamp(*at_micros), Some(lower)) {
-                    return Ok(FireOutcome::NotYet);
-                }
-                self.work.withdraw_late_birth(db).await?;
-                let closed = self.work.close_fork_edge_attempt(Db(*parent), db, *attempt, lower).await?;
-                Ok(if closed { FireOutcome::Done } else { FireOutcome::NotYet })
-            }
-            DuePurpose::LateBirth { at_micros, import, .. } => {
-                let lower = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
-                if !rtdb_value::lapse::lapsed(rtdb_value::timestamp::Timestamp(*at_micros), Some(lower)) {
-                    return Ok(FireOutcome::NotYet);
-                }
-                // The attempt is over. It may have recorded an import and stopped before the database was born.
-                let images = self.work.import_window(db).await?;
-                if images.is_some() || *import {
-                    match self.acts.end_unborn_import(db, images).await? {
-                        ImportEnd::Open => return Ok(FireOutcome::NotYet),
-                        ImportEnd::Unrecorded => {
-                            tracing::error!(target: "rtdb::incident", %db,
-                                "An imported database was born and no import record admits it; it keeps its family's lineage key until an operator, without a grant, suspends it and drops it by its id");
-                            return Ok(FireOutcome::NotYet);
-                        }
-                        ImportEnd::Unpublished => {
-                            tracing::error!(target: "rtdb::incident", %db,
-                                "An import stopped before it published its database and can no longer be repeated; nobody is served, and it keeps its family's lineage key until an operator, without a grant, suspends it and drops it by its id");
-                            return Ok(FireOutcome::NotYet);
-                        }
-                        ImportEnd::Settled | ImportEnd::Unborn => {}
-                    }
-                }
-                Ok(if self.work.withdraw_late_birth(db).await? { FireOutcome::Done } else { FireOutcome::NotYet })
-            }
-            DuePurpose::ForkStaging { attempt, .. } => {
-                let attempt_id = Uuid::parse_str(attempt).map_err(|_| staging_pending())?;
-                self.work.collect_fork_staging(db, attempt_id).await
-            }
-            DuePurpose::Awake { .. } => match self.classify_head(db).await? {
-                HeadFireState::Hot => match self.awake_basis(db).await? {
-                    None => Ok(FireOutcome::NotYet),
-                    Some(AwakeAct::Ask) => self.work.maintain(db, &MaintenanceWork::SettleHoldLease).await,
-                    Some(AwakeAct::Wake(basis)) => {
-                        let acts = Arc::clone(&self.acts);
-                        match woken(self.seat_to_serve(db, async move { acts.wake(db, basis, SeatKind::Serving).await }).await?) {
-                            Some(left) => Ok(left),
-                            None => self.work.maintain(db, &MaintenanceWork::SettleHoldLease).await,
-                        }
-                    }
-                    Some(AwakeAct::Recover(certified)) => {
-                        let (database, predecessor) = certified.into_handoff();
-                        let acts = Arc::clone(&self.acts);
-                        match self.seat_to_serve(database, async move { acts.handoff(database, predecessor).await }).await {
-                            Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => Ok(FireOutcome::NotYet),
-                            Ok(Outcome::Redirect { .. }) => Ok(FireOutcome::NotYet),
-                            Ok(Outcome::Gone | Outcome::Elsewhere { .. }) => Ok(FireOutcome::Superseded),
-                            Ok(_) => Ok(FireOutcome::Done),
-                            Err(error) => Err(error),
-                        }
-                    }
-                },
-                HeadFireState::Cold
-                | HeadFireState::Suspended
-                | HeadFireState::EndDropped
-                | HeadFireState::EndMoved
-                | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),
-            },
-            DuePurpose::RowExpiry { .. } => match self.classify_head(db).await? {
-                HeadFireState::Cold => {
-                    let acts = Arc::clone(&self.acts);
-                    let seat = async move { acts.wake(db, WakeBasis::Ordinary, SeatKind::Serving).await };
-                    match self.seat_to_serve(db, seat).await? {
-                        Outcome::Writing { .. } => Ok(FireOutcome::Done),
-                        // Another node won the head since it was read. The next fire asks that writer.
-                        Outcome::Redirect { .. } => Ok(FireOutcome::NotYet),
-                        Outcome::Done | Outcome::Created { .. } | Outcome::Gone | Outcome::Elsewhere { .. } => Ok(FireOutcome::Superseded),
-                    }
-                }
-                // The writer may be dead. Its successor sweeps, and a live one names the next time.
-                HeadFireState::Hot => self.work.maintain(db, &MaintenanceWork::RowExpiry).await,
-                HeadFireState::Suspended => Ok(FireOutcome::Deferred),
-                HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),
-            },
-            DuePurpose::ReceiptReclamation { .. } => self.maintain(db, &MaintenanceWork::Pass).await,
-            DuePurpose::HeldCopies => self.maintain(db, &MaintenanceWork::HeldCopies).await,
-            DuePurpose::App(app) => self.work.run_app_due(db, app).await,
-            DuePurpose::RowDeadline(_) => {
-                Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "Row deadlines are dispatched directly by DueRunner"))
-            }
+            other => self.run_collect_or_lifecycle_purpose(db, other).await,
         }
     }
 
@@ -1786,7 +2009,9 @@ mod tests {
 }
 
 fn require_base_erase_follow_up(target: Db, after: &AfterErase) -> Result<()> {
-    if after.database == target.0 {
+    let (target_hi, target_lo) = target.0.as_u64_pair();
+    let (after_hi, after_lo) = after.database.as_u64_pair();
+    if node_dues_step::follow_up_uuid_matches(target_hi, target_lo, after_hi, after_lo) {
         return Ok(());
     }
     Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "The erase follow-up belongs to another database"))

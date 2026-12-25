@@ -8,6 +8,8 @@ use super::*;
 use rtdb_lineage::{lineage::hold_fence::FencePhase, lineage::hold_fence::HoldFence};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decision_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod member_step;
 pub(in crate::pipeline) use member_step::fewer_rows;
 use member_step::{
@@ -46,15 +48,17 @@ fn require_within_arm_fence(
 /// Whether a decision failed because an erase of an ancestor outran the successors or the ledgers this writer holds. It
 /// follows them anew and decides again.
 fn lags_an_erase(error: &Anomaly) -> bool {
-    error.code == rtdb_fold_core::errors::ERASED_SINCE_BASIS
-        || error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost))
+    decision_step::lags_an_erase_error(
+        error.code == rtdb_fold_core::errors::ERASED_SINCE_BASIS,
+        error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)),
+    )
 }
 
 fn needs_erasure_admit(request: &GuardedWrite) -> bool {
-    request.uses_erasure()
-        || request.adapter_submit().is_some_and(|(_, submit)| {
-            submit.all_ops().any(|op| matches!(op, rtdb_typed::submit::Mutation::PutBound { .. }) || !op.binding_refs().is_empty())
-        })
+    let has_bound_or_binding = request.adapter_submit().is_some_and(|(_, submit)| {
+        submit.all_ops().any(|op| matches!(op, rtdb_typed::submit::Mutation::PutBound { .. }) || !op.binding_refs().is_empty())
+    });
+    decision_step::needs_erasure_admit_flags(request.uses_erasure(), has_bound_or_binding)
 }
 
 /// Residual read work handed back from Resolve when a non-pinned member misses its snapshot.
@@ -390,6 +394,41 @@ impl WriteView<'_> {
 }
 
 impl Writes<'_> {
+    async fn handle_resolution_refusal(
+        &mut self,
+        part: &mut FamilyResolution,
+        refused: Anomaly,
+        started: logkeeper_contract::effects::Tick,
+    ) -> Result<()> {
+        let reserve_lent = refused.code == rtdb_budget::errors::ERASE_RESERVE_LENT;
+        let waited = if reserve_lent { self.database.waits_for_reserve(started).await } else { false };
+        match decision_step::resolution_retry_action(
+            refused.code == rtdb_log::errors::RECORD_TOO_LARGE,
+            reserve_lent,
+            waited,
+            refused.code == rtdb_budget::errors::ERASE_READS_TOO_LONG,
+            part.budget,
+            LEAST_PART_BYTES,
+        ) {
+            decision_step::ResolutionRetryAction::WaitAndRetry => Ok(()),
+            decision_step::ResolutionRetryAction::ClampToLeast => { part.budget = LEAST_PART_BYTES; Ok(()) }
+            decision_step::ResolutionRetryAction::ShrinkBudget => match smaller_part(part.budget, LEAST_PART_BYTES) {
+                Some(budget) => { part.budget = budget; Ok(()) }
+                None => Err(refused),
+            },
+            decision_step::ResolutionRetryAction::Stop => Err(refused),
+        }
+    }
+
+    async fn apply_resolution_loop(&mut self, part: &mut FamilyResolution, started: logkeeper_contract::effects::Tick) -> Result<Receipt> {
+        loop {
+            match Box::pin(self.apply_resolution_once(part)).await {
+                Ok(receipt) => return Ok(receipt),
+                Err(refused) => self.handle_resolution_refusal(part, refused, started).await?,
+            }
+        }
+    }
+
     /// Decides and commits this database's resolution of a family erase (`spec/erasure.allium`
     /// `MemberResolvesFamilyEraseInOrder`), answering the receipt of the one it committed before where it did. It holds
     /// no family closure first: holding the closure is what resolves.
@@ -397,24 +436,7 @@ impl Writes<'_> {
         let read = self.database.missed_prefix();
         let mut part = resolution.clone();
         let started = self.database.monotonic().now();
-        let applied = loop {
-            let refused = match Box::pin(self.apply_resolution_once(&part)).await {
-                Err(refused) if refused.code == rtdb_log::errors::RECORD_TOO_LARGE => refused,
-                Err(refused) if refused.code == rtdb_budget::errors::ERASE_RESERVE_LENT
-                    && self.database.waits_for_reserve(started).await => continue,
-                // The least part reads one row at a time.
-                Err(refused) if refused.code == rtdb_budget::errors::ERASE_READS_TOO_LONG && part.budget > LEAST_PART_BYTES => {
-                    part.budget = LEAST_PART_BYTES;
-                    continue;
-                }
-                applied => break applied,
-            };
-            // The budget counts neither the bounds nor the expiries a part settles. A smaller part leaves more to the next.
-            match smaller_part(part.budget, LEAST_PART_BYTES) {
-                Some(budget) => part.budget = budget,
-                None => break Err(refused),
-            }
-        };
+        let applied = self.apply_resolution_loop(&mut part, started).await;
         let result = match applied {
             Err(refused) => Err(self.database.refused_after_miss(read, refused).await),
             applied => applied,
@@ -429,6 +451,56 @@ impl Writes<'_> {
         Box::pin(self.apply_own_order(Request::Resolve(resolution.clone()), resolution.retry().0)).await
     }
 
+    fn shrink_held_copies_work(work: &mut HeldCopiesWork, left: &mut Vec<rtdb_typed::model::Row>) -> bool {
+        match work {
+            HeldCopiesWork::Write { copies, .. } => {
+                let Some(kept) = fewer_rows(copies.len()) else { return false };
+                let mut rest = copies.split_off(kept);
+                rest.append(left);
+                *left = rest;
+                true
+            }
+            HeldCopiesWork::Remove { budget } => match smaller_part(*budget, LEAST_PART_BYTES) {
+                Some(smaller) => { *budget = smaller; true }
+                None => false,
+            },
+        }
+    }
+
+    async fn handle_held_copies_refusal(
+        &mut self,
+        record: &mut HeldCopies,
+        left: &mut Vec<rtdb_typed::model::Row>,
+        refused: Anomaly,
+        started: logkeeper_contract::effects::Tick,
+    ) -> Result<()> {
+        let too_large = refused.code == rtdb_log::errors::RECORD_TOO_LARGE
+            || refused.code == rtdb_budget::errors::ERASE_READS_TOO_LONG;
+        let reserve_lent = refused.code == rtdb_budget::errors::ERASE_RESERVE_LENT;
+        let waited = if !too_large && reserve_lent { self.database.waits_for_reserve(started).await } else { false };
+        match decision_step::held_copies_retry_action(too_large, reserve_lent, waited) {
+            decision_step::HeldCopiesRetryAction::WaitAndRetry => Ok(()),
+            decision_step::HeldCopiesRetryAction::ShrinkBatch => {
+                if Self::shrink_held_copies_work(&mut record.work, left) { Ok(()) } else { Err(refused) }
+            }
+            decision_step::HeldCopiesRetryAction::Stop => Err(refused),
+        }
+    }
+
+    async fn apply_held_copies_loop(
+        &mut self,
+        record: &mut HeldCopies,
+        left: &mut Vec<rtdb_typed::model::Row>,
+        started: logkeeper_contract::effects::Tick,
+    ) -> Result<Receipt> {
+        loop {
+            match Box::pin(self.apply_own_order(Request::HeldCopies(record.clone()), record.retry().0)).await {
+                Ok(receipt) => return Ok(receipt),
+                Err(refused) => self.handle_held_copies_refusal(record, left, refused, started).await?,
+            }
+        }
+    }
+
     /// Decides and commits one record of held copies ahead of their erase, or of their removal. A record that would be too large
     /// takes fewer: a write answers the copies it left, and the caller goes on with those. Like a resolution it holds no
     /// family closure first, because holding the closure is what removes unfinished copies.
@@ -436,27 +508,7 @@ impl Writes<'_> {
         let read = self.database.missed_prefix();
         let mut left = Vec::new();
         let started = self.database.monotonic().now();
-        let applied = loop {
-            let refused = match Box::pin(self.apply_own_order(Request::HeldCopies(record.clone()), record.retry().0)).await {
-                Err(refused) if refused.code == rtdb_log::errors::RECORD_TOO_LARGE
-                    || refused.code == rtdb_budget::errors::ERASE_READS_TOO_LONG => refused,
-                Err(refused) if refused.code == rtdb_budget::errors::ERASE_RESERVE_LENT
-                    && self.database.waits_for_reserve(started).await => continue,
-                applied => break applied,
-            };
-            match &mut record.work {
-                HeldCopiesWork::Write { copies, .. } => {
-                    let Some(kept) = fewer_rows(copies.len()) else { break Err(refused) };
-                    let mut rest = copies.split_off(kept);
-                    rest.append(&mut left);
-                    left = rest;
-                }
-                HeldCopiesWork::Remove { budget } => match smaller_part(*budget, LEAST_PART_BYTES) {
-                    Some(smaller) => *budget = smaller,
-                    None => break Err(refused),
-                },
-            }
-        };
+        let applied = self.apply_held_copies_loop(&mut record, &mut left, started).await;
         let result = match applied {
             Err(refused) => Err(self.database.refused_after_miss(read, refused).await),
             applied => applied,
@@ -1041,7 +1093,7 @@ impl Writes<'_> {
         }
 
         let runtime = self.database.options.monotonic.as_ref();
-        let workers = if runtime.parallel() { (jobs.len() / 8).clamp(2, PREPARE_WIDTH) } else { 1 };
+        let workers = decision_step::parallel_wave_workers(runtime.parallel(), jobs.len(), PREPARE_WIDTH);
         let chunk_size = jobs.len().div_ceil(workers);
         let mut jobs = jobs.into_iter();
         let mut tasks = Vec::with_capacity(workers);
@@ -1103,7 +1155,7 @@ impl Writes<'_> {
 async fn enrich_group_request(database: &WriterCore, request: &GuardedWrite) -> Result<Option<Request>> {
     let needs_erasure = needs_erasure_admit(request);
     let needs_fences = request.fence_premises().is_some_and(|premises| !premises.claims.is_empty());
-    if !needs_erasure && !needs_fences {
+    if !decision_step::enrich_group_needed(needs_erasure, needs_fences) {
         return Ok(None);
     }
     Box::pin(enrich_group_request_slow(database, request, needs_erasure, needs_fences)).await
@@ -1143,7 +1195,7 @@ fn try_resolve_preresolved(
 ) -> Result<Option<UnpublishedDecision>> {
     let Some(prepared) = prefetched.as_mut() else { return Ok(None); };
     let Some(resolved) = prepared.resolved.take() else { return Ok(None); };
-    if resolved.mark != prepared.mark {
+    if !decision_step::preresolved_eligible(true, true, resolved.mark == prepared.mark) {
         return Ok(None);
     }
     let charge = evidence_charge(
@@ -1397,7 +1449,7 @@ impl WriterCore {
             }
         };
         if !matches!(order, TransactionOrder::Granted { .. } | TransactionOrder::Typed { grant: Some(_), .. }) {
-            let recorded = resolved.new_position.is_some() || resolved.receipt.replayed;
+            let recorded = decision_step::serial_answer_is_recorded(resolved.new_position.is_some(), resolved.receipt.replayed);
             resolved.receipt = self.write_view().project_answer(resolved.receipt, order.authority()).await
                 .map_err(|error| if recorded { error.with_prior_use_unknown() } else { error })?;
         }
@@ -1411,21 +1463,30 @@ impl WriterCore {
     async fn waits_for_reserve(&self, started: logkeeper_contract::effects::Tick) -> bool {
         let clock = self.monotonic();
         let now = clock.now();
-        if now.saturating_duration_since(started) >= RESERVE_WAIT { return false; }
+        if !decision_step::reserve_wait_continues(now.saturating_duration_since(started).as_micros(), RESERVE_WAIT.as_micros()) {
+            return false;
+        }
         clock.sleep_until(now.saturating_add(RESERVE_POLL)).await;
         true
     }
 
     /// The answer to an erase that reads more than one erase may, told to the operator too. Nothing was decided.
     fn erase_over_memory(&self, cause: &Anomaly) -> Option<Anomaly> {
-        let (code, metric, why) = if cause.code == rtdb_budget::errors::ERASE_READS_TOO_LONG {
-            (crate::errors::ERASE_HISTORY_TOO_LONG, crate::incidents::ERASE_HISTORY_TOO_LONG_TOTAL,
-                "The history of what it names is too long to be read at once")
-        } else if cause.code == rtdb_budget::errors::ERASE_PAGE_TOO_LARGE {
-            (crate::errors::ERASE_PAGE_TOO_LARGE, crate::incidents::ERASE_PAGE_TOO_LARGE_TOTAL,
-                "A page of a file that it has to go through is too large to be read")
-        } else {
-            return None;
+        let (code, metric, why) = match decision_step::erase_memory_fault_kind(
+            cause.code == rtdb_budget::errors::ERASE_READS_TOO_LONG,
+            cause.code == rtdb_budget::errors::ERASE_PAGE_TOO_LARGE,
+        ) {
+            decision_step::EraseMemoryFault::HistoryTooLong => (
+                crate::errors::ERASE_HISTORY_TOO_LONG,
+                crate::incidents::ERASE_HISTORY_TOO_LONG_TOTAL,
+                "The history of what it names is too long to be read at once",
+            ),
+            decision_step::EraseMemoryFault::PageTooLarge => (
+                crate::errors::ERASE_PAGE_TOO_LARGE,
+                crate::incidents::ERASE_PAGE_TOO_LARGE_TOTAL,
+                "A page of a file that it has to go through is too large to be read",
+            ),
+            decision_step::EraseMemoryFault::Other => return None,
         };
         let refused = Anomaly::from_code(code, format!(
             "This attempt erased nothing, the request is not at fault, and a repeat changes nothing. {why}: {cause}"));
@@ -1566,7 +1627,7 @@ impl WriterCore {
     }
 
     pub(super) fn require_grant_unexpired(&self, expiry: Timestamp) -> Result<()> {
-        if Timestamp(self.options.wall.now().as_micros()) >= expiry {
+        if decision_step::grant_expired(self.options.wall.now().as_micros(), expiry.0) {
             return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT,
                 "The workload grant expired before the writer decision"));
         }

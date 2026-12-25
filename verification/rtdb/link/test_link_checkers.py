@@ -557,6 +557,136 @@ end RTDB.Link.demo_bridge
             )
             self.assertNotIn((p, "target_fn"), contract_links.derived_links_map(root))
 
+    def test_spec_closure_guarded_implication_and_closure_requires_ensures(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fixture(root)
+            write(
+                root,
+                "rust/crates/demo/src/closure.rs",
+                """#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+pub struct Gate { pub a: bool }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn core_helper(a: bool, b: bool) -> bool { a && !b }
+
+// lean-link: demo = RTDB.Demo.Rules.admits
+pub open spec fn admitted(a: bool, b: bool) -> bool { core_helper(a, b) }
+
+// lean-link: demo = RTDB.Demo.Rules.scopedDef
+pub open spec fn scoped_spec(x: nat) -> nat { x + 2 }
+
+pub open spec fn wrapped_admitted(a: bool, b: bool) -> bool {
+    admitted(a, b) && a
+}
+
+// Calls two DIFFERENT linked specs -> ambiguous, MUST NOT propagate in closure!
+pub open spec fn mixed_spec(a: bool, b: bool, x: nat) -> bool {
+    admitted(a, b) && scoped_spec(x) > 0
+}
+
+impl Gate {
+    pub open spec fn allows(self, b: bool) -> bool { admitted(self.a, b) }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == wrapped_admitted(a, b)))]
+pub fn via_wrapper(a: bool, b: bool) -> bool { a && !b }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == core_helper(a, b)))]
+pub fn via_helper(a: bool, b: bool) -> bool { a && !b }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == mixed_spec(a, b, x as nat)))]
+pub fn via_mixed(a: bool, b: bool, x: u64) -> bool { let _ = x; a && !b }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|v: bool| f.ensures((v,), v),
+    ensures a ==> out == admitted(a, b),
+))]
+pub fn guarded_with_closure_requires<F: Fn(bool) -> bool>(a: bool, b: bool, f: F) -> bool {
+    let _ = f;
+    a && !b
+}
+
+impl Gate {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.allows(b)))]
+    pub fn check(self, b: bool) -> bool { self.a && !b }
+}
+""",
+            )
+            derived = {(d.path, d.function): d for d in contract_links.derive_links(root)}
+            p = "rust/crates/demo/src/closure.rs"
+            self.assertEqual(derived[(p, "via_wrapper")].lean, "RTDB.Demo.Rules.admits")
+            self.assertEqual(derived[(p, "via_wrapper")].kind, "same_file_closure_eq")
+            self.assertEqual(derived[(p, "via_helper")].lean, "RTDB.Demo.Rules.admits")
+            self.assertEqual(derived[(p, "via_helper")].kind, "same_file_closure_eq")
+            # Ambiguous mixed wrapper MUST be rejected!
+            self.assertNotIn((p, "via_mixed"), derived)
+            # `f.ensures(...)` in `requires` must NOT hide the real `ensures`, and input-guarded `a ==> out == ...` works.
+            self.assertEqual(derived[(p, "guarded_with_closure_requires")].lean, "RTDB.Demo.Rules.admits")
+            # Receiver spec method closure `self.allows(b)` works!
+            self.assertEqual(derived[(p, "check")].lean, "RTDB.Demo.Rules.admits")
+
+    def test_cross_file_crate_closure_and_exec_delegation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fixture(root)
+            write(
+                root,
+                "rust/crates/client/src/consumer.rs",
+                """use rtdb_demo::rules::{admitted, check_admits, uses_scoped};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn local_policy(a: bool, b: bool) -> bool { admitted(a, b) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == local_policy(a, b)))]
+pub fn via_cross_closure(a: bool, b: bool) -> bool { a && !b }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (a && !b)))]
+pub fn delegates_cross(a: bool, b: bool) -> bool { check_admits(a, b) }
+
+// Calls TWO linked execs with different Lean refs -> MUST be rejected!
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (a && !b)))]
+pub fn delegates_mixed(a: bool, b: bool, x: u64) -> bool {
+    let _ = uses_scoped(x);
+    check_admits(a, b)
+}
+
+// Uncontracted delegator -> MUST be rejected!
+pub fn delegates_uncontracted(a: bool, b: bool) -> bool { check_admits(a, b) }
+""",
+            )
+            write(
+                root,
+                "verification/in_place.json",
+                json.dumps({
+                    "crates": {
+                        "rust/crates/client": {
+                            "required": {
+                                "rtdb_client::consumer::via_cross_closure": "rust/crates/client/src/consumer.rs",
+                                "rtdb_client::consumer::delegates_cross": "rust/crates/client/src/consumer.rs",
+                                "rtdb_client::consumer::delegates_mixed": "rust/crates/client/src/consumer.rs",
+                            }
+                        }
+                    }
+                }),
+            )
+            derived = {(d.path, d.function): d for d in contract_links.derive_links(root)}
+            p = "rust/crates/client/src/consumer.rs"
+            self.assertEqual(derived[(p, "via_cross_closure")].lean, "RTDB.Demo.Rules.admits")
+            self.assertEqual(derived[(p, "via_cross_closure")].kind, "cross_file_closure_eq")
+            self.assertEqual(derived[(p, "delegates_cross")].lean, "RTDB.Demo.Rules.admits")
+            self.assertEqual(derived[(p, "delegates_cross")].kind, "cross_file_exec_delegation")
+            self.assertNotIn((p, "delegates_mixed"), derived)
+            self.assertNotIn((p, "delegates_uncontracted"), derived)
+
 
 class TestRealRtdbEstate(unittest.TestCase):
     def test_real_rtdb_lean_reach_and_links(self) -> None:
@@ -576,7 +706,7 @@ class TestRealRtdbEstate(unittest.TestCase):
                         f"{area}:{fn_name} -> missing/invalid theorem link_{fn_name}",
                     )
         derived = contract_links.derive_links(specs=specs, reach=reach)
-        self.assertGreaterEqual(len(derived), 300)
+        self.assertGreaterEqual(len(derived), 550)
         for item in derived:
             self.assertTrue(item.path.startswith("rust/"), item)
             self.assertTrue(reach.is_theorem_reached(item.lean), f"unreached Lean ref in {item}")

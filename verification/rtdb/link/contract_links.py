@@ -2,20 +2,25 @@
 
 Derives `(shipped_rust_path, exec_fn_name) -> lean_ref` bindings from already
 kernel-linked specifications (`// lean-link: <area> = <LeanRef>`) when one of
-three strictly checked mechanical chains holds:
+four strictly checked mechanical chains holds:
 
-1. `same_file_contract`: a shipped exec function's Verus `ensures` clause
-   directly equates, projects, matches, or relationally applies a linked
-   `spec fn` declared in the same file.
-2. `cross_file_contract`: a shipped exec function's Verus `ensures` clause
-   directly equates, projects, matches, or relationally applies a linked
-   `pub open spec fn` explicitly imported or module-qualified from another
-   shipped Rust file.
-3. `projection_bridge`: a Verus proof-bridge function in
-   `verification/verus/<area>/*.rs` (such as `link_projection.rs`) calls a
-   mounted shipped exec function (`#[path = "..."] mod <alias>;`) and proves
-   via Verus `assert(...)` that its return value (or ghost projection) equals
-   a linked `spec fn` in that projection module.
+1. `same_file_contract` & `same_file_closure`: a shipped exec function's Verus
+   `ensures` clause binds its output to a linked `spec fn` declared in the same
+   file, or to a same-file wrapper/helper `spec fn` whose transitive spec-call
+   closure resolves to a single unique Lean reference.
+2. `cross_file_contract` & `cross_file_closure`: a shipped exec function's Verus
+   `ensures` clause binds its output to a linked `pub open spec fn` explicitly
+   imported (by strict crate/module path) or module-qualified from another
+   shipped Rust file (or to a local wrapper spec built uniquely on it).
+3. `projection_bridge` & `law_bridge`: a Verus proof/law function in
+   `verification/verus/<area>/*.rs` (such as `link_projection.rs` or `laws.rs`)
+   calls a mounted shipped exec function (`#[path = "..."] mod <alias>;`) and
+   proves via Verus `assert(...)` that its return value (or ghost projection)
+   equals a linked `spec fn` in that projection module or mounted shipped file.
+4. `exec_delegation`: a verified shipped exec function (whose `ensures` clause
+   constrains its output) directly delegates to one or more already-linked
+   shipped exec functions (same-file or strictly imported cross-file) that all
+   agree on a single unique Lean reference.
 
 Every derived link is gated on:
 - a `sorry`-free `theorem link_<spec>` in `verification/rtdb/link/areas/<area>/Equivalences.lean`,
@@ -47,7 +52,7 @@ if str(LINK) not in sys.path:
 import scaffold_link as core  # noqa: E402
 from lean_reach import LeanReachIndex  # noqa: E402
 
-ENSURES_START = re.compile(r"\bensures\b")
+ENSURES_START = re.compile(r"(?<![.\w])ensures\b(?!\s*\()")
 ENSURES_STOP = re.compile(
     r"\b(?:decreases|recommends|opens_invariants|no_unwind|default_ensures)\b"
 )
@@ -74,7 +79,7 @@ class DerivedLink:
     path: str
     function: str
     lean: str
-    kind: str       # same_file_eq | same_file_rel | cross_file_eq | cross_file_rel | projection_bridge
+    kind: str       # same_file_eq | same_file_rel | same_file_closure_* | cross_file_* | projection_bridge | law_bridge | *_exec_delegation
     area: str
     via_spec: str
     evidence: str
@@ -224,33 +229,46 @@ def strip_outer_parens(expr: str) -> str:
 
 
 def has_spec_call(
-    expr: str, spec_name: str, qualifiers: tuple[str, ...] = (), allow_unqualified: bool = True
+    expr: str,
+    spec_name: str,
+    qualifiers: tuple[str, ...] = (),
+    allow_unqualified: bool = True,
+    allow_method: bool = False,
 ) -> bool:
-    """Return True if `expr` calls `spec_name(...)` (unqualified when permitted, or with one of `qualifiers`)."""
+    """Return True if `expr` calls `spec_name(...)` (unqualified when permitted,
+    qualified with one of `qualifiers`, or as a receiver method when `allow_method`)."""
     for qual in qualifiers:
         if re.search(rf"\b{re.escape(qual)}::{re.escape(spec_name)}\s*\(", expr):
             return True
-    if allow_unqualified:
-        return bool(re.search(rf"(?<![:\.\w]){re.escape(spec_name)}\s*\(", expr))
+    if allow_unqualified and re.search(rf"(?<![:\.\w]){re.escape(spec_name)}\s*\(", expr):
+        return True
+    if allow_method and re.search(rf"\.{re.escape(spec_name)}\s*\(", expr):
+        return True
     return False
 
 
 def is_direct_spec_expr(
-    expr: str, spec_name: str, qualifiers: tuple[str, ...] = (), allow_unqualified: bool = True
+    expr: str,
+    spec_name: str,
+    qualifiers: tuple[str, ...] = (),
+    allow_unqualified: bool = True,
+    allow_method: bool = False,
 ) -> bool:
-    """Return True if `expr` is directly `[!] [qual::]spec_name(...)`, or `old(...) + [qual::]spec_name(...)`,
-    or `[qual::]spec_name(...) is Variant`."""
+    """Return True if `expr` is directly `[!] [qual::]spec_name(...)`, `[!] recv.spec_name(...)`
+    (when `allow_method`), or `old(...) + [qual::]spec_name(...)`."""
     e = strip_outer_parens(expr)
     if e.startswith("!"):
         e = strip_outer_parens(e[1:])
     patterns: list[str] = [rf"{re.escape(q)}::{re.escape(spec_name)}\s*\(" for q in qualifiers]
     if allow_unqualified:
         patterns.append(rf"{re.escape(spec_name)}\s*\(")
+    if allow_method:
+        patterns.append(rf"(?:[A-Za-z_][A-Za-z_0-9@.\*\(\)]*)\.{re.escape(spec_name)}\s*\(")
     for pat in patterns:
         if re.match(rf"^{pat}", e):
             return True
     # Allow `old(buf)@ + spec_name(...)` or `old(buf)@ + (seq![...] + spec_name(...))`
-    if re.match(r"^old\s*\(", e) and "+" in e and has_spec_call(e, spec_name, qualifiers, allow_unqualified):
+    if re.match(r"^old\s*\(", e) and "+" in e and has_spec_call(e, spec_name, qualifiers, allow_unqualified, allow_method):
         return True
     return False
 
@@ -278,23 +296,109 @@ def mentions_output(expr: str, ret: str | None) -> bool:
     return False
 
 
+def split_top_level_and(expr: str) -> list[str]:
+    """Split an expression on top-level `&&` and `&&&` respecting balanced delimiters."""
+    parts: list[str] = []
+    cur: list[str] = []
+    depth = 0
+    i, n = 0, len(expr)
+    while i < n:
+        c = expr[i]
+        if c in "([{":
+            depth += 1
+            cur.append(c)
+            i += 1
+        elif c in ")]}":
+            depth = max(0, depth - 1)
+            cur.append(c)
+            i += 1
+        elif depth == 0 and expr[i : i + 3] == "&&&":
+            piece = "".join(cur).strip()
+            if piece:
+                parts.append(piece)
+            cur = []
+            i += 3
+        elif depth == 0 and expr[i : i + 2] == "&&":
+            piece = "".join(cur).strip()
+            if piece:
+                parts.append(piece)
+            cur = []
+            i += 2
+        else:
+            cur.append(c)
+            i += 1
+    piece = "".join(cur).strip()
+    if piece:
+        parts.append(piece)
+    return parts
+
+
+def strip_quantifier_head(expr: str, kw: str) -> str | None:
+    """If `expr` starts with `<kw>|...| <body>`, return `<body>`, else None."""
+    m = re.match(rf"^{kw}\s*\|", expr)
+    if not m:
+        return None
+    i = m.end()
+    depth = 0
+    while i < len(expr):
+        c = expr[i]
+        if c in "([{<":
+            depth += 1
+        elif c in ")]}>":
+            depth = max(0, depth - 1)
+        elif c == "|" and depth == 0:
+            return expr[i + 1 :].strip()
+        i += 1
+    return None
+
+
+def unwrap_block_tail(expr: str) -> str | None:
+    """If `expr` is `{ ...; <tail> }`, return `<tail>` (or None if not a block)."""
+    e = strip_outer_parens(expr)
+    if not (e.startswith("{") and e.endswith("}")):
+        return None
+    inner = e[1:-1].strip()
+    if not inner:
+        return None
+    depth = 0
+    last_semi = -1
+    for i, c in enumerate(inner):
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth = max(0, depth - 1)
+        elif c == ";" and depth == 0:
+            last_semi = i
+    if last_semi >= 0:
+        tail = inner[last_semi + 1 :].strip()
+        return tail or None
+    return inner
+
+
 def match_ensures_clause(
     clause: str,
     ret: str | None,
-    candidates: dict[str, tuple[str, str, tuple[str, ...], bool]],
+    candidates: dict[str, tuple[str, str, tuple[str, ...], bool] | tuple[str, str, tuple[str, ...], bool, bool]],
+    _depth: int = 0,
 ) -> tuple[int, str, str, str, str] | None:
     """Evaluate one top-level `ensures` clause against candidate linked specs.
 
-    `candidates` maps `local_spec_name -> (area, lean_ref, qualifiers, allow_unqualified)`.
+    `candidates` maps `local_spec_name -> (area, lean_ref, qualifiers, allow_unqualified[, allow_method])`.
     Returns `(priority, kind_suffix, spec_name, area, lean_ref)` with lower
     `priority` preferred, or `None` if the clause does not mechanically bind
     the output to any candidate spec.
     """
     cl = strip_outer_parens(clause)
+
+    def unpack(info: tuple) -> tuple[str, str, tuple[str, ...], bool, bool]:
+        if len(info) == 5:
+            return info[0], info[1], info[2], info[3], info[4]
+        return info[0], info[1], info[2], info[3], False
+
     called = [
-        (sn, info)
+        (sn, unpack(info))
         for sn, info in candidates.items()
-        if has_spec_call(cl, sn, info[2], info[3])
+        if has_spec_call(cl, sn, *unpack(info)[2:])
     ]
     if not called:
         return None
@@ -307,58 +411,114 @@ def match_ensures_clause(
         if best is None or cand[0] < best[0]:
             best = cand
 
+    # 0. Block expression `{ let ...; <tail> }`
+    if _depth < 2 and cl.startswith("{") and cl.endswith("}"):
+        tail = unwrap_block_tail(cl)
+        if tail and tail != cl:
+            for sub_cl in split_top_level_and(tail):
+                sub = match_ensures_clause(sub_cl, ret, candidates, _depth + 1)
+                if sub is not None:
+                    consider(max(3, sub[0]), sub[1], sub[2], sub[3], sub[4])
+
     # 1. Direct top-level equality / iff: `lhs == rhs` or `lhs <==> rhs`.
     eq = split_top_level_op(cl, ("==", "<==>"))
     if eq is not None:
         lhs, _, rhs = eq
         lhs_s, rhs_s = strip_outer_parens(lhs), strip_outer_parens(rhs)
-        for sn, (area, lean, quals, unqual) in called:
+        for sn, (area, lean, quals, unqual, meth) in called:
             # Priority 1: `<ret_expr> == [!]spec(...)` or reversed.
-            if is_ret_expr(lhs_s, ret) and is_direct_spec_expr(rhs_s, sn, quals, unqual):
+            if is_ret_expr(lhs_s, ret) and is_direct_spec_expr(rhs_s, sn, quals, unqual, meth):
                 # Prefer full equality over `out is Variant == spec(...)`
                 if re.search(r"\bis\b", lhs_s):
                     consider(3, "rel", sn, area, lean)
                 else:
                     consider(1, "eq", sn, area, lean)
-            elif is_ret_expr(rhs_s, ret) and is_direct_spec_expr(lhs_s, sn, quals, unqual):
+            elif is_ret_expr(rhs_s, ret) and is_direct_spec_expr(lhs_s, sn, quals, unqual, meth):
                 if re.search(r"\bis\b", rhs_s):
                     consider(3, "rel", sn, area, lean)
                 else:
                     consider(1, "eq", sn, area, lean)
             # Priority 3: `ret == <compound expr calling spec(...)>` (return binding directly on LHS/RHS).
             elif ret and re.fullmatch(rf"{re.escape(ret)}(?:\s*@\s*|\s+as\s+\w+)?", lhs_s) and has_spec_call(
-                rhs_s, sn, quals, unqual
+                rhs_s, sn, quals, unqual, meth
             ):
                 consider(3, "rel", sn, area, lean)
             elif ret and re.fullmatch(rf"{re.escape(ret)}(?:\s*@\s*|\s+as\s+\w+)?", rhs_s) and has_spec_call(
-                lhs_s, sn, quals, unqual
+                lhs_s, sn, quals, unqual, meth
             ):
                 consider(3, "rel", sn, area, lean)
-            elif re.search(r"\bfinal\s*\(", lhs_s) and has_spec_call(rhs_s, sn, quals, unqual):
+            elif re.search(r"\bfinal\s*\(", lhs_s) and has_spec_call(rhs_s, sn, quals, unqual, meth):
                 consider(2, "eq", sn, area, lean)
-            elif re.search(r"\bfinal\s*\(", rhs_s) and has_spec_call(lhs_s, sn, quals, unqual):
+            elif re.search(r"\bfinal\s*\(", rhs_s) and has_spec_call(lhs_s, sn, quals, unqual, meth):
                 consider(2, "eq", sn, area, lean)
             # Variant check on LHS/RHS with compound spec condition, e.g. `out is Head <==> ...`
-            elif ret and re.match(rf"^{re.escape(ret)}\s+is\b", lhs_s) and has_spec_call(rhs_s, sn, quals, unqual):
+            elif ret and re.match(rf"^{re.escape(ret)}\s+(?:is|matches)\b", lhs_s) and has_spec_call(
+                rhs_s, sn, quals, unqual, meth
+            ):
+                consider(4, "rel", sn, area, lean)
+            elif ret and re.match(rf"^{re.escape(ret)}\s+(?:is|matches)\b", rhs_s) and has_spec_call(
+                lhs_s, sn, quals, unqual, meth
+            ):
                 consider(4, "rel", sn, area, lean)
 
-    # 2. Pointwise quantified equality: `forall|...| <guard> ==> <eq>`.
+    # 2. Pointwise quantified equality / iff: `forall|...| <guard> ==> <eq>` or `forall|...| <lhs> <==> <rhs>`.
     if cl.startswith("forall"):
+        qbody = strip_quantifier_head(cl, "forall")
+        if qbody is not None:
+            qbody_s = strip_outer_parens(qbody)
+            imp = split_top_level_op(qbody_s, ("==>",))
+            if imp is not None:
+                guard, _, body = imp
+                sub_eq = split_top_level_op(strip_outer_parens(body), ("==", "<==>"))
+                if sub_eq is not None:
+                    sl, _, sr = sub_eq
+                    for sn, (area, lean, quals, unqual, meth) in called:
+                        if mentions_output(sl, ret) and is_direct_spec_expr(sr, sn, quals, unqual, meth):
+                            consider(2, "eq", sn, area, lean)
+                        elif mentions_output(sr, ret) and is_direct_spec_expr(sl, sn, quals, unqual, meth):
+                            consider(2, "eq", sn, area, lean)
+                        elif not mentions_output(guard, ret) and mentions_output(sl, ret) and has_spec_call(
+                            sr, sn, quals, unqual, meth
+                        ):
+                            consider(3, "rel", sn, area, lean)
+                        elif not mentions_output(guard, ret) and mentions_output(sr, ret) and has_spec_call(
+                            sl, sn, quals, unqual, meth
+                        ):
+                            consider(3, "rel", sn, area, lean)
+            else:
+                sub_eq = split_top_level_op(qbody_s, ("<==>", "=="))
+                if sub_eq is not None:
+                    sl, _, sr = sub_eq
+                    for sn, (area, lean, quals, unqual, meth) in called:
+                        if mentions_output(sl, ret) and has_spec_call(sr, sn, quals, unqual, meth):
+                            consider(3, "rel", sn, area, lean)
+                        elif mentions_output(sr, ret) and has_spec_call(sl, sn, quals, unqual, meth):
+                            consider(3, "rel", sn, area, lean)
+
+    # 2b. Non-output-guarded implication: `<input_guard> ==> <binding_on_out>`
+    # Strictly rejects output-guarded implication-only clauses such as `out ==> ...`!
+    if _depth < 2 and not cl.startswith("forall") and not cl.startswith("exists"):
         imp = split_top_level_op(cl, ("==>",))
         if imp is not None:
-            _, _, body = imp
-            sub_eq = split_top_level_op(strip_outer_parens(body), ("==", "<==>"))
-            if sub_eq is not None:
-                sl, _, sr = sub_eq
-                for sn, (area, lean, quals, unqual) in called:
-                    if mentions_output(sl, ret) and is_direct_spec_expr(sr, sn, quals, unqual):
-                        consider(2, "eq", sn, area, lean)
-                    elif mentions_output(sr, ret) and is_direct_spec_expr(sl, sn, quals, unqual):
-                        consider(2, "eq", sn, area, lean)
+            guard, _, body = imp
+            if not mentions_output(guard, ret) and mentions_output(body, ret):
+                for sub_cl in split_top_level_and(strip_outer_parens(body)):
+                    sub = match_ensures_clause(sub_cl, ret, candidates, _depth + 1)
+                    if sub is not None:
+                        consider(max(3, sub[0] + 1), "rel", sub[2], sub[3], sub[4])
+
+    # 2c. Existential binding: `exists|...| ... && <binding_on_out>`
+    if _depth < 2 and cl.startswith("exists"):
+        ebody = strip_quantifier_head(cl, "exists")
+        if ebody is not None:
+            for sub_cl in split_top_level_and(strip_outer_parens(ebody)):
+                sub = match_ensures_clause(sub_cl, ret, candidates, _depth + 1)
+                if sub is not None:
+                    consider(max(4, sub[0] + 1), "rel", sub[2], sub[3], sub[4])
 
     # 3. Direct relational postcondition: top-level `[!]spec(..., out_expr, ...)`.
-    for sn, (area, lean, quals, unqual) in called:
-        if is_direct_spec_expr(cl, sn, quals, unqual) and mentions_output(cl, ret):
+    for sn, (area, lean, quals, unqual, meth) in called:
+        if is_direct_spec_expr(cl, sn, quals, unqual, meth) and mentions_output(cl, ret):
             consider(4, "rel", sn, area, lean)
 
     # 4. Explicit output match: `match ret { ... }` or `ret matches Pat ==> ...` or `ret is Ok ==> ...`.
@@ -368,8 +528,8 @@ def match_ensures_clause(
             re.match(rf"^{re.escape(ret)}\s+(?:matches|is)\b", cl) and "==>" in cl
         )
         if is_match_ret or is_ret_matches:
-            for sn, (area, lean, quals, unqual) in called:
-                if has_spec_call(cl, sn, quals, unqual):
+            for sn, (area, lean, quals, unqual, meth) in called:
+                if has_spec_call(cl, sn, quals, unqual, meth):
                     consider(5, "rel", sn, area, lean)
 
     return best
@@ -414,24 +574,187 @@ def parse_rust_safe(text: str) -> core.Rust | None:
 
 
 def resolve_verus_shipped_files(root: Path) -> set[str]:
-    """Shipped Rust files referenced by `verification/verus/*/area.json`."""
+    """Shipped Rust files referenced by `verification/verus/*/area.json` or `verification/in_place.json`."""
     files: set[str] = set()
     verus_dir = root / "verification/verus"
-    if not verus_dir.is_dir():
-        return files
-    for manifest in sorted(verus_dir.glob("*/area.json")):
+    if verus_dir.is_dir():
+        for manifest in sorted(verus_dir.glob("*/area.json")):
+            try:
+                data = json.loads(manifest.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            for rel in data.get("required_functions", {}).values():
+                if isinstance(rel, str) and rel.startswith("rust/"):
+                    files.add(rel)
+            for unit in data.get("units", []):
+                for rel in unit.get("required_functions", {}).values():
+                    if isinstance(rel, str) and rel.startswith("rust/"):
+                        files.add(rel)
+    in_place = root / "verification/in_place.json"
+    if in_place.is_file():
         try:
-            data = json.loads(manifest.read_text(encoding="utf-8"))
+            data = json.loads(in_place.read_text(encoding="utf-8"))
         except Exception:
-            continue
-        for rel in data.get("required_functions", {}).values():
-            if isinstance(rel, str) and rel.startswith("rust/"):
-                files.add(rel)
-        for unit in data.get("units", []):
-            for rel in unit.get("required_functions", {}).values():
+            data = {}
+        for entry in data.get("crates", {}).values():
+            for rel in entry.get("required", {}).values():
                 if isinstance(rel, str) and rel.startswith("rust/"):
                     files.add(rel)
     return files
+
+
+def crate_key_of(rel: str) -> str | None:
+    """Return `rtdb_<crate>` or `<crate>` package identifier for `rust/crates/<crate>/...`."""
+    parts = Path(rel).parts
+    if len(parts) >= 3 and parts[0] == "rust" and parts[1] == "crates":
+        return parts[2].replace("-", "_")
+    return None
+
+
+def module_segments_of(rel: str) -> list[str]:
+    """Return module path segments inside `src/` for a shipped Rust file."""
+    parts = list(Path(rel).with_suffix("").parts)
+    if "src" in parts:
+        segs = parts[parts.index("src") + 1 :]
+    else:
+        segs = parts[-2:]
+    if segs and segs[-1] in ("mod", "lib"):
+        segs = segs[:-1]
+    return segs
+
+
+def match_imported_file(
+    importer: str,
+    prefix: str,
+    candidates: list[tuple[str, str, str]],
+) -> tuple[str, str, str] | None:
+    """Resolve `use <prefix>::<item>` strictly against `candidates` `[(path, area, lean)]`.
+
+    Requires strict crate/module alignment and unique Lean-reference agreement across
+    all matching candidate files; returns `(path, area, lean)` or `None`.
+    """
+    segs = [s for s in prefix.split("::") if s]
+    if not segs:
+        return None
+    imp_crate = crate_key_of(importer)
+    hits: list[tuple[str, str, str]] = []
+    if segs[0].startswith(("rtdb_", "logkeeper_")):
+        want_crate = segs[0].removeprefix("rtdb_").removeprefix("logkeeper_")
+        mod_segs = segs[1:]
+        for sp, area, lean in candidates:
+            if sp == importer:
+                continue
+            sp_crate = crate_key_of(sp)
+            if sp_crate != want_crate:
+                continue
+            sp_mods = module_segments_of(sp)
+            if not mod_segs:
+                hits.append((sp, area, lean))
+            elif sp_mods[: len(mod_segs)] == mod_segs or (sp_mods and sp_mods[-1] == mod_segs[-1]):
+                hits.append((sp, area, lean))
+    elif segs[0] in ("crate", "super", "self"):
+        mod_segs = [s for s in segs if s not in ("crate", "super", "self")]
+        imp_parent = Path(importer).parent
+        for sp, area, lean in candidates:
+            if sp == importer:
+                continue
+            if imp_crate is not None and crate_key_of(sp) != imp_crate:
+                continue
+            sp_mods = module_segments_of(sp)
+            if not mod_segs:
+                sp_path = Path(sp)
+                if sp_path.parent == imp_parent or sp_path.with_suffix("") == imp_parent:
+                    hits.append((sp, area, lean))
+            elif sp_mods[: len(mod_segs)] == mod_segs or (sp_mods and sp_mods[-1] == mod_segs[-1]):
+                hits.append((sp, area, lean))
+    else:
+        mod = segs[-1]
+        for sp, area, lean in candidates:
+            if sp != importer and Path(sp).stem == mod:
+                hits.append((sp, area, lean))
+
+    if not hits:
+        return None
+    leans = {lean for _, _, lean in hits}
+    if len(leans) != 1:
+        return None
+    return hits[0]
+
+
+def expand_same_file_specs(
+    txt: str,
+    rust: core.Rust,
+    seed_specs: dict[str, tuple[str, str, tuple[str, ...], bool, bool]],
+    *,
+    allow_backward_helpers: bool = True,
+) -> dict[str, tuple[str, str, tuple[str, ...], bool, bool]]:
+    """Compute transitive same-file spec closure over `seed_specs`.
+
+    - Forward (wrapper/composition specs): a same-file `spec fn W` whose body calls one or
+      more grounded specs and all such called specs agree on a single unique `lean_ref`.
+    - Backward (helper specs, when `allow_backward_helpers`): a same-file `spec fn H` called
+      inside the body of grounded specs when all grounded callers agree on a single `lean_ref`.
+
+    Returns ONLY newly derived closure specs (never overwriting `seed_specs`).
+    """
+    all_specs: dict[str, list[core.Function]] = defaultdict(list)
+    for f in rust.of("spec"):
+        all_specs[f.name].append(f)
+    if not all_specs:
+        return {}
+
+    spec_bodies: dict[str, str] = {}
+    spec_is_method: dict[str, bool] = {}
+    for sn, funcs in all_specs.items():
+        spec_bodies[sn] = "\n".join(
+            strip_rust_comments(txt[f.body[0] : f.body[1]]) for f in funcs if f.body is not None
+        )
+        spec_is_method[sn] = any(bool(f.receiver) for f in funcs)
+
+    # grounded maps spec_name -> (area, lean, qualifiers, allow_unqualified, allow_method)
+    grounded: dict[str, tuple[str, str, tuple[str, ...], bool, bool]] = dict(seed_specs)
+    derived: dict[str, tuple[str, str, tuple[str, ...], bool, bool]] = {}
+
+    for _ in range(8):
+        changed = False
+        # Forward: same-file wrapper spec calling grounded spec(s)
+        for sn, body in spec_bodies.items():
+            if sn in grounded or not body:
+                continue
+            hit_pairs: set[tuple[str, str]] = set()
+            for gname, (area, lean, quals, unqual, meth) in grounded.items():
+                if has_spec_call(body, gname, quals, unqual, meth):
+                    hit_pairs.add((area, lean))
+            if hit_pairs and len({l for _, l in hit_pairs}) == 1:
+                area, lean = sorted(hit_pairs)[0]
+                is_m = spec_is_method[sn]
+                entry = (area, lean, (), not is_m, is_m)
+                grounded[sn] = entry
+                derived[sn] = entry
+                changed = True
+
+        # Backward: same-file helper spec invoked by grounded same-file spec(s)
+        if allow_backward_helpers:
+            for cand in all_specs:
+                if cand in grounded:
+                    continue
+                cand_m = spec_is_method[cand]
+                caller_pairs: set[tuple[str, str]] = set()
+                for gname, (area, lean, _, _, _) in grounded.items():
+                    gbody = spec_bodies.get(gname, "")
+                    if gbody and has_spec_call(gbody, cand, (), not cand_m, cand_m):
+                        caller_pairs.add((area, lean))
+                if caller_pairs and len({l for _, l in caller_pairs}) == 1:
+                    area, lean = sorted(caller_pairs)[0]
+                    entry = (area, lean, (), not cand_m, cand_m)
+                    grounded[cand] = entry
+                    derived[cand] = entry
+                    changed = True
+
+        if not changed:
+            break
+
+    return derived
 
 
 def extract_assert_expressions(body: str) -> list[str]:
@@ -481,25 +804,30 @@ def find_projection_bridges(
     verified_specs: dict[tuple[str, str], tuple[str, str]],
     rust_cache: dict[str, tuple[str, core.Rust | None]],
 ) -> list[DerivedLink]:
-    """Mechanism 3: resolve Verus `link_projection.rs` proof bridges to shipped exec functions."""
+    """Mechanism 3: resolve Verus proof/law bridges in `verification/verus/<area>/*.rs`
+    to shipped exec functions (covering both `link_projection.rs` specs and mounted shipped specs)."""
     verif_files: dict[str, dict[str, tuple[str, str]]] = defaultdict(dict)
+    shipped_specs_by_file: dict[str, dict[str, tuple[str, str]]] = defaultdict(dict)
     for (path, spec_name), (area, lean) in verified_specs.items():
         if path.startswith("verification/verus/"):
             verif_files[path][spec_name] = (area, lean)
+        elif path.startswith("rust/"):
+            shipped_specs_by_file[path][spec_name] = (area, lean)
+
+    verus_root = root / "verification/verus"
+    if not verus_root.is_dir():
+        return []
 
     derived: list[DerivedLink] = []
-    for vf, linked_specs in sorted(verif_files.items()):
-        vpath = root / vf
-        if not vpath.is_file():
+    for area_dir in sorted(verus_root.iterdir()):
+        if not area_dir.is_dir():
             continue
-        src = vpath.read_text(encoding="utf-8")
-        rust = parse_rust_safe(src)
-        if rust is None:
+        rs_files = sorted(area_dir.glob("*.rs"))
+        if not rs_files:
             continue
-        area_dir = vpath.parent
         # Map `#[path = "..."] mod <alias>;` across all .rs files in this Verus area.
         mod_to_file: dict[str, str] = {}
-        for rs in sorted(area_dir.glob("*.rs")):
+        for rs in rs_files:
             rtxt = rs.read_text(encoding="utf-8", errors="replace")
             for m in PATH_MOD_RE.finditer(rtxt):
                 target = (rs.parent / m.group(1)).resolve()
@@ -512,108 +840,152 @@ def find_projection_bridges(
         if not mod_to_file:
             continue
 
-        # Resolve `use crate::<mod>::<fn> [as <alias>];` and `use crate::<mod>::{...};`
-        cleaned_src = strip_rust_comments(src)
-        imported: dict[str, tuple[str, str]] = {}  # local_name -> (shipped_file, real_fn_name)
-        for m in USE_SINGLE_RE.finditer(cleaned_src):
-            path_segs = m.group(1).split("::")
-            if len(path_segs) >= 2 and path_segs[0] == "crate" and path_segs[1] in mod_to_file:
-                real_name = m.group(2)
-                local_name = m.group(3) or real_name
-                imported[local_name] = (mod_to_file[path_segs[1]], real_name)
-        for m in USE_GROUP_RE.finditer(cleaned_src):
-            path_segs = m.group(1).split("::")
-            if len(path_segs) >= 2 and path_segs[0] == "crate" and path_segs[1] in mod_to_file:
-                shipped_file = mod_to_file[path_segs[1]]
-                for item in m.group(2).split(","):
-                    item = item.strip()
-                    if not item:
-                        continue
-                    am = re.fullmatch(r"([a-z_][a-z_0-9]*)(?:\s+as\s+([a-z_][a-z_0-9]*))?", item)
-                    if am:
-                        real_name = am.group(1)
-                        local_name = am.group(2) or real_name
-                        imported[local_name] = (shipped_file, real_name)
+        # Collect mounted shipped verified specs for this area (only unambiguous names).
+        mounted_specs: dict[str, list[tuple[str, str, str]]] = defaultdict(list)  # spec_name -> [(mod, area, lean)]
+        for mod, rel in mod_to_file.items():
+            for sn, (area, lean) in shipped_specs_by_file.get(rel, {}).items():
+                mounted_specs[sn].append((mod, area, lean))
 
-        for fn in rust.functions:
-            if fn.mode == "spec" or fn.body is None:
+        for rs in rs_files:
+            vf = rs.relative_to(root).as_posix()
+            local_linked_specs = verif_files.get(vf, {})
+            if not local_linked_specs and not mounted_specs:
                 continue
-            body = src[fn.body[0] : fn.body[1]]
-            asserts = extract_assert_expressions(body)
-            if not asserts:
+            src = rs.read_text(encoding="utf-8", errors="replace")
+            if "assert" not in src:
+                continue
+            rust = parse_rust_safe(src)
+            if rust is None:
                 continue
 
-            # Find `let <pat> = <shipped_call>(...);` statements in this bridge function.
-            cleaned_body = strip_rust_comments(body)
-            call_bindings: list[tuple[set[str], str, str]] = []  # (bound_vars, shipped_file, shipped_fn)
-            for lm in LET_BIND_RE.finditer(cleaned_body):
-                pat_vars = set(IDENT_RE.findall(lm.group(1)))
-                rhs = lm.group(2).strip()
-                # Check `<mod>::<fn>(`
-                qm = re.match(r"^([a-z_][a-z_0-9]*)::([a-z_][a-z_0-9]*)\s*\(", rhs)
-                if qm and qm.group(1) in mod_to_file:
-                    call_bindings.append((pat_vars, mod_to_file[qm.group(1)], qm.group(2)))
-                    continue
-                # Check imported `<local_fn>(`
-                im = re.match(r"^([a-z_][a-z_0-9]*)\s*\(", rhs)
-                if im and im.group(1) in imported:
-                    sfile, sfn = imported[im.group(1)]
-                    call_bindings.append((pat_vars, sfile, sfn))
-
-            if not call_bindings:
-                continue
-
-            # Match each assert equating a variable derived from a shipped call to a linked spec!
-            for assert_expr in asserts:
-                eq = split_top_level_op(strip_outer_parens(assert_expr), ("==", "<==>"))
-                if eq is None:
-                    continue
-                lhs, _, rhs = eq
-                matched_spec = None
-                other_side = None
-                for sn, (area, lean) in linked_specs.items():
-                    if is_direct_spec_expr(rhs, sn):
-                        matched_spec = (sn, area, lean)
-                        other_side = lhs
+            # Resolve `use crate::<mod>::<fn> [as <alias>];` and `use crate::<mod>::{...};`
+            cleaned_src = strip_rust_comments(src)
+            imported: dict[str, tuple[str, str]] = {}  # local_name -> (shipped_file, real_fn_name)
+            for m in USE_SINGLE_RE.finditer(cleaned_src):
+                path_segs = m.group(1).split("::")
+                for seg in path_segs:
+                    if seg in mod_to_file:
+                        real_name = m.group(2)
+                        local_name = m.group(3) or real_name
+                        imported[local_name] = (mod_to_file[seg], real_name)
                         break
-                    if is_direct_spec_expr(lhs, sn):
-                        matched_spec = (sn, area, lean)
-                        other_side = rhs
+            for m in USE_GROUP_RE.finditer(cleaned_src):
+                path_segs = m.group(1).split("::")
+                for seg in path_segs:
+                    if seg in mod_to_file:
+                        shipped_file = mod_to_file[seg]
+                        for item in m.group(2).split(","):
+                            item = item.strip()
+                            if not item:
+                                continue
+                            am = re.fullmatch(r"([a-z_][a-z_0-9]*)(?:\s+as\s+([a-z_][a-z_0-9]*))?", item)
+                            if am:
+                                real_name = am.group(1)
+                                local_name = am.group(2) or real_name
+                                imported[local_name] = (shipped_file, real_name)
                         break
-                if matched_spec is None or other_side is None:
+
+            # Candidate specs usable in asserts of this file:
+            # 1) Local linked specs declared in `vf` (`projection_bridge`)
+            # 2) Mounted shipped linked specs imported or `mod::`-qualified (`law_bridge`)
+            spec_candidates: list[tuple[str, str, str, tuple[str, ...], bool, str]] = []
+            for sn, (area, lean) in local_linked_specs.items():
+                spec_candidates.append((sn, area, lean, (), True, "projection_bridge"))
+            for sn, entries in mounted_specs.items():
+                if sn in local_linked_specs:
                     continue
-                sn, area, lean = matched_spec
-                other_idents = set(IDENT_RE.findall(other_side))
-                for bound_vars, shipped_file, shipped_fn in call_bindings:
-                    flowed = trace_derived_vars(body, bound_vars)
-                    if not (flowed & other_idents):
+                if len({l for _, _, l in entries}) != 1:
+                    continue
+                quals = tuple(sorted({mod for mod, _, _ in entries}))
+                _, area, lean = entries[0]
+                is_imported_spec = sn in imported and any(imported[sn][0] == mod_to_file[m] for m in quals)
+                has_glob = any(
+                    re.search(rf"\buse\s+crate::(?:[\w:]+::)?{re.escape(m)}::\*\s*;", cleaned_src)
+                    for m in quals
+                )
+                spec_candidates.append((sn, area, lean, quals, is_imported_spec or has_glob, "law_bridge"))
+
+            if not spec_candidates:
+                continue
+
+            for fn in rust.functions:
+                if fn.mode == "spec" or fn.body is None:
+                    continue
+                body = src[fn.body[0] : fn.body[1]]
+                asserts = extract_assert_expressions(body)
+                if not asserts:
+                    continue
+
+                # Find `let <pat> = <shipped_call>(...);` statements in this bridge function.
+                cleaned_body = strip_rust_comments(body)
+                call_bindings: list[tuple[set[str], str, str]] = []  # (bound_vars, shipped_file, shipped_fn)
+                for lm in LET_BIND_RE.finditer(cleaned_body):
+                    pat_vars = set(IDENT_RE.findall(lm.group(1)))
+                    rhs = lm.group(2).strip()
+                    qm = re.match(r"^(?:crate::)?([a-z_][a-z_0-9]*)::([a-z_][a-z_0-9]*)\s*\(", rhs)
+                    if qm and qm.group(1) in mod_to_file:
+                        call_bindings.append((pat_vars, mod_to_file[qm.group(1)], qm.group(2)))
                         continue
-                    # Verify the shipped file actually defines exec `fn shipped_fn` with a contract!
-                    if shipped_file not in rust_cache:
-                        stxt = (root / shipped_file).read_text(encoding="utf-8")
-                        rust_cache[shipped_file] = (stxt, parse_rust_safe(stxt))
-                    stxt, srust = rust_cache[shipped_file]
-                    if srust is None:
+                    im = re.match(r"^([a-z_][a-z_0-9]*)\s*\(", rhs)
+                    if im and im.group(1) in imported:
+                        sfile, sfn = imported[im.group(1)]
+                        call_bindings.append((pat_vars, sfile, sfn))
+
+                if not call_bindings:
+                    continue
+
+                # Match each assert equating a variable derived from a shipped call to a linked spec!
+                for assert_expr in asserts:
+                    eq = split_top_level_op(strip_outer_parens(assert_expr), ("==", "<==>"))
+                    if eq is None:
                         continue
-                    tranges = test_ranges(stxt)
-                    matching_execs = [
-                        ef
-                        for ef in srust.of("exec")
-                        if ef.name == shipped_fn and not in_test(ef.item_start, tranges, stxt)
-                    ]
-                    if not matching_execs or not all(ef.contract and "ensures" in ef.contract for ef in matching_execs):
+                    lhs, _, rhs = eq
+                    matched_spec = None
+                    other_side = None
+                    for sn, area, lean, quals, unqual, bkind in spec_candidates:
+                        if is_direct_spec_expr(rhs, sn, quals, unqual):
+                            matched_spec = (sn, area, lean, bkind)
+                            other_side = lhs
+                            break
+                        if is_direct_spec_expr(lhs, sn, quals, unqual):
+                            matched_spec = (sn, area, lean, bkind)
+                            other_side = rhs
+                            break
+                    if matched_spec is None or other_side is None:
                         continue
-                    derived.append(
-                        DerivedLink(
-                            path=shipped_file,
-                            function=shipped_fn,
-                            lean=lean,
-                            kind="projection_bridge",
-                            area=area,
-                            via_spec=f"{vf}::{sn} via {fn.name}",
-                            evidence=assert_expr[:120],
+                    sn, area, lean, bkind = matched_spec
+                    other_idents = set(IDENT_RE.findall(other_side))
+                    for bound_vars, shipped_file, shipped_fn in call_bindings:
+                        flowed = trace_derived_vars(body, bound_vars)
+                        if not (flowed & other_idents):
+                            continue
+                        if shipped_file not in rust_cache:
+                            stxt = (root / shipped_file).read_text(encoding="utf-8")
+                            rust_cache[shipped_file] = (stxt, parse_rust_safe(stxt))
+                        stxt, srust = rust_cache[shipped_file]
+                        if srust is None:
+                            continue
+                        tranges = test_ranges(stxt)
+                        matching_execs = [
+                            ef
+                            for ef in srust.of("exec")
+                            if ef.name == shipped_fn and not in_test(ef.item_start, tranges, stxt)
+                        ]
+                        if not matching_execs or not all(
+                            extract_ensures(ef.contract) for ef in matching_execs
+                        ):
+                            continue
+                        derived.append(
+                            DerivedLink(
+                                path=shipped_file,
+                                function=shipped_fn,
+                                lean=lean,
+                                kind=bkind,
+                                area=area,
+                                via_spec=f"{vf}::{sn} via {fn.name}",
+                                evidence=assert_expr[:120],
+                            )
                         )
-                    )
     return derived
 
 
@@ -666,7 +1038,7 @@ def derive_links(
         return rust_cache[rel]
 
     # Separate shipped spec_fns per file (and global map for cross-file lookup).
-    same_file_specs: dict[str, dict[str, tuple[str, str, tuple[str, ...], bool]]] = defaultdict(dict)
+    same_file_specs: dict[str, dict[str, tuple[str, str, tuple[str, ...], bool, bool]]] = defaultdict(dict)
     exportable_specs: dict[str, list[tuple[str, str, str]]] = defaultdict(list)  # spec_name -> [(path, area, lean)]
     for (path, name), (area, lean) in verified_specs.items():
         if not path.startswith("rust/"):
@@ -677,7 +1049,8 @@ def derive_links(
         spec_objs = [f for f in rust.of("spec") if f.name == name]
         if not spec_objs:
             continue
-        same_file_specs[path][name] = (area, lean, (), True)
+        is_m = any(bool(f.receiver) for f in spec_objs)
+        same_file_specs[path][name] = (area, lean, (), not is_m, is_m)
         if any(f.opened for f in spec_objs):
             exportable_specs[name].append((path, area, lean))
 
@@ -685,7 +1058,7 @@ def derive_links(
 
     def evaluate_file(
         path: str,
-        candidates_for_file: dict[str, tuple[str, str, tuple[str, ...], bool]],
+        candidates_for_file: dict[str, tuple[str, str, tuple[str, ...], bool, bool]],
         prefix_kind: str,
         forbid_local_shadow: bool = False,
     ) -> None:
@@ -694,11 +1067,11 @@ def derive_links(
             return
         if forbid_local_shadow:
             local_names = {f.name for f in rust.functions}
-            filtered: dict[str, tuple[str, str, tuple[str, ...], bool]] = {}
-            for sn, (area, lean, quals, unqual) in candidates_for_file.items():
+            filtered: dict[str, tuple[str, str, tuple[str, ...], bool, bool]] = {}
+            for sn, (area, lean, quals, unqual, meth) in candidates_for_file.items():
                 allow_u = unqual and (sn not in local_names)
-                if allow_u or quals:
-                    filtered[sn] = (area, lean, quals, allow_u)
+                if allow_u or quals or meth:
+                    filtered[sn] = (area, lean, quals, allow_u, meth)
             candidates_for_file = filtered
             if not candidates_for_file:
                 return
@@ -746,11 +1119,25 @@ def derive_links(
                 evidence=ev,
             )
 
-    # Mechanism 1: same-file contract bindings.
+    # Mechanism 1a: direct same-file contract bindings.
     for path, cands in sorted(same_file_specs.items()):
         evaluate_file(path, cands, "same_file")
 
-    # Mechanism 2: cross-file contract bindings (explicitly imported or module-qualified).
+    # Mechanism 1b: transitive same-file spec closure (wrapper & helper specs with unique Lean ref).
+    for path, cands in sorted(same_file_specs.items()):
+        txt, rust = get_rust(path)
+        if rust is None:
+            continue
+        closure = expand_same_file_specs(txt, rust, cands, allow_backward_helpers=True)
+        if closure:
+            evaluate_file(path, closure, "same_file_closure")
+            # Export newly closed `open spec fn`s for cross-file imports too.
+            for sn, (area, lean, _, _, _) in closure.items():
+                spec_objs = [f for f in rust.of("spec") if f.name == sn]
+                if any(f.opened for f in spec_objs):
+                    exportable_specs[sn].append((path, area, lean))
+
+    # Mechanism 2: cross-file contract bindings (explicitly imported or module-qualified) + closure.
     verus_files = resolve_verus_shipped_files(root)
     for path in sorted(verus_files):
         full = root / path
@@ -760,25 +1147,20 @@ def derive_links(
         if "ensures" not in txt:
             continue
         cleaned = strip_rust_comments(txt)
-        cross_cands: dict[str, tuple[str, str, tuple[str, ...], bool]] = {}
-        # (a) Explicit `use ...::<mod>::<spec> [as <alias>];`
+        cross_cands: dict[str, tuple[str, str, tuple[str, ...], bool, bool]] = {}
+        # (a) Explicit `use <prefix>::<spec> [as <alias>];`
         for m in USE_SINGLE_RE.finditer(cleaned):
-            mod = m.group(1).rsplit("::", 1)[-1]
             spec_name = m.group(2)
             local = m.group(3) or spec_name
             if spec_name not in exportable_specs:
                 continue
-            hits = [
-                (sp, area, lean)
-                for sp, area, lean in exportable_specs[spec_name]
-                if sp != path and Path(sp).stem == mod
-            ]
-            if len(hits) == 1:
-                _, area, lean = hits[0]
-                cross_cands[local] = (area, lean, (), True)
-        # (b) Explicit `use ...::<mod>::{..., <spec> [as <alias>], ...};`
+            hit = match_imported_file(path, m.group(1), exportable_specs[spec_name])
+            if hit is not None:
+                _, area, lean = hit
+                cross_cands[local] = (area, lean, (), True, False)
+        # (b) Explicit `use <prefix>::{..., <spec> [as <alias>], ...};`
         for m in USE_GROUP_RE.finditer(cleaned):
-            mod = m.group(1).rsplit("::", 1)[-1]
+            prefix = m.group(1)
             for item in m.group(2).split(","):
                 item = item.strip()
                 am = re.fullmatch(r"([a-z_][a-z_0-9]*)(?:\s+as\s+([a-z_][a-z_0-9]*))?", item)
@@ -788,14 +1170,10 @@ def derive_links(
                 local = am.group(2) or spec_name
                 if spec_name not in exportable_specs:
                     continue
-                hits = [
-                    (sp, area, lean)
-                    for sp, area, lean in exportable_specs[spec_name]
-                    if sp != path and Path(sp).stem == mod
-                ]
-                if len(hits) == 1:
-                    _, area, lean = hits[0]
-                    cross_cands[local] = (area, lean, (), True)
+                hit = match_imported_file(path, prefix, exportable_specs[spec_name])
+                if hit is not None:
+                    _, area, lean = hit
+                    cross_cands[local] = (area, lean, (), True, False)
         # (c) Qualified `<mod>::<spec>(` calls in `ensures` (strictly requires qualifier unless also imported!)
         for cm in QUAL_CALL_RE.finditer(cleaned):
             mod, spec_name = cm.group(1), cm.group(2)
@@ -811,16 +1189,168 @@ def derive_links(
                 prev = cross_cands.get(spec_name)
                 quals = tuple(sorted({*(prev[2] if prev else ()), mod}))
                 allow_u = prev[3] if prev else False
-                cross_cands[spec_name] = (area, lean, quals, allow_u)
+                cross_cands[spec_name] = (area, lean, quals, allow_u, False)
         if cross_cands:
             evaluate_file(path, cross_cands, "cross_file", forbid_local_shadow=True)
+            # Also expand local wrapper specs defined in `path` over imported linked specs (no backward helpers).
+            txt2, rust2 = get_rust(path)
+            if rust2 is not None:
+                local_names = {f.name for f in rust2.functions}
+                non_shadowed = {
+                    sn: (a, l, q, u and (sn not in local_names), m)
+                    for sn, (a, l, q, u, m) in cross_cands.items()
+                    if (u and (sn not in local_names)) or q
+                }
+                if non_shadowed:
+                    cross_closure = expand_same_file_specs(
+                        txt2, rust2, non_shadowed, allow_backward_helpers=False
+                    )
+                    if cross_closure:
+                        evaluate_file(path, cross_closure, "cross_file_closure")
 
-    # Mechanism 3: Verus `link_projection.rs` proof bridges.
+    # Mechanism 3: Verus `link_projection.rs` and `laws.rs` proof bridges.
     for bridge in find_projection_bridges(root, verified_specs, rust_cache):
         key = (bridge.path, bridge.function)
         if key in direct_keys or (bridge.path, bridge.function + "_spec") in direct_keys or key in derived_by_key:
             continue
         derived_by_key[key] = bridge
+
+    # Mechanism 4: Verified exec-to-exec contract delegation (same-file and strictly imported cross-file).
+    # Build index of already-linked shipped exec functions (including `name + "_spec"` direct links!).
+    linked_exec_map: dict[tuple[str, str], tuple[str, str, bool]] = {}  # (path, fn) -> (area, lean, is_method)
+    for (p, fn), dl in derived_by_key.items():
+        if p.startswith("rust/"):
+            _, r = get_rust(p)
+            is_m = bool(r and any(f.name == fn and f.receiver for f in r.of("exec")))
+            linked_exec_map[(p, fn)] = (dl.area, dl.lean, is_m)
+    for (p, sn), (area, lean) in verified_specs.items():
+        if not p.startswith("rust/"):
+            continue
+        txt, r = get_rust(p)
+        if r is None:
+            continue
+        exec_names = {f.name for f in r.of("exec")}
+        cand_fn = sn.removesuffix("_spec") if sn.endswith("_spec") else sn
+        if cand_fn in exec_names and (p, cand_fn) not in linked_exec_map:
+            is_m = any(f.name == cand_fn and f.receiver for f in r.of("exec"))
+            linked_exec_map[(p, cand_fn)] = (area, lean, is_m)
+
+    candidate_files = sorted(verus_files | {p for p, _ in linked_exec_map})
+    for _pass in range(2):
+        # Index exportable linked exec functions by bare name for cross-file strict import matching.
+        execs_by_name: dict[str, list[tuple[str, str, str]]] = defaultdict(list)
+        same_file_linked: dict[str, dict[str, tuple[str, str, bool]]] = defaultdict(dict)
+        for (p, fn), (area, lean, is_m) in linked_exec_map.items():
+            same_file_linked[p][fn] = (area, lean, is_m)
+            if not is_m:
+                execs_by_name[fn].append((p, area, lean))
+
+        added_this_pass: list[DerivedLink] = []
+        for path in candidate_files:
+            txt, rust = get_rust(path)
+            if rust is None or "ensures" not in txt:
+                continue
+            cleaned = strip_rust_comments(txt)
+            local_linked = same_file_linked.get(path, {})
+            local_fn_names = {f.name for f in rust.functions}
+
+            # Strictly resolved cross-file imported linked execs (never shadowed locally).
+            imported_execs: dict[str, tuple[str, str, str]] = {}  # local -> (area, lean, target_desc)
+            for m in USE_SINGLE_RE.finditer(cleaned):
+                real = m.group(2)
+                local = m.group(3) or real
+                if real not in execs_by_name or local in local_fn_names:
+                    continue
+                hit = match_imported_file(path, m.group(1), execs_by_name[real])
+                if hit is not None:
+                    sp, area, lean = hit
+                    imported_execs[local] = (area, lean, f"{sp}::{real}")
+            for m in USE_GROUP_RE.finditer(cleaned):
+                prefix = m.group(1)
+                for item in m.group(2).split(","):
+                    item = item.strip()
+                    am = re.fullmatch(r"([a-z_][a-z_0-9]*)(?:\s+as\s+([a-z_][a-z_0-9]*))?", item)
+                    if not am:
+                        continue
+                    real = am.group(1)
+                    local = am.group(2) or real
+                    if real not in execs_by_name or local in local_fn_names:
+                        continue
+                    hit = match_imported_file(path, prefix, execs_by_name[real])
+                    if hit is not None:
+                        sp, area, lean = hit
+                        imported_execs[local] = (area, lean, f"{sp}::{real}")
+
+            if not local_linked and not imported_execs:
+                continue
+
+            tranges = test_ranges(txt)
+            execs = [f for f in rust.of("exec") if not in_test(f.item_start, tranges, txt)]
+            by_bare_name: dict[str, list[core.Function]] = defaultdict(list)
+            for f in execs:
+                by_bare_name[f.name].append(f)
+
+            for bare_name, overloads in sorted(by_bare_name.items()):
+                key = (path, bare_name)
+                if key in direct_keys or (path, bare_name + "_spec") in direct_keys or key in derived_by_key:
+                    continue
+                matched_overloads: list[tuple[str, str, str, str]] = []  # (area, lean, kind, via)
+                for f in overloads:
+                    if f.body is None:
+                        matched_overloads = []
+                        break
+                    ens = extract_ensures(f.contract)
+                    ret = f.ret.name if (f.ret and f.ret.name) else None
+                    if not ens or not mentions_output(ens, ret):
+                        matched_overloads = []
+                        break
+                    body = strip_rust_comments(txt[f.body[0] : f.body[1]])
+                    # Check same-file linked exec calls first, then strictly imported cross-file calls.
+                    hits_local: set[tuple[str, str, str]] = set()
+                    for ln, (area, lean, is_m) in local_linked.items():
+                        if ln == bare_name:
+                            continue
+                        if has_spec_call(body, ln, (), not is_m, is_m):
+                            hits_local.add((area, lean, ln))
+                    hits_cross: set[tuple[str, str, str]] = set()
+                    for ln, (area, lean, desc) in imported_execs.items():
+                        if has_spec_call(body, ln, (), True, False):
+                            hits_cross.add((area, lean, desc))
+
+                    all_leans = {l for _, l, _ in hits_local} | {l for _, l, _ in hits_cross}
+                    if len(all_leans) != 1:
+                        matched_overloads = []
+                        break
+                    if hits_local:
+                        area, lean, via = sorted(hits_local)[0]
+                        matched_overloads.append((area, lean, "same_file_exec_delegation", via))
+                    else:
+                        area, lean, via = sorted(hits_cross)[0]
+                        matched_overloads.append((area, lean, "cross_file_exec_delegation", via))
+
+                if not matched_overloads:
+                    continue
+                if len({m[1] for m in matched_overloads}) != 1:
+                    continue
+                area, lean, dkind, via = matched_overloads[0]
+                dl = DerivedLink(
+                    path=path,
+                    function=bare_name,
+                    lean=lean,
+                    kind=dkind,
+                    area=area,
+                    via_spec=via,
+                    evidence=f"verified exec calls linked `{via}`",
+                )
+                derived_by_key[key] = dl
+                added_this_pass.append(dl)
+
+        if not added_this_pass:
+            break
+        for dl in added_this_pass:
+            _, r = get_rust(dl.path)
+            is_m = bool(r and any(f.name == dl.function and f.receiver for f in r.of("exec")))
+            linked_exec_map[(dl.path, dl.function)] = (dl.area, dl.lean, is_m)
 
     return sorted(derived_by_key.values(), key=lambda d: (d.path, d.function))
 

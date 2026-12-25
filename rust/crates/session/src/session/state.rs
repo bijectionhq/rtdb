@@ -24,7 +24,9 @@ use tokio_util::sync::CancellationToken;
 use crate::portable::floor_step::lets_go;
 use end_step::{Ended, Heard as Reply, last_decision, stand_after};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod applied;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod end_step;
 mod phase;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

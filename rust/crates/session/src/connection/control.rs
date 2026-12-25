@@ -23,6 +23,7 @@ use show_step::{ProgressAsked, Shown, needs_progress_authority, progress_shown};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod control_step;
 mod set;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod show_step;
 
 #[derive(Clone, Copy, Debug, Default)]

@@ -28,6 +28,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{BoundSqlArguments, QueryCapture, node_runtime::Database, session::{Session, QueryBasis}, PreparedSql, SharedPlans, StatementOptions};
 use arrow_step::{ArrowBinds, ArrowOpens, arrow_binds, arrow_opens};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod arrow_step;
 
 /// An opened read used to inspect its catalog or enforce delivery.

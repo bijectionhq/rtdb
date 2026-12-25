@@ -14,6 +14,7 @@ use rtdb_tx::transact::Receipt;
 use rtdb_tx::transaction_api::request::Anchor;
 use rtdb_value::{coord::DatabaseId as Db, error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, UnavailableKind, WriteEnd}, retry_identity::RetryIdentity};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settle_step;
 pub use settle_step::{History, Original, history_read};
 use settle_step::{Key, Lookup, settled};
