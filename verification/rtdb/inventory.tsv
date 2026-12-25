@@ -14840,3 +14840,36 @@ verification/verus/due_wait/proof.rs	due_wait	verus	keep	r-w1-core	How long a du
 rust/crates/cell-due/src/due_queue.rs	due_wait	verus	keep	r-w1-core	How long a due item waits, and what shows that a wrong clock set its time (due_wait) [spec/log.allium]	inferred	active
 rust/crates/cell-due/src/due_runner.rs	due_wait	verus	keep	r-w1-core	How long a due item waits, and what shows that a wrong clock set its time (due_wait) [spec/log.allium]	inferred	active
 rust/crates/cell-due/src/due_runner/firing.rs	due_wait	verus	keep	r-w1-core	How long a due item waits, and what shows that a wrong clock set its time (due_wait) [spec/log.allium]	inferred	active
+rust/crates/cell-due/src/meet_step.rs	due_meeting	verus	keep	r-w1-core	What an arm does with an item that its subject already holds (due_meeting) [spec/log.allium]	design	active
+verification/verus/due_meeting/area.json	-	verus	keep	r-w1-core	What an arm does with an item that its subject already holds (due_meeting) [spec/log.allium]	design	active
+verification/verus/due_meeting/area.json	due_meeting	verus	keep	r-w1-core	What an arm does with an item that its subject already holds (due_meeting) [spec/log.allium]	design	active
+verification/verus/due_meeting/laws.rs	-	verus	keep	r-w1-core	What an arm does with an item that its subject already holds (due_meeting) [spec/log.allium]	design	active
+verification/verus/due_meeting/laws.rs	due_meeting	verus	keep	r-w1-core	What an arm does with an item that its subject already holds (due_meeting) [spec/log.allium]	design	active
+verification/verus/due_meeting/proof.rs	-	verus	keep	r-w1-core	What an arm does with an item that its subject already holds (due_meeting) [spec/log.allium]	design	active
+verification/verus/due_meeting/proof.rs	due_meeting	verus	keep	r-w1-core	What an arm does with an item that its subject already holds (due_meeting) [spec/log.allium]	design	active
+rust/crates/cell-due/src/due_queue.rs	due_meeting	verus	keep	r-w1-core	What an arm does with an item that its subject already holds (due_meeting) [spec/log.allium]	inferred	active
+rust/crates/cell-due/src/route_step.rs	due_route	verus	keep	r-w1-core	Which shard and which pool take a due while routes change (due_route) [spec/log.allium]	design	active
+verification/verus/due_route/area.json	-	verus	keep	r-w1-core	Which shard and which pool take a due while routes change (due_route) [spec/log.allium]	design	active
+verification/verus/due_route/area.json	due_route	verus	keep	r-w1-core	Which shard and which pool take a due while routes change (due_route) [spec/log.allium]	design	active
+verification/verus/due_route/laws.rs	-	verus	keep	r-w1-core	Which shard and which pool take a due while routes change (due_route) [spec/log.allium]	design	active
+verification/verus/due_route/laws.rs	due_route	verus	keep	r-w1-core	Which shard and which pool take a due while routes change (due_route) [spec/log.allium]	design	active
+verification/verus/due_route/proof.rs	-	verus	keep	r-w1-core	Which shard and which pool take a due while routes change (due_route) [spec/log.allium]	design	active
+verification/verus/due_route/proof.rs	due_route	verus	keep	r-w1-core	Which shard and which pool take a due while routes change (due_route) [spec/log.allium]	design	active
+rust/crates/cell-due/src/due_queue.rs	due_route	verus	keep	r-w1-core	Which shard and which pool take a due while routes change (due_route) [spec/log.allium]	inferred	active
+rust/crates/cell-due/src/due_runner.rs	due_route	verus	keep	r-w1-core	Which shard and which pool take a due while routes change (due_route) [spec/log.allium]	inferred	active
+rust/crates/cell-due/src/due_runner/lease_step.rs	due_lease	verus	keep	r-w1-core	How much of a claim its holder leaves unused (due_lease) [spec/log.allium]	design	active
+verification/verus/due_lease/area.json	-	verus	keep	r-w1-core	How much of a claim its holder leaves unused (due_lease) [spec/log.allium]	design	active
+verification/verus/due_lease/area.json	due_lease	verus	keep	r-w1-core	How much of a claim its holder leaves unused (due_lease) [spec/log.allium]	design	active
+verification/verus/due_lease/laws.rs	-	verus	keep	r-w1-core	How much of a claim its holder leaves unused (due_lease) [spec/log.allium]	design	active
+verification/verus/due_lease/laws.rs	due_lease	verus	keep	r-w1-core	How much of a claim its holder leaves unused (due_lease) [spec/log.allium]	design	active
+verification/verus/due_lease/proof.rs	-	verus	keep	r-w1-core	How much of a claim its holder leaves unused (due_lease) [spec/log.allium]	design	active
+verification/verus/due_lease/proof.rs	due_lease	verus	keep	r-w1-core	How much of a claim its holder leaves unused (due_lease) [spec/log.allium]	design	active
+rust/crates/cell-due/src/due_runner/firing.rs	due_lease	verus	keep	r-w1-core	How much of a claim its holder leaves unused (due_lease) [spec/log.allium]	inferred	active
+rust/crates/cell-due/src/pass_step.rs	due_pass	verus	keep	r-w1-core	How the walk over the segments that ask for a collection goes on (due_pass) [spec/log.allium]	design	active
+verification/verus/due_pass/area.json	-	verus	keep	r-w1-core	How the walk over the segments that ask for a collection goes on (due_pass) [spec/log.allium]	design	active
+verification/verus/due_pass/area.json	due_pass	verus	keep	r-w1-core	How the walk over the segments that ask for a collection goes on (due_pass) [spec/log.allium]	design	active
+verification/verus/due_pass/laws.rs	-	verus	keep	r-w1-core	How the walk over the segments that ask for a collection goes on (due_pass) [spec/log.allium]	design	active
+verification/verus/due_pass/laws.rs	due_pass	verus	keep	r-w1-core	How the walk over the segments that ask for a collection goes on (due_pass) [spec/log.allium]	design	active
+verification/verus/due_pass/proof.rs	-	verus	keep	r-w1-core	How the walk over the segments that ask for a collection goes on (due_pass) [spec/log.allium]	design	active
+verification/verus/due_pass/proof.rs	due_pass	verus	keep	r-w1-core	How the walk over the segments that ask for a collection goes on (due_pass) [spec/log.allium]	design	active
+rust/crates/cell-due/src/due_queue.rs	due_pass	verus	keep	r-w1-core	How the walk over the segments that ask for a collection goes on (due_pass) [spec/log.allium]	inferred	active

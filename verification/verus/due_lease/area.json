@@ -1,0 +1,68 @@
+{
+  "summary": "How much of a claim its holder leaves unused. unused reserves the distance of two clocks, and spent says when the holder stops by its wall clock.",
+  "caller_sources": [
+    "rust/crates/cell-due/src/due_runner/firing.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::lease_step::unused": "rust/crates/cell-due/src/due_runner/lease_step.rs",
+    "proof::lease_step::spent": "rust/crates/cell-due/src/due_runner/lease_step.rs",
+    "proof::laws::no_node_takes_a_claim_that_its_holder_still_uses": "verification/verus/due_lease/laws.rs",
+    "proof::laws::a_holder_can_fail_one_renewal": "verification/verus/due_lease/laws.rs"
+  },
+  "controls": {
+    "the_clocks_are_not_reserved": {
+      "defect": "A holder goes on while a node with a faster clock takes its claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/lease_step.rs",
+          "find": "if half < apart { apart } else { half }",
+          "replace": "half"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/lease_step.rs",
+          "function": "unused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_whole_claim_is_reserved": {
+      "defect": "The holder may use nothing of its claim, so every act stops at once.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/lease_step.rs",
+          "find": "if half < apart { apart } else { half }",
+          "replace": "if half < apart { apart } else { ceiling }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/lease_step.rs",
+          "function": "unused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_holder_uses_the_reserve": {
+      "defect": "A holder goes on until the end of its claim by its own clock.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/lease_step.rs",
+          "find": "at as i128 <= now as i128 + unused as i128",
+          "replace": "at <= now"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/lease_step.rs",
+          "function": "spent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

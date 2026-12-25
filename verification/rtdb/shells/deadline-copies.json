@@ -113,7 +113,7 @@
         "rust/crates/cell-due/src/due_queue.rs"
       ],
       "require": {
-        "an arm of a row deadline always writes its register": "if\\s+rearmed\\s+\\|\\|\\s+marker\\.kind\\s+==\\s+DueKind::RowDeadline\\s+\\{",
+        "an arm of a row deadline always writes its register": "marks,\\s+extends,\\s+marker\\.kind\\s+==\\s+DueKind::RowDeadline\\);",
         "a listed timer is cleared only at the write it was listed at": "self\\.unindex\\(marker,\\s*Wanted::Listed\\(&listed\\.tag\\)\\)\\.await\\?[\\s\\S]*?if\\s*let\\s*Wanted::Listed\\(tag\\)\\s*=\\s*wanted\\s*&&\\s*index\\.tag\\s*!=\\s*\\*tag\\s*\\{\\s*return\\s*Ok\\(Told::Rearmed\\);\\s*\\}"
       }
     },

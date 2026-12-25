@@ -1,0 +1,121 @@
+{
+  "summary": "What an arm does with an item that its subject already holds. answers says whether the item is the one that the arm is for, and meeting what the arm writes, so that no arm is lost to an act that read before it.",
+  "caller_sources": [
+    "rust/crates/cell-due/src/due_queue.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::meet_step::answers": "rust/crates/cell-due/src/meet_step.rs",
+    "proof::meet_step::meeting": "rust/crates/cell-due/src/meet_step.rs",
+    "proof::laws::no_arm_is_lost_to_an_act_that_read_before_it": "verification/verus/due_meeting/laws.rs",
+    "proof::laws::an_arm_moves_no_item_that_is_claimed": "verification/verus/due_meeting/laws.rs",
+    "proof::laws::a_timer_that_is_taken_over_is_a_new_one": "verification/verus/due_meeting/laws.rs",
+    "proof::laws::an_obligation_with_a_token_answers_for_itself_alone": "verification/verus/due_meeting/laws.rs"
+  },
+  "controls": {
+    "a_claim_gets_no_mark": {
+      "defect": "An arm that meets a claim leaves no mark, and what it reported is lost when the act ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/meet_step.rs",
+          "find": "if marks || extends || always { Meeting::Written }",
+          "replace": "if extends || always { Meeting::Written }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/meet_step.rs",
+          "function": "meeting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_expiry_is_lost": {
+      "defect": "An attempt that meets the claim of its timer does not leave its later expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/meet_step.rs",
+          "find": "if marks || extends || always { Meeting::Written }",
+          "replace": "if marks || always { Meeting::Written }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/meet_step.rs",
+          "function": "meeting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_claimed_item_moves": {
+      "defect": "An arm moves an item under the node that holds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/meet_step.rs",
+          "find": "    if claimed {\n",
+          "replace": "    if claimed && !forward {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/meet_step.rs",
+          "function": "meeting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_listed_write_stays": {
+      "defect": "An arm leaves the write that a clear has listed, and the clear removes what was armed again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/meet_step.rs",
+          "find": "    } else if always {\n        Meeting::Written\n",
+          "replace": "    } else if always {\n        Meeting::Kept\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/meet_step.rs",
+          "function": "meeting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_token_answers_for_another": {
+      "defect": "An item answers for an obligation that has another token.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/meet_step.rs",
+          "find": "by_name || (plain && same_deadline) || (plain && for_now && retimed)",
+          "replace": "by_name || same_deadline || (plain && for_now && retimed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/meet_step.rs",
+          "function": "answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retimed_item_is_not_found": {
+      "defect": "An arm for now does not find the item that a fire moved, and arms a second one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/meet_step.rs",
+          "find": "by_name || (plain && same_deadline) || (plain && for_now && retimed)",
+          "replace": "by_name || (plain && same_deadline)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/meet_step.rs",
+          "function": "answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

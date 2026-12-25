@@ -563,6 +563,12 @@ pub(super) fn extension_required() -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::EXTENSION_UNSUPPORTED, "The due work requires its runtime extension")
 }
 
+/// What a holder leaves unused of a claim of `ceiling` ([`super::lease_step`]).
+fn skew_budget(ceiling: Duration, bounds: logkeeper_contract::ClockBounds) -> Duration {
+    let micros = u64::try_from(ceiling.as_micros()).unwrap_or(u64::MAX);
+    Duration::from_micros(super::lease_step::unused(micros, bounds.max_ahead_us.saturating_add(bounds.max_behind_us)))
+}
+
 /// Whether elapsed time since the send of the last confirmed claim or renewal has exhausted the safe holder lease
 /// window under `bounds`: reserves at least `max(ceiling / 2, bounds.max_ahead_us + bounds.max_behind_us)` for
 /// cross-node wall skew plus two-sided `bounds.max_rate_ppm` rate drift and timer precision. Invalid bounds or a
@@ -575,8 +581,7 @@ fn claim_monotonic_exhausted(
     if !bounds.is_valid() {
         return true;
     }
-    let cross_node_skew = Duration::from_micros(bounds.max_ahead_us.saturating_add(bounds.max_behind_us));
-    let skew_budget = (ceiling / 2).max(cross_node_skew);
+    let skew_budget = skew_budget(ceiling, bounds);
     !rtdb_value::lapse::holder_lease_holds(
         elapsed,
         ceiling,
@@ -595,10 +600,9 @@ fn claim_lease_exhausted(
     marker_at: Millis,
     wall_now: Millis,
 ) -> bool {
-    let cross_node_skew = Duration::from_micros(bounds.max_ahead_us.saturating_add(bounds.max_behind_us));
-    let skew_budget = (ceiling / 2).max(cross_node_skew);
+    let skew_budget = skew_budget(ceiling, bounds);
     claim_monotonic_exhausted(elapsed, ceiling, bounds)
-        || marker_at.saturating_sub(wall_now) <= millis(skew_budget)
+        || super::lease_step::spent(marker_at, wall_now, millis(skew_budget))
 }
 
 #[cfg(test)]

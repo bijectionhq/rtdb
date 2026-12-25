@@ -1,0 +1,68 @@
+{
+  "summary": "How the walk over the segments that ask for a collection goes on. place_after gives the place that is stored after a listing, and a place that expired is tried once more before the walk begins again.",
+  "caller_sources": [
+    "rust/crates/cell-due/src/due_queue.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::pass_step::place_after": "rust/crates/cell-due/src/pass_step.rs",
+    "proof::laws::a_place_that_expired_holds_the_walk_for_two_turns": "verification/verus/due_pass/laws.rs",
+    "proof::laws::a_page_with_a_next_one_goes_on": "verification/verus/due_pass/laws.rs",
+    "proof::laws::one_failure_does_not_begin_again": "verification/verus/due_pass/laws.rs"
+  },
+  "controls": {
+    "a_failure_begins_again": {
+      "defect": "One failed listing throws the place away, so a long walk never ends in a store that often fails.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/pass_step.rs",
+          "find": "Place::After => Some(Place::Retry),",
+          "replace": "Place::After => Some(Place::Start),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/pass_step.rs",
+          "function": "place_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expired_place_stays": {
+      "defect": "A place that expired is tried for ever, and nothing behind it is collected.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/pass_step.rs",
+          "find": "Place::Retry => Some(Place::Start),",
+          "replace": "Place::Retry => Some(Place::Retry),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/pass_step.rs",
+          "function": "place_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_ends_the_walk": {
+      "defect": "A page that another one follows ends the walk.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/pass_step.rs",
+          "find": "Listed::More => Some(Place::After),",
+          "replace": "Listed::More => Some(Place::Start),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/pass_step.rs",
+          "function": "place_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

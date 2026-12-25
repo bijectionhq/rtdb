@@ -21,8 +21,11 @@ pub mod due_store;
 pub mod fired_dues;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod marker_token;
+mod meet_step;
 pub mod pacing;
 mod page_step;
+mod pass_step;
+mod route_step;
 pub mod scan_step;
 pub mod selected_move;
 mod wait_step;

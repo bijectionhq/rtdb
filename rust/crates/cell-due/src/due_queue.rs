@@ -8,7 +8,10 @@ use rtdb_effects::plan::drive;
 
 use crate::arm_step::{brings_forward, fires_again_now};
 use crate::attempt_step::{Failing, Tried, Tries, failing_for, tries_after};
+use crate::meet_step::{Meeting, answers, meeting};
 use crate::page_step::{earliest, lists_again, writes_minimum};
+use crate::pass_step::{Listed, Place, place_after};
+use crate::route_step::{closes_route, takes_by_route};
 use crate::wait_step::{brought_back, meant_wait};
 use crate::database_dues::DatabaseDue;
 pub use crate::due_kind::DueKind;
@@ -717,9 +720,13 @@ fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &
     let untokened = marker.id == marker.subject();
     index.iter()
         .filter_map(|(key, entry)| Some((key, entry, DueMarker::from_index(&marker.pool, marker.subject(), key)?)))
-        .find(|(_, entry, armed)| armed.kind == marker.kind && ((matches!(marker.kind, DueKind::ForkStaging | DueKind::ForkEdge | DueKind::LateBirth | DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::ReactionConversion) && armed.id == marker.id)
-            || (untokened && entry.body.deadline == body.deadline)
-            || (untokened && marker.at == 0 && marker.kind.pays_all_owed() && armed.id != armed.subject())))
+        .find(|(_, entry, armed)| {
+            let named = matches!(marker.kind, DueKind::ForkStaging | DueKind::ForkEdge | DueKind::LateBirth | DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::ReactionConversion);
+            armed.kind == marker.kind && answers(
+                named && armed.id == marker.id, untokened, entry.body.deadline == body.deadline,
+                marker.at == 0 && marker.kind.pays_all_owed(), armed.id != armed.subject(),
+            )
+        })
         .map(|(key, entry, armed)| (key.clone(), armed, entry.clone()))
 }
 
@@ -807,15 +814,21 @@ impl DueRegisters<'_> {
     pub async fn finish_collection_pass(
         &self, pass: CollectionPass, listed: Result<Option<rtdb_blob::ListContinuation>>,
     ) -> Result<()> {
-        let (position, failure) = match listed {
-            Ok(Some(next)) => (CollectionPosition::After(next), None),
-            Ok(None) if pass.after().is_none() => return Ok(()),
-            Ok(None) => (CollectionPosition::Start, None),
-            Err(error) => match pass.position {
-                CollectionPosition::Start => return Err(error),
-                CollectionPosition::After(token) => (CollectionPosition::Retry(token), Some(error)),
-                CollectionPosition::Retry(_) => (CollectionPosition::Start, Some(error)),
-            },
+        let (answer, next, failure) = match listed {
+            Ok(Some(next)) => (Listed::More, Some(next), None),
+            Ok(None) => (Listed::Ended, None, None),
+            Err(error) => (Listed::Failed, None, Some(error)),
+        };
+        let (place, token) = match pass.position {
+            CollectionPosition::Start => (Place::Start, None),
+            CollectionPosition::After(token) => (Place::After, Some(token)),
+            CollectionPosition::Retry(token) => (Place::Retry, Some(token)),
+        };
+        let position = match (place_after(place, answer), next, token) {
+            (None, ..) => return failure.map_or(Ok(()), Err),
+            (Some(Place::After), Some(next), _) => CollectionPosition::After(next),
+            (Some(Place::Retry), _, Some(token)) => CollectionPosition::Retry(token),
+            _ => CollectionPosition::Start,
         };
         let _ = cas_env(self.store, &pass.key, pass.tag.as_ref(), &position, COLLECTION_PASS_FORMAT).await?;
         failure.map_or(Ok(()), Err)
@@ -902,39 +915,37 @@ impl DueRegisters<'_> {
                 // A claimed, waiting or failing item is indexed later than its deadline, and its own turn comes soon.
                 let owes_now = marker.at == 0 && marker.kind.pays_all_owed();
                 let as_asked = entry.body.deadline == armed.at;
-                if brings_forward(schedule == ArmSchedule::Advance, owes_now, as_asked, entry.body.claim.is_some(), marker.at < armed.at) {
-                    let work = entry.work(armed);
-                    entry.body.deadline = entry.body.deadline.min(marker.at);
-                    entry.body.waits = None;
-                    if let Some(work) = self.replace_occurrence(&key, index.clone(), &work, marker.at, entry.body).await? {
-                        return Ok(ArmedTimer { marker: work.marker, generation: work.generation });
-                    }
-                    continue;
-                }
-                if marker.kind == DueKind::Unbound && entry.body.claim.is_none() {
-                    entry.body.name = later_expiry(entry.body.name, body.name.as_deref());
-                    let work = entry.work(armed);
-                    if let Some(work) = self.replace_occurrence(&key, index.clone(), &work, work.marker.at, entry.body).await? {
-                        return Ok(ArmedTimer { marker: work.marker, generation: work.generation });
-                    }
-                    continue;
-                }
-                // An attempt that meets the claim of its timer relies on the timer too, and the act may have read it already.
-                let kept = if marker.kind == DueKind::Unbound { later_expiry(entry.body.name.clone(), body.name.as_deref()) } else { entry.body.name.clone() };
-                let extended = kept != entry.body.name;
+                let forward = brings_forward(schedule == ArmSchedule::Advance, owes_now, as_asked, entry.body.claim.is_some(), marker.at < armed.at);
+                let unbound = marker.kind == DueKind::Unbound;
+                // An attempt relies on the timer that it meets, so the timer keeps the later expiry, also under a claim.
+                let kept = if unbound { later_expiry(entry.body.name.clone(), body.name.as_deref()) } else { entry.body.name.clone() };
+                let extends = kept != entry.body.name;
+                let marks = entry.body.claim.as_ref().is_some_and(|claim| !claim.rearmed);
+                let met = meeting(forward, unbound, entry.body.claim.is_some(), marks, extends, marker.kind == DueKind::RowDeadline);
                 entry.body.name = kept;
-                let rearmed = if let Some(claim) = entry.body.claim.as_mut().filter(|claim| !claim.rearmed) {
-                    claim.rearmed = true;
-                    true
-                } else {
-                    extended
-                };
-                if rearmed || marker.kind == DueKind::RowDeadline {
-                    let mut value = index.value.clone();
-                    value.insert(armed_item, entry.clone());
-                    if cas_env(self.store, &key, Some(&index.tag), &value, DUE_FORMAT).await?.applied().is_none() {
+                match met {
+                    Meeting::Forward | Meeting::Renewed => {
+                        let work = entry.work(armed);
+                        let mut at = work.marker.at;
+                        if met == Meeting::Forward {
+                            at = marker.at;
+                            entry.body.deadline = entry.body.deadline.min(at);
+                            entry.body.waits = None;
+                        }
+                        if let Some(work) = self.replace_occurrence(&key, index.clone(), &work, at, entry.body).await? {
+                            return Ok(ArmedTimer { marker: work.marker, generation: work.generation });
+                        }
                         continue;
                     }
+                    Meeting::Written => {
+                        if let Some(claim) = entry.body.claim.as_mut() { claim.rearmed = true; }
+                        let mut value = index.value.clone();
+                        value.insert(armed_item, entry.clone());
+                        if cas_env(self.store, &key, Some(&index.tag), &value, DUE_FORMAT).await?.applied().is_none() {
+                            continue;
+                        }
+                    }
+                    Meeting::Kept => {}
                 }
                 let generation = entry.generation;
                 self.enqueue(&armed, entry).await?;
@@ -978,7 +989,7 @@ impl DueRegisters<'_> {
         );
         let Some(generation) = generation else { return Ok(false) };
         self.change_summary(&work.marker.pool, &work.shard, |value| {
-            if value.closed_through.is_some_and(|closed| generation <= closed) { return false; }
+            if !takes_by_route(value.closed_through, generation) { return false; }
             value.publishing.insert(key.clone(), work.marker.at);
             true
         }).await
@@ -1281,8 +1292,8 @@ impl DueRegisters<'_> {
             for child in children {
                 let summary = summaries.entry(child.clone()).or_default();
                 if !summary.empty() { return Ok(false); }
-                if summary.closed_through.is_none_or(|closed| closed < generation) {
-                    summary.closed_through = Some(generation);
+                if let Some(closed) = closes_route(summary.closed_through, generation) {
+                    summary.closed_through = Some(closed);
                     summary.advance()?;
                     changed = true;
                 }

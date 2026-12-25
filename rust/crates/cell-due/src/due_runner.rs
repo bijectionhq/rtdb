@@ -55,6 +55,7 @@ mod claim_step;
 mod claims;
 mod firing;
 pub mod late;
+mod lease_step;
 mod leave_step;
 pub mod limits;
 mod ranges;
@@ -281,7 +282,7 @@ impl DuePlace {
     ///
     /// The head decides who can run a due. It can be ahead of the route, and then the due waits for the route to follow.
     pub fn away(holder: Pool, routed: Option<&Pool>) -> Self {
-        if routed.is_none_or(|routed| *routed == holder) { Self::Elsewhere(holder) } else { Self::Held }
+        if crate::route_step::goes_to_the_head(routed.map(|routed| *routed == holder)) { Self::Elsewhere(holder) } else { Self::Held }
     }
 }
 
