@@ -129,10 +129,6 @@ impl QueryAdmission {
     pub fn observes_execution(&self) -> bool { self.observation.observer.is_some() }
     pub fn snapshot_token(&self) -> Option<&str> { self.settings.snapshot_token.as_deref() }
 
-    pub fn retention_deadline(&self) -> Option<logkeeper_contract::effects::Tick> {
-        self.catalog.read_lease().and_then(|lease| lease.provider_cutoff())
-    }
-
     pub fn under_trace_parent(mut self, parent: Option<rtdb_observe::SpanContext>) -> Self {
         if parent.is_some() { self.observation.parent = parent; }
         self

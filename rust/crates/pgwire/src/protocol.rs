@@ -224,14 +224,6 @@ struct Portal {
 }
 
 impl Portal {
-    fn retention_deadline(&self) -> Option<tokio::time::Instant> {
-        match &self.state {
-            PortalState::Query(query) => query.cursor.retention_deadline().map(|tick: logkeeper_contract::effects::Tick| tokio::time::Instant::from_std(tick.into_std())),
-            PortalState::Returning(returning) => returning.read.retention_deadline().map(|tick: logkeeper_contract::effects::Tick| tokio::time::Instant::from_std(tick.into_std())),
-            PortalState::Ready | PortalState::ReturningDone(_) => None,
-        }
-    }
-
     /// When the read under the portal must be judged again.
     fn judged_until(&self) -> Option<tokio::time::Instant> {
         match &self.state {
@@ -370,7 +362,7 @@ impl ProtocolSession {
     /// ([`Self::release_held`]).
     pub fn held_until(&self) -> Option<tokio::time::Instant> {
         self.portals.values()
-            .flat_map(|portal| [portal.retention_deadline(), portal.judged_until()])
+            .map(Portal::judged_until)
             .chain([self.session.state().held_read_judged_until().map(instant)])
             .flatten().min()
     }
@@ -378,10 +370,8 @@ impl ProtocolSession {
     pub fn held_meanwhile(&self) -> (HeldWatch, Vec<StatementRead>) {
         (self.session.state().held_watch(), self.portals.values().filter_map(Portal::held_read).collect())
     }
-    /// Drops each portal whose catalog lease has run out or whose read misses an erase that has, and fails the open
-    /// transaction whose read does.
+    /// Drops each portal whose read misses an erase that has run out, and fails the open transaction whose read does.
     pub async fn release_held(&mut self, now: tokio::time::Instant) {
-        self.portals.retain(|_, portal| portal.retention_deadline().is_none_or(|deadline| deadline > now));
         let due: Vec<(String, StatementRead)> = self.portals.iter()
             .filter(|(_, portal)| portal.judged_until().is_some_and(|due| due <= now))
             .filter_map(|(name, portal)| Some((name.clone(), portal.held_read()?))).collect();

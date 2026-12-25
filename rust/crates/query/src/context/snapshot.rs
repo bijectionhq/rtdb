@@ -280,8 +280,7 @@ pub struct CatalogSnapshot {
     pub(crate) system_providers: SystemProviders,
     pub(crate) fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
     pub(crate) fragment_origin: Option<rtdb_query_scan::FragmentOrigin>,
-    pub(super) read_lease: Option<Arc<rtdb_unit_store::ReadLease>>,
-    pub(super) read_view: Arc<async_lock::OnceCell<Arc<rtdb_unit_store::HeldView>>>,
+    pub(super) read_view: Arc<std::sync::OnceLock<Arc<rtdb_unit_store::HeldView>>>,
 }
 
 impl CatalogSnapshot {
@@ -310,7 +309,7 @@ impl CatalogSnapshot {
     }
 
     fn holding(default_database: String, databases: BTreeMap<String, DatabaseSnapshot>, transaction_scoped: bool) -> Self {
-        Self { default_database, databases: Arc::new(databases), transaction_scoped, restricts_schema: false, writes: false, system_providers: SystemProviders::default(), fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default() }
+        Self { default_database, databases: Arc::new(databases), transaction_scoped, restricts_schema: false, writes: false, system_providers: SystemProviders::default(), fragmenter: None, fragment_origin: None, read_view: Arc::default() }
     }
 
     /// This catalog as a connection sees it that may write the default database, if `writes`.
@@ -332,9 +331,6 @@ impl CatalogSnapshot {
     #[allow(clippy::indexing_slicing, reason = "`new` refuses a default database that is not held, `overlaid` holds it alone, and none is ever removed.")]
     pub(crate) fn monotonic(&self) -> &Arc<dyn logkeeper_contract::effects::Monotonic> {
         self.databases[&self.default_database].storage.monotonic()
-    }
-    pub fn read_lease(&self) -> Option<Arc<rtdb_unit_store::ReadLease>> {
-        self.read_lease.clone()
     }
     pub(crate) fn database_snapshots(&self) -> impl Iterator<Item = (&String, &DatabaseSnapshot)> {
         self.databases.iter()
@@ -363,19 +359,12 @@ impl CatalogSnapshot {
         }
     }
 
-    pub(crate) async fn held_view(&self) -> Result<Arc<rtdb_unit_store::HeldView>> {
-        self.check_view_lease()?;
-        self.read_view.get_or_try_init(|| async {
-            let owners: Vec<_> = self.databases.values().map(|database| {
-                let holds: Vec<_> = database.snapshots().map(Snapshot::delivery_holds).collect();
-                (Arc::clone(&database.storage), holds)
-            }).collect();
-            Ok(rtdb_unit_store::HeldView::new(Arc::new(owners)))
-        }).await.map(Arc::clone)
-    }
-    pub(crate) fn check_view_lease(&self) -> Result<()> {
-        if let Some(lease) = self.read_lease() { lease.check()?; }
-        Ok(())
+    /// The storage of each database, held as one view until the last delivery that shares it.
+    pub(crate) fn held_view(&self) -> Arc<rtdb_unit_store::HeldView> {
+        Arc::clone(self.read_view.get_or_init(|| {
+            let owners: Vec<_> = self.databases.values().map(|database| Arc::clone(&database.storage)).collect();
+            rtdb_unit_store::HeldView::new(Arc::new(owners))
+        }))
     }
     pub fn database_names(&self) -> impl Iterator<Item = &str> { self.databases.keys().map(String::as_str) }
 

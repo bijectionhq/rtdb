@@ -66,7 +66,7 @@ impl SnapshotToken {
 
 /// Issues a stateless, sealed SQL snapshot token for `database` from a [`CommittedCapture`].
 ///
-/// Accepting `&CommittedCapture` (rather than `&ReadCapture`) makes issuing a token for an overlaid read
+/// Accepting only a `&CommittedCapture` makes issuing a token for an overlaid read
 /// unrepresentable by construction (Pass J §3.2 D14).
 pub fn issue(
     capture: &CommittedCapture,

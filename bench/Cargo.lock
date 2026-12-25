@@ -4659,7 +4659,6 @@ dependencies = [
  "arrow-array",
  "arrow-buffer",
  "arrow-schema",
- "async-lock",
  "async-stream",
  "async-trait",
  "bytes",

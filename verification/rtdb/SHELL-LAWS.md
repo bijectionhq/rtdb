@@ -734,7 +734,7 @@ The receipt, fingerprint, namespace and anchor come from the same borrowed trans
 | Native Changes takes one page and its delivery context from Session. | MOVED to the materialized delivery state. | `change-feed.json` requires the same admitted result in `grpc/changes.rs` and the consumed source context in `serving/multi.rs`. The context substitution mutant remains. |
 | Attachment and delivery checks precede frame emission. | MOVED and extended to every frame, including restore metadata. | `change-feed.json` checks the post-read attachment check and the grant, current delivery and attachment checks at schema, restore, row and trailer handoff. The missing check and bypassed handoff mutants bind each exit. |
 | Session revalidates the reader and attachment after collecting the page. | Preserved. | `change-feed.json` now follows `MaterializedDelivery` through both admission paths and retains the existing four authority and attachment mutants. |
-| Source custody ends before materialized Changes egress, and the original cutoff continues to bound release. | Added for pc-d16 P3. | `change-feed.json` binds the consumed `QueryContext` and requires its original cutoff in `MaterializedDelivery`. The retained-source and cleared-cutoff mutants and the written floor and cutoff regressions cover this boundary. |
+| Source custody ends before materialized Changes egress. | Added for pc-d16 P3. The cutoff of a catalog read lease went with that lease, which no serving path ever set. | `change-feed.json` binds the consumed `QueryContext`, the delivery guard and both cancellations in `MaterializedDelivery`. The retained-source, kept-source and fresh-cancellation mutants cover this boundary. |
 
 ## Granted writer erasure
 

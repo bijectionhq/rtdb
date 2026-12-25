@@ -106,10 +106,6 @@ impl StatementAdmission {
 
     pub fn memory(&self) -> &Arc<MemoryBudget> { self.read.binding().memory }
 
-    pub fn retention_deadline(&self) -> Option<logkeeper_contract::effects::Tick> {
-        self.read.retention_deadline()
-    }
-
     pub fn under_trace_parent(mut self, parent: Option<rtdb_observe::SpanContext>) -> Self {
         self.read = self.read.under_trace_parent(parent);
         self
@@ -405,10 +401,6 @@ impl StatementRead {
 
     pub fn check_cancelled(&self) -> Result<()> {
         self.0.check_cancelled()
-    }
-
-    pub fn retention_deadline(&self) -> Option<logkeeper_contract::effects::Tick> {
-        self.0.retention_deadline()
     }
 
     /// When a transport that holds an answer of this read must judge it again ([`Self::judge_held`]).
@@ -940,10 +932,6 @@ impl ResultCursor {
 
     pub fn runtime_schema(&self) -> &Schema {
         self.0.runtime_schema()
-    }
-
-    pub fn retention_deadline(&self) -> Option<logkeeper_contract::effects::Tick> {
-        self.0.context().retention_deadline()
     }
 
     /// When a transport that holds this cursor must judge its read again ([`StatementRead::judge_held`]).

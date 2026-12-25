@@ -86,10 +86,6 @@ pub const QUERY_CPU_LIMIT: Code = Code::new(
     "rtdb/query-cpu-limit",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const UNRETAINED: Code = Code::new(
-    "rtdb/unretained",
-    Kind::Unavailable(UnavailableKind::Unavailable),
-);
 pub const ANALYSIS_INPUT: Code = Code::new(
     "rtdb.query/analysis-input",
     Kind::Incorrect(IncorrectKind::Invalid),

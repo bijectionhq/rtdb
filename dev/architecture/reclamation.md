@@ -157,8 +157,8 @@ Root collection grants keys through the ranking of the [root retention model](..
   RTDB `log/src/seat.rs` (`mark_unknown_claim`, `observed_reply`) keeps an uncertain packet even if an old reply arrives.
   Mapping an opening to the authenticated caller, installed head and delivered packet requires independent evidence.
 * **Protection.** RTDB `fold-persisted/src/history/pins.rs` (`apply_pin`, `release_pin`, `expire_pins`) folds named pins using witnessed time.
-  A catalog permit carried by `snapshot/snapshot.rs` (`with_catalog_read`) can outlive that snapshot through `snapshot/hold.rs` (`ReadHolds::delivery_holds`).
-  Neither identifies a replay root or proves the last local user has stopped.
+  An SQL read takes no pin: the readable window keeps its files, and a read that outlives the window ends with an error.
+  A pin does not identify a replay root or prove that the last local user has stopped.
   In [Native](../../verification/rtdb/RTDB/Reclaim/Native.lean), fencing preserves session coverage, expiry compares the renewal and a replica trim record checks bounds independently of local coverage.
   A replay cancellation therefore needs separate evidence of session replacement or expiry and local cessation before forgetting that protection.
 * **Dispatch.** No production code trims a segment: a keeper gives up records only with their whole segment (Logkeeper `src/log/maintenance.rs`, `Log::drop_segment`).

@@ -175,7 +175,7 @@
         "rust/crates/query/src/context/held_judgement.rs"
       ],
       "require": {
-        "an execution that holds rows runs only while its guard keeps serving them": "async fn read_before_cutoff[\\s\\S]*?let work = self\\.delivery\\.while_served\\(&self\\.cancellation, work\\);\\s*let work = self\\.owner_cancellation",
+        "an execution that holds rows runs only while its guard keeps serving them": "async fn read_while_served[\\s\\S]*?let work = self\\.delivery\\.while_served\\(&self\\.cancellation, work\\);\\s*let work = self\\.owner_cancellation",
         "a held read is dropped once no judgement has served it for a delivery window": "pub const UNJUDGED: Duration = Duration::from_secs\\(30\\);[\\s\\S]*?let Some\\(end\\) = last\\.until\\(Self::UNJUDGED, self\\.monotonic\\.as_ref\\(\\)\\) else \\{ return Err\\(unjudged\\(\\)\\) \\};\\s*let outcome = match select\\(pin!\\(check\\), self\\.monotonic\\.sleep_until\\(end\\)\\)\\.await \\{[\\s\\S]*?Err\\(error\\) if erased\\(&error\\) => Err\\(error\\),[\\s\\S]*?const _: \\(\\) = assert!\\(HeldJudgement::UNJUDGED\\.as_micros\\(\\) \\* 3 <= EraseInflight::DELIVERY_MARGIN\\.as_micros\\(\\) \\* 2\\);"
       }
     },

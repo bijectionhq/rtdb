@@ -37,7 +37,6 @@ struct Redemption {
     auth: RedemptionAuth,
     _cancel: DropGuard,
     context: StatementRead,
-    deadline: Option<tokio::time::Instant>,
     /// The database and the slice of a parallel read.
     partition: Option<(String, PartitionSliceSpec)>,
     analytical_memory: Option<Arc<MemoryBudget>>,
@@ -96,9 +95,6 @@ impl Redemption {
 
     /// Re-admits the retained statement for the caller, into the release of one page of its answer.
     async fn admit(&self, service: &Service, call: &Call) -> Result<AnswerRelease, Status> {
-        if self.deadline.is_some_and(|deadline| service.0.node.runtime_now() >= deadline) {
-            return Err(Status::not_found("query catalog lease expired"));
-        }
         self.context.check_cancelled().map_err(status)?;
         self.check_erasure()?;
         match &self.auth {
@@ -143,13 +139,6 @@ impl Redemption {
                 .map_err(status)?;
         }
         Ok(())
-    }
-}
-
-async fn within<T>(deadline: Option<tokio::time::Instant>, work: impl std::future::Future<Output = Result<T, Status>>) -> Result<T, Status> {
-    match deadline {
-        Some(deadline) => tokio::time::timeout_at(deadline, work).await.map_err(|_| Status::not_found("query catalog lease expired"))?,
-        None => work.await,
     }
 }
 
@@ -804,13 +793,11 @@ impl Service {
             .as_ref()
             .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, &isolated)?, &isolated))
             .transpose()?;
-        let deadline = admission.retention_deadline().map(|tick: logkeeper_contract::effects::Tick| tokio::time::Instant::from_std(tick.into_std()));
-        let cursor = within(deadline, Box::pin(open_query(&prepared, admission, params.as_deref(), &isolated))).await?;
+        let cursor = Box::pin(open_query(&prepared, admission, params.as_deref(), &isolated)).await?;
         let context = cursor.statement_read();
         if let Some((database, slice)) = &partition_meta {
             context.require_erasure_digest(database, slice.erase_mask_digest).map_err(status)?;
         }
-        let deadline = context.retention_deadline().map(|tick: logkeeper_contract::effects::Tick| tokio::time::Instant::from_std(tick.into_std()));
         Ok((cursor, Redemption {
             auth: RedemptionAuth::Stateless {
                 database: run.database.clone(),
@@ -820,7 +807,6 @@ impl Service {
             },
             _cancel: cancel,
             context,
-            deadline,
             partition: partition_meta,
             analytical_memory: Some(isolated),
             _view: Some(opened.view),
@@ -891,8 +877,7 @@ impl Service {
                 if prepared.is_dml() { return Err(invalid_ticket()); }
                 let params = query.params.as_ref()
                     .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, self.memory())?, self.memory())).transpose()?;
-                let deadline = context.retention_deadline().map(|tick: logkeeper_contract::effects::Tick| tokio::time::Instant::from_std(tick.into_std()));
-                within(deadline, Box::pin(open_query(&prepared, context, params.as_deref(), self.memory()))).await?
+                Box::pin(open_query(&prepared, context, params.as_deref(), self.memory())).await?
             }
             (Ticket::PartitionRun(run), None) => {
                 let slice = run.basis.partition.ok_or_else(invalid_ticket)?;
@@ -922,8 +907,7 @@ impl Service {
                 let isolated = self.analytical_memory();
                 let params = run.params.as_ref()
                     .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, &isolated)?, &isolated)).transpose()?;
-                let deadline = context.retention_deadline().map(|tick: logkeeper_contract::effects::Tick| tokio::time::Instant::from_std(tick.into_std()));
-                let cursor = within(deadline, Box::pin(open_query(&prepared, context, params.as_deref(), &isolated))).await?;
+                let cursor = Box::pin(open_query(&prepared, context, params.as_deref(), &isolated)).await?;
                 let read_ctx = cursor.statement_read();
                 if let Some(expected_scope) = run.basis.reader_scope_digest
                     && read_ctx.reader_scope_fingerprint() != expected_scope
@@ -964,8 +948,7 @@ impl Service {
                     if prepared.is_dml() { return Err(invalid_ticket()); }
                     let params = run.params.as_ref()
                         .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, self.memory())?, self.memory())).transpose()?;
-                    let deadline = context.retention_deadline().map(|tick: logkeeper_contract::effects::Tick| tokio::time::Instant::from_std(tick.into_std()));
-                    within(deadline, Box::pin(open_query(&prepared, context, params.as_deref(), self.memory()))).await?
+                    Box::pin(open_query(&prepared, context, params.as_deref(), self.memory())).await?
                 } else {
                     context.clock_result().map_err(status)?
                 }
@@ -973,12 +956,10 @@ impl Service {
             _ => return Err(invalid_ticket()),
         };
         let context = cursor.statement_read();
-        let deadline = context.retention_deadline().map(|tick: logkeeper_contract::effects::Tick| tokio::time::Instant::from_std(tick.into_std()));
         Ok(Some((cursor, Redemption {
             auth: RedemptionAuth::Catalog(connection),
             _cancel: cancel,
             context,
-            deadline,
             partition: partition_meta,
             analytical_memory,
             _view: None,
@@ -996,7 +977,7 @@ impl Service {
             let Some((mut cursor, read)) = Box::pin(self.redeem(call, ticket)).await? else { return Ok(None) };
             drop(read.admit(self, call).await?);
             let schema = announced_schema(ticket, &cursor, read.analytical_memory.as_ref().unwrap_or_else(|| self.memory()))?;
-            let first = within(read.deadline, async { cursor.next_batch().await.map_err(status) }).await?;
+            let first = cursor.next_batch().await.map_err(status)?;
             Ok(Some(FirstBatch { cursor, read, schema, first }))
         })).await
     }
@@ -1048,12 +1029,12 @@ impl Service {
                         drop(cursor.delivery_grant().await.map_err(|error| read.told(error))?);
                         encoded
                     }
-                    None => _call.cancellation.run_until_cancelled(within(read.deadline, async {
+                    None => _call.cancellation.run_until_cancelled(async {
                         match cursor.encode_next_batch(encode).await {
                             Ok(encoded) => Ok(encoded),
                             Err(lost) => Err(read.told(after_guarded_delivery(lost, &cursor.statement_read()).await)),
                         }
-                    })).await.ok_or_else(cancelled)??,
+                    }).await.ok_or_else(cancelled)??,
                 };
                 let Some(encoded) = encoded.transpose().inspect_err(|_| cursor.record_consumer_error())? else { break };
                 for data in encoded {

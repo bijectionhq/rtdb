@@ -256,7 +256,6 @@ struct QueryDelivery {
 impl QueryDelivery {
     async fn grant(
         &self, cancellation: &CancellationToken, owner: &CancellationToken,
-        lease: Option<&rtdb_unit_store::ReadLease>,
     ) -> Result<PlaintextDelivery> {
         check_cancellation(cancellation, owner)?;
         let mut grant = owner.run_until_cancelled(cancellation.run_until_cancelled(self.plaintext.grant()))
@@ -267,7 +266,6 @@ impl QueryDelivery {
             self.held.served(began);
             grant = grant.judged(region);
         }
-        if let Some(lease) = lease { lease.check()?; }
         check_cancellation(cancellation, owner)?;
         grant.check()?;
         Ok(grant)
@@ -289,7 +287,6 @@ pub struct MaterializedDelivery {
     delivery: QueryDelivery,
     cancellation: CancellationToken,
     owner_cancellation: CancellationToken,
-    cutoff: Option<Arc<rtdb_unit_store::ReadLease>>,
 }
 
 impl MaterializedDelivery {
@@ -297,14 +294,7 @@ impl MaterializedDelivery {
     pub fn guard(&self) -> &DeliveryGuard { &self.delivery.guard }
 
     pub async fn grant(&self) -> Result<PlaintextDelivery> {
-        if let Some(cutoff) = &self.cutoff { cutoff.check()?; }
-        let grant = self.delivery.grant(&self.cancellation, &self.owner_cancellation, self.cutoff.as_deref()).await?;
-        let grant = match &self.cutoff {
-            Some(cutoff) => grant.with_read_cutoff(Arc::clone(cutoff)),
-            None => grant,
-        };
-        grant.check()?;
-        Ok(grant)
+        self.delivery.grant(&self.cancellation, &self.owner_cancellation).await
     }
 }
 
@@ -341,9 +331,7 @@ impl QueryContext {
     fn start(admission: QueryAdmission) -> Result<Arc<Self>> {
         let QueryAdmission { mut catalog, host, observation, settings, memory, options, cancellation, owner_cancellation } = admission;
         let ReadSettings { clock: current_time, pinned, timezone, asker, default_valid_time, default_valid_time_range, scan_iid_range, snapshot_token, reader_scope: visibility, delivery_guard, traffic_lane, deadline, .. } = settings;
-        let read_ctx = rtdb_unit_store::ReadContextSlot::new(
-            rtdb_unit_store::ReadContext::foreground().with_lease(catalog.read_lease()),
-        );
+        let read_ctx = rtdb_unit_store::ReadContextSlot::new(rtdb_unit_store::ReadContext::foreground());
         catalog.bind_read_context(read_ctx.clone());
         let spill = Arc::new(SpillRegion::new(options.spill_limit_bytes)?);
         let session_env = session_env(&timezone, &catalog.default_database, asker)?;
@@ -448,8 +436,8 @@ impl QueryContext {
     pub async fn reading<T>(self: &Arc<Self>, work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
         // Keep the work future pointer-sized across source admission and cancellation.
         let work = Box::pin(work);
-        let _source = self.enter_reading().await?;
-        let answer = self.read_before_cutoff(work).await?;
+        let _source = self.enter_reading()?;
+        let answer = self.read_while_served(work).await?;
         self.grant_delivery().await?;
         Ok(answer)
     }
@@ -458,40 +446,30 @@ impl QueryContext {
     pub async fn materialize<T>(self: Arc<Self>, work: impl std::future::Future<Output = Result<T>>) -> Result<(T, MaterializedDelivery)> {
         let work = Box::pin(work);
         let answer = {
-            let _source = self.enter_reading().await?;
-            self.read_before_cutoff(work).await?
+            let _source = self.enter_reading()?;
+            self.read_while_served(work).await?
         };
         let delivery = MaterializedDelivery {
             delivery: self.delivery.clone(),
             cancellation: self.cancellation.clone(),
             owner_cancellation: self.owner_cancellation.clone(),
-            cutoff: self.catalog.read_lease(),
         };
         drop(self);
         Ok((answer, delivery))
     }
 
-    async fn enter_reading(self: &Arc<Self>) -> Result<rtdb_unit_store::ReadContextGuard<'_>> {
+    fn enter_reading(self: &Arc<Self>) -> Result<rtdb_unit_store::ReadContextGuard<'_>> {
         self.check_cancelled()?;
-        let view = self.owner_cancellation.run_until_cancelled(
-            self.cancellation.run_until_cancelled(self.catalog.held_view()),
-        ).await.flatten().ok_or_else(cancelled)??;
-        let lease = self.catalog.read_lease();
         let active_ctx = rtdb_unit_store::ReadContext::foreground()
-            .with_held_view(view)
-            .with_lease(lease)
+            .with_held_view(self.catalog.held_view())
             .with_retained_owner(self.clone());
         Ok(self.read_ctx.enter(active_ctx))
     }
 
-    async fn read_before_cutoff<T>(&self, work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
+    async fn read_while_served<T>(&self, work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
         let work = self.delivery.while_served(&self.cancellation, work);
         let work = self.owner_cancellation.run_until_cancelled(self.cancellation.run_until_cancelled(work));
-        let completed = if let Some(lease) = self.catalog.read_lease() {
-            lease.run_before_cutoff(self.effective_monotonic().as_ref(), work).await?
-        } else {
-            work.await
-        }.flatten().ok_or_else(cancelled)?;
+        let completed = work.await.flatten().ok_or_else(cancelled)?;
         self.check_cancelled()?;
         completed
     }
@@ -545,23 +523,15 @@ impl QueryContext {
     }
 
     pub async fn delivery_grant(self: &Arc<Self>) -> Result<PlaintextDelivery> {
-        let view = self.catalog.held_view().await?;
-        let lease = self.catalog.read_lease();
-        let active_ctx = rtdb_unit_store::ReadContext::foreground()
-            .with_held_view(view.clone())
-            .with_lease(lease.clone());
+        let view = self.catalog.held_view();
+        let active_ctx = rtdb_unit_store::ReadContext::foreground().with_held_view(view.clone());
         let _read_guard = self.read_ctx.enter(active_ctx);
         let grant = self.grant_delivery().await?;
-        Ok(grant.holding(view, lease))
+        Ok(grant.holding(view, None))
     }
 
     async fn grant_delivery(&self) -> Result<PlaintextDelivery> {
-        self.delivery.grant(&self.cancellation, &self.owner_cancellation, self.catalog.read_lease().as_deref()).await
-    }
-
-    /// An idle transport must release buffered results and their ordered catalog hold by this cutoff.
-    pub fn retention_deadline(&self) -> Option<logkeeper_contract::effects::Tick> {
-        self.catalog.read_lease().and_then(|lease| lease.provider_cutoff())
+        self.delivery.grant(&self.cancellation, &self.owner_cancellation).await
     }
 
     /// When an idle transport must judge the read it holds again ([`Self::judge_held`]).
@@ -575,16 +545,6 @@ impl QueryContext {
             DeliveryGuard::Judged(guard) => self.delivery.held.judge(async { guard.check(&self.cancellation).await.map(drop) }).await,
             DeliveryGuard::Unguarded(_) => Ok(()),
         }
-    }
-
-    pub async fn retain_wire_scope(&self, until: logkeeper_contract::effects::Tick) -> Result<()> {
-        if self.catalog.read_lease().is_some_and(|lease| {
-            lease.local_cutoff(self.effective_monotonic().as_ref()).map_or(true, |cutoff| cutoff < until)
-        }) {
-            return Err(Anomaly::from_code(crate::errors::UNRETAINED, "The catalog lease cannot cover the exact read scope"));
-        }
-        self.catalog.held_view().await?;
-        self.check_cancelled()
     }
 
     pub fn for_wire_scope_page(&self, cancellation: &CancellationToken) -> Arc<Self> {
@@ -655,86 +615,20 @@ fn outer_bindings_past_addressable_memory_are_a_program_limit() {
 
 #[cfg(test)]
 #[tokio::test]
-async fn held_view_retains_the_catalog_permit_after_snapshot_release() -> Result<()> {
-    use rtdb_fold_persisted::live::TransactionBuffer;
-    use rtdb_catalog::TrieCatalog;
-    use rtdb_fold_persisted::live::LiveIndex;
-    use rtdb_catalog::TableCatalog;
-    use rtdb_value::{time::Interval, ordered::StructFields, position::{TransactionKey, TxId}, value::Value};
-
-    let memory = MemoryBudget::new(4 << 20);
-    let base = Snapshot::new(
-        Arc::new(TrieCatalog::default()),
-        Arc::new(TableCatalog::default()),
-        Arc::new(LiveIndex::new(None, Default::default())), rtdb_keys::memory::lineage_keys(),
-    );
-    let mut buffer = TransactionBuffer::new(
-        base,
-        TransactionKey { tx_id: TxId(1), system_time: Timestamp(1) },
-        Arc::clone(&memory),
-    )?;
-    buffer.put(
-        TableRef::new("public", "items"),
-        StructFields::from([("_id".into(), Value::I64(1)), ("label".into(), Value::Utf8("held".into()))]),
-        Interval::ALL,
-    )?;
-    let live = Arc::new(LiveIndex::new(None, Default::default()).apply(&buffer.stage()?)?);
-    let catalog_permit = Arc::new(());
-    let time = Arc::new(std::sync::atomic::AtomicI64::new(0));
-    let lease = Arc::new(rtdb_unit_store::ReadLease::new(10, {
-        let time = Arc::clone(&time);
-        Arc::new(move || time.load(std::sync::atomic::Ordering::Relaxed))
-    }));
-    let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), live, rtdb_keys::memory::lineage_keys())
-        .with_catalog_read(Arc::clone(&catalog_permit) as Arc<dyn std::any::Any + Send + Sync>);
-    assert!(memory.used_bytes() > 0);
-
-    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
-    let mut catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::from_read(
-        rtdb_fold_persisted::read::over_bare_snapshot(snapshot),
-        Arc::clone(&storage),
-        crate::open_source,
-    ))]))?;
-    catalog.read_lease = Some(Arc::clone(&lease));
-    assert!(Arc::ptr_eq(&lease, &catalog.read_lease().unwrap()));
-
-    let held = catalog.held_view().await?;
-    time.store(10, std::sync::atomic::Ordering::Relaxed);
-    assert!(catalog.check_view_lease().is_err());
-    drop(catalog);
-
-    assert_eq!(memory.used_bytes(), 0);
-    assert_eq!(Arc::strong_count(&catalog_permit), 2);
-    assert_eq!(Arc::strong_count(&storage), 2);
-
-    drop(held);
-    assert_eq!(Arc::strong_count(&catalog_permit), 1);
-    assert_eq!(Arc::strong_count(&storage), 1);
-    Ok(())
-}
-
-#[cfg(test)]
-#[tokio::test]
-async fn materialized_grants_keep_the_cutoff_while_lazy_grants_keep_the_catalog() -> Result<()> {
-    use std::sync::atomic::{AtomicI64, Ordering};
+async fn a_lazy_grant_keeps_the_files_of_the_read_and_a_materialized_one_lets_them_go() -> Result<()> {
     use rtdb_catalog::{TableCatalog, TrieCatalog};
     use rtdb_fold_persisted::live::LiveIndex;
 
-    let permit = Arc::new(());
-    let source = Arc::downgrade(&permit);
     let snapshot = Snapshot::new(
         Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()),
         Arc::new(LiveIndex::new(None, Default::default())), rtdb_keys::memory::lineage_keys(),
-    ).with_catalog_read(permit);
+    );
     let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
-    let mut catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), DatabaseSnapshot::from_read(
+    let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), DatabaseSnapshot::from_read(
         rtdb_fold_persisted::read::over_bare_snapshot(snapshot), storage, crate::open_source,
     ))]))?;
-    let time = Arc::new(AtomicI64::new(0));
-    let clock = Arc::clone(&time);
-    let cutoff = 10_000_000;
-    catalog.read_lease = Some(Arc::new(rtdb_unit_store::ReadLease::new(cutoff, Arc::new(move || clock.load(Ordering::Relaxed)))));
     let context = QueryContext::new(catalog, MemoryBudget::new(4 << 20), Timestamp(1), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new())?;
+    let source = Arc::downgrade(&context.catalog.database("rtdb")?.storage);
 
     let interrupted = context.execution_child();
     let cancel = interrupted.cancellation.clone();
@@ -748,12 +642,7 @@ async fn materialized_grants_keep_the_cutoff_while_lazy_grants_keep_the_catalog(
     assert!(source.upgrade().is_some());
     drop(lazy);
     assert!(source.upgrade().is_none());
-
-    let materialized = delivery.grant().await?;
-    assert!(materialized.is_bounded());
-    time.store(cutoff, Ordering::Relaxed);
-    assert!(materialized.check().is_err());
-    assert!(delivery.grant().await.is_err());
+    drop(delivery.grant().await?);
     Ok(())
 }
 

@@ -14,7 +14,7 @@ mod text_score_admission;
 mod text_scores;
 pub use text_scores::TextStatisticsFootprint;
 pub mod capture;
-pub use capture::{CommittedCapture, OverlaidCapture, ReadCapture, ReadLease};
+pub use capture::{CommittedCapture, OverlaidCapture};
 pub mod context;
 mod execution;
 mod cursor;

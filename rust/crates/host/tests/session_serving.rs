@@ -209,7 +209,6 @@ async fn a_followed_query_reads_the_replica_s_applied_cut() {
     };
     let original = context(DatabaseSnapshot::new(vec![original.into_engine_read()], Arc::clone(&buffers), rtdb_query::open_source));
     let retained = context(DatabaseSnapshot::admitted(scope.into_admitted(), Arc::clone(&buffers), rtdb_query::open_source).unwrap());
-    retained.retain_wire_scope(rtdb_effects::system::monotonic().now().saturating_add(Duration::from_secs(2))).await.unwrap();
     for (sql, expected) in [
         ("SELECT title FROM notes WHERE _id = 1", vec![Value::Utf8("one".into())]),
         ("SELECT title FROM notes WHERE _id = 3", vec![]),
@@ -830,74 +829,6 @@ async fn clocked_writer() -> (HostedCell, HostedClock, Attachment, Seat) {
     let seat = Seat::new(cell.writer(id, 1).await);
     let writer = Attachment::new(HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)));
     (cell, clock, writer, seat)
-}
-
-#[tokio::test]
-async fn a_materialized_changes_page_releases_its_source_pin_before_egress_drains() {
-    use rtdb_database::delivery::{RegionServed, UnjudgedGrant, egress::StreamEgress};
-    use rtdb_query::{Observation, QueryDeliveryGuard, QueryHost, ReadSettings};
-    use rtdb_tx::floor::FloorHolder;
-
-    struct WriterRelease(Arc<HostedDatabase>);
-
-    #[async_trait::async_trait]
-    impl QueryDeliveryGuard for WriterRelease {
-        async fn check(&self, _: &CancellationToken) -> Result<RegionServed> { self.0.handle().require_region() }
-
-        async fn still_reads(&self, lost: &rtdb_query::LostFile) -> Result<bool> {
-            rtdb_session::restart::still_reads(self.0.handle(), lost).await
-        }
-    }
-
-    let (cell, clock) = HostedClock::new(1_000_000);
-    let id = Uuid::from_u128(1);
-    cell.create(id).await;
-    let writer = Arc::new(cell.writer(id, 1).await);
-    let database = Arc::new(HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory)));
-    let first = database.transact(write(1, "before", None).into()).await.unwrap();
-    let (pin, held) = writer.pin_read(first.basis.version()).await.unwrap();
-    let snapshot = held.snapshot().clone().with_catalog_read(Arc::new(pin));
-    let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([
-        ("rtdb".into(), DatabaseSnapshot::from_read(
-            rtdb_fold_persisted::read::over_bare_snapshot(snapshot), Arc::clone(&cell.buffers), rtdb_query::open_source,
-        )),
-    ])).unwrap();
-    let cancellation = CancellationToken::new();
-    let context = QueryContext::hosted(catalog, QueryHost::detached(), Observation::unobserved(), ReadSettings::at(
-        first.system_time, "UTC", rtdb_query::Asker::nobody(), rtdb_value::labels::ReaderScope::Unrestricted,
-        rtdb_query::DeliveryGuard::Judged(Arc::new(WriterRelease(Arc::clone(&database)))),
-    ), Arc::clone(&cell.memory), QueryOptions::default(), &cancellation, &cancellation).unwrap();
-    clock.advance_to(2_000_000);
-    let second = database.transact(write(2, "after", None).into()).await.unwrap();
-    let request = Changes {
-        tables: BTreeSet::from([TableRef::new("public", "notes")]),
-        after: Some(first.basis), until: Some(second.basis), order: ChangeOrder::Ascending,
-        images: ChangeImages::Both, limit: 1, wait: Duration::ZERO,
-    };
-    let storage = database.files().with_read_context_source(&context.read_context_source());
-    let (resume, pending) = tokio::sync::oneshot::channel();
-    let page = context.materialize(async move {
-        pending.await.unwrap();
-        database.changes_with_storage(request, &storage, &ReaderScope::Unrestricted, &cancellation).await
-    });
-    tokio::pin!(page);
-    assert!(futures::poll!(page.as_mut()).is_pending());
-    clock.advance_to(3_000_000);
-    let clamped = writer.raise_floor(second.basis.position()).await.unwrap();
-    assert_eq!(clamped.raised_to, first.basis.position());
-    assert_eq!(clamped.clamp.unwrap().holder, FloorHolder::PinnedCut);
-
-    resume.send(()).unwrap();
-    let (page, delivery) = page.await.unwrap();
-    assert_eq!(page.through, second.basis);
-    assert_eq!(page.groups.len(), 1);
-    let egress = StreamEgress::default();
-    let grant = UnjudgedGrant::new(delivery.grant().await.unwrap()).judged().unwrap();
-    egress.admit(grant, rtdb_auth::AnswerRelease::for_configured_read(), None).unwrap();
-    clock.advance_to(4_000_000);
-    let raised = writer.raise_floor(second.basis.position()).await.unwrap();
-    assert_eq!(raised.raised_to, second.basis.position());
-    assert!(raised.clamp.is_none());
 }
 
 #[tokio::test]

@@ -945,7 +945,6 @@ impl QueryCursor {
         };
         let result = retention.reading(pull).await;
         let result = result.and_then(|batch| {
-            self.context.catalog.check_view_lease()?;
             self.context.check_cancelled()?;
             Ok(batch)
         });

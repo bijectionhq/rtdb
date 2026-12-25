@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::{any::Any, borrow::Cow};
 
 use rtdb_value::byte_sum::ByteSum;
-use crate::snapshot::hold::{ReadHolds, SnapshotMemos};
+use crate::snapshot::hold::SnapshotMemos;
 use crate::snapshot::{ShownRows, TableDrops};
 use crate::snapshot::read_caps::{check_time, Change, OutOfHistory, ReadCaps};
 
@@ -169,7 +169,6 @@ pub struct Snapshot {
     pub(crate) cold_successors: Arc<dyn rtdb_catalog::Successors>,
     visible: Arc<VisibleState>,
     mask_history: Option<Arc<DbHead>>,
-    holds: ReadHolds,
 }
 
 impl Snapshot {
@@ -183,7 +182,7 @@ impl Snapshot {
                 label_columns: Arc::default(), drops: None, remask: None, looked_up: None, memos: SnapshotMemos::default(),
             }),
             cold_successors: Arc::new(rtdb_catalog::NoSuccessors),
-            mask_history: None, holds: ReadHolds::default(),
+            mask_history: None,
         }
     }
 
@@ -394,16 +393,6 @@ impl Snapshot {
         self
     }
 
-    /// Transfers custody a storage owner granted for this captured catalog into this snapshot and its clones.
-    pub fn with_catalog_read(mut self, permit: Arc<dyn std::any::Any + Send + Sync>) -> Self {
-        self.holds.hold_catalog(permit);
-        self
-    }
-
-    /// Retains the catalog permit independently of the live batches.
-    pub fn delivery_holds(&self) -> Arc<dyn std::any::Any + Send + Sync> {
-        self.holds.delivery_holds()
-    }
     pub fn tx_basis(&self) -> Option<TransactionKey> { self.visible.basis }
 
     /// Whether `basis` names an applied transaction (committed or aborted) recorded in this snapshot at or below its cut.

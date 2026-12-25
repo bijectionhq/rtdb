@@ -1,20 +1,11 @@
-//! Statement read capture (Pass J §3.1): one immutable [`ReadCapture`] per statement.
-//!
-//! - [`ReadCapture::Committed`] holds a [`CommittedCapture`] whose default database is present by construction,
-//!   alongside any other captured databases.
-//! - [`ReadCapture::Overlaid`] holds an [`OverlaidCapture`] of exactly one database with one read
-//!   built through the read law with a writer suffix or a transaction's own writes.
-//! - Both variants carry one [`ReaderScope`] and one statement [`ReadLease`], whose own deadline is the effective
-//!   deadline (cross-pass X13).
+//! What one statement captured (Pass J, 3.1). A [`CommittedCapture`] has its default database by construction, beside any
+//! other captured databases. An [`OverlaidCapture`] is one database, read with a writer suffix or a transaction's own writes.
 
 use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
-use rtdb_fold_persisted::read::{DatabaseCapture, Read, ReadCut};
-use rtdb_value::labels::ReaderScope;
-pub use rtdb_unit_store::ReadLease;
+use rtdb_fold_persisted::read::{DatabaseCapture, Read};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -68,11 +59,6 @@ impl CommittedCapture {
             .chain(self.others.iter().map(|(name, capture)| (name.as_str(), capture)))
     }
 
-    pub fn database_names(&self) -> impl Iterator<Item = &str> {
-        std::iter::once(self.default_database.as_str())
-            .chain(self.others.keys().map(String::as_str))
-    }
-
     pub fn with_system_time_cap(self, cap: Option<Timestamp>) -> Result<Self> {
         let default = self.default.with_system_time_cap(cap)?;
         let others = self
@@ -113,148 +99,6 @@ impl OverlaidCapture {
     pub fn capture(&self) -> &DatabaseCapture {
         &self.capture
     }
-
-    pub fn cut(&self) -> ReadCut {
-        self.capture.cut()
-    }
-
-    pub fn basis(&self) -> TemporalBasis {
-        self.capture.basis()
-    }
-
-    pub fn cap(&self) -> Option<Timestamp> {
-        self.capture.cap()
-    }
-
-    pub fn storage(&self) -> &Arc<BufferPool> {
-        self.capture.storage()
-    }
-
-    pub fn system_limit(&self, extra_cap: Option<Timestamp>) -> Option<Timestamp> {
-        self.capture.system_limit(extra_cap)
-    }
-
-    pub fn for_window(&self, exclusive_cap: Timestamp) -> Result<TemporalBasis> {
-        self.capture.for_window(exclusive_cap)
-    }
-}
-
-/// Everything one statement may read: its database captures, one [`ReaderScope`], and one statement [`ReadLease`].
-#[derive(Clone)]
-pub enum ReadCapture {
-    Committed {
-        capture: CommittedCapture,
-        scope: ReaderScope,
-        lease: Option<Arc<ReadLease>>,
-    },
-    Overlaid {
-        capture: OverlaidCapture,
-        scope: ReaderScope,
-        lease: Option<Arc<ReadLease>>,
-    },
-}
-
-impl ReadCapture {
-    pub fn committed(
-        capture: CommittedCapture,
-        scope: ReaderScope,
-        lease: Option<Arc<ReadLease>>,
-    ) -> Self {
-        Self::Committed { capture, scope, lease }
-    }
-
-    pub fn overlaid(
-        capture: OverlaidCapture,
-        scope: ReaderScope,
-        lease: Option<Arc<ReadLease>>,
-    ) -> Self {
-        Self::Overlaid { capture, scope, lease }
-    }
-
-    #[cfg(test)]
-    pub fn as_committed(&self) -> Option<&CommittedCapture> {
-        match self {
-            Self::Committed { capture, .. } => Some(capture),
-            Self::Overlaid { .. } => None,
-        }
-    }
-
-    #[cfg(test)]
-    pub fn as_overlaid(&self) -> Option<&OverlaidCapture> {
-        match self {
-            Self::Overlaid { capture, .. } => Some(capture),
-            Self::Committed { .. } => None,
-        }
-    }
-
-    #[cfg(test)]
-    pub fn is_overlaid(&self) -> bool {
-        matches!(self, Self::Overlaid { .. })
-    }
-
-    pub fn scope(&self) -> &ReaderScope {
-        match self {
-            Self::Committed { scope, .. } | Self::Overlaid { scope, .. } => scope,
-        }
-    }
-
-    pub fn lease(&self) -> Option<&Arc<ReadLease>> {
-        match self {
-            Self::Committed { lease, .. } | Self::Overlaid { lease, .. } => lease.as_ref(),
-        }
-    }
-
-    pub fn default_database(&self) -> &str {
-        match self {
-            Self::Committed { capture, .. } => capture.default_database(),
-            Self::Overlaid { capture, .. } => capture.database(),
-        }
-    }
-
-    pub fn database_names(&self) -> Vec<&str> {
-        match self {
-            Self::Committed { capture, .. } => capture.database_names().collect(),
-            Self::Overlaid { capture, .. } => vec![capture.database()],
-        }
-    }
-
-    pub fn storage(&self, database: &str) -> Result<&Arc<BufferPool>> {
-        match self {
-            Self::Committed { capture, .. } => Ok(capture.database(database)?.storage()),
-            Self::Overlaid { capture, .. } if capture.database() == database => Ok(capture.storage()),
-            Self::Overlaid { .. } => Err(Anomaly::from_code(rtdb_plan::errors::UNKNOWN_DB, format!("Unknown database: {database}"))),
-        }
-    }
-
-    pub fn cut(&self, database: &str) -> Result<ReadCut> {
-        match self {
-            Self::Committed { capture, .. } => Ok(capture.database(database)?.cut()),
-            Self::Overlaid { capture, .. } if capture.database() == database => Ok(capture.cut()),
-            Self::Overlaid { .. } => Err(Anomaly::from_code(rtdb_plan::errors::UNKNOWN_DB, format!("Unknown database: {database}"))),
-        }
-    }
-
-    pub fn basis(&self, database: &str) -> Result<TemporalBasis> {
-        match self {
-            Self::Committed { capture, .. } => Ok(capture.database(database)?.basis()),
-            Self::Overlaid { capture, .. } if capture.database() == database => Ok(capture.basis()),
-            Self::Overlaid { .. } => Err(Anomaly::from_code(rtdb_plan::errors::UNKNOWN_DB, format!("Unknown database: {database}"))),
-        }
-    }
-
-    pub fn with_reader_scope(mut self, next: ReaderScope) -> Self {
-        match &mut self {
-            Self::Committed { scope, .. } | Self::Overlaid { scope, .. } => *scope = next,
-        }
-        self
-    }
-
-    pub fn with_lease(mut self, next: Arc<ReadLease>) -> Self {
-        match &mut self {
-            Self::Committed { lease, .. } | Self::Overlaid { lease, .. } => *lease = Some(next),
-        }
-        self
-    }
 }
 
 #[cfg(test)]
@@ -281,33 +125,19 @@ mod tests {
     }
 
     #[test]
-    fn committed_and_overlaid_captures_enforce_default_database_and_single_db_overlay() {
+    fn a_committed_capture_has_its_default_database_and_an_overlaid_one_reads_at_the_same_cut() {
         let (read, storage) = sample_read();
         let db = DatabaseCapture::from_read(read.clone(), Arc::clone(&storage)).unwrap();
-        let committed = ReadCapture::committed(
-            CommittedCapture::single("xtdb", db),
-            ReaderScope::Unrestricted,
-            None,
-        );
-        assert!(!committed.is_overlaid());
-        assert!(committed.as_committed().is_some());
+        let committed = CommittedCapture::single("xtdb", db);
         assert_eq!(committed.default_database(), "xtdb");
-        assert_eq!(committed.cut("xtdb").unwrap(), read.cut());
-        assert!(committed.cut("missing").is_err());
+        assert_eq!(committed.database("xtdb").unwrap().cut(), read.cut());
+        assert!(committed.database("missing").is_err());
 
-        let overlaid = ReadCapture::overlaid(
-            OverlaidCapture::single("xtdb", read, storage).unwrap(),
-            ReaderScope::Unrestricted,
-            None,
-        );
-        assert!(overlaid.is_overlaid());
-        assert!(overlaid.as_committed().is_none());
-        assert!(overlaid.as_overlaid().is_some());
-        assert_eq!(overlaid.database_names(), vec!["xtdb"]);
-        let empty = overlaid.as_overlaid().unwrap().capture();
-        assert_eq!(empty.cut(), committed.cut("xtdb").unwrap());
+        let overlaid = OverlaidCapture::single("xtdb", read, storage).unwrap();
+        assert_eq!(overlaid.database(), "xtdb");
+        let empty = overlaid.capture();
+        assert_eq!(empty.cut(), committed.database("xtdb").unwrap().cut());
         assert_eq!(empty.cap(), None);
         assert_eq!(empty.basis().cut(), None);
-        assert!(overlaid.cut("other").is_err());
     }
 }

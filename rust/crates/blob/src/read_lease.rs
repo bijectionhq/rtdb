@@ -1,4 +1,4 @@
-use std::{future::Future, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::effects::{Monotonic, Tick};
 use rtdb_effects::HeldSince;
@@ -29,11 +29,10 @@ enum Cutoff {
     },
 }
 
-/// The time left until `deadline`, set at `since`, and the tick it runs out at: no later than `since` once it has.
-fn provider_time_left(deadline: Tick, since: HeldSince, monotonic: &dyn Monotonic) -> (Duration, Tick) {
+/// The time left until `deadline`, set at `since`.
+fn provider_time_left(deadline: Tick, since: HeldSince, monotonic: &dyn Monotonic) -> Duration {
     let window = deadline.saturating_duration_since(since.tick());
-    since.until(window, monotonic)
-        .map_or((Duration::ZERO, since.tick().min(deadline)), |until| (until.saturating_duration_since(monotonic.now()), until))
+    since.until(window, monotonic).map_or(Duration::ZERO, |until| until.saturating_duration_since(monotonic.now()))
 }
 
 /// Where a cutoff at `deadline`, set at `since`, ends on both readings of its clock. `start` is no later than `since`.
@@ -51,7 +50,7 @@ impl Cutoff {
             Self::Clocked { deadline, clock } => Duration::from_micros(
                 u64::try_from(i128::from(*deadline) - i128::from(clock())).unwrap_or_default(),
             ),
-            Self::Provider { deadline, since, monotonic } => provider_time_left(*deadline, *since, monotonic.as_ref()).0,
+            Self::Provider { deadline, since, monotonic } => provider_time_left(*deadline, *since, monotonic.as_ref()),
         }
     }
 
@@ -113,53 +112,6 @@ impl ReadLease {
         let since = HeldSince::now(&monotonic);
         Self {
             cutoffs: vec![Cutoff::Provider { deadline, since, monotonic }],
-        }
-    }
-
-    /// The monotonic cutoff of the provider lease with the least time remaining: its original one, less any suspend.
-    pub fn provider_cutoff(&self) -> Option<Tick> {
-        self.cutoffs
-            .iter()
-            .filter_map(|cutoff| match cutoff {
-                Cutoff::Provider { deadline, since, monotonic } =>
-                    Some(provider_time_left(*deadline, *since, monotonic.as_ref())),
-                Cutoff::Clocked { .. } => None,
-            })
-            .min_by_key(|(remaining, _)| *remaining)
-            .map(|(_, deadline)| deadline)
-    }
-
-    /// Converts the cutoffs to a local wakeup for work holding plaintext.
-    pub fn local_cutoff(&self, monotonic: &dyn Monotonic) -> Result<Tick> {
-        self.local_wakeup(monotonic).map(|(tick, _)| tick)
-    }
-
-    fn local_wakeup(&self, monotonic: &dyn Monotonic) -> Result<(Tick, LeaseCutoff)> {
-        let sampled = monotonic.now();
-        let (remaining, cutoff) = self.next_cutoff();
-        if !verdict::admits(remaining.as_nanos()) {
-            return Err(Error::ReadLeaseExpired { cutoff });
-        }
-        let tick = sampled
-            .checked_add(remaining)
-            .ok_or_else(|| Error::Closed("The read lease cutoff is unrepresentable".into()))?;
-        Ok((tick, cutoff))
-    }
-
-    pub async fn run_before_cutoff<F: Future>(
-        &self,
-        monotonic: &dyn Monotonic,
-        work: F,
-    ) -> Result<F::Output> {
-        let (wakeup, cutoff) = self.local_wakeup(monotonic)?;
-        tokio::select! {
-            biased;
-            () = monotonic.sleep_until(wakeup) => Err(Error::ReadLeaseExpired { cutoff }),
-            output = work => {
-                // A single poll can run across a cutoff without yielding to the timer.
-                self.check()?;
-                Ok(output)
-            }
         }
     }
 
@@ -269,7 +221,6 @@ mod tests {
         assert_eq!(lease.remaining(), 30 * second);
         clock.1.store(25, Relaxed);
         assert_eq!(lease.remaining(), 10 * second);
-        assert_eq!(lease.provider_cutoff(), Some(clock.0 + 10 * second));
         // A later lease with an earlier tick has more time left. Either can end first, so both stay.
         let later = Arc::new(ReadLease::until(clock.0 + 20 * second, clock.clone()));
         let both = later.earlier(Arc::clone(&lease));
@@ -297,43 +248,21 @@ mod tests {
         let lease = |seconds| Arc::new(ReadLease::until(clock.0 + seconds * second, clock.clone()));
         for (ours, theirs) in [(100, 101), (101, 100)] {
             let joined = lease(ours).earlier(lease(theirs));
-            assert_eq!(joined.provider_cutoff(), Some(clock.0 + 100 * second));
-            assert_eq!(joined.cutoffs.len(), 1);
+            let [Cutoff::Provider { deadline, .. }] = joined.cutoffs.as_slice() else { panic!("one cutoff stays of two on one clock") };
+            assert_eq!(*deadline, clock.0 + 100 * second);
         }
     }
 
     #[tokio::test(start_paused = true)]
-    async fn completing_the_scan_at_a_secondary_cutoff_discards_the_result() {
-        let local = Arc::new(OffsetClock(Duration::ZERO));
-        let now = Arc::new(AtomicI64::new(0));
-        let clock = Arc::clone(&now);
-        let lease = Arc::new(ReadLease::until(local.now() + Duration::from_secs(10), local.clone()))
-            .earlier(Arc::new(ReadLease::new(100, Arc::new(move || clock.load(Relaxed)))));
-        let result = lease.run_before_cutoff(local.as_ref(), async {
-            now.store(100, Relaxed);
-            vec![1, 2]
-        }).await;
-        assert!(matches!(result, Err(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked })));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn the_earliest_provider_wakeup_keeps_its_cutoff_kind() {
+    async fn the_earliest_provider_keeps_its_cutoff_on_its_own_clock() {
         let local = Arc::new(OffsetClock(Duration::ZERO));
         let shifted = Arc::new(OffsetClock(Duration::from_secs(60)));
-        let ten = Duration::from_secs(10);
         let one = Duration::from_secs(1);
-        let early = shifted.now() + one;
-        let lease = Arc::new(ReadLease::until(local.now() + ten, local.clone()))
-            .earlier(Arc::new(ReadLease::until(early, shifted)));
-        assert_eq!(lease.provider_cutoff(), Some(early));
-        assert!(matches!(
-            lease
-                .run_before_cutoff(local.as_ref(), std::future::pending::<()>())
-                .await,
-            Err(Error::ReadLeaseExpired {
-                cutoff: LeaseCutoff::Provider
-            })
-        ));
+        let lease = Arc::new(ReadLease::until(local.now() + 10 * one, local.clone()))
+            .earlier(Arc::new(ReadLease::until(shifted.now() + one, shifted)));
+        assert_eq!(lease.remaining(), one);
+        tokio::time::advance(one).await;
+        assert!(matches!(lease.check(), Err(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Provider })));
         assert_eq!(lease.remaining(), Duration::ZERO);
     }
 }

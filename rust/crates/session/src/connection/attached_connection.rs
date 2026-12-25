@@ -119,9 +119,6 @@ impl Node {
             }
             admitted.push((current, admission));
         }
-        if let Some(lease) = catalog.read_lease() {
-            lease.check()?;
-        }
         let mut releases = admitted.into_iter().map(|(current, admission)| admission.release_page(principal, &current, self));
         let first = releases.next().ok_or_else(catalog_not_admitted)??;
         releases.try_fold(first, |release, next| Ok(release.and(next?)))

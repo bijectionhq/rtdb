@@ -1717,17 +1717,18 @@ class ProtocolsShellTests(ShellCase):
             used, (used.replace("context.materialize", "other_context.materialize"),),
         )
 
-    def test_materialized_change_delivery_cannot_hold_the_source_or_renew_its_cutoff(self):
-        law = "materialized delivery releases the source capture and preserves its original cutoff"
+    def test_materialized_change_delivery_cannot_hold_the_source_or_lose_its_cancellation(self):
+        law = "materialized delivery releases the source capture and keeps the guard and the cancellations of the read"
         self.check_rejected_replacements(
             "change-feed", law,
-            "    cutoff: Option<Arc<rtdb_unit_store::ReadLease>>,\n}",
-            ("    cutoff: Option<Arc<rtdb_unit_store::ReadLease>>,\n    source: Arc<QueryContext>,\n}",),
+            "    owner_cancellation: CancellationToken,\n}\n\nimpl MaterializedDelivery {",
+            ("    owner_cancellation: CancellationToken,\n    source: Arc<QueryContext>,\n}\n\nimpl MaterializedDelivery {",),
         )
         self.check_rejected_replacements(
             "change-feed", law,
-            "cutoff: self.catalog.read_lease(),",
-            ("cutoff: None,",),
+            "            owner_cancellation: self.owner_cancellation.clone(),\n        };\n        drop(self);",
+            ("            owner_cancellation: CancellationToken::new(),\n        };\n        drop(self);",
+             "            owner_cancellation: self.owner_cancellation.clone(),\n        };",),
         )
 
     def test_change_feed_cannot_drop_post_read_authority_and_attachment_check(self):

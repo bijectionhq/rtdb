@@ -416,12 +416,6 @@ impl PlaintextDelivery {
         self
     }
 
-    /// Bounds delivery by the source read's original cutoff after its view has drained.
-    pub fn with_read_cutoff(mut self, cutoff: Arc<ReadLease>) -> Self {
-        self.limit(cutoff);
-        self
-    }
-
     fn limit(&mut self, lease: Arc<ReadLease>) {
         let sampled = self.monotonic.now();
         let wall = self.wall.as_ref().map(|clock| (clock.now(), Arc::clone(clock)));
