@@ -72,6 +72,9 @@ mod empty_range;
 mod ended_page;
 mod first_expiry;
 mod held;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod held_windows;
 mod minimum;
 #[cfg(any(test, feature = "test-support"))]
 pub mod operator_cases;

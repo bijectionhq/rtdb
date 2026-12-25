@@ -11983,3 +11983,13 @@ verification/verus/restore_path/proof.rs	restore_path	verus	keep	r-w1-core	Which
 rust/crates/writer/src/pipeline/restore/path_step.rs	restore_path	verus	keep	r-w1-core	Which way a restore goes on from what is recorded (restore_path)	design	active
 rust/crates/log/src/segment_log/replay_order.rs	restore_path	verus	keep	r-w1-core	Which way a restore goes on from what is recorded (restore_path)	design	active
 rust/crates/writer/src/pipeline/restore.rs	restore_path	verus	keep	r-w1-core	Which way a restore goes on from what is recorded (restore_path)	design	active
+rust/crates/typed/src/read/held_windows.rs	held_windows	verus	keep	r-w4-query	HELD-WINDOWS-1: a read opens every range that it seeks, and no entry between them that its scope does not admit	design	active
+rust/crates/value/src/lex.rs	held_windows	verus	keep	r-w4-query	HELD-WINDOWS-1: a read opens every range that it seeks, and no entry between them that its scope does not admit	design	active
+rust/crates/value/src/byte_order_keys.rs	held_windows	verus	keep	r-w4-query	HELD-WINDOWS-1: a read opens every range that it seeks, and no entry between them that its scope does not admit	design	active
+rust/crates/value/src/lex_native.rs	held_windows	verus	keep	r-w4-query	HELD-WINDOWS-1: a read opens every range that it seeks, and no entry between them that its scope does not admit	design	active
+rust/crates/value/src/index_key/span.rs	held_windows	verus	keep	r-w4-query	HELD-WINDOWS-1: a read opens every range that it seeks, and no entry between them that its scope does not admit	design	active
+rust/crates/typed/src/read/held.rs	held_windows	verus	keep	r-w4-query	HELD-WINDOWS-1: a read opens every range that it seeks, and no entry between them that its scope does not admit	design	active
+verification/verus/held_windows/area.json	-	verus	keep	r-w4-query	HELD-WINDOWS-1: a read opens every range that it seeks, and no entry between them that its scope does not admit	design	active
+verification/verus/held_windows/area.json	held_windows	verus	keep	r-w4-query	HELD-WINDOWS-1: a read opens every range that it seeks, and no entry between them that its scope does not admit	design	active
+verification/verus/held_windows/proof.rs	-	verus	keep	r-w4-query	HELD-WINDOWS-1: a read opens every range that it seeks, and no entry between them that its scope does not admit	design	active
+verification/verus/held_windows/proof.rs	held_windows	verus	keep	r-w4-query	HELD-WINDOWS-1: a read opens every range that it seeks, and no entry between them that its scope does not admit	design	active

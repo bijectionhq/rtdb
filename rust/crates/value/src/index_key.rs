@@ -49,6 +49,8 @@ pub use ordered::{ordered_bytes, ordered_place};
 pub use place::{skip_ordered_place, split_ordered_place, split_ordered_place_cow};
 pub use ranges::KeyRanges;
 pub use span::{KeySpan, intersection};
+#[cfg(verus_keep_ghost)]
+pub use span::{ends_above, lies_in};
 pub use value::{FieldValue, OrderedField};
 use crate::float_order;
 use fields::split_held;

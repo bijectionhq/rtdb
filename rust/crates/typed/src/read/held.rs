@@ -11,50 +11,22 @@ use std::collections::BTreeSet;
 use rtdb_index::{ranked_sections::RankedSectionsAtPlace, section::{IndexRead, SectionKey}};
 use rtdb_value::{
     error::{Anomaly, Result},
-    index_key::{KeyRange, KeyRanges, KeySpan, split_ordered_place},
+    index_key::{KeyRange, KeyRanges, split_ordered_place},
 };
 
-use super::{OwnerSectionSource, RankedPageSource, ReadSections};
-
-/// How far a held window may reach beyond the read's sought ranges.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Reach {
-    /// The reader sees every row of the table: one window encloses every sought range.
-    Enclosing,
-    /// The reader sees each selected place whole: one window per place encloses that place's sought ranges.
-    Places,
-    /// Each sought range holds only rows the reader sees, and nothing between two of them need: one window per range.
-    Ranges,
-}
+use super::{OwnerSectionSource, RankedPageSource, ReadSections, held_windows::{Asked, contains, windows_of}};
+pub(crate) use super::held_windows::Reach;
 
 /// Disjoint windows covering `ranges` within `reach`, in key order.
 pub(crate) fn windows(ranges: &[KeyRange], reach: Reach) -> Vec<KeyRange> {
     let mut sorted: Vec<&KeyRange> = ranges.iter().collect();
     sorted.sort_unstable();
-    let mut windows: Vec<(KeyRange, Option<Vec<u8>>)> = Vec::new();
-    for (lo, hi) in sorted {
-        let place = match reach {
-            Reach::Places => split_ordered_place(lo).map(|(place, _)| place),
-            Reach::Enclosing | Reach::Ranges => None,
-        };
-        let joins = |(window, at): &(KeyRange, Option<Vec<u8>>)| match reach {
-            Reach::Enclosing => true,
-            Reach::Places => *at == place || KeySpan::of(window).reaches(lo),
-            Reach::Ranges => KeySpan::of(window).reaches(lo),
-        };
-        match windows.last_mut() {
-            // A range that begins inside the last window widens it.
-            Some(last) if joins(last) => {
-                if !last.0.1.is_empty() && (hi.is_empty() || hi > &last.0.1) { last.0.1.clone_from(hi); }
-            }
-            _ => windows.push(((lo.clone(), hi.clone()), place)),
-        }
-    }
-    windows.into_iter().map(|(window, _)| window).collect()
-}
-
-fn contains((lo, hi): &KeyRange, range: &KeyRange) -> bool {
-    lo <= &range.0 && (hi.is_empty() || (!range.1.is_empty() && range.1 <= *hi))
+    let places: Vec<Option<Vec<u8>>> = sorted.iter().map(|(lo, _)| match reach {
+        Reach::Places => split_ordered_place(lo).map(|(place, _)| place),
+        Reach::Enclosing | Reach::Ranges => None,
+    }).collect();
+    let asked: Vec<Asked<'_>> = sorted.into_iter().zip(&places).map(|(range, place)| (range, place.as_deref())).collect();
+    windows_of(&asked, reach)
 }
 
 /// Sections held over disjoint windows of one index.
@@ -150,7 +122,7 @@ impl<T: ReadSections> Sought<T> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::index_key::ordered_place;
+    use rtdb_value::index_key::{KeySpan, ordered_place};
 
     use super::*;
 
