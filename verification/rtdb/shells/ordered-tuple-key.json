@@ -30,7 +30,7 @@
         "rust/crates/typed/src/query/tuple_expr.rs"
       ],
       "require": {
-        "a value without a key has its own order": "fn unkeyed\\(left: &Value, right: &Value\\) -> Ordering \\{ left\\.cmp\\(right\\) \\}"
+        "a value without a key has its own order": "fn unkeyed\\(left: &Value, right: &Value\\) -> Ordering \\{\\s*crate::count_contributors::shown_value\\(left\\)\\.cmp\\(&crate::count_contributors::shown_value\\(right\\)\\)\\s*\\}"
       }
     },
     {

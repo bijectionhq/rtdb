@@ -29,7 +29,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`arm-observations`](shells/arm-observations.json) | 9 | 0 | - | `tx`, `typed-memory`, `typed` |
 | [`arrow-buffer-layout`](shells/arrow-buffer-layout.json) | 5 | 0 | - | `format` |
 | [`authz-admin-work-classes`](shells/authz-admin-work-classes.json) | 5 | 0 | - | `adapter-server`, `host` |
-| [`authz-authority-cut`](shells/authz-authority-cut.json) | 34 | 0 | - | `auth`, `aws/terraform`, `cell-records`, `cell`, `deploy`, `host`, `session`, `store`, `trust` |
+| [`authz-authority-cut`](shells/authz-authority-cut.json) | 35 | 0 | - | `auth`, `aws/terraform`, `cell-records`, `cell`, `deploy`, `host`, `session`, `store`, `trust` |
 | [`authz-client-admission-commitment`](shells/authz-client-admission-commitment.json) | 6 | 0 | - | `tx`, `value` |
 | [`authz-client-admission-ingress`](shells/authz-client-admission-ingress.json) | 5 | 0 | - | `adapter-server`, `host`, `native-api`, `writer` |
 | [`authz-client-admission`](shells/authz-client-admission.json) | 6 | 0 | - | `adapter-server`, `rust/proto`, `value`, `wire` |

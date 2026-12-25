@@ -1,4 +1,4 @@
-//! What a function of `tuple_expr.rs` answers: `unkeyed` is the derived order of `Value`. Its body here never answers, and
+//! What a function of `tuple_expr.rs` answers: `unkeyed` compares the bytes that `value_bytes.rs` writes of two values. Its body here never answers, and
 //! the contract says only that the answer is a function of the two values. The text rule `ordered-tuple-key` holds the
 //! call that the shipped function makes.
 

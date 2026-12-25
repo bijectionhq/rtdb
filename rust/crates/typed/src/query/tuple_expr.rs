@@ -486,8 +486,12 @@ impl Kind {
     }
 }
 
-/// The order of two values of one kind that is no number and that no ordered index holds.
-fn unkeyed(left: &Value, right: &Value) -> Ordering { left.cmp(right) }
+/// The order of two values of one kind that is no number and that no ordered index holds: the one of their bytes. It says
+/// nothing of the values. It breaks a tie the same way for a page of groups, for the cursor that resumes it, for a rank and
+/// for a live view, and it ties two values exactly where their bytes are the same (Verus `value_bytes`).
+fn unkeyed(left: &Value, right: &Value) -> Ordering {
+    crate::count_contributors::shown_value(left).cmp(&crate::count_contributors::shown_value(right))
+}
 
 /// The canonical order of two operands of one domain ([`compare_values`]). A null has its place there; a predicate asks
 /// [`compare_truth`]. Refuses non-comparable variants and cross-domain pairs (such as `Int64` vs `Float64`) instead of
