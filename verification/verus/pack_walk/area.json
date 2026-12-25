@@ -1,0 +1,229 @@
+{
+  "summary": "Which seals one pack of a segment's evidence takes. They hold each position from the pack's first to its last once, without a hole, and none goes past the end of what was asked for. The first position of a walk and the last one that is covered have two types.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/cut_evidence.rs"
+  ],
+  "required_functions": {
+    "proof::pack_walk::SealWalk::begin": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
+    "proof::pack_walk::SealWalk::asks": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
+    "proof::pack_walk::SealWalk::take": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
+    "proof::pack_walk::pack_end": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
+    "proof::laws::seals_lie_inside": "verification/verus/pack_walk/laws.rs",
+    "proof::laws::every_position_has_a_seal": "verification/verus/pack_walk/laws.rs",
+    "proof::laws::no_position_has_two_seals": "verification/verus/pack_walk/laws.rs",
+    "proof::laws::walked": "verification/verus/pack_walk/laws.rs"
+  },
+  "controls": {
+    "a_walk_from_position_zero_begins": {
+      "defect": "A walk begins at position 0, which no record has.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
+          "find": "if first.0 == 0 || first.0 > target.0",
+          "replace": "if first.0 > target.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_target_past_the_end_is_walked_to": {
+      "defect": "A walk begins although its target lies past the end that no seal may cross.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
+          "find": " || target.0 > through.0 { return None; }",
+          "replace": " { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_read_begins_above_the_needed_seal": {
+      "defect": "The seals above the next position are read, so the seal that holds it is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
+          "find": "after: Through(at - 1)",
+          "replace": "after: Through(at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
+          "function": "asks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_target_itself_is_not_asked_for": {
+      "defect": "A walk that needs one more position is over.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
+          "find": "if at > self.target.0 { return None; }",
+          "replace": "if at >= self.target.0 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
+          "function": "asks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_is_taken_from_its_previous_position": {
+      "defect": "The position before a seal is taken as the first one that it holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
+          "find": "self.walk.take(first, last.0)",
+          "replace": "self.walk.take(previous_last.0, last.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_at_the_target_does_not_end_the_walk": {
+      "defect": "The seal that ends at the target is not told as the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
+          "find": "Ok(()) => Ok(last.0 >= self.target.0),",
+          "replace": "Ok(()) => Ok(last.0 > self.target.0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pack_holds_one_record_too_many": {
+      "defect": "A pack is made for one position more than it may hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
+          "find": "first.0.saturating_add(records.saturating_sub(1))",
+          "replace": "first.0.saturating_add(records)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
+          "function": "pack_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pack_goes_past_the_end": {
+      "defect": "A pack is made for positions past the end of the evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
+          "find": "if full < through.0 { Through(full) } else { through }",
+          "replace": "Through(full)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs",
+          "function": "pack_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_that_overlaps_is_tiled": {
+      "defect": "Seals that overlap count as a cover.",
+      "mutate": [
+        {
+          "file": "verification/verus/pack_walk/laws.rs",
+          "find": "tiled(seals.drop_last(), first, end.0 as int) && end.0 < end.1 && last == end.1",
+          "replace": "tiled(seals.drop_last(), first, end.0 + 1) && end.0 < end.1 && last == end.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pack_walk/laws.rs",
+          "function": "walked",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_seal_of_nothing_is_tiled": {
+      "defect": "A seal that holds no position counts as a part of the cover.",
+      "mutate": [
+        {
+          "file": "verification/verus/pack_walk/laws.rs",
+          "find": "end.0 as int) && end.0 < end.1 && last == end.1",
+          "replace": "end.0 as int) && end.0 <= end.1 && last == end.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pack_walk/laws.rs",
+          "function": "seals_lie_inside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_holds_the_position_before_it": {
+      "defect": "A seal is said to hold the position before its first.",
+      "mutate": [
+        {
+          "file": "verification/verus/pack_walk/laws.rs",
+          "find": "seals[i].0 < at <= seals[i].1",
+          "replace": "seals[i].0 <= at <= seals[i].1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pack_walk/laws.rs",
+          "function": "no_position_has_two_seals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_does_not_hold_its_last_position": {
+      "defect": "A seal is said not to hold its last position.",
+      "mutate": [
+        {
+          "file": "verification/verus/pack_walk/laws.rs",
+          "find": "seals[i].0 < at <= seals[i].1",
+          "replace": "seals[i].0 < at < seals[i].1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pack_walk/laws.rs",
+          "function": "every_position_has_a_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

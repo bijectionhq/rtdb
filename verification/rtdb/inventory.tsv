@@ -11654,3 +11654,12 @@ rust/crates/writer/src/pipeline/cut_evidence.rs	evidence_run	verus	keep	r-w1-cor
 verification/rtdb/shells/column-layouts.json	-	shell	keep	r-w1-core	A column that is stored, projected or gathered keeps its layout, its rows and the id of its schema: the matches over the types of Arrow that no contract reaches [rtdb-format]	design	active
 rust/crates/format/src/batch/columns.rs	arrow_slice_rules	verus	keep	r-w1-core	A slice of a column is written as if it stood alone: offsets, union legs and bitmaps (arrow_slice_rules)	design	active
 rust/crates/value/src/sequence.rs	arrow_slice_rules	verus	keep	r-w1-core	A slice of a column is written as if it stood alone: offsets, union legs and bitmaps (arrow_slice_rules)	design	active
+verification/verus/pack_walk/area.json	-	verus	keep	r-w1-core	Which seals one pack of a segment's evidence takes: each position once, without a hole (pack_walk)	design	active
+verification/verus/pack_walk/area.json	pack_walk	verus	keep	r-w1-core	Which seals one pack of a segment's evidence takes: each position once, without a hole (pack_walk)	design	active
+verification/verus/pack_walk/laws.rs	-	verus	keep	r-w1-core	Which seals one pack of a segment's evidence takes: each position once, without a hole (pack_walk)	design	active
+verification/verus/pack_walk/laws.rs	pack_walk	verus	keep	r-w1-core	Which seals one pack of a segment's evidence takes: each position once, without a hole (pack_walk)	design	active
+verification/verus/pack_walk/proof.rs	-	verus	keep	r-w1-core	Which seals one pack of a segment's evidence takes: each position once, without a hole (pack_walk)	design	active
+verification/verus/pack_walk/proof.rs	pack_walk	verus	keep	r-w1-core	Which seals one pack of a segment's evidence takes: each position once, without a hole (pack_walk)	design	active
+rust/crates/value/src/span_walk.rs	pack_walk	verus	keep	r-w1-core	Which seals one pack of a segment's evidence takes: each position once, without a hole (pack_walk)	design	active
+rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs	pack_walk	verus	keep	r-w1-core	Which seals one pack of a segment's evidence takes: each position once, without a hole (pack_walk)	design	active
+rust/crates/writer/src/pipeline/cut_evidence.rs	pack_walk	verus	keep	r-w1-core	Which seals one pack of a segment's evidence takes: each position once, without a hole (pack_walk)	design	active
