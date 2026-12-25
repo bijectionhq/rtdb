@@ -2656,6 +2656,42 @@
           "find": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
           "replace": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         },
+        "an_admitted_digest_is_made_zero": {
+          "function": "rtdb_history::lineage::statement::AdmittedDigest::new",
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
+          "replace": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
+        },
+        "an_admitted_digest_reads_as_zero": {
+          "function": "rtdb_history::lineage::statement::AdmittedDigest::bytes",
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+        },
+        "a_salt_is_made_zero": {
+          "function": "rtdb_history::lineage::statement::AudienceSalt::new",
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
+          "replace": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
+        },
+        "a_salt_reads_as_zero": {
+          "function": "rtdb_history::lineage::statement::AudienceSalt::bytes",
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+        },
+        "a_seed_is_made_zero": {
+          "function": "rtdb_history::lineage::statement::AudienceSeed::new",
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
+          "replace": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
+        },
+        "a_seed_reads_as_zero": {
+          "function": "rtdb_history::lineage::statement::AudienceSeed::bytes",
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+        },
         "an_audience_digest_is_made_zero": {
           "function": "rtdb_history::lineage::statement::AudienceDigest::new",
           "file": "rust/crates/history/src/lineage/statement.rs",
