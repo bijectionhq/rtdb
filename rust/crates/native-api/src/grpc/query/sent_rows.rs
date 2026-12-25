@@ -7,13 +7,13 @@
 
 use arrow_array::RecordBatch;
 use rtdb_columnar::ColumnReader;
-use rtdb_value::{error::Result, framing::Framing, logical::LogicalType};
+use rtdb_value::{error::Result, identity::Identity, logical::LogicalType};
 use sha2::{Digest, Sha256};
 
 /// The rows that went by, in their order, however they were cut into batches.
 ///
 /// Each cell counts by the bytes that identify its value (`rtdb_value::identity`), so two rows that SQL calls equal and a
-/// client can tell apart, as 0.0 and -0.0, count as two.
+/// client can tell apart, as 0.0 and -0.0, count as two. No short hash stands between a cell and the digest.
 #[derive(Default)]
 pub(super) struct SentRows(Sha256);
 
@@ -22,7 +22,7 @@ impl SentRows {
         let schema = batch.schema_ref();
         let readers = schema.fields().iter().map(|field| ColumnReader::new(field)).collect::<Result<Vec<_>>>()?;
         for row in 0..batch.num_rows() {
-            let mut cells = Framing::new(&[]);
+            let mut cells = Identity::new();
             for (reader, column) in readers.iter().zip(batch.columns()) {
                 // A column of the bottom type holds no value to tell rows apart.
                 if matches!(reader.logical(), LogicalType::Nothing) { continue; }

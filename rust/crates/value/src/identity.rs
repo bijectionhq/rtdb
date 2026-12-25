@@ -3,7 +3,7 @@
 //! [`Held`] is what one value is without its members: its kind, its numbers bit for bit and its bytes. A list, a set, a
 //! map and a record hold the number of their members, and the members follow, so the heads of a value in this order are
 //! that value and no other. Both readers of identity go through the same parts of a head: [`same`] compares them, and
-//! [`append`] writes them. So two heads are the same exactly where their bytes are, and whatever follows a head, its end
+//! [`Identity`] writes them. So two heads are the same exactly where their bytes are, and whatever follows a head, its end
 //! is known (`a_head_ends`, `heads_bind`).
 //!
 //! This is no equality of SQL: there 0.0 equals -0.0, and a timestamp equals the same instant in another unit. Whoever
@@ -448,22 +448,54 @@ pub fn same(left: Held<'_>, right: Held<'_>) -> bool {
     same
 }
 
-/// Appends the bytes that identify one value but for its members. The members come next, as many as the head counts.
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + code(shown(held))))]
-pub fn append(held: Held<'_>, out: &mut Framing) {
-    let head = parts(held);
-    out.tag(head.tag);
-    out.word(head.first);
-    out.word(head.second);
-    out.word(head.third);
-    match head.content {
-        Some(bytes) => out.bytes(bytes),
-        None => {
-            #[cfg(verus_keep_ghost)]
-            proof! { assert(framed_layout(Seq::<u8>::empty()) =~= count_layout(0)); }
-            out.count(0);
-        }
+/// The bytes that identify the values given to it, one after the other: IDENTITY, where 0.0 and -0.0 are two values.
+///
+/// A digest that says "the same rows" is taken over these bytes, so two rows that differ share it only where the digest
+/// itself collides. A table of keys needs the other relation, the KEY EQUALITY of GROUP BY, DISTINCT and joins, where the
+/// two zeros are one key and every NaN is one: that is `KeyHash` of `rtdb-query-operators`, and it never reads these bytes.
+pub struct Identity(Framing);
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl Identity {
+    pub closed spec fn view(self) -> Seq<u8> { self.0@ }
+}
+}
+
+impl Default for Identity {
+    fn default() -> Self { Self::new() }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Identity {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == Seq::<u8>::empty()))]
+    pub fn new() -> Self {
+        let bytes = Framing::new(&[]);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(bytes@ =~= Seq::<u8>::empty()); }
+        Self(bytes)
     }
-    #[cfg(verus_keep_ghost)]
-    proof! { assert(out@ =~= old(out)@ + code(shown(held))); }
+
+    /// Appends one value but for its members. The members come next, as many as the head counts.
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(self)@ == old(self)@ + code(shown(held))))]
+    pub fn head(&mut self, held: Held<'_>) {
+        let head = parts(held);
+        self.0.tag(head.tag);
+        self.0.word(head.first);
+        self.0.word(head.second);
+        self.0.word(head.third);
+        match head.content {
+            Some(bytes) => self.0.bytes(bytes),
+            None => {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(framed_layout(Seq::<u8>::empty()) =~= count_layout(0)); }
+                self.0.count(0);
+            }
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(self@ =~= old(self)@ + code(shown(held))); }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self@))]
+    pub fn into_bytes(self) -> Vec<u8> { self.0.into_bytes() }
 }

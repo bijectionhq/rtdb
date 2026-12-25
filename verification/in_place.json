@@ -485,7 +485,6 @@
         "rtdb_value::id::table::is_led_by": "rust/crates/value/src/id/table.rs",
         "rtdb_value::id::table::matches_legal_hold_table": "rust/crates/value/src/id/table.rs",
         "rtdb_value::id::table::survives_restore": "rust/crates/value/src/id/table.rs",
-        "rtdb_value::identity::append": "rust/crates/value/src/identity.rs",
         "rtdb_value::identity::flag": "rust/crates/value/src/identity.rs",
         "rtdb_value::identity::parts": "rust/crates/value/src/identity.rs",
         "rtdb_value::identity::same": "rust/crates/value/src/identity.rs",
@@ -934,7 +933,10 @@
         "rtdb_value::zone::invalid": "rust/crates/value/src/zone.rs",
         "rtdb_value::identity::parts_bind": "rust/crates/value/src/identity.rs",
         "rtdb_value::identity::a_head_ends": "rust/crates/value/src/identity.rs",
-        "rtdb_value::identity::heads_bind": "rust/crates/value/src/identity.rs"
+        "rtdb_value::identity::heads_bind": "rust/crates/value/src/identity.rs",
+        "rtdb_value::identity::Identity::new": "rust/crates/value/src/identity.rs",
+        "rtdb_value::identity::Identity::head": "rust/crates/value/src/identity.rs",
+        "rtdb_value::identity::Identity::into_bytes": "rust/crates/value/src/identity.rs"
       },
       "controls": {
         "a_wide_number_ends_at_seven_bits": {
@@ -1526,9 +1528,9 @@
           "replace": "(5, word, 0, 0, None)"
         },
         "a_head_leaves_its_last_number_out": {
-          "function": "rtdb_value::identity::append",
+          "function": "rtdb_value::identity::Identity::head",
           "file": "rust/crates/value/src/identity.rs",
-          "find": "    out.word(head.third);\n",
+          "find": "        self.0.word(head.third);\n",
           "replace": ""
         },
         "two_heads_are_the_same_whatever_their_last_number": {
@@ -1566,6 +1568,18 @@
           "file": "rust/crates/value/src/identity.rs",
           "find": "            bytes.len() == 0\n",
           "replace": "            true\n"
+        },
+        "a_row_starts_with_a_byte": {
+          "function": "rtdb_value::identity::Identity::new",
+          "file": "rust/crates/value/src/identity.rs",
+          "find": "let bytes = Framing::new(&[]);",
+          "replace": "let bytes = Framing::new(&[0]);"
+        },
+        "the_bytes_of_a_row_are_lost": {
+          "function": "rtdb_value::identity::Identity::into_bytes",
+          "file": "rust/crates/value/src/identity.rs",
+          "find": "{ self.0.into_bytes() }",
+          "replace": "{ let _ = self.0.into_bytes(); Vec::new() }"
         }
       }
     },

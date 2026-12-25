@@ -5,8 +5,7 @@ use arrow_array::Array;
 use crate::{error::{Anomaly, Result}, id::{EntityId, Keyword}, list_value::{ListValue, ListView}, logical::{IntervalUnit, ListKind, LogicalType, ScalarType, TimeUnit}};
 use crate::calendar::{CalendarDate, CivilDate, DateUnit};
 use crate::coercion::{Entering, refusal};
-use crate::framing::Framing;
-use crate::identity::{self, Held};
+use crate::identity::{self, Held, Identity};
 use serde::{Deserialize, Serialize};
 
 /// A value of a cell, a parameter or an expression.
@@ -135,11 +134,11 @@ impl Value {
     /// two records with their fields in another order for one, and a cast to text writes each of these as it is. An
     /// expression that holds one of the values may stand for one that holds the other only where they are the same here.
     pub fn is_same(&self, other: &Self) -> bool {
-        // The same head counts the same members, so no walk ends before the other one.
+        // The same head counts the same members, so no walk ends before the other one. The type of a list is the join of
+        // the types of its members, however they are stored, so the members alone decide.
         identity::same(self.held(), other.held()) && match (self, other) {
             (Self::List(first), Self::List(second)) | (Self::FixedSizeList(first), Self::FixedSizeList(second)) =>
-                self.logical_type() == other.logical_type()
-                    && first.iter().zip(second.iter()).all(|(first, second)| first.is_same(&second)),
+                first.iter().zip(second.iter()).all(|(first, second)| first.is_same(&second)),
             (Self::Set(first), Self::Set(second)) => first.iter().zip(second).all(|(first, second)| first.is_same(second)),
             (Self::Map { entries: first, .. }, Self::Map { entries: second, .. }) =>
                 first.iter().zip(second).all(|((key, value), (other_key, other))| key.is_same(other_key) && value.is_same(other)),
@@ -149,16 +148,16 @@ impl Value {
         }
     }
 
-    /// Appends the bytes that identify this value: its head ([`identity::append`]), then its members in their order.
+    /// Appends the bytes that identify this value: its head ([`Identity::head`]), then its members in their order.
     /// Values with the same bytes are the same ([`Self::is_same`]), also where more values follow.
-    pub fn identify(&self, out: &mut Framing) {
-        identity::append(self.held(), out);
+    pub fn identify(&self, out: &mut Identity) {
+        out.head(self.held());
         match self {
             Self::List(values) | Self::FixedSizeList(values) => for value in values.iter() { value.identify(out); },
             Self::Set(values) => for value in values { value.identify(out); },
             Self::Map { entries, .. } => for (key, value) in entries { key.identify(out); value.identify(out); },
             Self::Struct(fields) => for (name, value) in fields.iter() {
-                identity::append(Held::Utf8(name.as_bytes()), out);
+                out.head(Held::Utf8(name.as_bytes()));
                 value.identify(out);
             },
             _ => (),
@@ -437,7 +436,7 @@ mod tests {
     }
 
     fn identified(value: &Value) -> Vec<u8> {
-        let mut out = Framing::new(&[]);
+        let mut out = Identity::new();
         value.identify(&mut out);
         out.into_bytes()
     }
