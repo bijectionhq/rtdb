@@ -6,6 +6,8 @@
 
 #![allow(unexpected_cfgs)]
 
+use std::collections::VecDeque;
+
 use super::CellId;
 
 #[cfg(verus_keep_ghost)]
@@ -30,10 +32,6 @@ pub enum CellRelation {
 pub trait Wanting {}
 #[cfg(not(verus_keep_ghost))]
 impl<T> Wanting for T {}
-#[cfg(not(verus_keep_ghost))]
-pub trait Waiting {}
-#[cfg(not(verus_keep_ghost))]
-impl<T> Waiting for T {}
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -41,12 +39,6 @@ verus! {
 /// The leaves that the target has a position in.
 pub trait Wanting {
     spec fn wants(&self, leaf: u64) -> bool;
-}
-
-/// The cells that wait to be split.
-pub trait Waiting {
-    spec fn waits(&self, raw: u64) -> bool;
-    spec fn count(&self) -> nat;
 }
 
 /// A leaf of one of the six faces.
@@ -58,8 +50,6 @@ pub open spec fn covered(cells: Seq<CellId>, leaf: u64) -> bool {
 
 pub open spec fn all_cells(cells: Seq<CellId>) -> bool { forall|i: int| 0 <= i < cells.len() ==> cell((#[trigger] cells[i]).id()) }
 
-spec fn awaited<F: Waiting>(frontier: F, leaf: u64) -> bool { exists|raw: u64| #[trigger] frontier.waits(raw) && over(raw, leaf) }
-
 proof fn more_cover(before: Seq<CellId>, after: Seq<CellId>, leaf: u64)
     requires
         covered(before, leaf), before.len() <= after.len(),
@@ -68,6 +58,15 @@ proof fn more_cover(before: Seq<CellId>, after: Seq<CellId>, leaf: u64)
 {
     let i = choose|i: int| 0 <= i < before.len() && over((#[trigger] before[i]).id(), leaf);
     assert(after[i] == before[i]);
+}
+
+/// What a queue covers is under its first cell or under the rest.
+proof fn first_or_rest(all: Seq<CellId>, rest: Seq<CellId>, leaf: u64)
+    requires covered(all, leaf), !covered(rest, leaf), all.len() > 0, rest == all[1..],
+    ensures over(all[0].id(), leaf),
+{
+    let i = choose|i: int| 0 <= i < all.len() && over((#[trigger] all[i]).id(), leaf);
+    if i > 0 { assert(rest[i - 1] == all[i]); }
 }
 
 }
@@ -89,81 +88,49 @@ pub trait Relates<E>: Wanting {
     fn chosen(&mut self, waiting: usize) -> Result<(), E>;
 }
 
-/// The cells still to be split, in the order in which they are.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub trait Frontier: Waiting {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.count()))]
-    fn waiting(&self) -> usize;
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        ensures
-            final(self).count() == old(self).count() + 1,
-            forall|raw: u64| #[trigger] final(self).waits(raw) == (old(self).waits(raw) || raw == id.id()),
-    ))]
-    fn add(&mut self, id: CellId);
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is None ==> {
-            &&& old(self).count() == 0 && final(self).count() == 0
-            &&& forall|raw: u64| !#[trigger] old(self).waits(raw)
-            &&& forall|raw: u64| !#[trigger] final(self).waits(raw)
-        },
-        out matches Some(id) ==> {
-            &&& old(self).waits(id.id()) && final(self).count() + 1 == old(self).count()
-            &&& forall|raw: u64| #[trigger] old(self).waits(raw) ==> raw == id.id() || final(self).waits(raw)
-            &&& forall|raw: u64| #[trigger] final(self).waits(raw) ==> old(self).waits(raw)
-        },
-    ))]
-    fn next(&mut self) -> Option<CellId>;
-}
-
-/// Refines the six faces against `target` into at most `max_cells` cells. `frontier` is empty at first.
+/// Refines the six faces against `target` into at most `max_cells` cells: coarse cells first, and those of one level by id.
+/// A queue has that order: the faces join it by id, and the children of a cell behind every cell of its own level.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires
-        6 <= max_cells, old(frontier).count() == 0, forall|raw: u64| !#[trigger] old(frontier).waits(raw),
+    requires 6 <= max_cells,
     ensures
         out matches Ok(kept) ==> all_cells(kept@) && kept@.len() <= max_cells
             && forall|leaf: u64| is_leaf(leaf) && #[trigger] old(target).wants(leaf) ==> covered(kept@, leaf),
 ))]
 #[cfg_attr(verus_keep_ghost, verifier::exec_allows_no_decreases_clause)]
-pub(super) fn refine<E, T: Relates<E>, F: Frontier>(target: &mut T, frontier: &mut F, max_cells: usize) -> Result<Vec<CellId>, E> {
+pub(super) fn refine<E, T: Relates<E>>(target: &mut T, max_cells: usize) -> Result<Vec<CellId>, E> {
     let mut kept: Vec<CellId> = Vec::with_capacity(max_cells);
+    let mut waiting: VecDeque<CellId> = VecDeque::with_capacity(max_cells);
     let faces = CellId::faces();
     let mut at: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            at <= 6, 6 <= max_cells, kept@.len() + frontier.count() <= at, all_cells(kept@),
-            forall|raw: u64| #[trigger] frontier.waits(raw) ==> cell(raw),
+            at <= 6, 6 <= max_cells, kept@.len() + waiting@.len() <= at, all_cells(kept@), all_cells(waiting@),
             forall|k: int| 0 <= k < 6 ==> cell((#[trigger] faces@[k]).id()),
             forall|leaf: u64| #[trigger] target.wants(leaf) == old(target).wants(leaf),
             forall|leaf: u64, k: int| is_leaf(leaf) && old(target).wants(leaf) && 0 <= k < at && #[trigger] over(faces@[k].id(), leaf)
-                ==> covered(kept@, leaf) || awaited(*frontier, leaf),
+                ==> covered(kept@, leaf) || covered(waiting@, leaf),
+        decreases 6 - at,
     ))]
     while at < 6 {
         let face = faces[at];
         #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost before = kept@; let ghost waited = *frontier; }
+        proof_decl! { let ghost before = kept@; let ghost waited = waiting@; }
         match target.relate(face) {
             Ok(CellRelation::Misses) => {}
-            Ok(CellRelation::Meets) => frontier.add(face),
+            Ok(CellRelation::Meets) => waiting.push_back(face),
             Ok(CellRelation::Inside) => kept.push(face),
             Err(error) => return Err(error),
         }
         #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|leaf: u64, k: int| is_leaf(leaf) && old(target).wants(leaf) && 0 <= k < at + 1 && #[trigger] over(faces@[k].id(), leaf)
-                implies covered(kept@, leaf) || awaited(*frontier, leaf) by {
+                implies covered(kept@, leaf) || covered(waiting@, leaf) by {
                 if k < at {
-                    if covered(before, leaf) {
-                        more_cover(before, kept@, leaf);
-                    } else {
-                        let raw = choose|raw: u64| #[trigger] waited.waits(raw) && over(raw, leaf);
-                        assert(frontier.waits(raw));
-                    }
+                    if covered(before, leaf) { more_cover(before, kept@, leaf); } else { more_cover(waited, waiting@, leaf); }
                 } else if kept@.len() > before.len() {
                     assert(kept@[before.len() as int] == face);
                 } else {
-                    assert(frontier.waits(face.id()));
+                    assert(waiting@[waited.len() as int] == face);
                 }
             }
         }
@@ -172,29 +139,33 @@ pub(super) fn refine<E, T: Relates<E>, F: Frontier>(target: &mut T, frontier: &m
     #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|leaf: u64| is_leaf(leaf) && #[trigger] old(target).wants(leaf)
-            implies covered(kept@, leaf) || awaited(*frontier, leaf) by {
+            implies covered(kept@, leaf) || covered(waiting@, leaf) by {
             let k = choose|k: int| 0 <= k < 6 && over((#[trigger] faces@[k]).id(), leaf);
             assert(over(faces@[k].id(), leaf));
         }
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            kept@.len() + frontier.count() <= max_cells, all_cells(kept@),
-            forall|raw: u64| #[trigger] frontier.waits(raw) ==> cell(raw),
+            kept@.len() + waiting@.len() <= max_cells, all_cells(kept@), all_cells(waiting@),
             forall|leaf: u64| #[trigger] target.wants(leaf) == old(target).wants(leaf),
-            forall|leaf: u64| is_leaf(leaf) && #[trigger] old(target).wants(leaf) ==> covered(kept@, leaf) || awaited(*frontier, leaf),
-        ensures forall|raw: u64| !#[trigger] frontier.waits(raw),
+            forall|leaf: u64| is_leaf(leaf) && #[trigger] old(target).wants(leaf) ==> covered(kept@, leaf) || covered(waiting@, leaf),
+        ensures waiting@.len() == 0,
     ))]
     loop {
         #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost before = kept@; let ghost waited = *frontier; }
-        let Some(id) = frontier.next() else { break };
+        proof_decl! { let ghost before = kept@; let ghost waited = waiting@; }
+        let Some(id) = waiting.pop_front() else { break };
         #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost rest = *frontier; }
-        match target.chosen(frontier.waiting()) { Ok(()) => {}, Err(error) => return Err(error) }
+        proof_decl! { let ghost rest = waiting@; }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(cell(waited[0].id()));
+            assert forall|i: int| 0 <= i < rest.len() implies cell((#[trigger] rest[i]).id()) by { assert(rest[i] == waited[i + 1]); }
+        }
+        match target.chosen(waiting.len()) { Ok(()) => {}, Err(error) => return Err(error) }
         // A split fits only while its kept children stay within the room left. Once they cannot, the parent stays and the
         // remaining children need no test.
-        let room = max_cells - kept.len() - frontier.waiting();
+        let room = max_cells - kept.len() - waiting.len();
         let parts = match split(target, id, room) { Ok(parts) => parts, Err(error) => return Err(error) };
         match parts {
             None => {
@@ -203,12 +174,12 @@ pub(super) fn refine<E, T: Relates<E>, F: Frontier>(target: &mut T, frontier: &m
                 #[cfg(verus_keep_ghost)]
                 proof! {
                     assert forall|leaf: u64| is_leaf(leaf) && #[trigger] old(target).wants(leaf)
-                        implies covered(kept@, leaf) || awaited(*frontier, leaf) by {
+                        implies covered(kept@, leaf) || covered(waiting@, leaf) by {
                         if covered(before, leaf) {
                             more_cover(before, kept@, leaf);
-                        } else {
-                            let raw = choose|raw: u64| #[trigger] waited.waits(raw) && over(raw, leaf);
-                            if raw == id.id() { assert(kept@[before.len() as int] == id); } else { assert(rest.waits(raw)); }
+                        } else if !covered(rest, leaf) {
+                            first_or_rest(waited, rest, leaf);
+                            assert(kept@[before.len() as int] == id);
                         }
                     }
                 }
@@ -229,34 +200,33 @@ pub(super) fn refine<E, T: Relates<E>, F: Frontier>(target: &mut T, frontier: &m
                 let mut next: usize = 0;
                 #[cfg_attr(verus_keep_ghost, verus_spec(
                     invariant
-                        next <= boundary@.len(), all_cells(boundary@), frontier.count() == rest.count() + next,
-                        forall|raw: u64| #[trigger] frontier.waits(raw) ==> cell(raw),
-                        forall|raw: u64| #[trigger] rest.waits(raw) ==> frontier.waits(raw),
-                        forall|i: int| 0 <= i < next ==> frontier.waits((#[trigger] boundary@[i]).id()),
+                        next <= boundary@.len(), all_cells(boundary@), all_cells(waiting@), waiting@.len() == rest.len() + next,
+                        forall|i: int| 0 <= i < rest.len() ==> #[trigger] waiting@[i] == rest[i],
+                        forall|i: int| 0 <= i < next ==> waiting@[rest.len() + i] == #[trigger] boundary@[i],
                     decreases boundary@.len() - next,
                 ))]
                 while next < boundary.len() {
-                    frontier.add(boundary[next]);
+                    waiting.push_back(boundary[next]);
                     next += 1;
                 }
                 #[cfg(verus_keep_ghost)]
                 proof! {
                     assert forall|leaf: u64| is_leaf(leaf) && #[trigger] old(target).wants(leaf)
-                        implies covered(kept@, leaf) || awaited(*frontier, leaf) by {
+                        implies covered(kept@, leaf) || covered(waiting@, leaf) by {
                         if covered(before, leaf) {
                             more_cover(before, kept@, leaf);
+                        } else if covered(rest, leaf) {
+                            more_cover(rest, waiting@, leaf);
                         } else {
-                            let raw = choose|raw: u64| #[trigger] waited.waits(raw) && over(raw, leaf);
-                            if raw != id.id() {
-                                assert(rest.waits(raw));
-                                assert(frontier.waits(raw));
-                            } else if covered(inside@, leaf) {
+                            first_or_rest(waited, rest, leaf);
+                            assert(over(id.id(), leaf));
+                            if covered(inside@, leaf) {
                                 let i = choose|i: int| 0 <= i < inside@.len() && over((#[trigger] inside@[i]).id(), leaf);
                                 assert(kept@[before.len() + i] == inside@[i]);
                             } else {
                                 assert(covered(boundary@, leaf));
                                 let i = choose|i: int| 0 <= i < boundary@.len() && over((#[trigger] boundary@[i]).id(), leaf);
-                                assert(frontier.waits(boundary@[i].id()));
+                                assert(waiting@[rest.len() + i] == boundary@[i]);
                             }
                         }
                     }
@@ -267,7 +237,7 @@ pub(super) fn refine<E, T: Relates<E>, F: Frontier>(target: &mut T, frontier: &m
     #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|leaf: u64| is_leaf(leaf) && #[trigger] old(target).wants(leaf) implies covered(kept@, leaf) by {
-            assert(!awaited(*frontier, leaf));
+            assert(!covered(waiting@, leaf));
         }
     }
     Ok(kept)

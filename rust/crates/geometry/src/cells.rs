@@ -38,7 +38,7 @@ mod cover;
 mod curve;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod id;
-use cover::{Frontier, Relates, refine};
+use cover::{Relates, refine};
 pub use cover::CellRelation;
 use id::POS_BITS;
 pub use id::{CellId, ID_BITS, MAX_LEVEL};
@@ -336,31 +336,6 @@ impl Relates<GeometryRefusal> for Related<'_> {
     }
 }
 
-/// A min-heap on (level, id): the same unique next cell as a linear scan, at
-/// a logarithmic cost charged per selection.
-struct Coarsest(std::collections::BinaryHeap<std::cmp::Reverse<(u32, CellId)>>);
-
-/// Verus does not read this type. So this stands for the cells in the heap, and no proof opens it.
-#[cfg(verus_keep_ghost)]
-impl cover::Waiting for Coarsest {
-    fn waits(&self, _: u64) -> bool { unimplemented!() }
-    fn count(&self) -> vstd::prelude::nat { unimplemented!() }
-}
-
-impl Frontier for Coarsest {
-    fn waiting(&self) -> usize {
-        self.0.len()
-    }
-
-    fn add(&mut self, id: CellId) {
-        self.0.push(std::cmp::Reverse((id.level(), id)));
-    }
-
-    fn next(&mut self) -> Option<CellId> {
-        self.0.pop().map(|std::cmp::Reverse((_, id))| id)
-    }
-}
-
 /// A bounded cover of a target: from the six faces, every cell the target
 /// meets may be split and every cell inside it kept whole. Refine coarse
 /// boundary cells first, breaking ties by ID. A split that does not fit keeps
@@ -376,12 +351,10 @@ pub fn cover(
             "A global cell cover needs room for six faces",
         ));
     }
-    let bytes = max_cells.saturating_mul(
-        std::mem::size_of::<CellId>() + std::mem::size_of::<std::cmp::Reverse<(u32, CellId)>>(),
-    ).saturating_add((6 + 2 * 4) * std::mem::size_of::<CellId>());
+    // Three ids for each cell that may be kept, and the children of one split. Which covers are refused rests on this number.
+    let bytes = max_cells.saturating_mul(3 * std::mem::size_of::<CellId>()).saturating_add((6 + 2 * 4) * std::mem::size_of::<CellId>());
     work.allocate(bytes)?;
-    let mut waiting = Coarsest(std::collections::BinaryHeap::with_capacity(max_cells));
-    let mut kept = refine(&mut Related { target, work }, &mut waiting, max_cells)?;
+    let mut kept = refine(&mut Related { target, work }, max_cells)?;
     kept.sort_unstable();
     Ok(kept)
 }
