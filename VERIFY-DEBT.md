@@ -9310,3 +9310,6 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes the Verus area `publication_step` with three new controls, the shell `stage-leases`, and the build and tests of `rtdb-writer` (`a_staged_part_gives_its_room_back_once_its_lease_is_over`, the staging and lease tests, flushes with staged parts).
 - **A fork filter opens only from the pool where its database lives, named epoch or not (cell, 2026-12-25, by reading).** `filter_head` in `head_access/filter_step.rs`.
   Owes the new Verus area `fork_filter_head`, the shell `fork-filter-opening`, and the build and tests of `rtdb-cell`.
+- **A name that a page has twice is matched only at its declared place (columnar, 2026-12-25, by reading).** `declared_places.rs`, area `declared_places` with five controls and one law. `conform.rs::adapt_batch` took the last of two columns of one name, left a second one out in silence, or showed one column twice; each of these is now the error `rtdb.columnar/page-column-ambiguous` with the name.
+  Read, not tested: the pages of the wire, of COPY, of Flight and of the C interface come in the order of the schema that is declared from them, so an answer with two columns of one name goes on as before.
+  Owes the proof and the controls of `declared_places`, and the build and tests of `rtdb-columnar`.

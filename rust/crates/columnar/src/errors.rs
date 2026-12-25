@@ -22,6 +22,10 @@ pub const PAGE_ALLOCATION_SIZE: Code = Code::new(
     "rtdb.columnar/page-allocation-size",
     Kind::Fault(FaultKind::Internal),
 );
+pub const PAGE_COLUMN_AMBIGUOUS: Code = Code::new(
+    "rtdb.columnar/page-column-ambiguous",
+    Kind::Fault(FaultKind::Internal),
+);
 pub const PAGE_MISSING_NON_NULLABLE: Code = Code::new(
     "rtdb.columnar/page-missing-non-nullable",
     Kind::Fault(FaultKind::Internal),

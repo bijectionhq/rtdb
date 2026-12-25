@@ -4223,6 +4223,14 @@ verification/verus/union_legs/laws.rs	-	verus	keep	r-w4-query	A union that is bu
 verification/verus/union_legs/laws.rs	union_legs	verus	keep	r-w4-query	A union that is built from the cells of others reads each of them back (union_legs)	design	active
 verification/verus/union_legs/proof.rs	-	verus	keep	r-w4-query	A union that is built from the cells of others reads each of them back (union_legs)	design	active
 verification/verus/union_legs/proof.rs	union_legs	verus	keep	r-w4-query	A union that is built from the cells of others reads each of them back (union_legs)	design	active
+rust/crates/columnar/src/declared_places.rs	declared_places	verus	keep	r-w4-query	A page shows each of its columns once, under its declared name (declared_places)	design	active
+rust/crates/columnar/src/conform.rs	declared_places	verus	keep	r-w4-query	A page shows each of its columns once, under its declared name (declared_places)	inferred	active
+verification/verus/declared_places/area.json	-	verus	keep	r-w4-query	A page shows each of its columns once, under its declared name (declared_places)	design	active
+verification/verus/declared_places/area.json	declared_places	verus	keep	r-w4-query	A page shows each of its columns once, under its declared name (declared_places)	design	active
+verification/verus/declared_places/laws.rs	-	verus	keep	r-w4-query	A page shows each of its columns once, under its declared name (declared_places)	design	active
+verification/verus/declared_places/laws.rs	declared_places	verus	keep	r-w4-query	A page shows each of its columns once, under its declared name (declared_places)	design	active
+verification/verus/declared_places/proof.rs	-	verus	keep	r-w4-query	A page shows each of its columns once, under its declared name (declared_places)	design	active
+verification/verus/declared_places/proof.rs	declared_places	verus	keep	r-w4-query	A page shows each of its columns once, under its declared name (declared_places)	design	active
 rust/crates/columnar/src/row_runs.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active
 rust/crates/columnar/src/batch.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active
 rust/crates/columnar/src/spans.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active

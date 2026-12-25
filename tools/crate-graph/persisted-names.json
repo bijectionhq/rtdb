@@ -579,6 +579,7 @@
    "rtdb.columnar/invalid-union-layout",
    "rtdb.columnar/offset-overflow",
    "rtdb.columnar/page-allocation-size",
+   "rtdb.columnar/page-column-ambiguous",
    "rtdb.columnar/page-missing-non-nullable",
    "rtdb.columnar/page-outside-declared-type",
    "rtdb.columnar/replayed-column-type",

@@ -11,6 +11,8 @@ mod client_input;
 pub mod column_type;
 pub mod conform;
 mod decimal;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod declared_places;
 pub mod documents;
 mod entity_id;
 mod execution;

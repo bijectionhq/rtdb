@@ -222,6 +222,26 @@ fn declared_layout_rejects_required_missing_fields_and_decimal_relabeling() {
 }
 
 #[test]
+fn a_page_with_two_columns_of_one_name_is_conformed_only_in_its_declared_order() {
+    let memory = MemoryBudget::new(1 << 22);
+    let ty = LogicalType::Scalar(ScalarType::I64);
+    let page = |names: &[&str]| {
+        let fields = names.iter().map(|name| to_field(name, &ty).unwrap()).collect::<Vec<_>>();
+        let columns = (0..names.len()).map(|at| copy_array(&ty, &[Value::I64(at as i64)]).unwrap()).collect();
+        FundedBatch::admit_raw(RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap(), &memory).unwrap()
+    };
+    let declared = |names: &[&str]| Schema::new(names.iter().map(|name| to_field(name, &ty.clone().maybe()).unwrap()).collect::<Vec<_>>());
+    let kept = conform_batch(page(&["a", "a"]), &declared(&["a", "a"]), &memory).unwrap();
+    for (at, value) in [(0, 0), (1, 1)] {
+        assert_eq!(read_value(kept.batch().schema().field(at), kept.batch().column(at).as_ref(), 0).unwrap(), Value::I64(value));
+    }
+    for (given, wanted) in [(&["a", "a"][..], &["a"][..]), (&["a"], &["a", "a"]), (&["a", "a", "b"], &["b", "c", "a"])] {
+        let error = conform_batch(page(given), &declared(wanted), &memory).err().unwrap();
+        assert_eq!(error.code.name, "rtdb.columnar/page-column-ambiguous", "{given:?} {wanted:?}");
+    }
+}
+
+#[test]
 fn adapting_struct_order_preserves_declared_metadata_and_values() {
     let memory = MemoryBudget::new(1 << 22);
     let fields = vec![Field::new("z", DataType::Int64, false), Field::new("a", DataType::Utf8, false)].into();

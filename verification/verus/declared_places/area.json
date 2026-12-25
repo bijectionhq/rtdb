@@ -1,0 +1,100 @@
+{
+  "summary": "Which column of a page stands for each declared column. A column at its declared place is taken there. Elsewhere a name has one meaning or the page is refused, so no column is lost and none is shown twice.",
+  "caller_sources": [
+    "rust/crates/columnar/src/conform.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::declared_places::declared_places": "rust/crates/columnar/src/declared_places.rs",
+    "proof::laws::each_given_column_is_shown_once": "verification/verus/declared_places/laws.rs"
+  },
+  "controls": {
+    "the_first_column_is_passed_over": {
+      "defect": "The first column of the page is not looked at.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/declared_places.rs",
+          "find": "        } else {\n            let mut at: usize = 0;",
+          "replace": "        } else {\n            let mut at: usize = if given > 0 { 1 } else { 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/declared_places.rs",
+          "function": "declared_places",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "one_column_is_shown_twice": {
+      "defect": "A given column stands for two declared ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/declared_places.rs",
+          "find": "            if taken[s] {",
+          "replace": "            if false && taken[s] {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/declared_places.rs",
+          "function": "declared_places",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_column_is_lost": {
+      "defect": "A column that no declared one took is left out in silence.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/declared_places.rs",
+          "find": "return Placed::Undeclared(left);",
+          "replace": "return Placed::All(places);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/declared_places.rs",
+          "function": "declared_places",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_place_decides_nothing": {
+      "defect": "A name at another place goes before the one at the declared place.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/declared_places.rs",
+          "find": "if own < given && same(own, own) {",
+          "replace": "if own < given && own > 0 && same(own, own - 1) { found = Some(own - 1); } else if own < given && same(own, own) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/declared_places.rs",
+          "function": "declared_places",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_name_is_not_compared": {
+      "defect": "A law's reader takes the next column instead of the one that was asked for.",
+      "mutate": [
+        {
+          "file": "verification/verus/declared_places/laws.rs",
+          "find": "    d\n}",
+          "replace": "    d + 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/declared_places/laws.rs",
+          "function": "each_given_column_is_shown_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

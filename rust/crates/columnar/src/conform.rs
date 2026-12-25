@@ -4,6 +4,7 @@ use arrow_array::{Array, ArrayRef, RecordBatch};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType as L};
 
+use crate::declared_places::{Placed, declared_places};
 use crate::memory::sole_charge;
 use crate::{FundedBatch, FundedColumn, from_field, leg_name};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -113,13 +114,16 @@ fn conformance_bound(batch: &FundedBatch, declared: &Schema) -> Result<usize> {
 fn adapt_batch(batch: FundedBatch, declaration: DeclaredSchema, memory: &Arc<MemoryBudget>, schema_bound: usize) -> Result<DeclaredBatch> {
     let declared = declaration.schema();
     let source = Arc::clone(batch.schema());
-    if source.fields().iter().any(|field| !declared.fields().iter().any(|target| target.name() == field.name())) {
-        return Err(fault(crate::errors::PAGE_OUTSIDE_DECLARED_TYPE, "Page contains a field outside its declared schema"));
-    }
-    let positions = declared.fields().iter().enumerate().map(|(index, field)| {
-        if source.fields().get(index).is_some_and(|candidate| candidate.name() == field.name()) { Some(index) }
-        else { source.fields().iter().rposition(|candidate| candidate.name() == field.name()) }
-    }).collect::<Vec<_>>();
+    let (given, wanted) = (source.fields(), declared.fields());
+    let positions = match declared_places(wanted.len(), given.len(), |place, column|
+        wanted.get(place).zip(given.get(column)).is_some_and(|(target, field)| target.name() == field.name())) {
+        Placed::All(positions) => positions,
+        Placed::Undeclared(_) => return Err(fault(crate::errors::PAGE_OUTSIDE_DECLARED_TYPE, "Page contains a field outside its declared schema")),
+        Placed::Ambiguous(column) => {
+            let name = given.get(column).map_or("", |field| field.name().as_str());
+            return Err(fault(crate::errors::PAGE_COLUMN_AMBIGUOUS, &format!("More than one column of the page or of its declared schema is named {name}, and their places don't tell which is meant")));
+        }
+    };
     let mut schema_charge = memory.reserve(schema_bound)?;
     let page_bytes = add(512, multiply(declared.fields().len(), std::mem::size_of::<FundedColumn>())?)?;
     let mut output = memory.reserve(page_bytes)?;
