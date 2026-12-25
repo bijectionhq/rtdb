@@ -6,6 +6,26 @@
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+/// The count that these messages state of their lists, because an empty list there means less duty or more right.
+macro_rules! listed {
+    ($($message:ident { $($list:ident),* }, $field:literal;)*) => {$(
+        impl $message {
+            fn entries(&self) -> u64 { (0 $(+ self.$list.len())*) as u64 }
+
+            /// The message with the count of its lists. Its sender calls this last.
+            pub fn counted(mut self) -> Self {
+                self.listed = Some(self.entries());
+                self
+            }
+
+            /// Refuses a message that does not count its lists, and one that holds another number of entries than it counts.
+            pub fn whole(&self) -> Result<(), rtdb_value::needed::Refused> {
+                rtdb_value::needed::agrees($field, rtdb_value::needed::present($field, self.listed)?, self.entries())
+            }
+        }
+    )*};
+}
+
 pub mod data {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/rtdb.data.v1.rs"));
@@ -19,6 +39,15 @@ pub mod data {
                     database: &self.database_id, position: self.position, time_micros: self.time_micros,
                 })
             }
+        }
+
+        listed! {
+            Hold { on, rows }, "hold.listed";
+            EraseUnits { units, generation_units }, "erase.listed";
+            EraseUnproven { missing, may_remain }, "unproven.listed";
+            LineageStamp { sealed_ids }, "lineage_stamp.listed";
+            SwapFenceLineageRequest { sealed_ids }, "swap_fence_lineage.listed";
+            FencePage { confirmed, sealed, fences }, "fence_page.listed";
         }
 
         impl SubmitRequest {
@@ -181,6 +210,14 @@ pub mod data {
 pub mod cell {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/rtdb.cell.v1.rs"));
+
+        listed! {
+            RouteSnapshotPage { routes, closed_pools, draining_pools, unread }, "route_snapshot.listed";
+            PoolWatchPage {
+                changes, pool_lifecycle, row_dues, clipped_row_due_databases, not_covered, shard_horizons
+            }, "pool_watch.listed";
+            OwnerCounterWakes { wakes, clipped_databases }, "owner_counters.listed";
+        }
 
         impl From<&seal_terminal_request::Cause> for terminal_sealed::Cause {
             fn from(cause: &seal_terminal_request::Cause) -> Self {

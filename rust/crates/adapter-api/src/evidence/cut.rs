@@ -104,6 +104,7 @@ impl ReplyVerifier<'_> {
         let issuer = self.erase_issuer(reply, required(&unproven.erased)?, erasure)?;
         answer::verify_unproven(unproven, &self.database, erasure, self.origin(pool), slot)?;
         self.answer_cut(&unproven.evidence)?;
+        unproven.whole().map_err(|_| Invalid::Malformed.anomaly())?;
         Ok((unproven, issuer))
     }
 
@@ -230,6 +231,8 @@ pub fn pool_page<'p>(
         return Err(Invalid::Feed.anomaly());
     }
     answer::verify_pool_page(page, registered, origin, slot)?;
+    page.whole().and_then(|()| page.owner_counters.as_ref().map_or(Ok(()), cell::OwnerCounterWakes::whole))
+        .map_err(|_| Invalid::Malformed.anomaly())?;
     Ok(position)
 }
 
@@ -257,7 +260,7 @@ mod tests {
         let page = |from: &'static [u8], to: &'static [u8], intervals: &[proto::FeedKeyInterval]| {
             let mut page = cell::PoolWatchPage {
                 position: Some(position(to, intervals)), from_feed_position: Bytes::from_static(from), ..Default::default()
-            };
+            }.counted();
             answer::seal_pool_page(&mut page, &registered.intervals, false, origin, &signer).unwrap();
             page
         };

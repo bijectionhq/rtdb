@@ -618,7 +618,7 @@ pub fn total(wire: &Total) -> TotalForm<'_> {
     out matches Some(Reach::To(hold)) ==> wire.spared == Some(Spared::Hold(*hold)),
 ))]
 pub fn erase_hold(wire: &EraseUnits) -> Option<Reach<&Hold>> {
-    let EraseUnits { units: _, permit_digest: _, generation_units: _, requested_micros: _, spared } = wire;
+    let EraseUnits { units: _, permit_digest: _, generation_units: _, requested_micros: _, spared, listed: _ } = wire;
     match spared {
         Some(Spared::NoHold(_)) => Some(Reach::Everything),
         Some(Spared::Hold(hold)) => Some(Reach::To(hold)),

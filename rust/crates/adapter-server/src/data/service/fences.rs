@@ -166,7 +166,8 @@ fn page(
         stamp_floor: authority.map_or(0, |held| held.floor().generation.get()),
         highest_stamp: authority.and_then(|held| held.highest_stamp())
             .map(|stamp| rtdb_adapter_api::typed::fences::stamp_to_wire(stamp, stamp.issuer().lineage.ledger == database)),
-    }
+        listed: None,
+    }.counted()
 }
 
 fn range(range: FenceRange, incarnation: Option<FenceIncarnation>) -> proto::FenceRange {

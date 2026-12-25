@@ -412,6 +412,9 @@ message RouteSnapshotPage {
     bytes continuation = 3;
     rtdb.data.v1.Empty complete = 4;
   }
+  // How many entries routes, closed_pools, draining_pools and unread have together. Required, zero too: a list that got lost would read as
+  // an empty one, and the reader would route to a closed pool or drop a database.
+  optional uint64 listed = 9;
 }
 
 message UnreadRoute {

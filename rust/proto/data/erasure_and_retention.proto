@@ -51,6 +51,9 @@ message Hold {
   // in each table that has versions of it from before it had a unit of its own: no unit in on tells such a version from
   // the others of the erased subject. Leave out a table whose id was used again for another record.
   repeated Row rows = 5;
+  // How many entries on and rows have together. Required, zero too: a list that got lost would read as
+  // an empty one, and the erase would destroy what the hold is on.
+  optional uint64 listed = 6;
 }
 
 // Erase every row version carrying any of units, in every typed table, in all
@@ -82,6 +85,9 @@ message EraseUnits {
   // every answer beside the commit's time. A time after the commit is refused.
   // One batch has one deadline: the earliest time of its erases counts.
   optional sint64 requested_micros = 5;
+  // How many entries units and generation_units have together. Required, zero too: a list that got lost would read as
+  // an empty one, and the erase would leave a subject in place unsaid.
+  optional uint64 listed = 7;
 }
 
 message EraseScope {
@@ -440,6 +446,9 @@ message EraseUnproven {
   optional uint64 held = 7;
   // One for each database, in the order of their ids.
   repeated MayRemain may_remain = 8;
+  // How many entries missing and may_remain have together. Required, zero too: a list that got lost would read as
+  // an empty one, and the reader would take a place where the content may remain for one where it is gone.
+  optional uint64 listed = 9;
 }
 
 message EraseStatusReply {

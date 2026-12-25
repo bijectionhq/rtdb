@@ -53,6 +53,9 @@ message LineageStamp {
   bytes sealed_below = 3;
   // Required, true or false: whether the ledger itself carries this stamp.
   optional bool ledger = 4;
+  // How many entries sealed_ids has. Required, zero too: a list that got lost would read as
+  // an empty one, and a sealed ledger would write again.
+  optional uint64 listed = 5;
 }
 
 message FenceClaim {
@@ -93,6 +96,9 @@ message FencePage {
   optional bytes next = 6;
   uint64 stamp_floor = 7;
   LineageStamp highest_stamp = 8;
+  // How many entries confirmed, sealed and fences have together. Required, zero too: a list that got lost would read as
+  // an empty one, and the reader would take a sealed range or a raised fence for an open one.
+  optional uint64 listed = 9;
 }
 
 message ListFenceEnrollmentsRequest {
@@ -125,6 +131,9 @@ message SwapFenceLineageRequest {
   // The caller's stable lineage name, 1 to 64 bytes of [0-9A-Za-z._-], compared as exact bytes.
   // One actor holds one independent lineage per name; a swap, forced or not, touches only the named lineage.
   string lineage = 6;
+  // How many entries sealed_ids has. Required, zero too: a list that got lost would read as
+  // an empty one, and a ledger that the caller seals would stay open.
+  optional uint64 listed = 7;
 }
 
 message SwapFenceLineageReply {

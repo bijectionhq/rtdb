@@ -85,7 +85,7 @@ pub mod data {
         pub struct Hold { pub id: Vec<u8> }
         pub struct EraseUnits {
             pub units: u8, pub permit_digest: u8, pub generation_units: u8, pub requested_micros: u8,
-            pub spared: Option<erase_units::Spared>,
+            pub spared: Option<erase_units::Spared>, pub listed: Option<u64>,
         }
         pub mod erase_units {
             use super::{Empty, Hold};

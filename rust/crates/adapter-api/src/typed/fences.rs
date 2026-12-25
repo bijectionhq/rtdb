@@ -115,6 +115,7 @@ pub fn ledger_ids(wire: &[Bytes]) -> Result<BTreeSet<DatabaseId>, Status> {
 }
 
 pub fn stamp(wire: &proto::LineageStamp) -> Result<LineageStamp, Status> {
+    wire.whole().map_err(field_refused)?;
     LineageStamp::new(issuer(wire.stamp.as_ref())?, ledger_ids(&wire.sealed_ids)?, lineage(&wire.sealed_below)?)
         .ok_or_else(invalid)
 }
@@ -125,7 +126,8 @@ pub fn stamp_to_wire(stamp: &LineageStamp, ledger: bool) -> proto::LineageStamp 
         sealed_ids: stamp.sealed_ids().iter().map(|id| Bytes::copy_from_slice(&id.0)).collect(),
         sealed_below: Bytes::copy_from_slice(&stamp.sealed_below().bytes()),
         ledger: Some(ledger),
-    }
+        listed: None,
+    }.counted()
 }
 
 /// The write of a stamp, which says whether the ledger itself carries it.
@@ -229,6 +231,9 @@ mod tests {
         assert_eq!(stamp_write(&sent).unwrap(), FenceWrite::Stamp { stamp, ledger: false });
         let silent = proto::LineageStamp { ledger: None, ..sent };
         assert_eq!(stamp_write(&silent).unwrap_err().message(), "lineage_stamp.ledger is missing");
+        let mut lost = stamp_to_wire(&LineageStamp::new(first, [DatabaseId([7; 16])].into(), lineage).unwrap(), false);
+        lost.sealed_ids.clear();
+        assert_eq!(stamp_write(&lost).unwrap_err().message(), "lineage_stamp.listed has another number of entries than its sender counted");
     }
 
     #[test]

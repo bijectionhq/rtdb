@@ -2316,7 +2316,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             generation_units: vec![], units: units.iter().map(|unit| Bytes::copy_from_slice(unit)).collect(),
             permit_digest: vec![7; 32].into(),
             spared: Some(proto::erase_units::Spared::NoHold(proto::Empty {})),
-            requested_micros: None,
+            requested_micros: None, listed: Some(units.len() as u64),
         })], vec![])
     }
 

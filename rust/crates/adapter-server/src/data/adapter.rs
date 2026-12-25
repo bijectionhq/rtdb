@@ -1525,7 +1525,8 @@ impl WriteCall {
                     }).collect(),
                     requested_micros: requested_at.map(|at| at.0),
                     evidence: Some(self.answer_evidence(read_at).await?),
-                };
+                    listed: None,
+                }.counted();
                 pool_statement(&self.principal, |origin, signer| {
                     rtdb_adapter_api::evidence::answer::seal_unproven(
                         &mut unproven, &request.database.0, &rtdb_typed::submit::erasure_id(position, ordinal), origin, signer,

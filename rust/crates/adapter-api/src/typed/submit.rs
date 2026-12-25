@@ -336,7 +336,7 @@ fn hold_to_wire(hold: &rtdb_typed::submit::Hold) -> Result<proto::Hold, Status> 
     let rows = hold.rows.iter().map(|(table, id)| proto::hold::Row {
         table: Some(table_to_wire(table)), id: Bytes::copy_from_slice(id),
     }).collect();
-    Ok(proto::Hold { id: Bytes::copy_from_slice(&hold.id), at: Some(at), on, rows })
+    Ok(proto::Hold { id: Bytes::copy_from_slice(&hold.id), at: Some(at), on, rows, listed: None }.counted())
 }
 
 fn mutations_to_wire<'a>(
@@ -394,7 +394,8 @@ fn mutations_to_wire<'a>(
                     Reach::To(hold) => proto::erase_units::Spared::Hold(hold_to_wire(hold)?),
                 }),
                 requested_micros: erase.requested_at.map(|at| at.0),
-            }),
+                listed: None,
+            }.counted()),
             Mutation::RowDeadline(deadline) => Op::RowDeadline(deadline_to_wire(deadline)),
             Mutation::Reaction(edit) => Op::Reaction(reaction_to_wire(edit)?),
             Mutation::Retract { table, place, id, from, to, units } => {

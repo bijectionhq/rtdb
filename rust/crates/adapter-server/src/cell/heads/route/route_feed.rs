@@ -80,7 +80,8 @@ impl BoundHeads {
                 pool: closed.pool.to_string(), position: closed.position.0,
             }).collect(),
             remainder: Some(remainder),
-        };
+            listed: None,
+        }.counted();
         Ok((answer, self.journal_release().await?))
     }
 }

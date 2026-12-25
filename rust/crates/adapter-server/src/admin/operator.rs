@@ -196,7 +196,7 @@ impl OperatorService {
             let (actor, namespace) = (fences::operator_actor(&body)?, fences::operator_namespace(&body)?);
             let proposal = fences::proposal(&rtdb_adapter_api::data::v1::SwapFenceLineageRequest {
                 next: body.next.into(), sealed_ids: body.sealed_ids.into_iter().map(Into::into).collect(),
-                sealed_below: body.sealed_below.into(), lineage: body.lineage,
+                sealed_below: body.sealed_below.into(), lineage: body.lineage, listed: body.listed,
             })?;
             Ok((actor, namespace, proposal))
         })?;

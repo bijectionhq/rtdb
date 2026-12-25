@@ -510,7 +510,8 @@ impl PoolWatch {
                 shard_horizons: wire_horizons(&applied.horizons, &HeadSweeps::new()),
                 from_feed_position: position_bytes(applied.from.as_ref())?,
                 seal: Bytes::new(),
-            };
+                listed: None,
+            }.counted();
             // One database's part is read for a subscription, whose events carry their own evidence.
             if database.is_none() {
                 self.state_page(node, &capability, &mut page, owner_counters_asked)?;

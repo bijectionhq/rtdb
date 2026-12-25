@@ -124,7 +124,7 @@ pub(super) async fn watch_wakes<'a>(
         .capability()
         .is_none_or(|capability| capability.reader_scope() != ReaderScope::Unrestricted)
     {
-        return page;
+        return page.counted();
     }
     for (index, scope) in scopes.filter(|scope| scope.pool == pool).enumerate() {
         let Some(binding) = &scope.r#ref else {
@@ -172,7 +172,7 @@ pub(super) async fn watch_wakes<'a>(
             Err(_) => page.clipped_databases.push(binding.database_id.clone()),
         }
     }
-    page
+    page.counted()
 }
 
 async fn wake_page(

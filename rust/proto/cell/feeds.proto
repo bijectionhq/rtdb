@@ -349,6 +349,9 @@ message PoolWatchPage {
   // left out: which advances lie in the range is the word of the keeper range
   // owners that node asked, and no quorum signs it.
   bytes seal = 13;
+  // How many entries the lists of this page have together, without those of owner_counters. Required, zero too: a list that got lost would read as
+  // an empty one, and the reader would take a change, a due or a gap for nothing to do.
+  optional uint64 listed = 16;
 }
 
 // A committed append creates work at the earliest deadline for its owner.
@@ -363,6 +366,9 @@ message OwnerCounterWakes {
   repeated OwnerCounterWake wakes = 1;
   // A feed page could not carry the full owner range of these databases.
   repeated bytes clipped_databases = 2;
+  // How many entries wakes and clipped_databases have together. Required, zero too: a list that got lost would read as
+  // an empty one, and the reader would not list the databases that were clipped.
+  optional uint64 listed = 3;
 }
 
 message PendingOwnerCounterWakesRequest {

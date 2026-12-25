@@ -552,7 +552,8 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, from: Option<&FeedPosit
         owner_counters,
         from_feed_position: from,
         seal: Bytes::new(),
-    };
+        listed: None,
+    }.counted();
     if let Err(reason) = watch.state_page(node, capability, &mut page, owner_counters_asked) {
         let _ = tx.send(Err(reason)).await;
         return false;

@@ -3010,7 +3010,7 @@ mod tests {
                     generation_units: vec![], units: vec![bytes::Bytes::from_static(b"subject-unit")],
                     permit_digest: bytes::Bytes::from_static(&[7; 32]),
                     spared: Some(proto::erase_units::Spared::NoHold(proto::Empty {})),
-                    requested_micros: None,
+                    requested_micros: None, listed: Some(1),
                 })),
             }],
             within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()

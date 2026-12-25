@@ -1809,6 +1809,12 @@ The fold encoder is 22, so a database of an earlier build is refused when it ope
 A request that leaves one out is refused as `Incorrect` with the name of the field. Until this release it had no deadline, so a write whose window was lost could land after its sender gave it up.
 A caller without a limit sends `from_any` and `to_any`. To close a key, send `from_any` and `before = 0`.
 
+=== A list whose loss would read as less to do is counted
+
+`Hold`, `EraseUnits`, `EraseUnproven`, `LineageStamp`, both requests that swap a fence lineage, `FencePage`, `RouteSnapshotPage`, `PoolWatchPage` and `OwnerCounterWakes` have the required field `listed`: how many entries their lists have together.
+RTDB refuses a request without it and one that holds another number. A reader of these answers calls `whole()` on them, which refuses the same.
+Until this release a hold that had lost a unit on the way was carried out without it, and what the unit held was destroyed.
+
 === A write states how many conditions it has
 
 `TransactRequest` counts `require`, `guards` and `requires` in the new field `conditions`. `SubmitRequest` and `PublicationPart` count `guards`, `fence_claims` and `expect_global`, and `PublishRequest` counts `expect_global`.

@@ -107,6 +107,9 @@ message SwapFenceLineageRequest {
   bytes sealed_below = 3;
   bytes fence_actor = 4;
   string lineage = 5;
+  // How many entries sealed_ids has. Required, zero too: a list that got lost would read as
+  // an empty one, and a ledger that the caller seals would stay open.
+  optional uint64 listed = 6;
 }
 
 message ReadGrantRootsRequest {

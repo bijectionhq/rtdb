@@ -847,7 +847,7 @@ async fn a_hosted_chain_swaps_a_fence_lineage_only_with_write_on_the_next_ledger
         let next = bytes::Bytes::copy_from_slice(&first.bytes());
         let swap = |chain: &rtdb_trust::capability::Chain| {
             let mut call = with_chain(SwapFenceLineageRequest {
-                next: next.clone(), sealed_ids: Vec::new(), sealed_below: next.clone(), lineage: "custody".into(),
+                next: next.clone(), sealed_ids: Vec::new(), sealed_below: next.clone(), lineage: "custody".into(), listed: Some(0),
             }, chain);
             call.metadata_mut().insert("authorization", authorization.parse().unwrap());
             rtdb_wire::grpc::pool::target(&mut call, &pool);

@@ -7,6 +7,7 @@ use super::proto;
 use rtdb_adapter_api::operator::v1 as operator;
 
 pub fn proposal(request: &proto::SwapFenceLineageRequest) -> Result<FenceLineageProposal, Status> {
+    request.whole().map_err(rtdb_adapter_api::status::field_refused)?;
     Ok(FenceLineageProposal {
         next: fences::lineage(&request.next)?,
         sealed_ids: fences::ledger_ids(&request.sealed_ids)?,

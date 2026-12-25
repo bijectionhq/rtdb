@@ -670,6 +670,7 @@ fn lower_row_deadline(edit: &proto::RowDeadlineEdit) -> Result<tx::RowDeadlineEd
 
 fn lower_hold(hold: &proto::Hold) -> Result<tx::Hold, Status> {
     use proto::hold::At;
+    hold.whole().map_err(field_refused)?;
     let told = hold.at.as_ref().map(|at| match at {
         At::Place(place) => Placement::At(place),
         At::SourcePlace(_) => Placement::Source,
@@ -770,13 +771,13 @@ fn lower_mutations(
                 }))
             }
             Some(Op::Add(add)) => Ok(tx::Mutation::Add(lower_add(add)?)),
-            Some(Op::Erase(erase)) => Ok(tx::Mutation::Erase(tx::EraseUnits {
+            Some(Op::Erase(erase)) => erase.whole().map_err(field_refused).and_then(|()| Ok(tx::Mutation::Erase(tx::EraseUnits {
                 units: erase.units.iter().map(|unit| Ok(unit.to_vec()))
                     .chain(erase.generation_units.iter().map(generation_unit)).collect::<Result<_, Status>>()?,
                 permit: permit(&erase.permit_digest)?,
                 hold: limit_of("erase.spared", carried::erase_hold(erase)).map_err(field_refused)?.map(lower_hold).transpose()?,
                 requested_at: erase.requested_micros.map(rtdb_value::timestamp::Timestamp),
-            })),
+            }))),
             Some(Op::RowDeadline(edit)) => Ok(tx::Mutation::RowDeadline(lower_row_deadline(edit)?)),
             Some(Op::Reaction(edit)) => Ok(tx::Mutation::Reaction(typed_wire::reaction_from_wire(edit)?)),
             Some(Op::RaiseFence(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::raise(wire)?)),
@@ -968,7 +969,7 @@ mod tests {
             dedicated_turn: Some(proto::DedicatedTurnTicket { database_id: to_wire(database), sequence: 3, lapse_micros: Some(7) }),
             mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
                 generation_units: vec![], units: vec![Bytes::from_static(b"tenant-unit")], permit_digest: Bytes::from_static(&[9; 32]), spared: Some(proto::erase_units::Spared::NoHold(proto::Empty {})),
-                requested_micros: None,
+                requested_micros: None, listed: Some(1),
             })) }],
             within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
         };
@@ -1303,7 +1304,7 @@ mod tests {
     fn an_erase_says_that_it_spares_no_hold() {
         let erase = |spared| lower_mutations(&[proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
             units: vec![Bytes::from_static(b"subject")], permit_digest: Bytes::from_static(&[7; 32]), generation_units: Vec::new(),
-            requested_micros: None, spared,
+            requested_micros: None, spared, listed: Some(1),
         })) }], &BTreeMap::new());
         assert!(erase(Some(proto::erase_units::Spared::NoHold(proto::Empty {}))).is_ok());
         let Err(DataSubmitError::Malformed(refused)) = erase(None) else { panic!("a lost hold is not an erase without one") };
@@ -1313,7 +1314,7 @@ mod tests {
     #[test]
     fn a_hold_says_where_its_copies_go() {
         use proto::hold::At;
-        let hold = |at| lower_hold(&proto::Hold { id: Bytes::from_static(b"hold"), at, on: Vec::new(), rows: Vec::new() });
+        let hold = |at| lower_hold(&proto::Hold { id: Bytes::from_static(b"hold"), at, on: Vec::new(), rows: Vec::new(), listed: Some(0) });
         assert_eq!(hold(Some(At::Place(Bytes::from_static(b"custody")))).unwrap().at, tx::HoldAt::Place(b"custody".to_vec()));
         assert_eq!(hold(Some(At::SourcePlace(proto::Empty {}))).unwrap().at, tx::HoldAt::Source);
         assert_eq!(hold(None).unwrap_err().message(), "hold.at is missing");
@@ -1326,13 +1327,17 @@ mod tests {
         let mut hold = proto::Hold {
             id: Bytes::from_static(b"hold"), at: Some(proto::hold::At::SourcePlace(proto::Empty {})),
             on: vec![on(b"unit/row", Some(true)), on(b"unit/file", Some(false))],
-            rows: Vec::new(),
+            rows: Vec::new(), listed: Some(2),
         };
         assert_eq!(lower_hold(&hold).unwrap().on,
             [(b"unit/row".to_vec(), tx::HeldUnit::Stands), (b"unit/file".to_vec(), tx::HeldUnit::MayBeGone)].into());
+        let lost = proto::Hold { on: hold.on[..1].to_vec(), ..hold.clone() };
+        assert_eq!(lower_hold(&lost).unwrap_err().message(), "hold.listed has another number of entries than its sender counted");
         hold.on.push(on(b"unit/row", Some(false)));
-        assert!(lower_hold(&hold).is_err(), "a unit is named once");
+        hold.listed = Some(3);
+        assert_eq!(lower_hold(&hold).unwrap_err().message(), "a hold repeats a unit that it is on");
         hold.on = vec![on(b"unit/row", None)];
+        hold.listed = Some(1);
         assert_eq!(lower_hold(&hold).unwrap_err().message(), "hold.on.stands is missing", "a hold does not guess that its unit can be gone");
     }
 
@@ -1341,8 +1346,8 @@ mod tests {
         let table = TableName::new("app", "records").unwrap();
         let row = || proto::hold::Row { table: Some(typed_wire::table_to_wire(&table)), id: Bytes::from_static(b"row") };
         let hold = |rows| lower_hold(&proto::Hold {
-            id: Bytes::from_static(b"hold"), at: Some(proto::hold::At::SourcePlace(proto::Empty {})), on: Vec::new(), rows,
-        });
+            id: Bytes::from_static(b"hold"), at: Some(proto::hold::At::SourcePlace(proto::Empty {})), on: Vec::new(), rows, listed: None,
+        }.counted());
         assert_eq!(hold(vec![row()]).unwrap().rows, [(table.clone(), b"row".to_vec())].into());
         assert!(hold(vec![row(), row()]).is_err());
         assert!(hold(vec![proto::hold::Row { table: None, ..row() }]).is_err());
