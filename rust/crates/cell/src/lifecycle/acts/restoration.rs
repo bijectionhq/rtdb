@@ -8,29 +8,133 @@ use rtdb_cell_due::due::Disposition;
 use rtdb_cell_records::records::{LifecycleOutcome, RestoreReceipt, RestoreRefusal, ScopeRef, ServingScope};
 use super::verbs::{quarantined_during, require_live};
 
-/// The refusal of a restore, and what it says of a later attempt.
-struct RefusedRestore {
-    error: Anomaly,
-    refusal: RestoreRefusal,
+mod restore_run;
+
+use restore_run::{Answer, Ask, Reason, Refusal, Told};
+use rtdb_effects::plan::{drive, lent};
+use std::convert::Infallible;
+
+/// The head that an order was admitted over.
+struct Judged {
+    version: u64,
+    position: u64,
+    standing: Standing,
+    recorded: RestoreFrontier,
+    admitted: AdmittedRestore,
+    source: Rebuildable,
 }
 
-impl RefusedRestore {
-    /// The refusal of the judgment, before anything is written.
-    fn judged(error: Anomaly) -> Self {
-        let elsewhere = error.code == rtdb_cell_records::errors::RESTORE_STATEMENT;
-        Self { error, refusal: if elsewhere { RestoreRefusal::OtherDatabase } else { RestoreRefusal::Passing } }
+/// The epoch and the marker's position of a head that the writer restored.
+type Restored = (u64, u64);
+
+/// Acts for [`restore_run`] on one order, under the database's turn.
+struct OrderPort<'a> {
+    acts: &'a LifecycleActs,
+    db: Db,
+    tenancy: &'a Tenancy,
+    order: RestoreOrder,
+    judged: Option<Judged>,
+    /// The marker's position, once the writer sealed it.
+    marker: Option<u64>,
+}
+
+impl OrderPort<'_> {
+    fn judged(&self) -> Result<&Judged> { self.judged.as_ref().ok_or_else(astray) }
+
+    async fn answer(&mut self, ask: Ask) -> Result<Told<LifecycleOutcome, Restored, Anomaly>> {
+        let Self { acts, db, tenancy, .. } = *self;
+        let retry_digest = self.order.retry_digest;
+        Ok(match ask {
+            Ask::Settle => {
+                acts.settle_left(db, tenancy).await?;
+                Told::Done
+            }
+            Ask::Recorded | Ask::Reread => Told::Receipt(acts.restored_by(db, retry_digest, self.marker).await?),
+            Ask::Judge => self.judge().await?,
+            Ask::Keep => {
+                let Judged { recorded: RestoreFrontier { version: frontier, .. }, admitted, .. } = *self.judged()?;
+                let (name, kept) = self.order.keep_as.as_ref().ok_or_else(astray)?;
+                acts.fork_kept_by(db, *kept, name, frontier.0, None, self.order.window, None, Some(admitted)).await?;
+                Told::Done
+            }
+            Ask::Again => {
+                let judged = self.judged()?;
+                let (now_version, now_lsn, now_standing) = acts.heads.read_standing(db).await?;
+                Told::Same(now_version == judged.version && now_lsn == judged.position && now_standing == judged.standing
+                    && acts.heads.restore_frontier(db, logkeeper_contract::HeadVersion(now_version)).await? == judged.recorded)
+            }
+            Ask::Seal => self.seal().await?,
+            Ask::Weigh(reason) => {
+                let refusal = match reason {
+                    Reason::OtherDatabase => RestoreRefusal::OtherDatabase,
+                    Reason::PastHead => RestoreRefusal::PastHead,
+                    Reason::AtHead => RestoreRefusal::AtHead,
+                    Reason::NoCut => RestoreRefusal::NoCut,
+                };
+                Told::Final(self.order.statement.refused_for_good(self.order.keep_as.is_some(), refusal))
+            }
+            Ask::GiveUp => {
+                acts.give_up_refused(db, retry_digest).await;
+                Told::Done
+            }
+        })
     }
 
-    /// The refusal of the seal, which reads the cut.
-    fn sealed(error: Anomaly) -> Self {
-        let gone = [rtdb_writer::errors::CUT_UNSEALABLE, rtdb_fold_persisted::errors::CUT_RETIRED, rtdb_writer::errors::RESTORE_CUT]
-            .contains(&error.code);
-        Self { error, refusal: if gone { RestoreRefusal::NoCut } else { RestoreRefusal::Passing } }
+    async fn judge(&mut self) -> Result<Told<LifecycleOutcome, Restored, Anomaly>> {
+        let Self { acts, db, .. } = *self;
+        let (statement, sender) = (&self.order.statement, &self.order.sender);
+        let HeadView { version, position, writer_epoch: head_epoch, standing: current, .. } =
+            acts.heads.head_view(db).await?.ok_or_else(rtdb_log::no_head)?;
+        require_live(db, &current)?;
+        current.require_not_resuming()?;
+        let source = acts.records.require_rebuildable(&acts.cell, db).await?;
+        let recorded = acts.heads.restore_frontier(db, logkeeper_contract::HeadVersion(version)).await?;
+        let RestoreFrontier { version: frontier, last_commit, .. } = recorded;
+        let admitted = match statement.admit(&ServingScope {
+            r#ref: ScopeRef { database_id: db, writer_epoch: head_epoch }, pool: acts.pool.clone(), cell: acts.cell.clone(),
+        }, &current, last_commit, sender) {
+            Ok(admitted) => admitted,
+            Err(error) if error.code == rtdb_cell_records::errors::RESTORE_STATEMENT => {
+                return Ok(Told::Refused(Reason::OtherDatabase, error));
+            }
+            Err(error) => return Err(error),
+        };
+        self.judged = Some(Judged { version, position, standing: current, recorded, admitted, source });
+        Ok(Told::Admitted { frontier: frontier.0, ends_suspension: admitted.ends_suspension() })
+    }
+
+    async fn seal(&mut self) -> Result<Told<LifecycleOutcome, Restored, Anomaly>> {
+        let Self { acts, db, tenancy, .. } = *self;
+        let Judged { version, admitted, source, .. } = self.judged.take().ok_or_else(astray)?;
+        let RestoreOrder { target, retry_digest, custody_edep, ref keep_as, .. } = self.order;
+        let standing = acts.heads.derive(db, acts.standing_disposition(db)).await?;
+        let after = acts.heads.derive(db, Disposition::Parked).await?;
+        let plan = SealPlan {
+            cover: Some(standing.join(&after)),
+            seal: SealOp::Restore {
+                expected_version: version, target_position: Version(target.position), target_time: target.time_micros, admitted,
+                retry_digest, kept: keep_as.as_ref().map(|(_, kept)| *kept), custody_edep, source,
+            },
+            exact: after,
+            successor_version: version + 1,
+        };
+        Ok(match acts.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await {
+            Ok(SealOutcome::Sealed { writer_epoch, lsn: marker_position, .. }) => {
+                self.marker = Some(marker_position);
+                Told::Sealed((writer_epoch, marker_position))
+            }
+            Ok(SealOutcome::Equivocated(_)) => Told::Quarantined,
+            // The seal reads the cut.
+            Err(error) if [rtdb_writer::errors::CUT_UNSEALABLE, rtdb_fold_persisted::errors::CUT_RETIRED, rtdb_writer::errors::RESTORE_CUT]
+                .contains(&error.code) => Told::Refused(Reason::NoCut, error),
+            Err(error) => Told::Failed(error),
+        })
     }
 }
 
-impl From<Anomaly> for RefusedRestore {
-    fn from(error: Anomaly) -> Self { Self { error, refusal: RestoreRefusal::Passing } }
+/// A step of an order met another step's answer. The contract of [`restore_run`] rules it out.
+fn astray() -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::RESTORE_SCOPE, "The restore order lost its place; repeat it under its key")
 }
 
 impl LifecycleActs {
@@ -47,20 +151,47 @@ impl LifecycleActs {
         if order.keep_as.as_ref().is_some_and(|(_, child)| *child == db) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A preserved pre-restore fork requires a distinct child database"));
         }
-        let restored = {
-            let tenancy = self.residency.tenancy(db);
-            let _turn = tenancy.lock_turn().await;
-            self.settle_left(db, &tenancy).await?;
-            let (retry_digest, statement, keeps_undone) = (order.retry_digest, order.statement.clone(), order.keep_as.is_some());
-            match self.restore_locked(&tenancy, db, order).await {
-                Ok(restored) => Ok(restored),
-                Err(RefusedRestore { error, refusal }) => {
-                    if statement.refused_for_good(keeps_undone, refusal) { self.give_up_refused(db, retry_digest).await; }
-                    Err(error)
+        let tenancy = self.residency.tenancy(db);
+        let _turn = tenancy.lock_turn().await;
+        let target = order.target.position;
+        let wanted = restore_run::Order { target, custody: order.custody_edep.is_some(), keeps: order.keep_as.is_some() };
+        let kept = order.keep_as.as_ref().map(|(_, kept)| *kept);
+        let port = OrderPort { acts: self, db, tenancy: &tenancy, order, judged: None, marker: None };
+        let Ok((end, port)) = drive(lent(restore_run::begin(wanted), port), |(ask, mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        let answer = end.map_err(|refusal| match refusal {
+            Refusal::Failed(error) | Refusal::Refused(error) => error,
+            Refusal::PastHead { greatest, frontier } => Anomaly::from_code(rtdb_cell_records::errors::RESTORE_TARGET, format!(
+                "{db} cannot restore to version {}, past its head at {}", Version(target), Version(frontier),
+            )).with_remedy(Remedy::RestorePastHead { greatest }),
+            Refusal::Suspended => Anomaly::from_code(STANDING_STATE, format!("{db} is suspended at the cut to restore; resume it")),
+            Refusal::Moved => Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head moved during pre-restore fork")),
+            Refusal::Quarantined => quarantined_during("restore"),
+            Refusal::Stray => astray(),
+        })?;
+        Ok(match answer {
+            Answer::Recorded(mut done) | Answer::Restored(_, Some(mut done)) => {
+                if let LifecycleOutcome::Restored { kept: recorded @ None, .. } = &mut done { *recorded = kept; }
+                done
+            }
+            Answer::Restored((writer_epoch, marker_position), None) => {
+                LifecycleOutcome::Restored { database: db, writer_epoch, kept, marker_position, receipt: None }
+            }
+            Answer::Unchanged => {
+                let Judged { position: marker_position, recorded: RestoreFrontier { writer_epoch, .. }, .. } = *port.judged()?;
+                let scope = ServingScope {
+                    r#ref: ScopeRef { database_id: db, writer_epoch: writer_epoch.0 },
+                    pool: self.pool.clone(),
+                    cell: self.cell.clone(),
+                };
+                let receipt = RestoreReceipt { predecessor: scope.clone(), successor: scope, restored: None, marker_home_lsn: None };
+                LifecycleOutcome::Restored {
+                    database: db, writer_epoch: writer_epoch.0, kept, marker_position, receipt: Some(Box::new(receipt)),
                 }
             }
-        };
-        restored
+        })
     }
 
     /// A word that cannot be stored leaves the order open, as before, and the next repeat tries again.
@@ -89,111 +220,17 @@ impl LifecycleActs {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
         self.heads.settle_standing_restore(db).await?;
-        self.restored_by(db, retry_digest).await
+        self.restored_by(db, retry_digest, None).await
     }
 
-    async fn restored_by(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<LifecycleOutcome>> {
+    /// `sealed` is the marker's position that the writer answered with, for a receipt that names none.
+    async fn restored_by(&self, db: Db, retry_digest: [u8; 32], sealed: Option<u64>) -> Result<Option<LifecycleOutcome>> {
         let Some((kept, receipt)) = self.heads.recorded_restore(db, retry_digest).await? else { return Ok(None) };
         let marker_position = receipt.restored.as_ref().map(rtdb_cell_records::records::RestoredCut::marker_lsn)
-            .transpose()?.or(receipt.marker_home_lsn).ok_or_else(|| {
+            .transpose()?.or(receipt.marker_home_lsn).map(|at| at.0).or(sealed).ok_or_else(|| {
                 Anomaly::from_code(rtdb_cell_records::errors::RESTORE_SCOPE, "The recorded Restore has no original marker position")
-            })?.0;
+            })?;
         let writer_epoch = receipt.successor.r#ref.writer_epoch;
         Ok(Some(LifecycleOutcome::Restored { database: db, writer_epoch, kept, marker_position, receipt: Some(Box::new(receipt)) }))
-    }
-
-    async fn restore_locked(&self, tenancy: &Tenancy, db: Db, order: RestoreOrder) -> std::result::Result<LifecycleOutcome, RefusedRestore> {
-        let RestoreOrder { target, statement, sender, keep_as, window, retry_digest, custody_edep } = order;
-        let target_position = Version(target.position);
-        if let Some(mut done) = self.restored_by(db, retry_digest).await? {
-            if let LifecycleOutcome::Restored { kept: kept @ None, .. } = &mut done {
-                *kept = keep_as.map(|(_, kept)| kept);
-            }
-            return Ok(done);
-        }
-        let HeadView { version, position: lsn, writer_epoch: head_epoch, standing: current, .. } =
-            self.heads.head_view(db).await?.ok_or_else(rtdb_log::no_head)?;
-        require_live(db, &current)?;
-        current.require_not_resuming()?;
-        let source = self.records.require_rebuildable(&self.cell, db).await?;
-        let recorded = self.heads.restore_frontier(db, logkeeper_contract::HeadVersion(version)).await?;
-        let RestoreFrontier { version: frontier, writer_epoch, last_commit } = recorded;
-        let admitted = statement.admit(&ServingScope {
-            r#ref: ScopeRef { database_id: db, writer_epoch: head_epoch }, pool: self.pool.clone(), cell: self.cell.clone(),
-        }, &current, last_commit, &sender).map_err(RefusedRestore::judged)?;
-        if target_position > frontier {
-            // At the frontier itself, an order that ends the suspension is refused too.
-            let greatest = if custody_edep.is_some() && admitted.ends_suspension() { frontier.0.saturating_sub(1) } else { frontier.0 };
-            return Err(RefusedRestore {
-                error: Anomaly::from_code(rtdb_cell_records::errors::RESTORE_TARGET, format!("{db} cannot restore to version {target_position}, past its head at {frontier}"))
-                    .with_remedy(Remedy::RestorePastHead { greatest }),
-                refusal: RestoreRefusal::PastHead,
-            });
-        }
-        // A stamp would move the head and undo nothing, so no restored head would end the suspension.
-        if target_position == frontier && custody_edep.is_some() && admitted.ends_suspension() {
-            return Err(RefusedRestore {
-                error: Anomaly::from_code(STANDING_STATE, format!("{db} is suspended at the cut to restore; resume it")),
-                refusal: RestoreRefusal::AtHead,
-            });
-        }
-        let kept = match keep_as {
-            Some((name, kept)) => {
-                self.fork_kept_by(db, kept, &name, frontier.0, None, window, None, Some(admitted)).await?;
-                Some(kept)
-            }
-            None => None,
-        };
-        if target_position == frontier && custody_edep.is_none() {
-            if kept.is_some() {
-                let (now_version, now_lsn, now_standing) = self.heads.read_standing(db).await?;
-                if now_version != version || now_lsn != lsn || now_standing != current {
-                    return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head moved during pre-restore fork")).into());
-                }
-                if self.heads.restore_frontier(db, logkeeper_contract::HeadVersion(now_version)).await? != recorded {
-                    return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s restore frontier changed during pre-restore fork")).into());
-                }
-            }
-            let epoch = writer_epoch.0;
-            let scope = ServingScope {
-                r#ref: ScopeRef { database_id: db, writer_epoch: epoch },
-                pool: self.pool.clone(),
-                cell: self.cell.clone(),
-            };
-            let receipt = RestoreReceipt { predecessor: scope.clone(), successor: scope, restored: None, marker_home_lsn: None, };
-            return Ok(LifecycleOutcome::Restored {
-                database: db,
-                writer_epoch: epoch,
-                kept,
-                marker_position: lsn,
-                receipt: Some(Box::new(receipt)),
-            });
-        }
-        let standing = self.heads.derive(db, self.standing_disposition(db)).await?;
-        let after = self.heads.derive(db, Disposition::Parked).await?;
-        let plan = SealPlan {
-            cover: Some(standing.join(&after)),
-            seal: SealOp::Restore {
-                expected_version: version, target_position, target_time: target.time_micros, admitted, retry_digest, kept, custody_edep, source,
-            },
-            exact: after,
-            successor_version: version + 1,
-        };
-        match self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await.map_err(RefusedRestore::sealed)? {
-            SealOutcome::Sealed { writer_epoch, lsn: marker_position, .. } => {
-                let recorded = self.heads.recorded_restore(db, retry_digest).await?;
-                let (kept, receipt, marker_position, writer_epoch) = match recorded {
-                    Some((recorded_kept, receipt)) => {
-                        let pos = receipt.restored.as_ref().map(rtdb_cell_records::records::RestoredCut::marker_lsn)
-                            .transpose()?.or(receipt.marker_home_lsn).map_or(marker_position, |at| at.0);
-                        let epoch = receipt.successor.r#ref.writer_epoch;
-                        (recorded_kept.or(kept), Some(Box::new(receipt)), pos, epoch)
-                    }
-                    None => (kept, None, marker_position, writer_epoch),
-                };
-                Ok(LifecycleOutcome::Restored { database: db, writer_epoch, kept, marker_position, receipt })
-            }
-            SealOutcome::Equivocated(_) => Err(quarantined_during("restore").into()),
-        }
     }
 }

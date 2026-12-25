@@ -21,7 +21,7 @@
         "rust/crates/cell/src/lifecycle/acts/restoration.rs"
       ],
       "require": {
-        "initial restore and its retry report the authenticated marker LSN": "let marker_position = receipt\\.restored\\.as_ref\\(\\)\\.map\\(rtdb_cell_records::records::RestoredCut::marker_lsn\\)\\s*\\.transpose\\(\\)\\?\\.or\\(receipt\\.marker_home_lsn\\)\\.ok_or_else\\(\\|\\| \\{\\s*Anomaly::from_code\\(rtdb_cell_records::errors::RESTORE_SCOPE, \"The recorded Restore has no original marker position\"\\)\\s*\\}\\)\\?\\.0;[\\s\\S]*?let pos = receipt\\.restored\\.as_ref\\(\\)\\.map\\(rtdb_cell_records::records::RestoredCut::marker_lsn\\)\\s*\\.transpose\\(\\)\\?\\.or\\(receipt\\.marker_home_lsn\\)\\.map_or\\(marker_position, \\|at\\| at\\.0\\);"
+        "initial restore and its retry report the authenticated marker LSN": "Ask::Recorded\\s+\\|\\s+Ask::Reread\\s+=>\\s+Told::Receipt\\(acts\\.restored_by\\(db,\\s+retry_digest,\\s+self\\.marker\\)\\.await\\?\\),[\\s\\S]*?let\\s+marker_position\\s+=\\s+receipt\\.restored\\.as_ref\\(\\)\\.map\\(rtdb_cell_records::records::RestoredCut::marker_lsn\\)\\s+\\.transpose\\(\\)\\?\\.or\\(receipt\\.marker_home_lsn\\)\\.map\\(\\|at\\|\\s+at\\.0\\)\\.or\\(sealed\\)\\.ok_or_else\\(\\|\\|\\s+\\{\\s+Anomaly::from_code\\(rtdb_cell_records::errors::RESTORE_SCOPE,\\s+\"The\\s+recorded\\s+Restore\\s+has\\s+no\\s+original\\s+marker\\s+position\"\\)\\s+\\}\\)\\?;"
       }
     },
     {

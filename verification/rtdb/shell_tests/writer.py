@@ -1006,9 +1006,9 @@ class WriterShellTests(ShellCase):
             ("the restore frontier is opened at the expected head generation and projected in versions",
              "_ => applied.version,", "_ => Version(recorded_lsn.0),"),
             ("an unchanged restore and its optional kept fork use the recorded frontier version",
-             "if target_position == frontier && custody_edep.is_none() {", "if target_position.0 == lsn && custody_edep.is_none() {"),
+             "Told::Admitted { frontier: frontier.0,", "Told::Admitted { frontier: position,"),
             ("an unchanged restore and its optional kept fork use the recorded frontier version",
-             "self.fork_kept_by(db, kept, &name, frontier.0, None, window, None, Some(admitted))", "self.fork_kept_by(db, kept, &name, lsn, None, window, None, Some(admitted))"),
+             "acts.fork_kept_by(db, *kept, name, frontier.0, None,", "acts.fork_kept_by(db, *kept, name, position, None,"),
         ):
             self.check_rejected_replacements("restore-scales", law, original, (mutant,))
 
