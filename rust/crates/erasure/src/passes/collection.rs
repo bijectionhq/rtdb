@@ -68,6 +68,7 @@ mod withdrawal;
 mod announcement;
 mod rooted;
 mod unrooted_uploads;
+mod claims_after;
 #[allow(clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 mod catalog_candidates;
 mod history_floor;
@@ -82,6 +83,7 @@ pub(super) mod disposal_evidence;
 pub use loss::LossReleaseRefusal;
 use disposal_evidence::Ending;
 use rooted::{RootCustody, Rooted};
+use claims_after::ClaimsAfter;
 use family_points::FamilyPoints;
 use root_names::{Remembered, RootNames};
 
@@ -2818,7 +2820,7 @@ impl Reclamation<'_> {
         if rtdb_effects::buggify!("erasure.collector.yield_before_orphans", 150_000) {
             rtdb_effects::yield_now().await;
         }
-        let tags = collection.claims_listing(db).await?;
+        let tags = ClaimsAfter::list(&collection, db, witnessed_lower).await?;
         family.refresh(db).await?;
         let rooted_through = family.root_set.published.last().map(|root| root.0);
         let ended = family.disposed || collection.has_final_retirement(db).await?;
@@ -2829,10 +2831,10 @@ impl Reclamation<'_> {
         let revisit = kept.until.or_else(|| self.review_owed_pack(db, head, kept.owed?, witnessed_lower?));
         let mut expired: BTreeSet<_> = archive.retired(kept.before).await?.into_iter().collect();
         expired.extend(tags.keys().filter(|key| archive.expired_upload(key, kept.before)).cloned());
-        let covers = if ended { None } else { Some(self.root_cover(db, log, &family.root_set, &tags, witnessed_lower).await) };
-        let revisit = covers.as_ref().and_then(|covers| self.tell_unrooted_uploads(db, covers, &tags, witnessed_lower))
+        let covers = if ended { None } else { Some(self.root_cover(db, log, &family.root_set, &tags).await) };
+        let revisit = covers.as_ref().and_then(|covers| self.tell_unrooted_uploads(db, covers, &tags))
             .into_iter().chain(revisit).min();
-        let claims = self.project_claims(&tags, rooted_through, witnessed_lower, covers.as_ref()).await?;
+        let claims = self.project_claims(&tags, rooted_through, covers.as_ref()).await?;
         let collectable = |claim: &ClaimEvidence| rtdb_reclaim::claim_collectable(claim, &family.root_set, &claims, ended);
         let mut ended_claims: BTreeMap<_, &[Claim]> = BTreeMap::new();
         for (key, listed) in tags.iter() {
@@ -2887,8 +2889,8 @@ impl Reclamation<'_> {
         // Recheck claims and refresh reachability once strictly after every probe in this pass
         // has begun, preserving the per-key happens-before order without O(N^2) claim listings
         // or per-candidate reachability cache wipes.
-        let rechecked_claims = collection.claims_listing(db).await?;
-        let claims = self.project_claims(&rechecked_claims, rooted_through, witnessed_lower, covers.as_ref()).await?;
+        let rechecked_claims = ClaimsAfter::list(&collection, db, witnessed_lower).await?;
+        let claims = self.project_claims(&rechecked_claims, rooted_through, covers.as_ref()).await?;
         // An archive upload past its floor has expired: no claim or log tail keeps it, only reach does.
         let expired_claims = claims.with(Claims::default());
         family.refresh(db).await?;
@@ -3023,8 +3025,7 @@ impl Reclamation<'_> {
     /// jobs claimed stay, and the incident is raised in every pass. `covers` is `None` once the database ended, which releases
     /// every claim.
     async fn project_claims(
-        &self, tags: &Listing<BTreeMap<ObjectKey, Vec<Claim>>>, rooted_through: Option<u64>,
-        witnessed_lower: Option<rtdb_value::lapse::WitnessedLower>, covers: Option<&unrooted_uploads::RootCover>,
+        &self, tags: &ClaimsAfter, rooted_through: Option<u64>, covers: Option<&unrooted_uploads::RootCover>,
     ) -> Result<Listing<Claims>> {
         let erase_jobs: BTreeSet<(Uuid, u64)> = tags.values().flatten()
             .filter_map(|claim| match claim.claimant {
@@ -3046,7 +3047,7 @@ impl Reclamation<'_> {
         let by_object: BTreeMap<_, Vec<_>> = tags.iter().map(|(key, claims)| {
             let effective = claims.iter().filter(|claim| {
                 !matches!(claim.claimant, Claimant::LogTail { position: at, .. } if rooted_through.is_some_and(|through| at <= through))
-            }).map(|claim| claim_evidence(claim, witnessed_lower, covers)).collect();
+            }).map(|claim| claim_evidence(claim, tags.lower(), covers)).collect();
             (key.clone(), effective)
         }).collect();
         let unrooted_tail = by_object.iter().filter(|(_, claims)| {

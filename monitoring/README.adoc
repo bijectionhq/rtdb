@@ -232,6 +232,7 @@ A due is work that the nodes of a pool owe at a time, and a failed one comes aga
 Then look in the logs of the pool's nodes for the warning `A due item escalated` with `overdue=true`. It names the due with its database, how many minutes it fails and the code of the last error.
 A due that only waits has not failed, but its waits between two failures count in the hour, so the time can be too high, never too low.
 The alert ends within 15 minutes of the last failure. Do not delete a due: the work would stay owed and nothing would do it.
+With the code `rtdb.multi/erase-outlasts-lease` one file of an erase takes longer to read or rewrite than 15 minutes, and trying again alone does not help. The error line `An erase rewrite was spent twice` names the last file or edit that the rewrite came to. Look for a slow object store or an overloaded node. The erased rows stay hidden, but the erase does not end before that file goes through.
 
 [cols="1,3,4"]
 |===
@@ -464,7 +465,7 @@ What to do: look at the status of the erases that the log line counts, and end w
 |`rtdb_erase_job_unarmed_total`
 |A new root of a database owes the erase job of an ancestor or of itself, and the control plane does not carry that job. Counted once for each such root and issuer. The log line names the database and the issuer, and says which of two cases it is.
 If the job is not armed for certain, the root is withheld and the log grows, until a later root arms the job or the database parks. The line before it has the error code. Check that the pool of the issuer runs and that its log takes writes.
-If the due was refused for good, the writer runs the job itself before every root, and commits wait for it, up to 15 minutes. Check that the cell of the node and the route of the issuer agree.
+If the due was refused for good, the writer runs the job itself before every root, and commits wait until it ends. A large erase can take longer than 15 minutes, because the job extends its lease while it works. The line before it has the error code and the reason: the issuer belongs to another cell, or the due itself was not well formed. For the first, check that the cell of the node and the route of the issuer agree. The second is a fault of RTDB, so report it.
 |`RtdbEraseJobUnarmed`
 
 |`rtdb_kept_count_lost_total`

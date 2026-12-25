@@ -1,7 +1,8 @@
 {
-  "summary": "Until when an erase attempt may send its swaps. The end moves only when the attempt came to a piece of work since the last move and the former end was still ahead after every claim to the new one was written. So a finite rewrite moves it finitely often, and an end that passed is never revived. That the attempt comes to each piece once, and that a collector lists the claims after the keeper reading by which it finds an end passed, are premises.",
+  "summary": "Until when an erase attempt may send its swaps. The end moves only when the attempt came to a piece of work since the last move and the former end was still ahead after every claim to the new one was written. A queue alone counts the work, and it hands out each file or edit once, so a finite rewrite moves the end finitely often, and an end that passed is never revived. An upload that is open while the end moves is claimed to the new end as well. That a collector lists the claims after the keeper reading by which it finds an end passed is carried by the type of its listing.",
   "caller_sources": [
-    "rust/crates/erasure/src/passes/erasure/swap.rs"
+    "rust/crates/erasure/src/passes/erasure/swap.rs",
+    "rust/crates/unit-store/src/publication/lease.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -13,7 +14,18 @@
     "proof::hold::Hold::move_to": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
     "proof::laws::counted": "verification/verus/swap_hold/laws.rs",
     "proof::laws::the_end_moves_no_more_often_than_work_is_reached": "verification/verus/swap_hold/laws.rs",
-    "proof::laws::a_passed_end_is_never_revived": "verification/verus/swap_hold/laws.rs"
+    "proof::laws::a_passed_end_is_never_revived": "verification/verus/swap_hold/laws.rs",
+    "proof::hold::Pieces::of": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+    "proof::hold::Pieces::next": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+    "proof::laws::a_step_comes_to_each_piece_once": "verification/verus/swap_hold/laws.rs",
+    "proof::lease_step::Lease::until": "rust/crates/unit-store/src/publication/lease_step.rs",
+    "proof::lease_step::Lease::expires": "rust/crates/unit-store/src/publication/lease_step.rs",
+    "proof::lease_step::Lease::begin": "rust/crates/unit-store/src/publication/lease_step.rs",
+    "proof::lease_step::Lease::renew": "rust/crates/unit-store/src/publication/lease_step.rs",
+    "proof::lease_step::Lease::begun": "rust/crates/unit-store/src/publication/lease_step.rs",
+    "proof::open::one_event": "verification/verus/swap_hold/open.rs",
+    "proof::open::all_events": "verification/verus/swap_hold/open.rs",
+    "proof::open::an_upload_that_was_open_at_a_move_is_claimed_to_the_new_end": "verification/verus/swap_hold/open.rs"
   },
   "controls": {
     "a_rewrite_that_hangs_moves_its_end": {
@@ -114,6 +126,74 @@
         {
           "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
           "function": "taken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_piece_is_handed_out_and_not_counted": {
+      "defect": "Work is done that allows no later end.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "find": "        held.reach();\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_piece_is_counted_twice": {
+      "defect": "One file allows two moves of the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "find": "        held.reach();\n",
+          "replace": "        held.reach();\n        held.reach();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_piece_comes_first": {
+      "defect": "The queue hands out a piece out of its turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "find": "self.left.pop_front()?",
+          "replace": "self.left.pop_back()?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_upload_is_not_entered": {
+      "defect": "An upload is told its end and a renewal cannot find it.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "find": "        self.begun.push(object);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "function": "begin",
           "category": "postcondition not satisfied"
         }
       ]

@@ -467,7 +467,7 @@ class LogShellTests(ShellCase):
         for original, changed in (
             ("attempt.uploads.renew(lease_until).await?;", "let _ = attempt.uploads.renew(lease_until).await;"),
             ("let former_ahead = rtdb_value::lapse::before(attempt.held.until().as_timestamp(), claimed.witnessed_upper());", "let former_ahead = true;"),
-            ("Ok(attempt.held.move_to(send_deadline, former_ahead))", "attempt.held.move_to(send_deadline, former_ahead);\n        Ok(true)"),
+            ("if !attempt.held.move_to(send_deadline, former_ahead) { return Ok(false); }", "attempt.held.move_to(send_deadline, former_ahead);"),
         ):
             self.check_rejected_replacements("terminal-disposal", law, original, (changed,))
 

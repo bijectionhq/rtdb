@@ -2,7 +2,7 @@
 
 use vstd::prelude::*;
 
-use super::hold::{Act, Held, after, moves};
+use super::hold::{Act, Held, Hold, Pieces, after, moves};
 
 verus! {
 
@@ -44,6 +44,47 @@ pub proof fn the_end_moves_no_more_often_than_work_is_reached<D>(first: D, acts:
     ensures moved(first, acts) <= work(acts)
 {
     counted(first, acts);
+}
+
+/// `count` pieces of work, one after the other.
+pub open spec fn worked<D>(first: Held<D>, count: nat) -> Held<D>
+    decreases count
+{
+    if count == 0 { first } else { after(worked(first, (count - 1) as nat), Act::Reach) }
+}
+
+/// A step of the rewrite that runs to its end comes to each of its files or edits once, in their order, and counts exactly
+/// as many pieces of work.
+fn a_step_comes_to_each_piece_once<T, D: Copy>(pieces: Pieces<T>, held: &mut Hold<D>) -> (out: Vec<T>)
+    ensures out@ == pieces.left(), final(held).held() == worked(old(held).held(), pieces.left().len())
+{
+    let ghost all = pieces.left();
+    let ghost first = held.held();
+    let mut pieces = pieces;
+    let mut out: Vec<T> = Vec::new();
+    loop
+        invariant_except_break
+            out@ + pieces.left() == all,
+            held.held() == worked(first, out@.len()),
+        ensures
+            out@ == all,
+            held.held() == worked(first, all.len()),
+        decreases pieces.left().len(),
+    {
+        let ghost before = out@;
+        let ghost left = pieces.left();
+        match pieces.next(held) {
+            None => {
+                proof { assert(before + left =~= before); }
+                break;
+            }
+            Some(piece) => {
+                out.push(piece);
+                proof { assert(out@ + pieces.left() =~= before + left); }
+            }
+        }
+    }
+    out
 }
 
 /// A new end counts only where the former one was ahead after every claim to the new one was written.

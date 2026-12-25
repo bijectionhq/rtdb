@@ -47,13 +47,13 @@ impl Reclamation<'_> {
     /// Reads what the newest published root of `roots` covers, only as far as an ended upload among `tags` needs it. A
     /// reading that fails leaves the upload where it is, and the rest of the pass goes on.
     pub(super) async fn root_cover(
-        &self, db: Uuid, log: Option<&DatabaseLog>, roots: &RootSet, tags: &BTreeMap<ObjectKey, Vec<Claim>>, lower: Option<WitnessedLower>,
+        &self, db: Uuid, log: Option<&DatabaseLog>, roots: &RootSet, tags: &ClaimsAfter,
     ) -> RootCover {
         let mut cover = RootCover { registered_epoch: roots.registered_epoch, newest: None, ended: None };
         let Some(&(at, digest)) = roots.published.last() else { return cover };
         let mut reach = RootReach { at, version: None, witnessed: None };
         cover.newest = Some(reach);
-        let waits = |cover: &RootCover| tags.values().flatten().any(|claim| cover.waits(claim, lower).is_some());
+        let waits = |cover: &RootCover| tags.values().flatten().any(|claim| cover.waits(claim, tags.lower()).is_some());
         if !waits(&cover) { return cover; }
         reach.version = read_cover(db, "version", self.version_at(db, at).await);
         cover.newest = Some(reach);
@@ -84,12 +84,12 @@ impl Reclamation<'_> {
     /// Tells of the uploads that have waited for a root for longer than [`UNROOTED_MARGIN`] after their lease, and answers
     /// when to look again.
     pub(super) fn tell_unrooted_uploads(
-        &self, db: Uuid, cover: &RootCover, tags: &BTreeMap<ObjectKey, Vec<Claim>>, lower: Option<WitnessedLower>,
+        &self, db: Uuid, cover: &RootCover, tags: &ClaimsAfter,
     ) -> Option<Timestamp> {
-        let lower = lower?;
+        let lower = tags.lower()?;
         let margin = UNROOTED_MARGIN.as_micros() as u64;
         let (mut late, mut again) = (BTreeSet::new(), None::<Timestamp>);
-        for (key, claims) in tags {
+        for (key, claims) in tags.iter() {
             let Some(expires) = claims.iter().filter_map(|claim| cover.waits(claim, Some(lower))).min() else { continue };
             let due = expires.after_at_the_latest(margin);
             let next = if lapsed(due, Some(lower)) { late.insert(key.clone()); lower.as_timestamp().after_at_the_latest(margin) } else { due };

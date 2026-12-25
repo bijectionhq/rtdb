@@ -1,13 +1,15 @@
 //! Until when an erase attempt may send its swaps, and when it may move that end.
 //!
 //! The rewrite of a large erase can take longer than one lease. So it moves the end while it works, under two conditions.
-//! It came to a file or an edit since the last time: an attempt has finitely many of these and comes to each once, so it
-//! moves the end no more often than that, and a rewrite that hangs ends by itself. And the former end was still ahead once
+//! It came to a file or an edit since the last time: [`Pieces`] alone counts that, and it hands out each piece once. So the
+//! attempt moves the end no more often than it has pieces, and a rewrite that hangs ends by itself. And the former end was still ahead once
 //! every upload had its claim to the new one: a collector that finds the former end passed lists the claims after that, so
 //! it finds the new ones. An end that passed is never revived.
 //!
 //! Verus area `swap_hold`.
 #![allow(unexpected_cfgs)]
+
+use std::collections::VecDeque;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -46,6 +48,10 @@ impl<D> Hold<D> {
     pub closed spec fn held(self) -> Held<D> { (self.until, self.reached, self.moved_at) }
 }
 
+impl<T> Pieces<T> {
+    pub closed spec fn left(self) -> Seq<T> { self.left@ }
+}
+
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -56,9 +62,9 @@ impl<D: Copy> Hold<D> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.held().0))]
     pub(super) fn until(&self) -> D { self.until }
 
-    /// The attempt came to a piece of work that it had not come to before.
+    /// The attempt came to a piece of work that it had not come to before. Only [`Pieces::next`] says so.
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(self).held() == after(old(self).held(), Act::Reach)))]
-    pub(super) fn reach(&mut self) {
+    fn reach(&mut self) {
         if self.reached < u64::MAX { self.reached += 1; }
     }
 
@@ -72,5 +78,51 @@ impl<D: Copy> Hold<D> {
         self.until = to;
         self.moved_at = self.reached;
         true
+    }
+}
+
+/// The files or edits of one step of a rewrite that the attempt has not come to yet.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verifier::reject_recursive_types(T))]
+pub(super) struct Pieces<T> { left: VecDeque<T> }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<T> Pieces<T> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.left() == left@))]
+    pub(super) fn of(left: VecDeque<T>) -> Self { Self { left } }
+
+    /// The next piece, which counts as work for `held`. No piece is handed out twice, and none is left out.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        match out {
+            Some(piece) => old(self).left() == seq![piece] + final(self).left()
+                && final(held).held() == after(old(held).held(), Act::Reach),
+            None => old(self).left().len() == 0 && final(self).left().len() == 0 && final(held).held() == old(held).held(),
+        },
+    ))]
+    pub(super) fn next<D: Copy>(&mut self, held: &mut Hold<D>) -> Option<T> {
+        let piece = self.left.pop_front()?;
+        held.reach();
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(old(self).left@ =~= seq![piece] + self.left@); }
+        Some(piece)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rewrite_moves_its_end_once_for_each_piece_and_comes_to_each_piece_once() {
+        let mut held = Hold::taken(10);
+        assert!(!held.move_to(20, true), "it came to no piece yet");
+        let mut pieces = Pieces::of(["a", "b"].into());
+        assert_eq!(pieces.next(&mut held), Some("a"));
+        assert!(held.move_to(20, true));
+        assert!(!held.move_to(30, true), "the piece is used up");
+        assert_eq!(pieces.next(&mut held), Some("b"));
+        assert!(!held.move_to(30, false), "the former end passed");
+        assert_eq!(held.until(), 20);
+        assert_eq!(pieces.next(&mut held), None);
     }
 }
