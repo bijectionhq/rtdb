@@ -147,6 +147,15 @@ pub fn refusal(entering: Entering) -> Option<Refusal> {
     }
 }
 
+/// The integer in an unsigned type of `width`, or `None` where the type does not hold it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(held) ==> held == value && 0 <= value <= 2 * most(width) + 1,
+    out is None ==> value < 0 || value > 2 * most(width) + 1,
+))]
+pub fn unsigned(value: i128, width: Width) -> Option<u64> {
+    if 0 <= value && value <= greatest(width) as i128 * 2 + 1 { Some(value as u64) } else { None }
+}
+
 /// The integer in a type of `width`, or the refusal where the type does not hold it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Ok(held) ==> held == value && fits(value as int, width),

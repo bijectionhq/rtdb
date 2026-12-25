@@ -239,6 +239,8 @@ pub mod utf8;
 pub mod value;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod whole_part;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod whole_float;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod varint;

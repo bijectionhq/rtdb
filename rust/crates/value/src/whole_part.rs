@@ -130,6 +130,87 @@ pub fn whole_part(scale: i32) -> WholePart {
     }
 }
 
+/// The whole part of `coefficient / 10^scale`, or `None` where 128 bits do not hold it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(whole) ==> whole == whole_of(coefficient as int, scale as int),
+        out is None ==> whole_of(coefficient as int, scale as int) < i128::MIN || whole_of(coefficient as int, scale as int) > i128::MAX,
+))]
+pub fn truncated_whole(coefficient: i128, scale: i32) -> Option<i128> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let c = coefficient as int;
+        assert(tens(0) == 1);
+        assert(c / 1 == c && (-c) / 1 == -c) by (nonlinear_arith);
+        let power = tens(size(scale as int) as nat);
+        tens_rise(0, size(scale as int) as nat);
+        assert(0int / power == 0 && 0 * power == 0) by (nonlinear_arith) requires power >= 1;
+    }
+    if coefficient == 0 || scale == 0 {
+        return Some(coefficient);
+    }
+    match whole_part(scale) {
+        WholePart::Zero => {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(gives(WholePart::Zero, coefficient as int, scale as int)); }
+            Some(0)
+        }
+        WholePart::Outside => {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(gives(WholePart::Outside, coefficient as int, scale as int)); }
+            None
+        }
+        WholePart::Times(power) => {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(gives(WholePart::Times(power), coefficient as int, scale as int)); }
+            times(coefficient, power)
+        }
+        WholePart::Over(power) => {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(gives(WholePart::Over(power), coefficient as int, scale as int)); }
+            let sized: u128 = if coefficient < 0 { (-(coefficient + 1)) as u128 + 1 } else { coefficient as u128 };
+            let whole = match times(1, power) {
+                Some(by) => {
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        tens_rise(0, power as nat);
+                        assert(1 * tens(power as nat) == tens(power as nat)) by (nonlinear_arith);
+                    }
+                    sized / (by as u128)
+                }
+                None => {
+                    // The power is past 2^127, and only the least integer has that size.
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        assert(1 * tens(power as nat) == tens(power as nat)) by (nonlinear_arith);
+                        assert(tens(38) == 100000000000000000000000000000000000000int) by (compute_only);
+                        assert(tens(39) == 1000000000000000000000000000000000000000int) by (compute_only);
+                        if power <= 38 { tens_rise(power as nat, 38); } else { tens_rise(39, power as nat); }
+                        let (s, p) = (sized as int, tens(power as nat));
+                        assert(s / p == 0) by (nonlinear_arith) requires 0 <= s < p;
+                    }
+                    0
+                }
+            };
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                tens_rise(0, power as nat);
+                let (s, p) = (sized as int, tens(power as nat));
+                lemma_fundamental_div_mod(s, p);
+                lemma_mod_pos_bound(s, p);
+                assert(0 <= s / p <= s) by (nonlinear_arith) requires s == p * (s / p) + s % p, 0 <= s % p, p >= 1, s >= 0;
+            }
+            if coefficient >= 0 {
+                Some(whole as i128)
+            } else if whole == 170_141_183_460_469_231_731_687_303_715_884_105_728 {
+                Some(i128::MIN)
+            } else {
+                Some(-(whole as i128))
+            }
+        }
+    }
+}
+
 /// The integer nearest to `coefficient / 10^scale`, a half away from zero, or `None` where 128 bits do not hold it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -243,7 +324,17 @@ fn rounded_over(coefficient: i128, scale: u32) -> i128 {
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use super::nearest_whole;
+    use super::{nearest_whole, truncated_whole};
+
+    #[test]
+    fn a_whole_part_drops_the_fraction_and_a_wide_product_has_none() {
+        for (coefficient, scale, whole) in [
+            (29, 1, Some(2)), (-29, 1, Some(-2)), (0, i32::MIN, Some(0)), (0, 40, Some(0)), (i128::MIN, 0, Some(i128::MIN)),
+            (i128::MAX, 38, Some(1)), (i128::MIN, 39, Some(0)), (i128::MIN, 78, Some(0)), (7, -3, Some(7000)), (2, -38, None), (7, -39, None),
+        ] {
+            assert_eq!(truncated_whole(coefficient, scale), whole, "{coefficient} at {scale}");
+        }
+    }
 
     #[test]
     fn a_half_goes_away_from_zero_and_a_wide_product_has_no_answer() {

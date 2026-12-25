@@ -1018,7 +1018,14 @@
         "rtdb_value::order::node::same_bytes": "rust/crates/value/src/order/node.rs",
         "rtdb_value::order::node::heads_stand_in_one_order": "rust/crates/value/src/order/node.rs",
         "rtdb_value::order::node::KeyNode::count": "rust/crates/value/src/order/node.rs",
-        "rtdb_value::order::node::KeyNode::member": "rust/crates/value/src/order/node.rs"
+        "rtdb_value::order::node::KeyNode::member": "rust/crates/value/src/order/node.rs",
+        "rtdb_value::whole_float::split": "rust/crates/value/src/whole_float.rs",
+        "rtdb_value::whole_float::truncated": "rust/crates/value/src/whole_float.rs",
+        "rtdb_value::whole_float::nearest": "rust/crates/value/src/whole_float.rs",
+        "rtdb_value::whole_float::grows": "rust/crates/value/src/whole_float.rs",
+        "rtdb_value::whole_float::beside": "rust/crates/value/src/whole_float.rs",
+        "rtdb_value::whole_part::truncated_whole": "rust/crates/value/src/whole_part.rs",
+        "rtdb_value::coercion::unsigned": "rust/crates/value/src/coercion.rs"
       },
       "controls": {
         "a_wide_number_ends_at_seven_bits": {
@@ -1938,6 +1945,36 @@
           "file": "rust/crates/value/src/order/node.rs",
           "find": "Self::Key(if at == 0 { &entry.0 } else { &entry.1 })",
           "replace": "Self::Key(&entry.0)"
+        },
+        "a_small_fraction_is_past_a_half": {
+          "function": "rtdb_value::whole_float::split",
+          "file": "rust/crates/value/src/whole_float.rs",
+          "find": "return Some((0, Order::Less));",
+          "replace": "return Some((0, Order::Greater));"
+        },
+        "a_negative_float_is_cut_to_a_positive_integer": {
+          "function": "rtdb_value::whole_float::truncated",
+          "file": "rust/crates/value/src/whole_float.rs",
+          "find": "Some(-(whole as i128))",
+          "replace": "Some(whole as i128)"
+        },
+        "a_float_at_a_half_goes_up": {
+          "function": "rtdb_value::whole_float::nearest",
+          "file": "rust/crates/value/src/whole_float.rs",
+          "find": "takes_next(rest, Tie::Even, whole % 2 == 1)",
+          "replace": "takes_next(rest, Tie::Away, whole % 2 == 1)"
+        },
+        "a_negative_decimal_is_cut_to_a_positive_integer": {
+          "function": "rtdb_value::whole_part::truncated_whole",
+          "file": "rust/crates/value/src/whole_part.rs",
+          "find": "                Some(-(whole as i128))\n",
+          "replace": "                Some(whole as i128)\n"
+        },
+        "an_unsigned_type_ends_at_the_signed_one": {
+          "function": "rtdb_value::coercion::unsigned",
+          "file": "rust/crates/value/src/coercion.rs",
+          "find": "greatest(width) as i128 * 2 + 1 {",
+          "replace": "greatest(width) as i128 {"
         }
       }
     },

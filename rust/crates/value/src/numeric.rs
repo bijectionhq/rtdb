@@ -1,7 +1,7 @@
 use num_bigint::BigInt;
-use num_traits::{Signed, ToPrimitive, Zero};
+use num_traits::{Signed, ToPrimitive};
 
-use crate::{coercion::{Width, narrowed}, decimal_text::DecimalValue, error::{Anomaly, Result}, nearest_integer::{Tie, takes_next}, numeric_list::NumericCell, logical::ScalarType, truth::Order, value::Value, whole_part::{WholePart, whole_part}};
+use crate::{coercion::{Width, narrowed, unsigned}, decimal_text::DecimalValue, error::{Anomaly, Result}, nearest_integer::{Tie, takes_next}, numeric_list::NumericCell, logical::ScalarType, truth::Order, value::Value, whole_float, whole_part::{WholePart, nearest_whole, truncated_whole, whole_part}};
 
 pub fn integer(value: &Value) -> Option<i128> {
     match value {
@@ -50,13 +50,12 @@ pub fn floating_cell(value: f64, ty: &ScalarType) -> NumericCell {
 pub fn integer_cell(value: i128, ty: &ScalarType) -> Result<NumericCell> {
     use NumericCell as N;
     use ScalarType as S;
-    macro_rules! checked {
-        ($ty:ty, $variant:ident) => { <$ty>::try_from(value).map(N::$variant).map_err(|_| overflow()) };
-    }
+    let unsigned = |width| unsigned(value, width).ok_or_else(overflow);
     match ty {
         S::I8 => Ok(N::I8(narrowed(value, Width::W8)? as i8)), S::I16 => Ok(N::I16(narrowed(value, Width::W16)? as i16)),
         S::I32 => Ok(N::I32(narrowed(value, Width::W32)? as i32)), S::I64 => Ok(N::I64(narrowed(value, Width::W64)?)),
-        S::U8 => checked!(u8, U8), S::U16 => checked!(u16, U16), S::U32 => checked!(u32, U32), S::U64 => checked!(u64, U64),
+        S::U8 => Ok(N::U8(unsigned(Width::W8)? as u8)), S::U16 => Ok(N::U16(unsigned(Width::W16)? as u16)),
+        S::U32 => Ok(N::U32(unsigned(Width::W32)? as u32)), S::U64 => Ok(N::U64(unsigned(Width::W64)?)),
         _ => Err(crate::compat::type_edn::function_type_mismatch("integer conversion", &[])),
     }
 }
@@ -95,7 +94,7 @@ pub fn parse_float(text: &str, target: &ScalarType) -> Result<NumericCell> {
 /// The whole part of a decimal, exact at any scale.
 pub fn decimal_integer(value: &DecimalValue) -> Result<i128> {
     let coefficient = BigInt::from_signed_bytes_be(&value.unscaled);
-    if coefficient.is_zero() { return Ok(0); }
+    if let Some(small) = coefficient.to_i128() { return truncated_whole(small, value.scale).ok_or_else(overflow); }
     let whole = match whole_part(value.scale) {
         WholePart::Zero => return Ok(0),
         WholePart::Over(power) => coefficient / BigInt::from(10u8).pow(power),
@@ -105,12 +104,8 @@ pub fn decimal_integer(value: &DecimalValue) -> Result<i128> {
     whole.to_i128().ok_or_else(overflow)
 }
 
-pub fn float_integer(number: f64) -> Result<i128> {
-    if !number.is_finite() || number < i128::MIN as f64 || number >= i128::MAX as f64 {
-        return Err(overflow());
-    }
-    Ok(number.trunc() as i128)
-}
+/// The float without its fraction.
+pub fn float_integer(number: f64) -> Result<i128> { whole_float::truncated(number.to_bits()).ok_or_else(overflow) }
 
 /// Whether the REAL of a number lost it: a finite number became infinite, or a number that is not zero became zero.
 pub fn real_is_lost(number: f64, real: f32) -> bool {
@@ -143,6 +138,7 @@ pub fn past_real() -> Anomaly { Anomaly::from_code(crate::errors::OVERFLOW_ERROR
 /// The integer nearest to a decimal, a half away from zero: the SQL cast of a DECIMAL to an integer type.
 pub fn nearest_decimal_integer(value: &DecimalValue) -> Result<i128> {
     let coefficient = BigInt::from_signed_bytes_be(&value.unscaled);
+    if let Some(small) = coefficient.to_i128() { return nearest_whole(small, value.scale).ok_or_else(overflow); }
     let WholePart::Over(power) = whole_part(value.scale) else {
         // Past 77 digits of scale every 256-bit coefficient is below a half, and without a fraction nothing is rounded.
         return decimal_integer(value);
@@ -158,15 +154,7 @@ pub fn nearest_decimal_integer(value: &DecimalValue) -> Result<i128> {
 
 /// The integer nearest to a float, a half to the even one: the SQL cast of a REAL or DOUBLE to an integer type.
 pub fn nearest_float_integer(number: f64) -> Result<i128> {
-    let size = number.abs();
-    if !number.is_finite() || size >= i128::MAX as f64 {
-        return Err(overflow());
-    }
-    // A float with a fraction is below 2^53, so the difference is exact.
-    let whole = size.trunc();
-    let rest = (size - whole).partial_cmp(&0.5).ok_or_else(overflow)?;
-    let nearest = whole as i128 + i128::from(takes_next(Order::from(rest), Tie::Even, whole % 2.0 == 1.0));
-    Ok(if number < 0.0 { -nearest } else { nearest })
+    whole_float::nearest(number.to_bits()).ok_or_else(overflow)
 }
 
 pub fn cast_number(value: &Value, target: &ScalarType) -> Result<Value> {
