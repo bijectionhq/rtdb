@@ -122,6 +122,66 @@ pub(crate) fn box_has(area: Bounds, x: f64, y: f64) -> bool {
         || at_most(x, west) && spanned(area[0], area[2], HALF_TURN)
 }
 
+/// Which sides bound a box, first its southern and its northern parallel, then its meridians. A parallel at a pole is the pole,
+/// and bounds nothing where the box goes on around it. A box that is only a pole has that for its boundary. Meridians bound
+/// nothing where the box has every longitude.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
+    ensures
+        area@[3].ieee_le(area@[1]) ==> out.0 && out.1,
+        !out.0 && !out.1 && !out.2 ==> forall|x: f64, y: f64| #[trigger] as_written(area, x, y) || !in_the_turn(x)
+            || !y.ieee_le(POLE) || !(forall|o: f64| #[trigger] south_pole(o) ==> o.ieee_le(y)),
+        !out.0 ==> exists|o: f64| #[trigger] south_pole(o) && area@[1].ieee_le(o),
+        !out.1 ==> POLE.ieee_le(area@[3]),
+        !out.2 ==> HALF_TURN.ieee_le(area@[2]) && exists|o: f64| #[trigger] western_end(o) && area@[0].ieee_le(o),
+))]
+pub(crate) fn bounding_sides(area: Bounds) -> (bool, bool, bool) {
+    let (south, west) = (lowered(0.0, POLE), lowered(0.0, HALF_TURN));
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(south_pole(south) && western_end(west)); }
+    let goes_on = !at_most(area[3], area[1]);
+    let out = (
+        !(goes_on && at_most(area[1], south)),
+        !(goes_on && at_most(POLE, area[3])),
+        !(at_most(area[0], west) && at_most(HALF_TURN, area[2])),
+    );
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if !out.0 && !out.1 && !out.2 {
+            assert forall|x: f64, y: f64| in_the_turn(x) && y.ieee_le(POLE) && (forall|o: f64| #[trigger] south_pole(o) ==> o.ieee_le(y))
+                implies #[trigger] as_written(area, x, y) by {
+                in_order(area@[1], south, y);
+                in_order(y, POLE, area@[3]);
+                in_order(area@[0], west, x);
+                in_order(x, HALF_TURN, area@[2]);
+            }
+        }
+    }
+    out
+}
+
+/// The latitudes at which a side along a meridian is drawn. Two poles fix no arc, so a side that joins them passes the equator.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
+    ensures
+        out@.len() >= 2, out@[0] == from, out@.last() == to,
+        out@.len() == 3 ==> out@[1] == 0.0f64,
+        out@.len() != 3 ==> out@.len() == 2 && exists|o: f64| #[trigger] south_pole(o)
+            && !(from.ieee_le(o) && POLE.ieee_le(to)) && !(to.ieee_le(o) && POLE.ieee_le(from)),
+))]
+pub(crate) fn along_a_meridian(from: f64, to: f64) -> Vec<f64> {
+    let south = lowered(0.0, POLE);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(south_pole(south)); }
+    let mut out = Vec::new();
+    out.push(from);
+    if at_most(from, south) && at_most(POLE, to) || at_most(to, south) && at_most(POLE, from) {
+        out.push(0.0);
+    }
+    out.push(to);
+    out
+}
+
 /// Whether a boundary at this distance is to be told as within `limit`. The slack is what the computed distance may be off.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires ieee(),

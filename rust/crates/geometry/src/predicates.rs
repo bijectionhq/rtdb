@@ -82,7 +82,8 @@ impl BoxRegion {
     /// The box as arcs. Parallels are not great elliptic arcs, so each side
     /// along one is densified to arcs of at most half a degree of longitude,
     /// which stay within about 30 m of it. A band around every longitude is
-    /// its southern parallel's shell less its northern parallel's hole.
+    /// its southern parallel's shell less its northern parallel's hole. A box
+    /// from 180 to -180 is the one meridian that both name.
     pub fn geometry(self) -> Geometry {
         let space = crate::GeometrySpace::wgs84_xy;
         let parallel = |latitude: f64, from: f64, to: f64| -> Vec<Pos> {
@@ -98,9 +99,15 @@ impl BoxRegion {
                 })
                 .collect()
         };
-        let parts = self.parts();
+        let meridian = |longitude: f64, from: f64, to: f64| -> Vec<Pos> {
+            places::along_a_meridian(from, to).into_iter().map(|latitude| [longitude, latitude]).collect()
+        };
+        let one_meridian = self.west == self.east || self.west == 180.0 && self.east == -180.0;
+        // Where the box ends at the antimeridian, its part beyond is that
+        // meridian again and has no width.
+        let parts: Vec<_> = self.parts().into_iter().filter(|(west, east)| west < east).collect();
         if self.south == self.north {
-            if self.west == self.east {
+            if one_meridian {
                 return Geometry::new(
                     Kind::Point,
                     Coords::Point([self.west, self.south]),
@@ -113,10 +120,10 @@ impl BoxRegion {
                 .collect();
             return Geometry::new(Kind::MultiLineString, Coords::Lines(lines), space());
         }
-        if self.west == self.east {
+        if one_meridian {
             return Geometry::new(
                 Kind::LineString,
-                Coords::Points(vec![[self.west, self.south], [self.east, self.north]]),
+                Coords::Points(meridian(self.west, self.south, self.north)),
                 space(),
             );
         }
@@ -138,9 +145,12 @@ impl BoxRegion {
             parts
                 .into_iter()
                 .map(|(west, east)| {
+                    // Each side starts where the one before it ends.
                     let mut ring = parallel(self.south, west, east);
-                    ring.extend(parallel(self.north, east, west));
-                    vec![closed(ring)]
+                    ring.extend(meridian(east, self.south, self.north).into_iter().skip(1));
+                    ring.extend(parallel(self.north, east, west).into_iter().skip(1));
+                    ring.extend(meridian(west, self.north, self.south).into_iter().skip(1));
+                    vec![ring]
                 })
                 .collect()
         };
@@ -184,13 +194,15 @@ pub fn classify_box(
     // holds it, and an end otherwise. Its sides along meridians are arcs,
     // halved so no half joins the poles.
     let mut distance = f64::INFINITY;
-    let mut sides = 0;
+    let (south, north, meridians) = places::bounding_sides([area.west, area.south, area.east, area.north]);
+    if !south && !north && !meridians {
+        return Ok(Classification::Inside);
+    }
     for (west, east) in area.parts() {
-        for latitude in [area.south, area.north] {
-            if latitude.abs() == 90.0 {
+        for (bounds, latitude) in [(south, area.south), (north, area.north)] {
+            if !bounds {
                 continue;
             }
-            sides += 1;
             work.charge(4)?;
             let within = [point[0], point[0] - 360.0, point[0] + 360.0]
                 .into_iter()
@@ -202,11 +214,10 @@ pub fn classify_box(
             });
         }
     }
-    if area.west != -180.0 || area.east != 180.0 {
+    if meridians {
         let middle = (area.south + area.north) / 2.0;
         for longitude in [area.west, area.east] {
             for (from, to) in [(area.south, middle), (middle, area.north)] {
-                sides += 1;
                 distance = segment_distance(
                     (point, point),
                     ([longitude, from], [longitude, to]),
@@ -215,9 +226,6 @@ pub fn classify_box(
                 )?;
             }
         }
-    }
-    if sides == 0 {
-        return Ok(Classification::Inside);
     }
     Ok(places::settled(within_slack(distance, accuracy), !inside))
 }

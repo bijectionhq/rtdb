@@ -7567,6 +7567,8 @@
         "rtdb_geometry::predicates::latitudes::meridian_within": "rust/crates/geometry/src/predicates/latitudes.rs",
         "rtdb_geometry::predicates::latitudes::overlap": "rust/crates/geometry/src/predicates/latitudes.rs",
         "rtdb_geometry::predicates::latitudes::shorter_way": "rust/crates/geometry/src/predicates/latitudes.rs",
+        "rtdb_geometry::predicates::places::along_a_meridian": "rust/crates/geometry/src/predicates/places.rs",
+        "rtdb_geometry::predicates::places::bounding_sides": "rust/crates/geometry/src/predicates/places.rs",
         "rtdb_geometry::predicates::places::box_has": "rust/crates/geometry/src/predicates/places.rs",
         "rtdb_geometry::predicates::places::in_circle": "rust/crates/geometry/src/predicates/places.rs",
         "rtdb_geometry::predicates::places::in_either": "rust/crates/geometry/src/predicates/places.rs",

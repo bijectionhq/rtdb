@@ -105,6 +105,8 @@
     "proof::walks::Pairs::charge": "rust/crates/geometry/src/spatial_tree/walks.rs",
     "proof::walks::Pairs::allow": "rust/crates/geometry/src/spatial_tree/walks.rs",
     "proof::walks::Pairs::visit": "rust/crates/geometry/src/spatial_tree/walks.rs",
+    "proof::places::bounding_sides": "rust/crates/geometry/src/predicates/places.rs",
+    "proof::places::along_a_meridian": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::spanned": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::way_in_parts": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::box_has": "rust/crates/geometry/src/predicates/places.rs",
@@ -843,6 +845,57 @@
           "file": "rust/crates/geometry/src/predicates/places.rs",
           "function": "way_in_parts",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_pole_alone_has_no_boundary": {
+      "defect": "A box that is a pole with every longitude is bounded by nothing, so every position is told as inside it.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "    let goes_on = !at_most(area[3], area[1]);\n",
+          "replace": "    let goes_on = true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "function": "bounding_sides",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_box_is_bounded": {
+      "defect": "No side of a box bounds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "pub(crate) fn bounding_sides(area: Bounds) -> (bool, bool, bool) {\n",
+          "replace": "pub(crate) fn bounding_sides(area: Bounds) -> (bool, bool, bool) {\n    return (false, false, false);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "function": "bounding_sides",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_side_joins_the_poles": {
+      "defect": "A side from pole to pole is drawn as one arc, which has no way of its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "        out.push(0.0);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "function": "along_a_meridian",
+          "category": "postcondition not satisfied"
         }
       ]
     },

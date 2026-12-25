@@ -654,4 +654,42 @@ mod tests {
         assert!(!box_intersects(&equator, area(-5.0, 1e-300, 5.0, 10.0), work)?);
         Ok(())
     }
+
+    /// A box as a shape has the places that the box itself has: also from pole to pole, where a side needs a point between them,
+    /// and from 180 to -180, which is one meridian.
+    #[test]
+    fn a_box_as_a_shape_has_the_places_of_the_box() -> Result<(), GeometryRefusal> {
+        for (west, east) in [(0.0, 10.0), (170.0, -170.0), (-170.0, 170.0), (170.0, -180.0), (180.0, -170.0), (180.0, -180.0), (10.0, 10.0), (-180.0, 180.0)] {
+            for (south, north) in [(-90.0, 90.0), (-90.0, 40.0), (-40.0, 90.0), (90.0, 90.0)] {
+                let region = area(west, south, east, north);
+                let work = &mut GeometryWork::with_limits(1_000_000_000, 1 << 30);
+                let shape = PreparedGeometry::new(region.geometry(), Preparation::Topology, work)?;
+                for longitude in [-180.0, -175.0, -90.0, 0.0, 5.0, 10.0, 90.0, 175.0, 180.0] {
+                    for latitude in [-90.0, -80.0, 0.0, 30.0, 80.0, 90.0] {
+                        let place = [longitude, latitude];
+                        let told = shape.classify(place, Some(0.0), work)? != crate::predicates::Classification::Outside;
+                        assert_eq!(told, region.has(place), "{west} {south} {east} {north} at {place:?}");
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A box that is a pole with every longitude has the pole for its boundary. The whole earth has none.
+    #[test]
+    fn a_pole_alone_does_not_hold_what_is_far_from_it() -> Result<(), GeometryRefusal> {
+        use crate::predicates::{Classification, classify_box};
+        let work = &mut GeometryWork::default();
+        for pole in [-90.0, 90.0] {
+            let region = area(-180.0, pole, 180.0, pole);
+            assert_eq!(classify_box([0.0, 0.0], Some(5.0), region, work)?, Classification::Outside);
+            assert_eq!(classify_box([0.0, 0.0], Some(0.0), region, work)?, Classification::Outside);
+            assert_eq!(classify_box([70.0, pole], Some(5.0), region, work)?, Classification::Uncertain);
+        }
+        let earth = area(-180.0, -90.0, 180.0, 90.0);
+        assert_eq!(classify_box([0.0, 0.0], Some(5.0), earth, work)?, Classification::Inside);
+        assert_eq!(classify_box([0.0, 89.99], Some(5.0), area(-180.0, 45.0, 180.0, 90.0), work)?, Classification::Inside);
+        Ok(())
+    }
 }
