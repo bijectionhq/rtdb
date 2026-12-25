@@ -9,5 +9,7 @@ mod interval_tree;
 mod posting_step;
 #[path = "../../../rust/crates/adapter-server/src/protocol/interests/witness_step.rs"]
 mod witness_step;
+#[path = "../../../rust/crates/typed/src/filter/places.rs"]
+mod places;
 
 fn main() {}

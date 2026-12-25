@@ -12572,6 +12572,7 @@ rust/crates/format/src/metadata.rs	told	verus	keep	r-w1-core	What was written is
 rust/crates/adapter-server/src/protocol/interests/interval_step.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/protocol/interests/interval_tree.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/protocol/interests/posting_step.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/typed/src/filter/places.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/protocol/interests/witness_step.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/protocol/interests/place.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/protocol/interests/witnesses.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
@@ -13250,3 +13251,53 @@ rust/crates/value/src/algebra/join.rs	erase_relatives	verus	keep	r-w1-core	A ret
 rust/crates/erase-ledger/src/retirement.rs	erase_relatives	verus	keep	r-w1-core	A retired erase stays retired, and no relative joins once none is left (erase_relatives)	inferred	active
 rust/crates/lineage/src/lineage.rs	erase_relatives	verus	keep	r-w1-core	A retired erase stays retired, and no relative joins once none is left (erase_relatives)	inferred	active
 rust/crates/cell/src/lifecycle/seats/fork.rs	erase_relatives	verus	keep	r-w1-core	A retired erase stays retired, and no relative joins once none is left (erase_relatives)	inferred	active
+rust/crates/cell/src/lifecycle/desk/attach_run.rs	attach_run	verus	keep	r-w1-core	An attach of a prepared fork is told as done only once that is recorded, after its head moved and its source was marked, and one whose fork ended keeps no reservation (attach_run) (attach_run)	design	active
+rust/crates/cell/src/lifecycle/desk/operations.rs	attach_run	verus	keep	r-w1-core	An attach of a prepared fork is told as done only once that is recorded, after its head moved and its source was marked, and one whose fork ended keeps no reservation (attach_run) (attach_run)	design	active
+rust/crates/effects/src/plan/contract.rs	attach_run	verus	keep	r-w1-core	An attach of a prepared fork is told as done only once that is recorded, after its head moved and its source was marked, and one whose fork ended keeps no reservation (attach_run) (attach_run)	design	active
+verification/verus/attach_run/area.json	-	verus	keep	r-w1-core	An attach of a prepared fork is told as done only once that is recorded, after its head moved and its source was marked, and one whose fork ended keeps no reservation (attach_run) (attach_run)	design	active
+verification/verus/attach_run/area.json	attach_run	verus	keep	r-w1-core	An attach of a prepared fork is told as done only once that is recorded, after its head moved and its source was marked, and one whose fork ended keeps no reservation (attach_run) (attach_run)	design	active
+verification/verus/attach_run/laws.rs	-	verus	keep	r-w1-core	An attach of a prepared fork is told as done only once that is recorded, after its head moved and its source was marked, and one whose fork ended keeps no reservation (attach_run) (attach_run)	design	active
+verification/verus/attach_run/laws.rs	attach_run	verus	keep	r-w1-core	An attach of a prepared fork is told as done only once that is recorded, after its head moved and its source was marked, and one whose fork ended keeps no reservation (attach_run) (attach_run)	design	active
+verification/verus/attach_run/proof.rs	-	verus	keep	r-w1-core	An attach of a prepared fork is told as done only once that is recorded, after its head moved and its source was marked, and one whose fork ended keeps no reservation (attach_run) (attach_run)	design	active
+verification/verus/attach_run/proof.rs	attach_run	verus	keep	r-w1-core	An attach of a prepared fork is told as done only once that is recorded, after its head moved and its source was marked, and one whose fork ended keeps no reservation (attach_run) (attach_run)	design	active
+rust/crates/typed/src/query/tuple_expr/number_form.rs	filter_shape	verus	keep	r-w1-core	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/typed/src/filter/shape.rs	filter_shape	verus	keep	r-w1-core	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/typed/src/filter.rs	filter_shape	verus	keep	r-w1-core	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/typed/src/query/tuple_expr.rs	filter_shape	verus	keep	r-w1-core	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/typed/src/seek.rs	filter_shape	verus	keep	r-w1-core	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/adapter-server/src/protocol/interests/place.rs	filter_shape	verus	keep	r-w1-core	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+verification/verus/filter_shape/area.json	-	verus	keep	r-w1-core	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+verification/verus/filter_shape/area.json	filter_shape	verus	keep	r-w1-core	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+verification/verus/filter_shape/laws.rs	-	verus	keep	r-w1-core	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+verification/verus/filter_shape/laws.rs	filter_shape	verus	keep	r-w1-core	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+verification/verus/filter_shape/proof.rs	-	verus	keep	r-w1-core	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+verification/verus/filter_shape/proof.rs	filter_shape	verus	keep	r-w1-core	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/value/src/truth.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/value/src/lex.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/value/src/index_key/bound.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/value/src/float_bits.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/value/src/scalar_order.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/value/src/decimal_order.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/value/src/byte_order_keys.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/value/src/lex_native.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/value/src/big_endian.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/value/src/index_key/ordered.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/value/src/index_key/field.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/value/src/index_key/order.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/value/src/index_key/value.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/value/src/algebra/heap.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/typed/src/ordered_merge/selection.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/typed/src/ordered_merge/page.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/typed/src/ordered_merge/position.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/typed/src/ordered_merge/keyset.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/typed/src/seek/term.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+verification/verus/filter_meaning/leaf.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/typed/src/query/tuple_expr/alike.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+verification/verus/typed_value_order/outside.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+verification/verus/decimal_order/laws.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+verification/verus/typed_value_order/laws.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/typed/src/query/tuple_expr/value_order.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+verification/verus/typed_value_order/model.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/typed/src/model/index_value.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/typed/src/filter/meaning.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
+rust/crates/typed/src/filter/needs.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active

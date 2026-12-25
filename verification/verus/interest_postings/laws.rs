@@ -3,6 +3,7 @@ use vstd::{prelude::*, std_specs::btree::*};
 use crate::{
     interval_step::{Told, Touch},
     interval_tree::Order,
+    places::{Stands, naming, takes},
     posting_step::{self, Destinations, Found, Image, Key, Shape, Table, concerned, delist, enlist, meets, plain, premises, reads, stands},
     witness_step::{Depends, Watchers, disturbed, disturbs, unwatch, watch, watched, watching},
 };
@@ -61,6 +62,19 @@ pub(crate) fn a_disturbed_witness_is_found<K: Ord + Key>(
     disturbed(&watchers, second.0, &second.1, &mut told, &mut found);
     assert(posting_step::told(before, id) ==> posting_step::told(found, id));
     assert(posting_step::told(found, id));
+}
+
+/// A row lies at a destination of an interest exactly where its selection takes the place of the row.
+pub(crate) fn a_selection_reads_the_places_that_it_takes<K>(to: Destinations<K>, place: K, family: K, listed: bool, in_family: bool)
+    requires
+        to.every == (to.places@.len() == 0 && to.families@.len() == 0),
+        listed == to.places@.contains(place), in_family == to.families@.contains(family),
+{
+    let by = naming(to.places.len() > 0, to.families.len() > 0, false);
+    let everywhere = takes(by, Stands { listed: false, in_family: false, member: false });
+    let taken = takes(by, Stands { listed, in_family, member: false });
+    assert(everywhere == to.every);
+    assert(taken == reads(to, place, family));
 }
 
 }

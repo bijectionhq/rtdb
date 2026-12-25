@@ -1111,6 +1111,7 @@ The table says what is registered. A run record says what passed.
 | [`file_block`](../verus/file_block/area.json) | 9 | 9 | `rust/crates/format/src/file_block.rs` |
 | [`filter_meaning`](../verus/filter_meaning/area.json) | 62 | 53 | `rust/crates/typed/src/filter/kernels.rs`, `rust/crates/typed/src/filter/kind.rs`, `rust/crates/typed/src/filter/mask.rs`, `rust/crates/typed/src/filter/meaning.rs`, `rust/crates/typed/src/query/tuple_expr/value_order.rs` |
 | [`filter_needs`](../verus/filter_needs/area.json) | 6 | 5 | `rust/crates/typed/src/filter/needs.rs` |
+| [`filter_shape`](../verus/filter_shape/area.json) | 8 | 5 | `rust/crates/typed/src/filter/shape.rs`, `rust/crates/typed/src/query/tuple_expr/number_form.rs` |
 | [`finished_erase`](../verus/finished_erase/area.json) | 10 | 15 | `rust/crates/erase-ledger/src/finished.rs` |
 | [`firing_class`](../verus/firing_class/area.json) | 2 | 2 | `rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs` |
 | [`first_expiry`](../verus/first_expiry/area.json) | 6 | 4 | `rust/crates/typed/src/read/first_expiry/proved.rs` |
@@ -1193,7 +1194,7 @@ The table says what is registered. A run record says what passed.
 | [`ingress_route`](../verus/ingress_route/area.json) | 13 | 10 | `rust/crates/adapter-server/src/protocol/verb/ingress_step.rs` |
 | [`int_step`](../verus/int_step/area.json) | 4 | 2 | `rust/crates/format/src/timeseries/int_step.rs` |
 | [`integer_result`](../verus/integer_result/area.json) | 3 | 6 | `rust/crates/lang/src/integer_result.rs` |
-| [`interest_postings`](../verus/interest_postings/area.json) | 33 | 27 | `rust/crates/adapter-server/src/protocol/interests/posting_step.rs`, `rust/crates/adapter-server/src/protocol/interests/witness_step.rs` |
+| [`interest_postings`](../verus/interest_postings/area.json) | 34 | 28 | `rust/crates/adapter-server/src/protocol/interests/posting_step.rs`, `rust/crates/adapter-server/src/protocol/interests/witness_step.rs` |
 | [`interest_reach`](../verus/interest_reach/area.json) | 8 | 6 | `rust/crates/adapter-server/src/protocol/interests/interval_step.rs` |
 | [`interval_cut`](../verus/interval_cut/area.json) | 7 | 5 | `rust/crates/value/src/cut_tick.rs`, `rust/crates/value/src/day_carry.rs` |
 | [`interval_intersection`](../verus/interval_intersection/area.json) | 8 | 5 | `rust/crates/value/src/interval_step.rs` |

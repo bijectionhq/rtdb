@@ -35,6 +35,8 @@ mod named;
 pub(crate) mod needs;
 mod operand;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod shape;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod places;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -45,6 +47,7 @@ mod valid;
 pub(crate) use {cells::Page, mask::masked};
 use meaning::{Address, may_hold};
 pub use named::{NamedPlaces, Names};
+pub use shape::Asked;
 use places::Stands;
 pub use valid::ValidSelect;
 
@@ -516,6 +519,11 @@ impl Filter {
             other => pinned(other),
         }
     }
+}
+
+/// What an index of filters files `filter` under. Every row that passes the filter meets it.
+pub fn index_shape(filter: &Filter, most_ids: usize) -> Asked<'_> {
+    shape::asked(filter, most_ids, |left, right| left.cmp(right), |order, left, right| Keyset::compare(order, left, right))
 }
 
 /// Checks the places and the families that a selection names. No row stands at an empty place or at one longer than a key.

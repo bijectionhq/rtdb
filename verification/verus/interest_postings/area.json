@@ -43,7 +43,8 @@
     "proof::laws::a_disturbed_witness_is_found": "verification/verus/interest_postings/laws.rs",
     "proof::posting_step::only_ids": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
     "proof::posting_step::only_places": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
-    "proof::posting_step::unlisted": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs"
+    "proof::posting_step::unlisted": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::laws::a_selection_reads_the_places_that_it_takes": "verification/verus/interest_postings/laws.rs"
   },
   "controls": {
     "a_second_id_is_not_filed": {
@@ -501,6 +502,23 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
           "function": "unlisted",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_family_is_no_destination": {
+      "defect": "A place that lies in a family of the selection counts as no destination of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "    to.every || to.places@.contains(place) || to.families@.contains(family)\n",
+          "replace": "    to.every || to.places@.contains(place)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/interest_postings/laws.rs",
+          "function": "a_selection_reads_the_places_that_it_takes",
           "category": "assertion failed"
         }
       ]

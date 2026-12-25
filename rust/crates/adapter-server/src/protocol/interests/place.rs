@@ -5,7 +5,7 @@
 use std::{cmp::Ordering, collections::BTreeMap, sync::Arc};
 
 use rtdb_typed::{
-    filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey},
+    filter::{Asked, Column, Filter, Keyset, OrderKey, index_shape},
     interest::Selection,
     model::{Row, Value},
     query::tuple_expr::number_form,
@@ -60,47 +60,21 @@ pub(super) fn pinned(
 
 impl Shape {
     pub(super) fn of(filter: Option<&Filter>, destinations: usize) -> Self {
-        let mut terms: Vec<_> = filter.into_iter().collect();
-        let mut equality = BTreeMap::new();
-        let mut ranges = BTreeMap::<&[OrderKey], (Option<&Keyset>, Option<&Keyset>)>::new();
-        while let Some(term) = terms.pop() {
-            match term {
-                Filter::And(and) => terms.extend(and),
-                Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id) } =>
-                    return Self::Ids(vec![Arc::from(id.as_slice())]),
-                // Bound extra postings per registration, including the place fanout.
-                // Larger lists still use the remaining conjuncts or the residual bucket.
-                Filter::In { column: Column::Id, values }
-                    if !values.is_empty() && values.len() <= 4 / destinations.max(1) =>
-                {
-                    if let Some(ids) = term.pinned_ids() {
-                        return Self::Ids(ids.into_iter().map(Arc::from).collect());
-                    }
-                }
-                Filter::Compare { column: Column::Field(column), op: Compare::Eq, value } if !value.is_null() => {
-                    equality.insert(column, value);
-                }
-                Filter::Keyset { order, key, side } => {
-                    let (after, through) = ranges.entry(order).or_default();
-                    match side {
-                        KeysetSide::After if after.is_none_or(|bound| Keyset::compare(order, bound, key).is_lt()) =>
-                            *after = Some(key),
-                        KeysetSide::Through if through.is_none_or(|bound| Keyset::compare(order, bound, key).is_gt()) =>
-                            *through = Some(key),
-                        _ => {}
-                    }
-                }
-                _ => {}
+        let Some(filter) = filter else { return Self::Residual };
+        // Bound extra postings per registration, including the place fanout. A longer list of ids is filed under the
+        // remaining conjuncts or the residual bucket.
+        match index_shape(filter, 4 / destinations.max(1)) {
+            Asked::Ids(ids) => Self::Ids(ids.into_iter().map(|id| Arc::from(id.as_slice())).collect()),
+            Asked::Equal(terms) => {
+                let fields: BTreeMap<_, _> = terms.into_iter()
+                    .filter_map(|(column, value)| if let Column::Field(name) = column { Some((name, value)) } else { None }).collect();
+                let (columns, values): (Vec<_>, Vec<_>) = fields.into_iter()
+                    .map(|(name, value)| (name.clone(), number_form(value.clone()))).unzip();
+                Self::Values { columns: columns.into(), values: values.into() }
             }
+            Asked::Between { order, after, through } =>
+                Self::Range { order: order.as_slice().into(), after: after.cloned().map(Arc::new), through: through.cloned().map(Arc::new) },
+            Asked::Anything => Self::Residual,
         }
-        if !equality.is_empty() {
-            let (columns, values): (Vec<_>, Vec<_>) = equality.into_iter()
-                .map(|(column, value)| (column.clone(), number_form(value.clone()))).unzip();
-            return Self::Values { columns: columns.into(), values: values.into() };
-        }
-        if let Some((order, (after, through))) = ranges.into_iter().next() {
-            return Self::Range { order: order.into(), after: after.cloned().map(Arc::new), through: through.cloned().map(Arc::new) };
-        }
-        Self::Residual
     }
 }

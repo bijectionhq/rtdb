@@ -26,11 +26,13 @@ pub(super) mod connective;
 mod kind;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rescale;
+mod number_form;
 mod value_order;
 
 use alike::alike;
 use connective::Connective;
 pub use kind::Kind;
+pub use number_form::number_form;
 pub use value_order::compare_values;
 
 use crate::{
@@ -40,7 +42,7 @@ use crate::{
     ordered_merge::keyset::componentwise,
     query::equijoin::join_key::has_order,
 };
-use rtdb_value::{decimal_order, division, error::Anomaly, truth};
+use rtdb_value::{division, error::Anomaly, truth};
 use std::cmp::Ordering;
 
 /// The most AST nodes one scalar expression may hold.
@@ -481,18 +483,6 @@ impl Kind {
 
 /// The order of two values of one kind that is no number and that no ordered index holds.
 fn unkeyed(left: &Value, right: &Value) -> Ordering { left.cmp(right) }
-
-/// The one form of an exact number: an integer where the value is one that `Int64` holds, and otherwise the decimal
-/// with no trailing zero (verified `decimal_order::reduced`). Two exact numbers have the same form exactly where
-/// [`compare_values`] ties them. Every other value is its own form.
-pub fn number_form(value: Value) -> Value {
-    let Value::Decimal { scale, unscaled } = value else { return value };
-    let (unscaled, scale) = decimal_order::reduced(unscaled, scale);
-    match i64::try_from(unscaled) {
-        Ok(whole) if scale == 0 => Value::Int64(whole),
-        _ => Value::Decimal { scale, unscaled },
-    }
-}
 
 /// The canonical order of two operands of one domain ([`compare_values`]). A null has its place there; a predicate asks
 /// [`compare_truth`]. Refuses non-comparable variants and cross-domain pairs (such as `Int64` vs `Float64`) instead of

@@ -1,0 +1,119 @@
+{
+  "summary": "What an index of filters files a filter under. Every row that passes the filter meets it, so a changed row finds every interest that it concerns, also where its number is written at another scale.",
+  "caller_sources": [
+    "rust/crates/typed/src/filter.rs",
+    "rust/crates/typed/src/query/tuple_expr.rs",
+    "rust/crates/typed/src/seek.rs",
+    "rust/crates/adapter-server/src/protocol/interests/place.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "shape",
+    "--verify-module",
+    "number_form",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::number_form::number_form": "rust/crates/typed/src/query/tuple_expr/number_form.rs",
+    "proof::shape::listed_ids": "rust/crates/typed/src/filter/shape.rs",
+    "proof::shape::equalities": "rust/crates/typed/src/filter/shape.rs",
+    "proof::shape::stretch": "rust/crates/typed/src/filter/shape.rs",
+    "proof::shape::asked": "rust/crates/typed/src/filter/shape.rs",
+    "proof::laws::numbers_that_tie_have_one_form": "verification/verus/filter_shape/laws.rs",
+    "proof::laws::alike_steps_settle_alike": "verification/verus/filter_shape/laws.rs",
+    "proof::laws::a_row_stands_where_its_position_does": "verification/verus/filter_shape/laws.rs"
+  },
+  "controls": {
+    "a_long_decimal_is_no_integer": {
+      "defect": "A decimal that is an integer keeps the form of a decimal.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/number_form.rs",
+          "find": "    if scale == 0 && i128::from(i64::MIN)",
+          "replace": "    if scale == 1 && i128::from(i64::MIN)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/number_form.rs",
+          "function": "number_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_filter_is_filed_under_a_part_of_its_ids": {
+      "defect": "A filter with several ids is filed under none but the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/shape.rs",
+          "find": "                return Some(ids);\n",
+          "replace": "                let mut first = Vec::new();\n                first.push(ids[0]);\n                return Some(first);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/shape.rs",
+          "function": "listed_ids",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_filter_is_filed_under_what_it_excludes": {
+      "defect": "A comparison other than equality counts as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/shape.rs",
+          "find": "if let Some((column, Needs::Equal(value))) = needed(terms[at])",
+          "replace": "if let Some((column, Needs::Equal(value) | Needs::Compared(_, value))) = needed(terms[at])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/shape.rs",
+          "function": "equalities",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_bound_goes_over_to_another_order": {
+      "defect": "A bound of one order is kept beside a bound of another.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/shape.rs",
+          "find": "                    Ordering::Less => (order, None, None),\n",
+          "replace": "                    Ordering::Less => (order, after, through),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/shape.rs",
+          "function": "stretch",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_two_ends_are_exchanged": {
+      "defect": "A stretch is filed with its ends exchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/shape.rs",
+          "find": "Asked::Between { order, after, through },\n        None",
+          "replace": "Asked::Between { order, after: through, through: after },\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/shape.rs",
+          "function": "asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
