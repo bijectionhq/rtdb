@@ -1188,7 +1188,8 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     let erase = &open.erase;
     assert_eq!((erase.position, erase.t_e, erase.erase_by), (position.0, recorded.t_e, recorded.erase_by));
     assert_eq!(erase.erase_ordinals, recorded.erase_ordinals);
-    assert_eq!(open.clone().masked(DATABASE, image.closures()).as_ref(), Some(erase));
+    let alone = rtdb_erase_ledger::carried::ImageErases { own: vec![open.clone()], ..Default::default() };
+    assert_eq!(alone.answered(DATABASE, image.closures()), Ok(vec![erase.clone()]));
     assert!([&b"unit/erase-seal"[..], &unit].iter().all(|secret| !objects[0].windows(secret.len()).any(|bytes| bytes == *secret)),
         "the base object names no unit of the erase, in clear or as its digest");
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();

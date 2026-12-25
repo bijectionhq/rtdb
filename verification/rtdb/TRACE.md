@@ -1256,6 +1256,7 @@ The table says what is registered. A run record says what passed.
 | [`iid_partition`](../verus/iid_partition/area.json) | 7 | 13 | `rust/crates/format/src/trie/leaf_split_step.rs`, `rust/crates/format/src/trie/partition_step.rs` |
 | [`image_answer`](../verus/image_answer/area.json) | 11 | 6 | `rust/crates/erase-ledger/src/carried/answer.rs` |
 | [`image_end`](../verus/image_end/area.json) | 6 | 6 | `rust/crates/log/src/segment_log/image_end.rs` |
+| [`image_names`](../verus/image_names/area.json) | 2 | 4 | `rust/crates/erase-ledger/src/carried/naming.rs`, `rust/crates/erase-ledger/src/carried/answer.rs` |
 | [`implied_constants`](../verus/implied_constants/area.json) | 2 | 4 | `rust/crates/plan/src/implied_constants.rs` |
 | [`import_end`](../verus/import_end/area.json) | 4 | 4 | `rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs` |
 | [`import_run`](../verus/import_run/area.json) | 11 | 12 | `rust/crates/cell/src/lifecycle/region_recovery/import_run.rs` |

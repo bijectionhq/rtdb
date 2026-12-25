@@ -5,8 +5,9 @@
 //! from the holds with each hold as a digest. No unit in clear, no name and no asker is in it. The base object holds the
 //! list, so the certificate covers it.
 //!
-//! It also names each open erase of another database that the source resolved. The entry that names its rows is lost with the
-//! region too, and files of the source can still hold them.
+//! It also names each open erase that an entry of the source resolved or continued, and each open erase of a native transaction,
+//! which has no operation ([`naming::names`]). The entry that names the rows is lost with the region too, and files of the source
+//! can still hold them. The replacement keeps no record of these. It only has to mask them, and it masks no erase of whole rows.
 //!
 //! A replacement is born only where it masks every one of them ([`ImageErases::answered`]), and the import then records its own
 //! ([`CarriedErases`]). The receipt rests on the statement that the lost region is destroyed. Without that statement the
@@ -14,6 +15,8 @@
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod answer;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod naming;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -102,9 +105,10 @@ impl ImagedErase {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ImageErases {
-    /// The source's own, ascending by position.
+    /// The source's own that answer an operation, ascending by position.
     pub own: Vec<ImagedErase>,
-    /// Those of other databases that an entry of the source resolved, by issuer and position.
+    /// The others that the replacement has to mask, by issuer and position: those that an entry of the source resolved or
+    /// continued, and the source's own without an operation.
     pub resolved: BTreeSet<([u8; 16], u64)>,
 }
 
@@ -153,7 +157,7 @@ pub struct WholeRows {
     pub erase_by: Timestamp,
 }
 
-/// The erases that `issuer` committed or resolved at or below `through` and that have no receipt, encoded for its image. An image that
+/// The erases that `issuer` committed, resolved or continued at or below `through` and that have no receipt, encoded for its image. An image that
 /// cannot name them all is not made: a ledger that lost an entry is an error, and so is a list of more than `room` bytes.
 /// An erase above the mark was not acknowledged yet, and the next image carries it. If the region is lost before that image,
 /// nothing names it.
@@ -178,13 +182,18 @@ pub async fn open_erases(
             Err(error) if error.code == crate::errors::ERASE_RETIRED => continue,
             Err(error) => return Err(error),
         };
-        for &(database, at) in &entry.resolves {
-            if archive.read(Uuid::from_bytes(database), at).await?.is_none() { open.resolved.insert((database, at)); }
+        let place = |(database, position): ([u8; 16], u64)| answer::At { issuer: u128::from_be_bytes(database), position };
+        let resolves: Vec<_> = entry.resolves.iter().copied().map(place).collect();
+        let names = naming::names(naming::Says {
+            own: place((issuer.into_bytes(), position)), has_operation: !entry.erase_ordinals.is_empty(), closes: !entry.units.is_empty(),
+            resolves: &resolves, part_of: entry.part_of.map(place),
+        });
+        for erase in names.masked {
+            let database = Uuid::from_u128(erase.issuer);
+            if archive.read(database, erase.position).await?.is_none() { open.resolved.insert((database.into_bytes(), erase.position)); }
         }
-        // An entry for another member's erase has no receipt of its own.
-        if entry.erase_ordinals.is_empty() || !entry.resolves.is_empty() || entry.part_of.is_some() { continue; }
-        if entry.units.is_empty() { whole_rows.push(WholeRows { position, erase_by: entry.erase_by }); }
-        open.own.push(ImagedErase::of(issuer, position, entry));
+        if names.whole_rows { whole_rows.push(WholeRows { position, erase_by: entry.erase_by }); }
+        if names.own { open.own.push(ImagedErase::of(issuer, position, entry)); }
     }
     let encoded = open.encode()?;
     if encoded.len() as u64 > room {

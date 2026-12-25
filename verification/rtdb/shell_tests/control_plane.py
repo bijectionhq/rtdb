@@ -4502,6 +4502,8 @@ class ControlPlaneShellTests(ShellCase):
              "self.export_open_erases(database, publish.frontier).await?", ("(Zeroizing::new(Vec::new()), None)",)),
             ("the open erases of an image are all of them, up to the room of the ledger",
              "    if let Some(short) = short { return Err(short); }\n", ("",)),
+            ("the open erases of an image are all of them, up to the room of the ledger",
+             "part_of: entry.part_of.map(place)", ("part_of: None",)),
             ("an import refuses an open erase that its family head does not hold, before it writes",
              "        answered_erases(image)?;\n", ("", "        answered_erases(image).ok();\n")),
             ("an open erase is answered for only where the closures of the image hold it",

@@ -1,0 +1,87 @@
+{
+  "summary": "Which erases a recovery image names for one entry of its source's ledger: each that the entry resolves, the one that it continues, and otherwise its own, also where that one has no operation. With the contract of first_unmasked, a replacement that answers for these holds a closure of each. The caller leaves out an entry above the cut or above the masking mark, and an erase that has its receipt.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/erase-ledger/src/carried.rs"
+  ],
+  "required_functions": {
+    "proof::naming::names": "rust/crates/erase-ledger/src/carried/naming.rs",
+    "proof::laws::an_answer_covers_every_erase_whose_rows_an_entry_names": "verification/verus/image_names/laws.rs"
+  },
+  "controls": {
+    "a_part_is_not_named": {
+      "defect": "An entry that names a part of the rows of another erase is left out, so an image between two parts is silent on it.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/carried/naming.rs",
+          "find": "if let Some(erase) = says.part_of { masked.push(erase); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/carried/naming.rs",
+          "function": "names",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_erase_without_an_operation_is_left_out": {
+      "defect": "An erase of a native transaction is not named, so a replacement is born over files that hold its rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/carried/naming.rs",
+          "find": "if !another && !says.has_operation { masked.push(says.own); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/carried/naming.rs",
+          "function": "names",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "whole_rows_of_a_native_erase_are_not_told": {
+      "defect": "An erase of whole rows without an operation is not told to the operator.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/carried/naming.rs",
+          "find": "whole_rows: !another && !says.closes,",
+          "replace": "whole_rows: !another && !says.closes && says.has_operation,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/carried/naming.rs",
+          "function": "names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_names_say_nothing_of_a_part": {
+      "defect": "The word on the names no longer covers an entry that continues another erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/carried/naming.rs",
+          "find": "#[trigger] rows_of(says, erase) ==> out.masked@",
+          "replace": "#[trigger] rows_of(says, erase) && says.part_of is None ==> out.masked@"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/image_names/laws.rs",
+          "function": "an_answer_covers_every_erase_whose_rows_an_entry_names",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

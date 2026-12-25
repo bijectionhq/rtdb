@@ -15678,3 +15678,12 @@ verification/verus/box_tree/laws.rs	-	verus	keep	r-w4-query	No box that meets th
 verification/verus/box_tree/laws.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 verification/verus/box_tree/proof.rs	-	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 verification/verus/box_tree/proof.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
+rust/crates/erase-ledger/src/carried/naming.rs	image_names	verus	keep	r-w1-core	An image names every erase whose rows an entry of its source's ledger names, so a replacement that answers for the image masks them all	design	active
+rust/crates/erase-ledger/src/carried/answer.rs	image_names	verus	keep	r-w1-core	An image names every erase whose rows an entry of its source's ledger names, so a replacement that answers for the image masks them all	design	active
+rust/crates/erase-ledger/src/carried.rs	image_names	verus	keep	r-w1-core	An image names every erase whose rows an entry of its source's ledger names, so a replacement that answers for the image masks them all	design	active
+verification/verus/image_names/area.json	-	verus	keep	r-w1-core	An image names every erase whose rows an entry of its source's ledger names, so a replacement that answers for the image masks them all	design	active
+verification/verus/image_names/area.json	image_names	verus	keep	r-w1-core	An image names every erase whose rows an entry of its source's ledger names, so a replacement that answers for the image masks them all	design	active
+verification/verus/image_names/laws.rs	-	verus	keep	r-w1-core	An image names every erase whose rows an entry of its source's ledger names, so a replacement that answers for the image masks them all	design	active
+verification/verus/image_names/laws.rs	image_names	verus	keep	r-w1-core	An image names every erase whose rows an entry of its source's ledger names, so a replacement that answers for the image masks them all	design	active
+verification/verus/image_names/proof.rs	-	verus	keep	r-w1-core	An image names every erase whose rows an entry of its source's ledger names, so a replacement that answers for the image masks them all	design	active
+verification/verus/image_names/proof.rs	image_names	verus	keep	r-w1-core	An image names every erase whose rows an entry of its source's ledger names, so a replacement that answers for the image masks them all	design	active

@@ -144,7 +144,7 @@
       ],
       "require": {
         "an import asks the contract of every open erase of an image, and of every closure with its units": "self\\.resolved\\.iter\\(\\)\\.map\\([\\s\\S]*?self\\.own\\.iter\\(\\)\\.map\\(\\|open\\| open\\.named\\(source\\)\\)[\\s\\S]*?closures\\.iter\\(\\)\\.map\\([\\s\\S]*?t_e: closure\\.erase\\.t_e\\.0, due: closure\\.erase\\.erase_by\\.0,\\s*units: \\(!closure\\.erase\\.units\\.is_empty\\(\\)\\)\\.then\\(\\|\\| units_digest\\(&closure\\.erase\\.units\\)\\),[\\s\\S]*?match answer::first_unmasked\\(&resolved, &own, &closures\\) \\{\\s*Some\\(at\\) => Err\\(",
-        "the open erases of an image are all of them, up to the room of the ledger": "if let Some\\(short\\) = short \\{ return Err\\(short\\); \\}[\\s\\S]*?if encoded\\.len\\(\\) as u64 > room \\{\\s*return Err\\("
+        "the open erases of an image are all of them, up to the room of the ledger": "if let Some\\(short\\) = short \\{ return Err\\(short\\); \\}[\\s\\S]*?names = naming::names\\([\\s\\S]*?part_of: entry\\.part_of\\.map\\(place\\)[\\s\\S]*?for erase in names\\.masked \\{[\\s\\S]*?if names\\.whole_rows \\{ whole_rows\\.push\\([\\s\\S]*?if names\\.own \\{ open\\.own\\.push\\([\\s\\S]*?if encoded\\.len\\(\\) as u64 > room \\{\\s*return Err\\("
       }
     },
     {

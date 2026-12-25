@@ -37,8 +37,8 @@
       "mutate": [
         {
           "file": "verification/verus/fork_keeps/laws.rs",
-          "find": "        _ => false,\n    }\n}\n\n/// FORK-KEEPS-2",
-          "replace": "        _ => true,\n    }\n}\n\n/// FORK-KEEPS-2"
+          "find": "        _ => false,\n    }\n}\n\n/// The record that a birth lost.",
+          "replace": "        _ => true,\n    }\n}\n\n/// The record that a birth lost."
         }
       ],
       "expect": [
@@ -105,8 +105,8 @@
       "mutate": [
         {
           "file": "verification/verus/fork_keeps/laws.rs",
-          "find": "(#[trigger] places[p] == child || places[p] == owner)",
-          "replace": "#[trigger] places[p] == child"
+          "find": "(#[trigger] places[p] == child || places[p] == owner)\n        ==> is_named(places, named, owner, child)\n}",
+          "replace": "(#[trigger] places[p] == child)\n        ==> is_named(places, named, owner, child)\n}"
         }
       ],
       "expect": [
@@ -122,8 +122,8 @@
       "mutate": [
         {
           "file": "verification/verus/fork_keeps/laws.rs",
-          "find": "(#[trigger] places[p] == child || places[p] == owner)",
-          "replace": "#[trigger] places[p] == owner"
+          "find": "(#[trigger] places[p] == child || places[p] == owner)\n        ==> is_named(places, named, owner, child)\n}",
+          "replace": "(#[trigger] places[p] == owner)\n        ==> is_named(places, named, owner, child)\n}"
         }
       ],
       "expect": [

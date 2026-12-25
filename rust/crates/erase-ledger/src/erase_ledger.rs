@@ -4082,6 +4082,34 @@ mod tests {
         assert_eq!(named.entries().map(Iterator::collect::<Vec<_>>), Some(vec![4, 5]));
     }
 
+    /// Unrun. The fork erased rows in a native transaction, and then named a part of the rows of an erase of its parent. The entry
+    /// that resolves that one is not written yet.
+    #[tokio::test]
+    async fn an_image_names_an_erase_without_an_operation_and_one_that_is_resolved_in_part() {
+        use crate::carried::{ImageErases, Unmasked, WholeRows, open_erases};
+        use rtdb_value::coord::Version;
+
+        let store = rtdb_unit_store::memory::writer();
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        let (fork, parent, docs) = (Uuid::from_u128(90), Uuid::from_u128(89), TableRef::new("public", "docs"));
+        let row = |iid: u8| [(docs.clone(), Iid([iid; 16]), EraseMark { time: Timestamp(20), version: 0, ordinal: 1 })];
+        for (number, (position, part_of)) in (1..).zip([(3, None), (4, Some((*parent.as_bytes(), 2)))]) {
+            write_entry(
+                store.as_ref(), "test", fork, position, number, Timestamp(30), Timestamp(60), None, &[], &row(number as u8), &BTreeSet::new(), &[], &[],
+                &[fork], EraseInflight::default(), BTreeSet::new(), Default::default(), None, BTreeSet::new(), BTreeMap::new(), false, part_of,
+            ).await.unwrap();
+            marks.advance(&store, fork, position).await.unwrap();
+        }
+        let named = |through| open_erases(store.as_ref(), "test", Some(&marks), fork, Version(through), 1 << 20);
+        let open = named(4).await.unwrap();
+        assert_eq!(open.whole_rows, [WholeRows { position: 3, erase_by: Timestamp(60) }]);
+        let erases = ImageErases::decode(&open.encoded).unwrap();
+        assert_eq!(erases, ImageErases { own: Vec::new(), resolved: [(*fork.as_bytes(), 3), (*parent.as_bytes(), 2)].into() });
+        assert_eq!(erases.answered(fork, &[]), Err(Unmasked { issuer: parent, position: 2 }));
+        let below = ImageErases::decode(&named(3).await.unwrap().encoded).unwrap();
+        assert_eq!(below.answered(fork, &[]), Err(Unmasked { issuer: fork, position: 3 }), "no closure holds an erase of whole rows");
+    }
+
     /// An erase that was asked for before its deadline could be met is late from its first entry on. Its entry says so, and
     /// its files are due a day after the commit. An entry that says another time than its record is never marked.
     #[tokio::test]
