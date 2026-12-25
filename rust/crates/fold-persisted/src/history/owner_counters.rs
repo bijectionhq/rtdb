@@ -14,6 +14,7 @@ use rtdb_typed::{
 use rtdb_value::{
     coord::Version,
     error::{Anomaly, BusyKind, ConflictKind, IncorrectKind, Kind, Result},
+    keyed_index::{Noted, renote},
     schema::Schema,
     tally,
     timestamp::Timestamp,
@@ -75,6 +76,12 @@ enum Image {
 }
 
 impl Image {
+    /// What the index of the counters says of this image: when it is due if it is still owed, and whether no attempt settled it.
+    fn noted(&self) -> Noted<i64> {
+        let pending = self.pending();
+        Noted { at: pending.map(|(_, due_micros, _)| due_micros), marked: pending.is_some_and(|(_, _, attempt)| attempt == 0) }
+    }
+
     /// The amount, the due time and the attempts of a counter that is still owed.
     fn pending(&self) -> Option<(u128, i64, u32)> {
         match self {
@@ -83,6 +90,9 @@ impl Image {
         }
     }
 }
+
+/// What the index says of a counter that has no image.
+const UNNOTED: Noted<i64> = Noted { at: None, marked: false };
 
 #[derive(Clone, Debug)]
 struct History {
@@ -118,29 +128,19 @@ struct Counters {
 }
 
 impl Counters {
-    fn index_image(&mut self, address: &Address, image: &Image) {
-        let Some((_, due_micros, attempt)) = image.pending() else { return };
-        if self.pending.insert((due_micros, address.clone())) {
-            tally::give(&mut self.held, address.actor, 1);
-        }
-        if attempt == 0 {
-            self.first_attempt.insert(address.clone());
-        }
-    }
-
-    /// The pending image of `address` that was due at `due_micros` stands no more.
-    fn end_pending(&mut self, address: &Address, due_micros: i64) {
-        if self.pending.remove(&(due_micros, address.clone())) {
-            tally::take(&mut self.held, address.actor, 1);
-        }
-        self.first_attempt.remove(address);
+    /// Takes what the index says of `address` from the image that `was` the last one to `image`.
+    fn index_image(&mut self, address: &Address, was: Noted<i64>, image: &Image) {
+        let now = image.noted();
+        renote(&mut self.pending, &mut self.first_attempt, address, was, now);
+        if was.at.is_some() { tally::take(&mut self.held, address.actor, 1); }
+        if now.at.is_some() { tally::give(&mut self.held, address.actor, 1); }
     }
 
     fn from_histories(histories: BTreeMap<Address, History>) -> Self {
         let mut counters = Self::default();
         for (address, history) in &histories {
             if let Some((_, image)) = history.images.last() {
-                counters.index_image(address, image);
+                counters.index_image(address, UNNOTED, image);
             }
         }
         counters.histories = histories;
@@ -294,12 +294,9 @@ impl OwnerCounterSnapshot {
                     close_at_micros,
                     images: ValueLine::new(),
                 });
-            let ended = history.images.last().and_then(|(_, image)| image.pending());
+            let was = history.images.last().map_or(UNNOTED, |(_, image)| image.noted());
             history.images.enter(version, image.clone());
-            if let Some((_, due_micros, _)) = ended {
-                counters.end_pending(&address, due_micros);
-            }
-            counters.index_image(&address, &image);
+            counters.index_image(&address, was, &image);
         }
         Ok(())
     }
@@ -415,15 +412,7 @@ impl DbHead {
 
     pub fn owner_counter_due(&self, serving: Tenure) -> Option<i64> {
         let counters = &self.index.owner_counters.0;
-        if counters
-            .first_attempt
-            .first()
-            .into_iter()
-            .chain(counters.first_attempt.last())
-            .any(|address| address.tenure != serving)
-        {
-            return Some(0);
-        }
+        if !serving.opened_all(counters.first_attempt.first(), counters.first_attempt.last()) { return Some(0); }
         counters.pending.first().map(|(due, _)| *due)
     }
 

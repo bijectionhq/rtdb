@@ -1,0 +1,67 @@
+//! Laws of the indexes that stand beside a map.
+
+use crate::{
+    keyed::{Contained, Grouped, Members, Rows},
+    keyed_index::{Noted, listed, no_empty_list, notes, relist, renote},
+};
+use vstd::prelude::*;
+
+verus! {
+
+/// The calendar and the marks say of every key what its entry says.
+pub open spec fn in_step<A, K, Times: Contained<(A, K)>, Marks: Contained<K>>(says: spec_fn(K) -> Noted<A>, times: Times, marks: Marks) -> bool {
+    forall|key: K| notes(times, marks, key, #[trigger] says(key))
+}
+
+pub open spec fn with<A, K>(says: spec_fn(K) -> Noted<A>, key: K, now: Noted<A>) -> spec_fn(K) -> Noted<A> {
+    |other: K| if other == key { now } else { says(other) }
+}
+
+// LAW: a change of one entry leaves the index in step with every entry. So a counter that is owed stands under the time when
+// it is due, and a place that counts nothing under the time since when.
+fn a_change_of_one_entry_keeps_the_index<A: Copy, K: Copy, Times: Members<(A, K)>, Marks: Members<K>>(
+    Ghost(says): Ghost<spec_fn(K) -> Noted<A>>, times: &mut Times, marks: &mut Marks, key: K, was: Noted<A>, now: Noted<A>,
+)
+    requires in_step(says, *old(times), *old(marks)), was == says(key),
+    ensures in_step(with(says, key, now), *final(times), *final(marks)),
+{
+    renote(times, marks, key, was, now);
+    proof {
+        let next = with(says, key, now);
+        assert forall|other: K| notes(*times, *marks, other, #[trigger] next(other)) by {
+            if other != key {
+                assert(notes(*old(times), *old(marks), other, says(other)));
+                assert forall|at: A| #[trigger] times.has((at, other)) <==> next(other).at == Some(at) by {
+                    assert(times.has((at, other)) == old(times).has((at, other)));
+                }
+                assert(marks.has(other) == old(marks).has(other));
+            }
+        }
+    }
+}
+
+// LAW: a caller that names every group whose answer changed has the item listed exactly where it stands now. So an erase finds
+// every place that counts a row, and no place that counts it no more.
+fn a_row_is_found_where_it_counts<G, T: Copy, S: Grouped<T>, M: Rows<G, S>, Stands: Fn(&G) -> bool>(
+    map: &mut M, item: T, changed: Vec<G>, stands: Stands, Ghost(before): Ghost<spec_fn(G) -> bool>, Ghost(after): Ghost<spec_fn(G) -> bool>,
+)
+    requires
+        no_empty_list::<G, T, S, M>(*old(map)),
+        forall|group: G| #[trigger] listed(*old(map), group, item) == before(group),
+        forall|group: G| !#[trigger] changed@.contains(group) ==> before(group) == after(group),
+        forall|group: &G| #[trigger] stands.requires((group,)),
+        forall|group: &G, out: bool| #[trigger] stands.ensures((group,), out) ==> out == after(*group),
+    ensures
+        forall|group: G| #[trigger] listed(*final(map), group, item) == after(group),
+        forall|group: G, other: T| other != item ==> #[trigger] listed(*final(map), group, other) == listed(*old(map), group, other),
+{
+    let ghost named = changed@;
+    let _done = #[verus_spec(with Ghost(after))] relist(map, item, changed, stands);
+    proof {
+        assert forall|group: G| #[trigger] listed(*map, group, item) == after(group) by {
+            if !named.contains(group) { assert(listed(*old(map), group, item) == before(group)); }
+        }
+    }
+}
+
+}

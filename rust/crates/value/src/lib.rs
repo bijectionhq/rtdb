@@ -146,6 +146,7 @@ pub mod key_order;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod key_range;
 pub mod keyed;
+pub mod keyed_index;
 pub mod labels;
 pub mod lapse;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

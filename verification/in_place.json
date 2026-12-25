@@ -10,6 +10,7 @@
         "rust/crates/value/src/exact_sum/answer.rs",
         "rust/crates/value/src/exact_sum/ratio.rs",
         "rust/crates/value/src/keyed.rs",
+        "rust/crates/value/src/keyed_index.rs",
         "rust/crates/value/src/retry_identity/receipt.rs"
       ],
       "in_part": [

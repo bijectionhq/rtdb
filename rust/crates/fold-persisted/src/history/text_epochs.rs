@@ -7,7 +7,7 @@ use prost::Message;
 use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LedgerBoundary, LedgerTarget};
 use rtdb_index::{projection::VersionId, section::SectionKey};
 use rtdb_text_epochs::epochs::{ErasePartition, OwnerPartial, PlaceEpochs, PublishedCorrection, SourceDeltas};
-use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::{Iid, TableRef}, schema::{Schema, SchemaId}, timestamp::Timestamp};
+use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::{Iid, TableRef}, keyed_index::{Noted, list_under, relist, renote}, schema::{Schema, SchemaId}, timestamp::Timestamp};
 
 use super::{DbHead, named_cut::{decided_over, goes_on}};
 #[cfg(test)]
@@ -131,6 +131,16 @@ pub(crate) struct TextEpochs {
     settled: imbl::OrdMap<CorrectionKey, Version>,
 }
 
+/// When the image of a named place began to count nothing, and whether an image has no complete live source evidence.
+/// A shared place's published history holds no sources by design: its rows' records are the owners' partials'
+/// (SHARD-v2 R57 §3.1), so it is never an unbacked checkpoint.
+fn noted(place: &[u8], image: Option<&PlaceEpochs>) -> Noted<Timestamp> {
+    Noted {
+        at: image.filter(|_| !place.is_empty()).and_then(PlaceEpochs::resting_since),
+        marked: image.is_some_and(|image| !image.has_live_source_history() && !image.is_history()),
+    }
+}
+
 impl TextEpochs {
     fn from_images(images: impl IntoIterator<Item = ((SectionKey, Vec<u8>), Arc<PlaceEpochs>)>) -> Self {
         let mut out = Self::default();
@@ -154,38 +164,26 @@ impl TextEpochs {
     /// of the place. The empty place names nobody and stays.
     fn insert(&mut self, key: SectionKey, place: Vec<u8>, set: Arc<PlaceEpochs>, changed: impl IntoIterator<Item = [u8; 16]>) {
         if set.is_emptied() && !place.is_empty() { return self.remove(&key, &place); }
-        self.index_sources(&key, &place, Some(&set), changed);
-        let locality = (key.table.clone(), place.clone());
-        let mut keys = self.by_place.get(&locality).cloned().unwrap_or_default();
-        keys.insert(key.clone());
-        self.by_place.insert(locality, keys);
         let address = (key, place);
-        self.stop_resting(&address);
-        if !address.1.is_empty() && let Some(since) = set.resting_since() { self.resting.insert((since, address.clone())); }
-        // A shared place's published history holds no sources by design: its rows' records are the owners' partials'
-        // (SHARD-v2 R57 §3.1), so it is never an unbacked checkpoint.
-        if set.has_live_source_history() || set.is_history() {
-            self.unbacked.remove(&address);
-        } else {
-            self.unbacked.insert(address.clone());
-        }
+        self.index_sources(&address, Some(&set), changed);
+        list_under(&mut self.by_place, (address.0.table.clone(), address.1.clone()), &address.0, true);
+        let was = self.noted(&address);
+        renote(&mut self.resting, &mut self.unbacked, &address, was, noted(&address.1, Some(&set)));
         self.images.insert(address, set);
     }
 
     fn remove_image(&mut self, key: SectionKey, place: Vec<u8>) {
         let address = (key, place);
-        self.stop_resting(&address);
-        self.unbacked.remove(&address);
+        let was = self.noted(&address);
+        renote(&mut self.resting, &mut self.unbacked, &address, was, noted(&address.1, None));
         if let Some(removed) = self.images.remove(&address) {
-            let (key, place) = &address;
-            self.index_sources(key, place, None, removed.source_iids().collect::<BTreeSet<_>>());
+            self.index_sources(&address, None, removed.source_iids().collect::<BTreeSet<_>>());
         }
     }
 
-    fn stop_resting(&mut self, address: &(SectionKey, Vec<u8>)) {
-        if let Some(since) = self.images.get(address).and_then(|held| held.resting_since()) {
-            self.resting.remove(&(since, address.clone()));
-        }
+    /// What `resting` and `unbacked` say of the image at `address`.
+    fn noted(&self, address: &(SectionKey, Vec<u8>)) -> Noted<Timestamp> {
+        noted(&address.1, self.images.get(address).map(Arc::as_ref))
     }
 
     /// Drops the named places that have counted nothing since a time before `horizon` or a version up to `floor`.
@@ -197,45 +195,22 @@ impl TextEpochs {
     }
 
     fn retire_unbacked(&mut self) {
-        for (key, place) in self.unbacked.clone() {
-            let locality = (key.table.clone(), place.clone());
-            if let Some(keys) = self.by_place.get_mut(&locality) {
-                keys.remove(&key);
-                if keys.is_empty() { self.by_place.remove(&locality); }
-            }
-            self.remove_image(key, place);
-        }
+        for (key, place) in self.unbacked.clone() { self.remove(&key, &place); }
     }
 
     /// Removes the set of `place` under `key`, with its locality and source entries.
     fn remove(&mut self, key: &SectionKey, place: &[u8]) {
-        let locality = (key.table.clone(), place.to_vec());
-        if let Some(keys) = self.by_place.get_mut(&locality) {
-            keys.remove(key);
-            if keys.is_empty() { self.by_place.remove(&locality); }
-        }
+        list_under(&mut self.by_place, (key.table.clone(), place.to_vec()), key, false);
         self.remove_image(key.clone(), place.to_vec());
     }
 
     fn index_sources(
-        &mut self, key: &SectionKey, place: &[u8], set: Option<&PlaceEpochs>,
-        changed: impl IntoIterator<Item = [u8; 16]>,
+        &mut self, address: &(SectionKey, Vec<u8>), set: Option<&PlaceEpochs>, changed: impl IntoIterator<Item = [u8; 16]>,
     ) {
-        for iid in changed {
-            let source = (key.table.clone(), Iid(iid));
-            let location = (key.clone(), place.to_vec());
-            let mut locations = self.by_iid.get(&source).cloned().unwrap_or_default();
-            if set.is_some_and(|epochs| epochs.source_versions(iid).next().is_some()) {
-                locations.insert(location);
-            } else {
-                locations.remove(&location);
-            }
-            if locations.is_empty() {
-                self.by_iid.remove(&source);
-            } else {
-                self.by_iid.insert(source, locations);
-            }
-        }
+        let sources = changed.into_iter().map(|iid| (address.0.table.clone(), Iid(iid))).collect();
+        relist(&mut self.by_iid, address, sources, |(_, iid): &(TableRef, Iid)| {
+            set.is_some_and(|epochs| epochs.source_versions(iid.0).next().is_some())
+        });
     }
 
     /// Takes the statistics back to `cap`. A named place that counted nothing there leaves, because the time rule

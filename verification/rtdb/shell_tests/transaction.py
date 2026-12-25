@@ -1239,7 +1239,7 @@ class TransactionShellTests(ShellCase):
               "let previous = self.text_epochs(&SectionKey { generation: 0, ..key.clone() }, &place).ok_or_else(invalid)?;\n"
               "                    let epochs = previous.apply_source_erasure")),
             ("the source directory points only to places that retain this exact row identity",
-             "locations.remove(&location);", ("",)),
+             "set.is_some_and(|epochs| epochs.source_versions(iid.0).next().is_some())", ("true",)),
             ("erase resolves native text sources from declared locality or the exact row identity directory",
              "base.meta.text_locations_of(table, iid).map(|(_, place)| place.to_vec()).collect()",
              ("BTreeSet::new()",)),

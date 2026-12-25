@@ -1,0 +1,139 @@
+{
+  "summary": "The indexes that stand beside a map say the same as the map. A calendar of keys by time and a set of marked keys follow a change of one entry, and an item is listed under exactly the groups where it stands. The owner counters find what is due by them, and an erase finds the places that count a row. Premise: the maps and sets of imbl and of the standard library do what the traits of value/keyed say.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/owner_counters.rs",
+    "rust/crates/fold-persisted/src/history/text_epochs.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::keyed::alter": "rust/crates/value/src/keyed.rs",
+    "proof::keyed_index::renote": "rust/crates/value/src/keyed_index.rs",
+    "proof::keyed_index::list_under": "rust/crates/value/src/keyed_index.rs",
+    "proof::keyed_index::relist": "rust/crates/value/src/keyed_index.rs",
+    "proof::laws::a_change_of_one_entry_keeps_the_index": "verification/verus/keyed_index/laws.rs",
+    "proof::laws::a_row_is_found_where_it_counts": "verification/verus/keyed_index/laws.rs"
+  },
+  "controls": {
+    "an_entry_that_is_altered_is_lost": {
+      "defect": "What a change makes of an entry is not put back.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "find": "    if let Some(made) = change(held) { map.set(key, made); }\n",
+          "replace": "    let _ = change(held);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "function": "alter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_old_time_stays_in_the_calendar": {
+      "defect": "A key keeps the time that its entry had before.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "find": "    if let Some(at) = was.at { times.leave(&(at, key)); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "function": "renote",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_mark_is_never_taken_away": {
+      "defect": "A key that is marked once stays marked.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "find": "if now.marked { marks.enter(key); } else { marks.leave(&key); }",
+          "replace": "if now.marked { marks.enter(key); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "function": "renote",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_item_stays_listed": {
+      "defect": "An item that stands no more is still listed.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "find": "if stands { list.enter(item); } else { list.leave(&item); }",
+          "replace": "if stands { list.enter(item); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "function": "list_under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_list_stays": {
+      "defect": "A group stays after its last item.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "find": "    if !list.is_none() { map.set(group, list); }\n",
+          "replace": "    map.set(group, list);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "function": "list_under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_index_forgets_a_change": {
+      "defect": "The index is not told of the change.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "find": "    renote(times, marks, key, was, now);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "a_change_of_one_entry_keeps_the_index",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_erase_is_told_the_old_places": {
+      "defect": "The law says that a row is listed where it counted before.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "find": "ensures\n        forall|group: G| #[trigger] listed(*final(map), group, item) == after(group),",
+          "replace": "ensures\n        forall|group: G| #[trigger] listed(*final(map), group, item) == before(group),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "a_row_is_found_where_it_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
