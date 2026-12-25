@@ -260,7 +260,7 @@ impl DbHead {
             index_rows: _, // (3): the child shares the parent's index tables, and lacks the entries that those lack
             structural_epochs, // (1): the child starts above every epoch the parent published, advanced in full
             cold_index, // (1): zero-copy inheritance of compact cold-manifest pointers; ForkCap clips inherited runs
-            instant_series, // (1): zero-copy inheritance of RTDBTS03 block descriptors capped at the fork cut
+            instant_series, // (1): zero-copy inheritance of RTDBTS04 block descriptors capped at the fork cut
         } = &**index;
         let fork_depth = fork_depth.checked_add(1).ok_or_else(fork_depth_overflow)?;
         let frontier = Basis::new(parent_id, root.version.0);

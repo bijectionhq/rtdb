@@ -259,7 +259,7 @@ pub const INVALID_SPATIAL_PARTITION: Code = Code::new(
 );
 /// A compressed segment bitmap (`rtdb.segment-bitmap.v1`) whose bytes are not its canonical wire form.
 pub const SEGMENT_BITMAP: Damage = Damage::of("rtdb.format/segment-bitmap");
-/// A Gorilla XOR float stream (`RTDBTS03` value chunk) whose bits are not its canonical encoding.
+/// A Gorilla XOR float stream (`RTDBTS04` value chunk) whose bits are not its canonical encoding.
 pub const XOR_FLOAT_STREAM: Damage = Damage::of("rtdb.format/xor-float-stream");
 /// The joined columns of a table need a larger page schema than any node promises to lay out.
 pub const LAYOUT_SIZE: Code = Code::new(
@@ -294,7 +294,7 @@ mod tests {
         assert_eq!(crate::segment_bitmap::UnitSegmentBitmap::decode_from(&mut &[1][..]).unwrap_err().kind, damage);
         assert_eq!(crate::float_xor::decode(&[], 1).unwrap_err().kind, damage);
         assert_eq!(crate::timeseries::VersionedRetractions::decode_exact(&[1]).unwrap_err().kind, damage);
-        assert_eq!(crate::timeseries::TimeSeriesExtents::read(b"RTDBTS03").err().unwrap().kind, damage);
+        assert_eq!(crate::timeseries::TimeSeriesExtents::read(b"RTDBTS04").err().unwrap().kind, damage);
     }
 
     #[test]

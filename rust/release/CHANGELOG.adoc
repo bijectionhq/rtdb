@@ -8,7 +8,7 @@ Take these steps in this order.
 Each one names the section or the reason below.
 
 . *Find out whether the step is a reset.*
-It is one if the cell runs a build from before `03a1ee2766`, or if a build with a fold encoder below 22 wrote a database that you want to keep. The new build refuses such a database when it opens, with `rtdb/fold-encoder`.
+It is one if the cell runs a build from before `03a1ee2766`, or if a build with a fold encoder below 23 wrote a database that you want to keep. The new build refuses such a database when it opens, with `rtdb/fold-encoder`.
 Then make a new cell or new databases with this build alone, and stop here: a rolling release does not work, and there is no migration.
 Databases of builds before `0f81d1f592` need a reset too: such a build could log a period without an instant, and this build does not open a log that holds one.
 . *Read what changes for callers* before anything is replaced: `statement_timeout`, the SQL answers, the refused request fields, the refused `UPDATE` and `PATCH` of a row that carries an erasure unit outside the typed tables ("Erasure units on native writes"), and the forks for which there is no way back.
@@ -1801,7 +1801,12 @@ A table's definition says its label column, or that it has none. One that had lo
 === A stored column has the type of its own cells
 
 Each column of a page of puts is typed by the cells that it holds. A column of nulls has the null type, and a column is nullable only where it holds a null. Before, the declaration of the query stayed for some pages, and a column beside it decided for which.
-The fold encoder is 22, so a database of an earlier build is refused when it opens and has to be made again.
+This is fold encoder 22.
+
+=== A series block has a value in each row
+
+A stored block of a `valid: "instant"` series has the form `RTDBTS04`, without the room for null cells and for a mask of its own that nothing filled.
+The fold encoder is 23, so a database of an earlier build is refused when it opens and has to be made again.
 
 === A `Transact` of `rtdb.v1` says its window
 

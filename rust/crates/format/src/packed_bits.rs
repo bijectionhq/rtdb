@@ -218,24 +218,6 @@ impl PackedBits {
     pub fn holds(&self, at: usize) -> bool {
         at < self.len && (self.words[at / 64] >> ((at % 64) as u64)) & 1 == 1
     }
-
-    /// Whether every bit is marked.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires self.well(),
-        ensures out <==> forall|at: int| 0 <= at < self.size() ==> #[trigger] self.bits()[at],
-    ))]
-    pub fn all(&self) -> bool {
-        let mut at = 0;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant self.well(), at <= self.len, forall|i: int| 0 <= i < at ==> #[trigger] self.bits()[i],
-            decreases self.len - at,
-        ))]
-        while at < self.len {
-            if !self.holds(at) { return false; }
-            at += 1;
-        }
-        true
-    }
 }
 
 #[cfg(test)]

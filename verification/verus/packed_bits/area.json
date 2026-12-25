@@ -17,7 +17,6 @@
     "proof::packed_bits::PackedBits::exact": "rust/crates/format/src/packed_bits.rs",
     "proof::packed_bits::PackedBits::mark": "rust/crates/format/src/packed_bits.rs",
     "proof::packed_bits::PackedBits::holds": "rust/crates/format/src/packed_bits.rs",
-    "proof::packed_bits::PackedBits::all": "rust/crates/format/src/packed_bits.rs",
     "proof::laws::a_mark_is_found": "verification/verus/packed_bits/laws.rs",
     "proof::laws::nothing_is_held_past_the_end": "verification/verus/packed_bits/laws.rs",
     "proof::packed_bits::last_byte_mask": "rust/crates/format/src/packed_bits.rs",
@@ -342,23 +341,6 @@
         {
           "file": "rust/crates/format/src/packed_bits.rs",
           "function": "new",
-          "category": "invariant not satisfied at end of loop body"
-        }
-      ]
-    },
-    "packedbits_all_omits_holds_at": {
-      "defect": "`all` omits the check `!self.holds(at)`.",
-      "mutate": [
-        {
-          "file": "rust/crates/format/src/packed_bits.rs",
-          "find": "if !self.holds(at) { return false; }",
-          "replace": "if false && !self.holds(at) { return false; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/format/src/packed_bits.rs",
-          "function": "all",
           "category": "invariant not satisfied at end of loop body"
         }
       ]

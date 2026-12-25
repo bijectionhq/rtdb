@@ -1,14 +1,12 @@
 //! Which rows of a block are gone, for whom and since when.
 //!
-//! A block has a base mask, which hides its rows from every reader, and [`Deltas`], each of which hides its rows from its
-//! version on. The functions here decide which masks are joined, taken away or counted. How a mask holds its rows is the
-//! caller's: each asks for the join, the difference and the count of two masks as closures, and says of any one row what
+//! Beside a block stand a base mask, which hides its rows from every reader, and [`Deltas`], each of which hides its rows
+//! from its version on. The functions here decide which masks are joined, taken away or counted. How a mask holds its rows is
+//! the caller's: each asks for the join, the difference and the count of two masks as closures, and says of any one row what
 //! comes of it. The sentence of a join is that of the erase masks in fold-core (`erasure/join_step.rs`): the joined mask
 //! hides what either hid, and nothing else.
 
 #![allow(unexpected_cfgs)]
-
-use std::ops::Range;
 
 use rtdb_value::coord::Version;
 
@@ -16,7 +14,7 @@ use super::retraction_cut::Deltas;
 #[cfg(verus_keep_ghost)]
 use {
     super::retraction_cut::{Names, hidden, hidden_by, hides, masked, naming, seen_prefix, stamps},
-    vstd::{prelude::*, set_lib::{lemma_int_range, lemma_subset_equality, set_int_range}},
+    vstd::prelude::*,
 };
 
 /// Which of the masks of a block names a row that the block does not have.
@@ -25,15 +23,6 @@ use {
 pub(super) enum Beyond {
     Base,
     Delta,
-}
-
-/// How the retracted rows of a block are stored. Where none or all are gone, a byte says it all.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Form {
-    Nothing,
-    Everything,
-    Listed,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -47,18 +36,6 @@ pub(super) open spec fn gone<T>(base: T, deltas: Seq<(Version, T)>, names: spec_
 /// Whether one of the first `count` deltas names the row.
 spec fn among<T>(deltas: Seq<(Version, T)>, names: spec_fn(T) -> bool, count: int) -> bool {
     exists|i: int| 0 <= i < count && names((#[trigger] deltas[i]).1)
-}
-
-pub(super) open spec fn form(count: int, len: int) -> Form {
-    if count == 0 { Form::Nothing } else if count == len { Form::Everything } else { Form::Listed }
-}
-
-pub(super) open spec fn form_byte(form: Form) -> u8 {
-    match form { Form::Nothing => 0, Form::Everything => 1, Form::Listed => 2 }
-}
-
-pub(super) open spec fn spans(span: Option<Range<u32>>, row: int) -> bool {
-    match span { Some(rows) => rows.start <= row < rows.end, None => false }
 }
 
 proof fn gone_is_hidden<T>(base: T, deltas: Seq<(Version, T)>, names: spec_fn(T) -> bool, cut: u64)
@@ -128,28 +105,6 @@ pub(super) proof fn a_reader_misses_what_was_retracted_by_its_opening<T>(
     if hidden(deltas, names, opening) {
         let i = hidden_by(deltas, names, opening);
         assert(names(deltas[i].1) && deltas[i].0.0 <= opening);
-    }
-}
-
-/// The byte of a form is read as the form.
-pub(super) proof fn a_form_has_its_byte(form: Form, byte: u8, read: Option<Form>)
-    requires byte == form_byte(form), read matches Some(again) ==> form_byte(again) == byte, read is None ==> byte > 2,
-    ensures read == Some(form),
-{}
-
-/// The two forms without a list name exactly the rows that are gone.
-pub(super) proof fn a_form_says_which_rows(rows: Set<int>, len: int)
-    requires 0 <= len, forall|row: int| #[trigger] rows.contains(row) ==> 0 <= row < len,
-    ensures
-        form(rows.len() as int, len) is Nothing ==> rows == Set::<int>::empty(),
-        form(rows.len() as int, len) is Everything ==> rows == set_int_range(0, len),
-{
-    lemma_int_range(0, len);
-    if rows.len() == 0 {
-        rows.lemma_len0_is_empty();
-    } else if rows.len() == len {
-        assert(rows.subset_of(set_int_range(0, len)));
-        lemma_subset_equality(rows, set_int_range(0, len));
     }
 }
 
@@ -406,44 +361,6 @@ pub(super) fn within(last: Option<u32>, len: usize) -> bool {
     match last { Some(row) => (row as usize) < len, None => true }
 }
 
-/// The rows of `start..end` that a block of `len` has, or `None` where there are none. No block has more than `u32::MAX`.
-#[inline]
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    forall|row: int| #[trigger] spans(out, row) == (start <= row < end && row < len && row < u32::MAX),
-))]
-pub(super) fn rows_of(start: usize, end: usize, len: usize) -> Option<Range<u32>> {
-    let most = u32::MAX as usize;
-    let len = if len < most { len } else { most };
-    let end = if end < len { end } else { len };
-    if start >= end { return None; }
-    Some(start as u32..end as u32)
-}
-
-/// The form in which `count` gone rows of `len` are stored.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == form(count as int, len as int)))]
-pub(super) fn form_of(count: usize, len: usize) -> Form {
-    if count == 0 { Form::Nothing } else if count == len { Form::Everything } else { Form::Listed }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == form_byte(form)))]
-pub(super) fn byte_of(form: Form) -> u8 {
-    match form { Form::Nothing => 0, Form::Everything => 1, Form::Listed => 2 }
-}
-
-/// The form that `byte` names, or `None` where it names none.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Some(form) ==> form_byte(form) == byte,
-    out is None ==> byte > 2,
-))]
-pub(super) fn form_in(byte: u8) -> Option<Form> {
-    match byte {
-        0 => Some(Form::Nothing),
-        1 => Some(Form::Everything),
-        2 => Some(Form::Listed),
-        _ => None,
-    }
-}
-
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -470,25 +387,11 @@ mod tests {
     }
 
     #[test]
-    fn a_span_has_only_rows_of_its_block() {
-        assert_eq!(rows_of(1, 9, 5), Some(1..5));
-        assert_eq!([rows_of(5, 9, 5), rows_of(3, 3, 5), rows_of(4, 2, 5)], [None, None, None]);
-        assert_eq!(rows_of(0, usize::MAX, usize::MAX), Some(0..u32::MAX));
-        assert!(within(None, 0) && within(Some(4), 5) && !within(Some(5), 5));
-    }
-
-    #[test]
-    fn a_form_is_read_as_it_was_written() {
-        assert_eq!([form_of(0, 0), form_of(0, 3), form_of(3, 3), form_of(2, 3)], [Form::Nothing, Form::Nothing, Form::Everything, Form::Listed]);
-        for form in [Form::Nothing, Form::Everything, Form::Listed] { assert_eq!(form_in(byte_of(form)), Some(form)); }
-        assert_eq!(form_in(3), None);
-    }
-
-    #[test]
     fn the_mask_that_names_a_row_too_many_is_told() {
         let fits = |deltas: &[(Version, u8)]| each_fits(&1, deltas, |last| *last < 4);
         assert_eq!(fits(&[(Version(1), 3)]), Ok(()));
         assert_eq!(fits(&[(Version(1), 3), (Version(2), 4)]), Err(Beyond::Delta));
         assert_eq!(each_fits(&4, &[(Version(1), 4)], |last| *last < 4), Err(Beyond::Base));
+        assert!(within(None, 0) && within(Some(4), 5) && !within(Some(5), 5));
     }
 }

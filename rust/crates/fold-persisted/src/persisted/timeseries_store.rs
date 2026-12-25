@@ -1,4 +1,4 @@
-//! The instant series that a head holds: their samples in columnar blocks (`TimeSeriesBlock`, `RTDBTS03`), each with the masks
+//! The instant series that a head holds: their samples in columnar blocks (`TimeSeriesBlock`, `RTDBTS04`), each with the masks
 //! that hide its rows from a cut on. `sample_retention` reads them.
 
 #[cfg(test)]
@@ -68,7 +68,7 @@ use standing_slot::standing;
 mod undone;
 use undone::UndoneVersions;
 
-/// One immutable `RTDBTS03` [`TimeSeriesBlock`], what a read knows of it without decoding it, and its MVCC
+/// One immutable `RTDBTS04` [`TimeSeriesBlock`], what a read knows of it without decoding it, and its MVCC
 /// cut-stamped [`SeriesMasks`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PersistedTimeSeriesBlock {
@@ -186,7 +186,7 @@ struct InlineExtent {
     starts: Arc<[i64]>,
 }
 
-/// Collection of persisted `RTDBTS03` [`TimeSeriesBlock`] pages with O(1) zone-map pruning
+/// Collection of persisted `RTDBTS04` [`TimeSeriesBlock`] pages with O(1) zone-map pruning
 /// and MVCC cut-stamped roaring retraction overlays.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PersistedTimeSeriesStore {
@@ -398,7 +398,7 @@ impl Schema for InstantSeriesDelta {
     }
 }
 
-/// Durable MVCC manifest of all `valid: "instant"` tables, immutable `RTDBTS03` block descriptors,
+/// Durable MVCC manifest of all `valid: "instant"` tables, immutable `RTDBTS04` block descriptors,
 /// and cut-stamped roaring retraction deltas.
 ///
 /// Carried on the sealed schema page of [`crate::history::IndexHead`] / [`crate::history::DbHead`]

@@ -2,7 +2,7 @@
 // they give.
 
 use crate::column_frame::{
-    Column, ColumnFrame, flags_of, proper, read, read_column, read_mask, read_name, read_payload, read_unpacked, write_column,
+    Column, ColumnFrame, packing, proper, read, read_column, read_name, read_payload, read_unpacked, write_column,
     written,
 };
 use crate::block_frame::{
@@ -15,13 +15,13 @@ use vstd::prelude::*;
 verus! {
 
 /// A column that is stored in front of any bytes is read back, and those bytes are what is left.
-pub proof fn a_stored_column_reads_back(column: Column, tail: Seq<u8>, rows: u32)
-    requires proper(column, rows),
-    ensures read(written(column, tail), rows) == Some((column, tail)),
+pub proof fn a_stored_column_reads_back(column: Column, tail: Seq<u8>)
+    requires proper(column),
+    ensures read(written(column, tail)) == Some((column, tail)),
 {
     numbers_have_one_form();
-    let flags = flags_of(column.validity is Some, column.unpacked is Some);
-    let kind = seq![column.tag, flags];
+    let packed = column.unpacked is Some;
+    let kind = seq![column.tag, packing(packed)];
     let name_length = bytes16(column.name.len() as u16);
     let payload_length = bytes32(column.payload.len() as u32);
 
@@ -32,101 +32,95 @@ pub proof fn a_stored_column_reads_back(column: Column, tail: Seq<u8>, rows: u32
 
     let at_length = match column.unpacked { Some(length) => bytes32(length) + at_payload, None => at_payload };
     if let Some(length) = column.unpacked { a_part_is_taken(bytes32(length), at_payload); }
-    assert(read_unpacked(flags, at_length) == Some((column.unpacked, at_payload)));
+    assert(read_unpacked(packed, at_length) == Some((column.unpacked, at_payload)));
 
-    let at_mask = match column.validity { Some(mask) => mask + at_length, None => at_length };
-    if let Some(mask) = column.validity { a_part_is_taken(mask, at_length); }
-    assert(read_mask(flags, at_mask, rows) == Some((column.validity, at_length)));
-
-    a_part_is_taken(kind, at_mask);
-    a_part_is_taken(column.name, kind + at_mask);
-    a_part_is_taken(name_length, column.name + (kind + at_mask));
-    assert(written(column, tail) == name_length + (column.name + (kind + at_mask)));
-    assert(read_name(written(column, tail)) == Some((column.name, kind + at_mask)));
-    assert(kind[0] == column.tag && kind[1] == flags);
+    a_part_is_taken(kind, at_length);
+    a_part_is_taken(column.name, kind + at_length);
+    a_part_is_taken(name_length, column.name + (kind + at_length));
+    assert(written(column, tail) == name_length + (column.name + (kind + at_length)));
+    assert(read_name(written(column, tail)) == Some((column.name, kind + at_length)));
+    assert(kind[0] == column.tag && kind[1] == packing(packed));
 }
 
 /// Bytes that are read as a column are the stored form of that column in front of what is left, and the column is one
 /// that a block may store. So no two stored forms give the same column.
-pub proof fn a_column_has_one_stored_form(input: Seq<u8>, rows: u32)
-    ensures read(input, rows) matches Some((column, tail)) ==> proper(column, rows) && written(column, tail) == input,
+pub proof fn a_column_has_one_stored_form(input: Seq<u8>)
+    ensures read(input) matches Some((column, tail)) ==> proper(column) && written(column, tail) == input,
 {
     numbers_have_one_form();
-    if let Some((column, tail)) = read(input, rows) {
+    if let Some((column, tail)) = read(input) {
         a_take_splits(input, 2);
         let (name_length, at_name) = taken(input, 2)->0;
         a_take_splits(at_name, number16(name_length) as int);
         let (name, at_kind) = read_name(input)->0;
         assert(bytes16(number16(name_length)) == name_length);
         a_take_splits(at_kind, 2);
-        let (kind, at_mask) = taken(at_kind, 2)->0;
-        a_take_splits(at_mask, crate::column_frame::mask_len(rows));
-        let (validity, at_length) = read_mask(kind[1], at_mask, rows)->0;
+        let (kind, at_length) = taken(at_kind, 2)->0;
         a_take_splits(at_length, 4);
         if let Some((length, _)) = taken(at_length, 4) {
             assert(length.len() == 4 ==> bytes32(number32(length)) == length);
         }
-        let (unpacked, at_payload) = read_unpacked(kind[1], at_length)->0;
+        let (unpacked, at_payload) = read_unpacked(kind[1] == 1, at_length)->0;
         a_take_splits(at_payload, 4);
         let (payload_length, at_bytes) = taken(at_payload, 4)->0;
         assert(bytes32(number32(payload_length)) == payload_length);
         a_take_splits(at_bytes, number32(payload_length) as int);
-        assert(kind[1] == flags_of(validity is Some, unpacked is Some));
-        assert(seq![column.tag, flags_of(validity is Some, unpacked is Some)] =~= kind);
+        assert(kind[1] == packing(unpacked is Some));
+        assert(seq![column.tag, packing(unpacked is Some)] =~= kind);
     }
 }
 
 /// What the writer stores the reader takes back.
-fn a_written_column_is_read(frame: &ColumnFrame<'_>, rows: u32) {
+fn a_written_column_is_read(frame: &ColumnFrame<'_>) {
     let mut out: Vec<u8> = Vec::new();
-    if write_column(&mut out, frame, rows) {
+    if write_column(&mut out, frame) {
         let mut input = out.as_slice();
-        let again = read_column(&mut input, rows);
+        let again = read_column(&mut input);
         proof {
             let form = written(frame.column(), Seq::empty());
             assert(Seq::<u8>::empty() + form =~= form);
-            a_stored_column_reads_back(frame.column(), Seq::empty(), rows);
+            a_stored_column_reads_back(frame.column(), Seq::empty());
         }
         assert(again is Ok && again->Ok_0.column() == frame.column() && input@.len() == 0);
     }
 }
 
-proof fn stored_columns_read_back(columns: Seq<Column>, tail: Seq<u8>, rows: u32)
-    requires forall|i: int| 0 <= i < columns.len() ==> proper(#[trigger] columns[i], rows),
-    ensures columns_in(written_columns(columns, tail), columns.len(), rows) == Some((columns, tail)),
+proof fn stored_columns_read_back(columns: Seq<Column>, tail: Seq<u8>)
+    requires forall|i: int| 0 <= i < columns.len() ==> proper(#[trigger] columns[i]),
+    ensures columns_in(written_columns(columns, tail), columns.len()) == Some((columns, tail)),
     decreases columns.len(),
 {
     if columns.len() == 0 {
         assert(columns =~= Seq::empty());
     } else {
         let more = columns.skip(1);
-        assert forall|i: int| 0 <= i < more.len() implies proper(#[trigger] more[i], rows) by {
+        assert forall|i: int| 0 <= i < more.len() implies proper(#[trigger] more[i]) by {
             assert(more[i] == columns[i + 1]);
         }
-        stored_columns_read_back(more, tail, rows);
-        assert(proper(columns[0], rows));
-        a_stored_column_reads_back(columns[0], written_columns(more, tail), rows);
+        stored_columns_read_back(more, tail);
+        assert(proper(columns[0]));
+        a_stored_column_reads_back(columns[0], written_columns(more, tail));
         assert(seq![columns[0]] + more =~= columns);
     }
 }
 
-proof fn columns_have_one_stored_form(input: Seq<u8>, count: nat, rows: u32)
-    ensures columns_in(input, count, rows) matches Some((columns, tail)) ==> {
+proof fn columns_have_one_stored_form(input: Seq<u8>, count: nat)
+    ensures columns_in(input, count) matches Some((columns, tail)) ==> {
         &&& columns.len() == count
-        &&& forall|i: int| 0 <= i < columns.len() ==> proper(#[trigger] columns[i], rows)
+        &&& forall|i: int| 0 <= i < columns.len() ==> proper(#[trigger] columns[i])
         &&& written_columns(columns, tail) == input
     },
     decreases count,
 {
     if count > 0 {
-        if let Some((columns, tail)) = columns_in(input, count, rows) {
-            let (first, rest) = read(input, rows)->0;
-            let (more, _) = columns_in(rest, (count - 1) as nat, rows)->0;
-            a_column_has_one_stored_form(input, rows);
-            columns_have_one_stored_form(rest, (count - 1) as nat, rows);
+        if let Some((columns, tail)) = columns_in(input, count) {
+            let (first, rest) = read(input)->0;
+            let (more, _) = columns_in(rest, (count - 1) as nat)->0;
+            a_column_has_one_stored_form(input);
+            columns_have_one_stored_form(rest, (count - 1) as nat);
             assert(columns[0] == first);
             assert(columns.skip(1) =~= more);
-            assert forall|i: int| 0 <= i < columns.len() implies proper(#[trigger] columns[i], rows) by {
+            assert forall|i: int| 0 <= i < columns.len() implies proper(#[trigger] columns[i]) by {
                 if i > 0 { assert(columns[i] == more[i - 1]); }
             }
         }
@@ -138,11 +132,10 @@ pub proof fn a_stored_block_reads_back(block: Block)
     requires proper_block(block),
     ensures block_in(written_block(block)) == Some(block),
 {
-    let tail = match block.retractions { Some(bytes) => bytes, None => Seq::empty() };
-    let columns = written_columns(block.columns, tail);
+    let columns = written_columns(block.columns, Seq::empty());
     a_stored_header_reads_back(block.header, block.timestamps + columns);
     a_part_is_taken(block.timestamps, columns);
-    stored_columns_read_back(block.columns, tail, block.header.rows);
+    stored_columns_read_back(block.columns, Seq::empty());
 }
 
 /// Bytes that are read as a block are its one stored form, and the block is one that a writer may store.
@@ -154,9 +147,9 @@ pub proof fn a_block_has_one_stored_form(input: Seq<u8>)
         let (header, at_timestamps) = header_in(input)->0;
         a_take_splits(at_timestamps, header.ts_len as int);
         let (_, at_columns) = taken(at_timestamps, header.ts_len as int)->0;
-        columns_have_one_stored_form(at_columns, header.columns as nat, header.rows);
-        let (_, rest) = columns_in(at_columns, header.columns as nat, header.rows)->0;
-        if !header.retracted { assert(rest =~= Seq::empty()); }
+        columns_have_one_stored_form(at_columns, header.columns as nat);
+        let (_, rest) = columns_in(at_columns, header.columns as nat)->0;
+        assert(rest =~= Seq::empty());
     }
 }
 

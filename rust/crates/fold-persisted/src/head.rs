@@ -188,7 +188,7 @@ impl HeadState {
         Ok(self.clone().with_meta(meta))
     }
 
-    /// Durable MVCC manifest of native `RTDBTS03` instant-series blocks carried by this head.
+    /// Durable MVCC manifest of native `RTDBTS04` instant-series blocks carried by this head.
     pub fn instant_series(&self) -> &crate::history::InstantSeriesManifest {
         self.meta.instant_series()
     }

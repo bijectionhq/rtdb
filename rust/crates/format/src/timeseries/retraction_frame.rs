@@ -165,7 +165,7 @@ impl DeltaFrame<'_> {
     out matches Ok(bitmap) ==> bitmap_in((*old(input))@) == Some((bitmap@, (*final(input))@)),
     out is Err ==> bitmap_in((*old(input))@) is None && *final(input) == *old(input),
 ))]
-pub fn read_bitmap<'a>(input: &mut &'a [u8]) -> Result<&'a [u8], Misread> {
+fn read_bitmap<'a>(input: &mut &'a [u8]) -> Result<&'a [u8], Misread> {
     let mut rest: &'a [u8] = *input;
     let length = match varint::consume(&mut rest) {
         Ok(length) => length,

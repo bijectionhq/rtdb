@@ -53,7 +53,8 @@ use vstd::prelude::*;
 /// Encoder 21 stored a column of a page of puts by what the query declared for it, unless the page held only plain columns of
 /// which none began with a null. The column beside it could so make the type of a column of nulls. It also named a file without its
 /// ordinal, so one date of one merge had one file, whatever its size.
-pub const FOLD_ENCODER: u64 = 22;
+/// Encoder 22 wrote series blocks of the form `RTDBTS03`, which had room for null cells and for a mask of their own.
+pub const FOLD_ENCODER: u64 = 23;
 
 /// Gives a build that folds with `own` the body of a base that names encoder `named`. The error is the foreign encoder.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

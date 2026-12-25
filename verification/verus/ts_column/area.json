@@ -1,5 +1,5 @@
 {
-  "summary": "A time series block is read whole or not at all: a block and a column that are stored read back, bytes that are read are the one stored form of what they give, and bytes that are refused store no block (read_block, read_column, a_stored_block_reads_back, a_block_has_one_stored_form, a_refused_input_stores_no_block). The header states the bounds of the timestamps, in order and zero for an empty block. The header and the columns are written in the form that is read (write_header, write_column).",
+  "summary": "A time series block is read whole or not at all: a block and a column that are stored read back, bytes that are read are the one stored form of what they give, and bytes that are refused store no block (read_block, read_column, a_stored_block_reads_back, a_block_has_one_stored_form, a_refused_input_stores_no_block). A block of the form before this one is refused as such (read_header, read_block). The header states the bounds of the timestamps, in order and zero for an empty block. The header and the columns are written in the form that is read (write_header, write_column).",
   "caller_sources": [
     "rust/crates/format/src/timeseries.rs"
   ],
@@ -7,11 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::column_frame::flags": "rust/crates/format/src/timeseries/column_frame.rs",
     "proof::column_frame::read_column": "rust/crates/format/src/timeseries/column_frame.rs",
     "proof::laws::a_stored_column_reads_back": "verification/verus/ts_column/laws.rs",
     "proof::laws::a_column_has_one_stored_form": "verification/verus/ts_column/laws.rs",
-    "proof::column_frame::mask_bytes": "rust/crates/format/src/timeseries/column_frame.rs",
     "proof::column_frame::write_column": "rust/crates/format/src/timeseries/column_frame.rs",
     "proof::block_frame::bounds_hold": "rust/crates/format/src/timeseries/block_frame.rs",
     "proof::block_frame::read_header": "rust/crates/format/src/timeseries/block_frame.rs",
@@ -28,35 +26,18 @@
   },
   "controls": {
     "an_unknown_flag_is_read": {
-      "defect": "A flags byte that no writer stores is read as no flags.",
+      "defect": "A byte of packing that no writer stores is read as no packing.",
       "mutate": [
         {
           "file": "rust/crates/format/src/timeseries/column_frame.rs",
-          "find": "        _ => return Err(Misframed::Flags),\n",
-          "replace": "        _ => (false, false),\n"
+          "find": "        _ => return Err(Misframed::Packing),\n",
+          "replace": "        _ => false,\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/format/src/timeseries/column_frame.rs",
           "function": "read_column",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_mask_misses_its_last_word": {
-      "defect": "A mask over rows that do not fill a word is read one word short.",
-      "mutate": [
-        {
-          "file": "rust/crates/format/src/timeseries/column_frame.rs",
-          "find": "{ rows / 64 + 1 };",
-          "replace": "{ rows / 64 };"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/format/src/timeseries/column_frame.rs",
-          "function": "mask_bytes",
           "category": "postcondition not satisfied"
         }
       ]
@@ -113,35 +94,18 @@
       ]
     },
     "trailing_bytes_are_let_through": {
-      "defect": "Bytes after the last column of a block without retractions are dropped.",
+      "defect": "Bytes after the last column are let through.",
       "mutate": [
         {
           "file": "rust/crates/format/src/timeseries/block_frame.rs",
-          "find": "    } else if rest.len() == 0 {\n        None\n    } else {\n        return Err(Broken::Trailing);\n    };",
-          "replace": "    } else {\n        None\n    };"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/format/src/timeseries/block_frame.rs",
-          "function": "read_block",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_header_flag_is_ignored": {
-      "defect": "A flags byte that no writer stores is read.",
-      "mutate": [
-        {
-          "file": "rust/crates/format/src/timeseries/block_frame.rs",
-          "find": "    if kind[1] > 1 { return Err(Broken::Flags); }\n",
+          "find": "    if rest.len() > 0 { return Err(Broken::Trailing); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
           "file": "rust/crates/format/src/timeseries/block_frame.rs",
-          "function": "read_header",
+          "function": "read_block",
           "category": "postcondition not satisfied"
         }
       ]
@@ -163,36 +127,36 @@
         }
       ]
     },
-    "flags_confuses_0": {
-      "defect": "`flags` answers `1` where it must answer `0` for `(false, false)`.",
+    "a_former_block_is_called_damaged": {
+      "defect": "A block of the form before this one is refused as a broken header.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/timeseries/column_frame.rs",
-          "find": "(false, false) => 0,",
-          "replace": "(false, false) => 1,"
+          "file": "rust/crates/format/src/timeseries/block_frame.rs",
+          "find": "            if magic == FORMER { return Err(Broken::Former); }\n",
+          "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/timeseries/column_frame.rs",
-          "function": "flags",
+          "file": "rust/crates/format/src/timeseries/block_frame.rs",
+          "function": "read_header",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "write_header_omits_header_retracted": {
-      "defect": "`write_header` never takes the branch of `header.retracted`.",
+    "a_packed_payload_is_written_as_plain": {
+      "defect": "A compressed payload is written as one that is not.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/timeseries/block_frame.rs",
-          "find": "let kind = [header.tag, if header.retracted { 1u8 } else { 0u8 }];",
-          "replace": "let kind = [header.tag, if false && header.retracted { 1u8 } else { 0u8 }];"
+          "file": "rust/crates/format/src/timeseries/column_frame.rs",
+          "find": "let kind = [frame.tag, if frame.packed { 1u8 } else { 0u8 }];",
+          "replace": "let kind = [frame.tag, 0u8];"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/timeseries/block_frame.rs",
-          "function": "write_header",
+          "file": "rust/crates/format/src/timeseries/column_frame.rs",
+          "function": "write_column",
           "category": "assertion failed"
         }
       ]

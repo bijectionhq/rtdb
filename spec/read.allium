@@ -138,7 +138,7 @@
 -- Otherwise stream the resolved address in order through the same range commitment, including when a staged operation masks its last row.
 -- Ordering repeats the selection against the predecessor and rejects changed origins, vacancy or horizons.
 -- A recorded series answer cannot be downgraded to an ordinary live row witness.
--- Native `RTDBTS03` instant-series point reads, range scans, and projected Arrow `RecordBatch` range conversions evaluate visibility at an explicit MVCC `Version` cut, skipping blocks whose `created_at` exceeds the cut and excluding rows whose index appears in `VersionedRetractions` at or below the cut without allocating a merged bitmap on point probes.
+-- Native `RTDBTS04` instant-series point reads, range scans, and projected Arrow `RecordBatch` range conversions evaluate visibility at an explicit MVCC `Version` cut, skipping blocks whose `created_at` exceeds the cut and excluding rows whose index appears in `VersionedRetractions` at or below the cut without allocating a merged bitmap on point probes.
 -- A range [from, to) is cut into at most 8192 consecutive half-open panes, either of one width from an origin or between explicit edges; an edge sample is in the later pane.
 -- A window is a fixed number of consecutive panes, and it is answered only when all of them lie in the range, so a later range that starts at any pane edge continues the answer.
 -- A rolling window merges whole panes and never subtracts one, so it equals the same window folded alone.

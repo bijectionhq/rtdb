@@ -771,7 +771,7 @@ impl DbHead {
         Ok(self.with_cold_index(cold_index))
     }
 
-    /// Durable MVCC manifest of native `RTDBTS03` instant-series blocks and cut-stamped retraction deltas.
+    /// Durable MVCC manifest of native `RTDBTS04` instant-series blocks and cut-stamped retraction deltas.
     pub fn instant_series(&self) -> &crate::history::InstantSeriesManifest { &self.index.instant_series }
 
     /// Replaces the durable instant-series manifest carried on this head.

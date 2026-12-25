@@ -1,5 +1,5 @@
 {
-  "summary": "The memory that decoding a time series block takes is the exact sum, saturating at u64, of its timestamps, and for each column its name, validity, decoded cells and payload, the payload twice where it is decompressed first (of, plus, column, bytes). laws.rs shows that a column's share covers its decoded form in every value type together with the decompressed payload.",
+  "summary": "The memory that decoding a time series block takes is the exact sum, saturating at u64, of its timestamps, and for each column its name, decoded cells and payload, the payload twice where it is decompressed first (of, plus, column, bytes). laws.rs shows that a column's share covers its decoded form in every value type together with the decompressed payload.",
   "caller_sources": [
     "rust/crates/format/src/timeseries.rs"
   ],
@@ -20,7 +20,7 @@
       "mutate": [
         {
           "file": "verification/verus/decode_charge/laws.rs",
-          "find": "one.column(1, rows, second, true, false).bytes()",
+          "find": "one.column(1, rows, second, false).bytes()",
           "replace": "{ let _ = second; one.bytes() }"
         }
       ],

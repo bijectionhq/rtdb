@@ -7,7 +7,6 @@
 use super::block_frame::Header;
 #[cfg(verus_keep_ghost)]
 use super::block_frame::{a_stored_header_reads_back, header_in, proper_header, written_header};
-use crate::packed_bits::PackedBits;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -26,7 +25,6 @@ pub(super) enum Unfit {
     Name,
     SameName,
     Values,
-    Validity,
     Timestamps,
 }
 
@@ -39,11 +37,6 @@ pub(super) open spec fn ascending(timestamps: Seq<i64>) -> bool {
 
 pub(super) open spec fn fitting(columns: usize, timestamps: Seq<i64>) -> bool {
     1 <= columns <= u16::MAX && timestamps.len() <= u32::MAX && ascending(timestamps)
-}
-
-/// Whether the row `at` has a value under this mask.
-pub(super) open spec fn has_value(validity: Option<PackedBits>, at: int) -> bool {
-    match validity { None => true, Some(valid) => 0 <= at < valid.size() && valid.bits()[at] }
 }
 
 /// The header of a block that fits reads back from the bytes that it is written as.
@@ -101,35 +94,15 @@ pub(super) fn fits(columns: usize, timestamps: &[i64]) -> Result<(), Unfit> {
 }
 
 /// Whether a column belongs in a block of `rows` rows: `name` is the length of its name, `taken` says that a column before
-/// it has the name, `values` and `validity` are the rows that it has and that its mask speaks of.
+/// it has the name, `values` are the rows that it has.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Ok <==> 1 <= name <= u16::MAX && !taken && values == rows && (validity matches Some(masked) ==> masked == rows),
+    out is Ok <==> 1 <= name <= u16::MAX && !taken && values == rows,
 ))]
-pub(super) fn column_fits(rows: usize, name: usize, taken: bool, values: usize, validity: Option<usize>) -> Result<(), Unfit> {
+pub(super) fn column_fits(rows: usize, name: usize, taken: bool, values: usize) -> Result<(), Unfit> {
     if name == 0 || name > u16::MAX as usize { return Err(Unfit::Name); }
     if taken { return Err(Unfit::SameName); }
     if values != rows { return Err(Unfit::Values); }
-    match validity {
-        Some(masked) => if masked == rows { Ok(()) } else { Err(Unfit::Validity) },
-        None => Ok(()),
-    }
-}
-
-/// The mask that a column keeps. One that hides no row is dropped, and no row answers otherwise for it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires validity matches Some(valid) ==> valid.well(),
-    ensures
-        validity is None ==> out is None,
-        validity matches Some(valid) ==>
-            forall|at: int| 0 <= at < valid.size() ==> #[trigger] has_value(out, at) == has_value(validity, at),
-        out matches Some(kept) ==> validity == Some(kept)
-            && !(forall|at: int| 0 <= at < kept.size() ==> #[trigger] kept.bits()[at]),
-))]
-pub(super) fn kept_mask(validity: Option<PackedBits>) -> Option<PackedBits> {
-    match validity {
-        Some(valid) => if valid.all() { None } else { Some(valid) },
-        None => None,
-    }
+    Ok(())
 }
 
 /// The header of a block of so many columns over `timestamps`, the first of the type `tag`, whose timestamps are stored
@@ -137,19 +110,17 @@ pub(super) fn kept_mask(validity: Option<PackedBits>) -> Option<PackedBits> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Ok <==> timestamps@.len() <= u32::MAX && columns <= u16::MAX && ts_len <= u32::MAX,
     out matches Ok(header) ==> header.rows == timestamps@.len() && header.columns == columns && header.tag == tag
-        && header.retracted == retracted && header.ts_len == ts_len
+        && header.ts_len == ts_len
         && header.first == (if timestamps@.len() == 0 { 0i64 } else { timestamps@.first() })
         && header.last == (if timestamps@.len() == 0 { 0i64 } else { timestamps@.last() }),
 ))]
-pub(super) fn header_of(
-    columns: usize, timestamps: &[i64], tag: u8, retracted: bool, ts_len: usize,
-) -> Result<Header, Unfit> {
+pub(super) fn header_of(columns: usize, timestamps: &[i64], tag: u8, ts_len: usize) -> Result<Header, Unfit> {
     let rows = timestamps.len();
     if rows > u32::MAX as usize { return Err(Unfit::Rows); }
     if columns > u16::MAX as usize { return Err(Unfit::Columns); }
     if ts_len > u32::MAX as usize { return Err(Unfit::Timestamps); }
     let (first, last) = if rows == 0 { (0i64, 0i64) } else { (timestamps[0], timestamps[rows - 1]) };
-    Ok(Header { rows: rows as u32, columns: columns as u16, tag, retracted, first, last, ts_len: ts_len as u32 })
+    Ok(Header { rows: rows as u32, columns: columns as u16, tag, first, last, ts_len: ts_len as u32 })
 }
 
 /// Whether a payload of `raw` bytes may be compressed: a reader opens at most `limit` bytes again.
@@ -172,7 +143,6 @@ impl Unfit {
             Self::Name => "TimeSeriesBlock column name must be 1..=65535 UTF-8 bytes",
             Self::SameName => "Duplicate column name in TimeSeriesBlock",
             Self::Values => "TimeSeriesBlock timestamp and value column lengths differ",
-            Self::Validity => "TimeSeriesBlock validity bitmap length differs from its rows",
             Self::Timestamps => "Encoded timestamp buffer exceeds u32",
         }
     }
@@ -188,10 +158,9 @@ mod tests {
         assert_eq!(fits(1 << 16, &[2, 1]), Err(Unfit::Columns));
         assert_eq!(fits(1, &[1, 3, 2]), Err(Unfit::Order));
         for timestamps in [&[][..], &[4], &[1, 1, 2]] { assert_eq!(fits(1, timestamps), Ok(())); }
-        assert_eq!(column_fits(2, 0, true, 1, None), Err(Unfit::Name));
-        assert_eq!(column_fits(2, 1, true, 1, None), Err(Unfit::SameName));
-        assert_eq!(column_fits(2, 1, false, 1, None), Err(Unfit::Values));
-        assert_eq!(column_fits(2, 1, false, 2, Some(3)), Err(Unfit::Validity));
-        assert_eq!(column_fits(2, 1, false, 2, Some(2)), Ok(()));
+        assert_eq!(column_fits(2, 0, true, 1), Err(Unfit::Name));
+        assert_eq!(column_fits(2, 1, true, 1), Err(Unfit::SameName));
+        assert_eq!(column_fits(2, 1, false, 1), Err(Unfit::Values));
+        assert_eq!(column_fits(2, 1, false, 2), Ok(()));
     }
 }

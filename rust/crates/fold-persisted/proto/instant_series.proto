@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package rtdb.fold;
 
-// Durable MVCC manifest of native RTDBTS03 instant-series blocks and cut-stamped roaring retraction deltas.
+// Durable MVCC manifest of native RTDBTS04 instant-series blocks and cut-stamped roaring retraction deltas.
 message InstantSeriesManifest {
   message TableName {
     string schema = 1;

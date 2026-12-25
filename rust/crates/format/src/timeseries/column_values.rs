@@ -1,7 +1,7 @@
 //! The stored values of an integer, a text or byte, and a boolean column, read from bytes that are not trusted yet.
 //!
 //! An integer stands as its step from the one before it, the first as its step from zero. The cells of a column of text or
-//! bytes stand behind all of their lengths. Booleans and validity are bits in little-endian words.
+//! bytes stand behind all of their lengths. Booleans are bits in little-endian words.
 //! `verification/verus/column_values` mounts this file.
 
 #![allow(unexpected_cfgs)]

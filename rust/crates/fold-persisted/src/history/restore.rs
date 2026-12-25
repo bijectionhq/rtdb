@@ -212,7 +212,7 @@ impl IndexHead {
             decided_through, // advance: the marker changes what the database answers
             index_rows: _, // keep: a restore takes and leaves an inherited row together with its entries
             cold_index, // keep: cold manifests stay referenced, and the restore's cap clips each one whole
-            instant_series, // rewind: drop RTDBTS03 blocks and cut-stamped retraction deltas committed after the restore cap
+            instant_series, // rewind: drop RTDBTS04 blocks and cut-stamped retraction deltas committed after the restore cap
         } = self;
         if !cold_index.lies_under(rtdb_value::coord::Version(at)) {
             return Err(cold_index.past_marker(rtdb_value::coord::Version(at)));

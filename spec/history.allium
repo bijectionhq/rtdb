@@ -460,8 +460,9 @@
 -- A Roaring mask removes whole segments by their positions before the edit.
 -- The independently checksummed header permits pruning empty blocks and queries outside [min_from, max_to) without reading payloads.
 -- Full decoding verifies the block checksum, column extents, canonical ordering, coalescing and agreement with the header.
--- Native columnar `TimeSeriesBlock` storage (`RTDBTS03`) encodes `valid: "instant"` series as single- or multi-column measurement bundles sharing one ZigZag bitpacked delta-of-delta timestamp stream, per-column typed buffers with optional validity bitmaps, and a shared portable Roaring `RetractionBitmap`.
--- A validity bitmap has one bit for each row, and the offsets of a variable-width column ascend from zero to the length of its bytes.
+-- Native columnar `TimeSeriesBlock` storage (`RTDBTS04`) encodes `valid: "instant"` series as single- or multi-column measurement bundles sharing one ZigZag bitpacked delta-of-delta timestamp stream, and per-column typed buffers with a value in each row.
+-- A block says nothing of retractions, and one of the form before it, `RTDBTS03`, is refused by name.
+-- The offsets of a variable-width column ascend from zero to the length of its bytes.
 -- A column payload is stored compressed only where its decompressed length is one that a reader opens, and as it is otherwise.
 -- Retraction bitmaps and delta lists that a reader would refuse for their size are refused when they are written.
 -- Loading a persisted block reserves its decompressed payloads and decoded columns from the reader's budget, by the lengths that the block declares, before the first column is decompressed.
@@ -471,14 +472,14 @@
 -- Admission of an inline transaction block judges its row count, column names and column types from its declared extents before it decompresses a column.
 -- An inline transaction block binds its creation version and exact stored bytes, and must decode to the canonical sample columns and matching summaries.
 -- Recover the slot chains and uncompressed column extents from that admitted block without relying on reproducing a compressor output.
--- An `RTDBTS03` header carries the block's row count, column count, primary value type, and first and last timestamps, which decoding checks against its timestamps.
+-- An `RTDBTS04` header carries the block's row count, column count, primary value type, and first and last timestamps, which decoding checks against its timestamps.
 -- `Float64` values are stored in independent pages choosing the smallest of sampled ALP integer frames with raw exceptions, canonical Gorilla XOR and raw IEEE-754 bits, so every value, including `-0.0`, subnormals, infinities and NaN payloads, decodes to the exact bits it was written with.
 -- Timestamp and float streams carry checksums and restart every 128 rows.
 -- An unordered timestamp stream is refused in a series bundle.
 -- Half-open float aggregates count every row and fold exceptions in place.
 -- Ordered sums agree with a left-to-right decoded fold from positive zero, using wide integer reduction when every intermediate sum is exact.
 -- Scaled sums reduce each uninterrupted decimal run in wide integers before scaling and can round differently.
--- Retractions on persisted `RTDBTS03` blocks are recorded as MVCC cut-stamped roaring bitmaps inside `VersionedRetractions` rather than mutating blocks in place.
+-- Retractions on persisted `RTDBTS04` blocks are recorded as MVCC cut-stamped roaring bitmaps inside `VersionedRetractions` rather than mutating blocks in place.
 -- Every `PersistedTimeSeriesBlock` records its `created_at` commit `Version` alongside its `VersionedRetractions`, and compaction through a floor `Version` folds deltas at or below that floor into the block's base roaring bitmap.
 -- `InstantSeriesManifest` persists the blocks of the instant series, each with its bytes, its descriptor and its cut-stamped retraction deltas, on the sealed schema page of `DbHead` (omitted when empty), preserving exact MVCC state across checkpoint recovery, delta replay, cut-capped fork inheritance, and in-place restore rewind.
 -- The entry of a series block is taken only with known flags that agree with its fields, with bounds in order, and called empty exactly where it has no rows.

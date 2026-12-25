@@ -19,12 +19,9 @@ verus! {
 
 pub open spec fn saturated(total: nat) -> u64 { if total <= u64::MAX { total as u64 } else { u64::MAX } }
 
-/// One bit for each row, in whole words.
-pub open spec fn mask_bytes(rows: nat) -> nat { (rows + 63) / 64 * 8 }
-
-/// A column's name, its validity, its decoded cells, and its payload once more where that is decompressed first.
-pub open spec fn column_bytes(name: nat, rows: nat, raw: nat, masked: bool, packed: bool) -> nat {
-    name + (if masked { mask_bytes(rows) } else { 0 }) + (rows + 1) * 8 + raw + (if packed { raw } else { 0 })
+/// A column's name, its decoded cells, and its payload once more where that is decompressed first.
+pub open spec fn column_bytes(name: nat, rows: nat, raw: nat, packed: bool) -> nat {
+    name + (rows + 1) * 8 + raw + (if packed { raw } else { 0 })
 }
 
 impl DecodeCharge {
@@ -48,12 +45,11 @@ impl DecodeCharge {
     /// One column of `raw` payload bytes before compression.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         forall|total: nat| #[trigger] self.stands_for(total)
-            ==> out.stands_for(total + column_bytes(name as nat, rows as nat, raw as nat, masked, packed)),
+            ==> out.stands_for(total + column_bytes(name as nat, rows as nat, raw as nat, packed)),
     ))]
-    pub fn column(self, name: u16, rows: u32, raw: u32, masked: bool, packed: bool) -> DecodeCharge {
-        let mask = if masked { (rows as u64 + 63) / 64 * 8 } else { 0 };
+    pub fn column(self, name: u16, rows: u32, raw: u32, packed: bool) -> DecodeCharge {
         let scratch = if packed { raw as u64 } else { 0 };
-        self.plus(name as u64 + mask + (rows as u64 + 1) * 8 + raw as u64 + scratch)
+        self.plus(name as u64 + (rows as u64 + 1) * 8 + raw as u64 + scratch)
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -69,8 +65,8 @@ mod tests {
     #[test]
     fn a_charge_counts_every_buffer_and_saturates() {
         assert_eq!(DecodeCharge::of(65).bytes(), 520);
-        assert_eq!(DecodeCharge::of(0).column(5, 65, 100, true, true).bytes(), 5 + 16 + 66 * 8 + 100 + 100);
-        assert_eq!(DecodeCharge::of(0).column(5, 65, 100, false, false).bytes(), 5 + 66 * 8 + 100);
-        assert_eq!(DecodeCharge::of(1).plus(u64::MAX).column(1, 1, 1, false, false).bytes(), u64::MAX);
+        assert_eq!(DecodeCharge::of(0).column(5, 65, 100, true).bytes(), 5 + 66 * 8 + 100 + 100);
+        assert_eq!(DecodeCharge::of(0).column(5, 65, 100, false).bytes(), 5 + 66 * 8 + 100);
+        assert_eq!(DecodeCharge::of(1).plus(u64::MAX).column(1, 1, 1, false).bytes(), u64::MAX);
     }
 }

@@ -1,4 +1,4 @@
-//! Bit-exact Gorilla XOR compression of `f64` value streams, a `Float64` fallback codec of `RTDBTS03` blocks.
+//! Bit-exact Gorilla XOR compression of `f64` value streams, a `Float64` fallback codec of `RTDBTS04` blocks.
 //!
 //! Each value is coded against the one before it by the XOR of their IEEE-754 bit patterns, so a repeated value costs one bit
 //! and a slowly varying one costs only the bits that changed. Only bit patterns are compared and stored: `-0.0`, subnormals,

@@ -66,7 +66,7 @@ A database's own position in that layout is never read or replaced, so each proc
 | Data files | `PAR1`, `ARROW1` | `format` `magic.rs`, Verus area `data_format` |
 | Page directory | `RTDBDIR1`, `RTDBDIR2`, `RTDBDIR3` | `format` `page_directory.rs` |
 | Run index | `RTDBIDX1`, `RTDBIDX2` | `format` `run_index.rs` |
-| Entity history, timelines, time series, copied pages | `RTDBHST2`, `RTDBTL01`, `RTDBTS03`, `RTDBCOW2` | `format` |
+| Entity history, timelines, time series, copied pages | `RTDBHST2`, `RTDBTL01`, `RTDBTS04`, `RTDBCOW2` | `format` |
 | Encoded columns, compact batches | `ALP1`, `DOD1`, `RTCS` 1 | `format` |
 | Index section, vector router | `rtdbix` 5, `RTDBROUTER` 1 | `index` `section.rs`, `router.rs` |
 | Sealed frames, sealed records | `RTDBF` 1, `RTDBR` 1 | `seal` `frames.rs`, `record.rs` |
