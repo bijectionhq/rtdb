@@ -25,6 +25,8 @@ pub(crate) mod join_mode;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod join_frontier;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod whole_answer;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pair_page;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod region_end;

@@ -1,11 +1,16 @@
 //! The typed aggregate inputs observed by a signed-section witness.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod quiet;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index::{section::{ContributorDigest, SignedEntry, WideSummary}, total::Overflow};
 use rtdb_index_witness::{footprint::Effect, witness::{SummaryMatch, TotalWitness}};
 use rtdb_value::{error::{Anomaly, Result}, index_key::{KeyRange, KeySpan, ordered_field, skip_ordered_field, skip_ordered_place, successor}};
 use serde::{Deserialize, Serialize};
+
+use quiet::{Extreme, outdone, watched};
 
 use crate::{
     filter::Filter,
@@ -86,13 +91,13 @@ impl MinimumWitness {
             let Some(value) = prefix.fields.remove(&self.column) else { return true; };
             if value.is_null() { continue; }
             let rows = entry.signed_summary().rows;
-            match self.value.as_ref().map(|minimum| compare_values(&value, minimum)) {
-                None | Some(std::cmp::Ordering::Less) => *lower.entry(value).or_default() += rows,
-                Some(std::cmp::Ordering::Equal) => {
-                    ties += rows;
-                    contributors = contributors.combine(ContributorDigest::signed(entry));
-                }
-                Some(std::cmp::Ordering::Greater) => {}
+            let at = self.value.as_ref().map(|minimum| compare_values(&value, minimum));
+            if !watched(at) { continue; }
+            if at.is_some_and(std::cmp::Ordering::is_eq) {
+                ties += rows;
+                contributors = contributors.combine(ContributorDigest::signed(entry));
+            } else {
+                *lower.entry(value).or_default() += rows;
             }
         }
         ties != 0 || contributors != self.contributors || lower.into_values().any(|rows| rows != 0)
@@ -129,11 +134,12 @@ fn tail_is_quiet(inputs: &GroupInputs, changes: &Changes, group: &GroupKey, meas
             };
             let Some(value) = fields.get(column).filter(|v| !v.is_null()) else { continue; };
             let Some(anchor) = first.get(column).filter(|v| !v.is_null()) else { return false; };
-            match measure {
-                Measure::Min(_) if compare_values(anchor, value).is_lt() => {}
-                Measure::Max(_) if compare_values(anchor, value).is_gt() => {}
-                _ => return false,
-            }
+            let extreme = match measure {
+                Measure::Min(_) => Extreme::Least,
+                Measure::Max(_) => Extreme::Greatest,
+                Measure::Count | Measure::Sum(_) => return false,
+            };
+            if !outdone(extreme, compare_values(anchor, value)) { return false; }
         }
     }
     count == 0 || !measures.contains(&Measure::Count)

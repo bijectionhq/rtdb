@@ -1,0 +1,111 @@
+{
+  "summary": "The end of a page of a finished answer and whether rows are left behind it, and which rows of a partition have a competition rank within its limit. Read, not proved: the order of the rows, and that a partition keeps them in it.",
+  "caller_sources": [
+    "rust/crates/typed/src/query/group_page.rs",
+    "rust/crates/typed/src/query/window.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::whole_answer::page": "rust/crates/typed/src/query/whole_answer.rs",
+    "proof::whole_answer::full": "rust/crates/typed/src/query/whole_answer.rs",
+    "proof::whole_answer::last_is_past": "rust/crates/typed/src/query/whole_answer.rs",
+    "proof::whole_answer::ranked": "rust/crates/typed/src/query/whole_answer.rs",
+    "proof::whole_answer::some_are_ahead": "rust/crates/typed/src/query/whole_answer.rs",
+    "proof::laws::the_next_page_goes_on": "verification/verus/whole_answer/laws.rs",
+    "proof::laws::a_new_row_moves_none_forward": "verification/verus/whole_answer/laws.rs",
+    "proof::laws::a_dropped_row_changes_no_rank": "verification/verus/whole_answer/laws.rs"
+  },
+  "controls": {
+    "a_page_that_ends_with_the_rows_has_another": {
+      "defect": "A page that takes the last row tells of more rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/whole_answer.rs",
+          "find": "if size < len - start {",
+          "replace": "if size <= len - start {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/whole_answer.rs",
+          "function": "page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_tells_of_no_row_behind_it": {
+      "defect": "A full page hides that rows are left.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/whole_answer.rs",
+          "find": "(start + size, true)",
+          "replace": "(start + size, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/whole_answer.rs",
+          "function": "page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_row_within_the_limit_is_refused": {
+      "defect": "A row at the limit is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/whole_answer.rs",
+          "find": "kept >= limit as u64",
+          "replace": "kept + 1 >= limit as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/whole_answer.rs",
+          "function": "full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_copies_of_the_last_row_count_against_it": {
+      "defect": "A row is dropped for its own copies.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/whole_answer.rs",
+          "find": "full(if last < kept { kept - last } else { 0 }, limit)",
+          "replace": "full(kept, limit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/whole_answer.rs",
+          "function": "last_is_past",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_rank_is_zero": {
+      "defect": "A rank counts only the rows before.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/whole_answer.rs",
+          "find": "Some((seen as i64 + 1, seen + copies))",
+          "replace": "Some((seen as i64, seen + copies))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/whole_answer.rs",
+          "function": "ranked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

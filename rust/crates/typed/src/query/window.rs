@@ -35,6 +35,7 @@ use super::{
     equijoin::Fold,
     resumable::SeekColumn,
     tuple_expr::{NoOrder, ScalarError, ScalarExpr, compare_values, in_order},
+    whole_answer,
 };
 use crate::{
     errors::{INVALID_PREDICATE, SCALAR_OVERFLOW},
@@ -469,9 +470,9 @@ impl WindowedRows {
                 idx + 1
             },
         };
-        let left = self.entries.get(start..).unwrap_or_default();
-        let entries = left.get(..size).unwrap_or(left);
-        let resume = if entries.len() < left.len() { entries.last().map(WindowEntry::cursor) } else { None };
+        let (end, more) = whole_answer::page(self.entries.len(), start, size);
+        let entries = self.entries.get(start..end).unwrap_or_default();
+        let resume = if more { entries.last().map(WindowEntry::cursor) } else { None };
         Ok(WindowSlice { entries, resume })
     }
 }
@@ -717,14 +718,11 @@ impl<C> PartitionWindow<C> {
 
         // Fast O(log k) discard for bounded top-k when incoming row is strictly
         // dominated by an already-full top-k prefix (zero allocation, zero charge).
-        if let Some(limit) = per_partition_limit {
-            let limit_u64 = u64::from(limit);
-            if *kept_copies >= limit_u64
-                && let Some((last_key, _)) = entries.last_key_value()
-                && rank_key.cmp(last_key) == Ordering::Greater
-            {
-                return Ok(Fold::Folded(()));
-            }
+        if whole_answer::full(*kept_copies, per_partition_limit)
+            && let Some((last_key, _)) = entries.last_key_value()
+            && rank_key.cmp(last_key) == Ordering::Greater
+        {
+            return Ok(Fold::Folded(()));
         }
 
         let mut freed_bytes = 0u64;
@@ -779,22 +777,14 @@ impl<C> PartitionWindow<C> {
 
         // Evict every trailing distinct entry whose strict predecessor multiplicity
         // is already >= k: its final competition rank is provably >= k + 1.
-        if let Some(limit) = per_partition_limit {
-            let limit_u64 = u64::from(limit);
-            while let Some((_, last_slot)) = entries.last_key_value() {
-                let prefix_before_last = kept_copies.saturating_sub(last_slot.copies);
-                if prefix_before_last >= limit_u64 {
-                    if let Some((_, evicted)) = entries.pop_last() {
-                        *kept_copies -= evicted.copies;
-                        freed_bytes = freed_bytes.saturating_add(evicted.entry_bytes);
-                    }
-                } else {
-                    break;
-                }
-            }
-        } else {
-            self.unbounded_total_rows += copies;
+        while let Some(last) = entries.last_entry()
+            && whole_answer::last_is_past(*kept_copies, last.get().copies, per_partition_limit)
+        {
+            let evicted = last.remove();
+            *kept_copies -= evicted.copies;
+            freed_bytes = freed_bytes.saturating_add(evicted.entry_bytes);
         }
+        if per_partition_limit.is_none() { self.unbounded_total_rows += copies; }
 
         if freed_bytes > 0 {
             self.release_delta(admission, freed_bytes);
@@ -936,13 +926,9 @@ impl<C> PartitionWindow<C> {
                     let total_in_partition = entries.len();
                     let mut pk = Some(partition_key.0);
                     for (idx, (key, slot)) in entries.into_iter().enumerate() {
-                        let rank_i64 = i64::try_from(seen_in_partition)
-                            .ok()
-                            .and_then(|s| s.checked_add(1))
+                        let (rank, seen) = whole_answer::ranked(seen_in_partition, slot.copies)
                             .ok_or_else(|| overflow("Competition rank overflowed Int64"))?;
-                        seen_in_partition = seen_in_partition
-                            .checked_add(slot.copies)
-                            .ok_or_else(|| overflow("Partition row count overflowed"))?;
+                        seen_in_partition = seen;
                         let row = unpermute_row(key.tie_row, &tie_break_order, width);
                         let order_key =
                             key.order.into_iter().map(OrderedValue::into_value).collect();
@@ -956,7 +942,7 @@ impl<C> PartitionWindow<C> {
                             order_key,
                             row,
                             copies: slot.copies,
-                            rank: rank_i64,
+                            rank,
                         });
                     }
                 },

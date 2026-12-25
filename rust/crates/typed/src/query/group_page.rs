@@ -10,6 +10,7 @@
 use super::{
     Group,
     tuple_expr::{NoOrder, compare_key, in_order},
+    whole_answer,
     window::window_nulls_last as nulls_last,
 };
 use crate::{errors::INVALID_PREDICATE, model::Value};
@@ -117,8 +118,8 @@ pub fn order_groups(
             |at| groups.get(at).is_some_and(|group| compare_key(&group.key, after).is_eq()))
             .ok_or_else(|| invalid("Stale group continuation"))?,
     };
-    let end = groups.len().min(start.saturating_add(size));
-    let resume = if end < groups.len() { groups.iter().take(end).next_back().map(|group| group.key.clone()) } else { None };
+    let (end, more) = whole_answer::page(groups.len(), start, size);
+    let resume = if more { groups.iter().take(end).next_back().map(|group| group.key.clone()) } else { None };
     groups.truncate(end);
     groups.drain(..start);
     Ok(GroupPage { groups, resume })

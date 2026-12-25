@@ -1,0 +1,89 @@
+{
+  "summary": "Which changed values the witness of an extremum may pass over: those that cannot be it while the anchor stays, and those above the least value. Read, not proved: that the anchor stays, and the sums of the signed rows of each value.",
+  "caller_sources": [
+    "rust/crates/typed/src/summary_witness.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::quiet::outdone": "rust/crates/typed/src/summary_witness/quiet.rs",
+    "proof::quiet::watched": "rust/crates/typed/src/summary_witness/quiet.rs",
+    "proof::laws::an_unwatched_change_is_quiet": "verification/verus/quiet_values/laws.rs",
+    "proof::laws::the_anchor_is_looked_at": "verification/verus/quiet_values/laws.rs"
+  },
+  "controls": {
+    "a_value_equal_to_the_anchor_is_passed_over": {
+      "defect": "A value of another form than the anchor, but equal to it, is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/quiet.rs",
+          "find": "(Extreme::Least, Ordering::Less) |",
+          "replace": "(Extreme::Least, Ordering::Less | Ordering::Equal) |"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/quiet.rs",
+          "function": "outdone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_greater_value_never_moves_the_greatest": {
+      "defect": "The greatest value is watched as the least one is.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/quiet.rs",
+          "find": "(Extreme::Greatest, Ordering::Greater) => true",
+          "replace": "(Extreme::Greatest, Ordering::Less) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/quiet.rs",
+          "function": "outdone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_least_value_is_missed": {
+      "defect": "A value below the least one is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/quiet.rs",
+          "find": "match at { Some(Ordering::Greater) => false, _ => true }\n}",
+          "replace": "match at { Some(Ordering::Greater) | Some(Ordering::Less) => false, _ => true }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/quiet.rs",
+          "function": "watched",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_value_is_missed": {
+      "defect": "A value is passed over where there was no least one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/quiet.rs",
+          "find": "match at { Some(Ordering::Greater) => false, _ => true }\n}",
+          "replace": "match at { Some(Ordering::Greater) | None => false, _ => true }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/quiet.rs",
+          "function": "watched",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
