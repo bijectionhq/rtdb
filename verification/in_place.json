@@ -5317,6 +5317,7 @@
         "rtdb_fold_persisted::durable_roots::root_layout::spelled": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
         "rtdb_fold_persisted::durable_roots::root_layout::split": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
         "rtdb_fold_persisted::durable_roots::root_layout::take": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+        "rtdb_fold_persisted::erasure::read_op::told": "rust/crates/fold-persisted/src/erasure/read_op.rs",
         "rtdb_fold_persisted::head::cold_input::enters": "rust/crates/fold-persisted/src/head/cold_input.rs",
         "rtdb_fold_persisted::head::cold_input::judged_at": "rust/crates/fold-persisted/src/head/cold_input.rs",
         "rtdb_fold_persisted::head::tail_sketches::before_tail": "rust/crates/fold-persisted/src/head/tail_sketches.rs",
@@ -5681,6 +5682,8 @@
         "rtdb_fold_persisted::persisted::timeseries_store::undone::raised_reaches": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
         "rtdb_fold_persisted::persisted::visible::selection::select": "rust/crates/fold-persisted/src/persisted/visible/selection.rs",
         "rtdb_fold_persisted::persisted::visible::start::undecided": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
+        "rtdb_fold_persisted::read::floor_step::has_passed": "rust/crates/fold-persisted/src/read/floor_step.rs",
+        "rtdb_fold_persisted::read::partition_share::share::PartitionShare::of_table": "rust/crates/fold-persisted/src/read/partition_share/share.rs",
         "rtdb_fold_persisted::row_address::last_started_chunk": "rust/crates/fold-persisted/src/row_address.rs",
         "rtdb_fold_persisted::sections::catalog::cut::FlushCut::payload": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
         "rtdb_fold_persisted::sections::catalog::cut::FlushCut::read_payload": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
@@ -5737,6 +5740,42 @@
           "file": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
           "find": "    Some((Some(value), rest))\n",
           "replace": "    { let _ = value; Some((None, rest)) }\n"
+        },
+        "a_redaction_is_told_to_every_reader": {
+          "function": "rtdb_fold_persisted::erasure::read_op::told",
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "find": "if every_row { EventOp::Redacted } else { EventOp::Delete }",
+          "replace": "EventOp::Redacted"
+        },
+        "a_redaction_is_hidden_from_a_reader_of_every_row": {
+          "function": "rtdb_fold_persisted::erasure::read_op::told",
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "find": "if every_row { EventOp::Redacted } else { EventOp::Delete }",
+          "replace": "EventOp::Delete"
+        },
+        "a_read_without_a_time_passes_every_floor": {
+          "function": "rtdb_fold_persisted::read::floor_step::has_passed",
+          "file": "rust/crates/fold-persisted/src/read/floor_step.rs",
+          "find": "None => floor != i64::MIN,",
+          "replace": "None => false,"
+        },
+        "a_read_at_the_floor_is_refused": {
+          "function": "rtdb_fold_persisted::read::floor_step::has_passed",
+          "file": "rust/crates/fold-persisted/src/read/floor_step.rs",
+          "find": "Some(at) => at < floor,",
+          "replace": "Some(at) => at <= floor,"
+        },
+        "a_shard_serves_its_stale_copy_of_a_home_table": {
+          "function": "rtdb_fold_persisted::read::partition_share::share::PartitionShare::of_table",
+          "file": "rust/crates/fold-persisted/src/read/partition_share/share.rs",
+          "find": "if *home { Some(None) } else { None }",
+          "replace": "Some(None)"
+        },
+        "a_shard_without_places_serves_every_placed_row": {
+          "function": "rtdb_fold_persisted::read::partition_share::share::PartitionShare::of_table",
+          "file": "rust/crates/fold-persisted/src/read/partition_share/share.rs",
+          "find": "None => None,",
+          "replace": "None => Some(None),"
         }
       }
     }

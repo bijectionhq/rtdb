@@ -14,7 +14,6 @@
       ],
       "require": {
         "the cell space ends at 2^64": "const\\s+TOP:\\s*u128\\s*=\\s*1\\s*<<\\s*64;",
-        "a partition reads a Home table only where its share holds home, and a placed table only in its range": "Self::Whole\\s*=>\\s*Some\\(None\\),\\s*Self::Shard\\s*\\{\\s*home,\\s*\\.\\.\\s*\\}\\s*if\\s+class\\.is_home\\(\\)\\s*=>\\s*home\\.then_some\\(None\\),\\s*Self::Shard\\s*\\{\\s*placed,\\s*\\.\\.\\s*\\}\\s*=>\\s*placed\\.map\\(Some\\),",
         "a cell share runs from its first cell's lowest iid to its last cell's highest": "let\\s+iid\\s*=\\s*\\|cell:\\s*u64,\\s*fill:\\s*u8\\|\\s*\\{\\s*let\\s+mut\\s+bytes\\s*=\\s*\\[fill;\\s*16\\];\\s*bytes\\[\\.\\.8\\]\\.copy_from_slice\\(&cell\\.to_be_bytes\\(\\)\\);\\s*Iid\\(bytes\\)\\s*\\};\\s*Self::Shard\\s*\\{\\s*placed:\\s*Some\\(\\(iid\\(start,\\s*0\\),\\s*iid\\(\\(end\\s*-\\s*1\\)\\s*as\\s*u64,\\s*0xff\\)\\)\\),\\s*home:\\s*false\\s*\\}"
       }
     },

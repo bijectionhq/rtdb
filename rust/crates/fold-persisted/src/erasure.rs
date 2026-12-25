@@ -4,13 +4,12 @@ use rtdb_index::projection::VersionId;
 use rtdb_typed::erase::unit_columns;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, labels::RowAccess, timestamp::Timestamp, time::{EventHeader, EventOp}, unit_digest::UnitDigest};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_op;
+
 /// A redaction has no label that could authorize disclosure of the assertion.
 pub fn project_read_op(op: EventOp, access: RowAccess<'_>) -> EventOp {
-    if op == EventOp::Redacted && access != RowAccess::All {
-        EventOp::Delete
-    } else {
-        op
-    }
+    read_op::told(op, access == RowAccess::All)
 }
 
 pub fn project_read_event(event: &mut StoredEvent, access: RowAccess<'_>) {

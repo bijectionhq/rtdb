@@ -170,7 +170,7 @@
         "rust/crates/fold-persisted/src/erasure.rs"
       ],
       "require": {
-        "a redacted row can be disclosed only with table-wide row authority": "fn project_read_op\\(op: EventOp, access: RowAccess<'_>\\) -> EventOp \\{\\s*if op == EventOp::Redacted && access != RowAccess::All \\{\\s*EventOp::Delete\\s*\\} else \\{\\s*op\\s*\\}"
+        "a redacted row can be disclosed only with table-wide row authority": "fn project_read_op\\(op: EventOp, access: RowAccess<'_>\\) -> EventOp \\{\\s*read_op::told\\(op, access == RowAccess::All\\)\\s*\\}"
       }
     },
     {

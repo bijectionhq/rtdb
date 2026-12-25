@@ -16,6 +16,8 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_erase_ledger::settled::page::{KeylessPage, LeftRows, judged};
 pub mod capture;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod floor_step;
 pub mod partition_share;
 pub use capture::{AdmittedCut, CapturePins, DatabaseCapture, HeldOwner, OwnerPin, Partition, PartitionPin, basis_for_window, temporal_basis_for_read};
 
@@ -386,13 +388,13 @@ fn missing_page(table: &TableRef) -> Anomaly {
 /// Refuses `rtdb/history-window` for a cut below `floor`, the oldest system time from which the files still hold
 /// every version.
 pub fn within_floor(cut: TimedCut, floor: Timestamp) -> Result<()> {
-    if cut.system_time >= floor { return Ok(()); }
+    if !floor_step::has_passed(floor.0, Some(cut.system_time.0)) { return Ok(()); }
     Err(history_window(floor))
 }
 
 fn check_read_floor(head: &HeadState, cut: ReadCut) -> Result<()> {
     let floor = head.catalog().fold().read_floor();
-    if cut.recorded_time.map_or(floor > Timestamp::MIN, |time| time < floor) {
+    if floor_step::has_passed(floor.0, cut.recorded_time.map(|time| time.0)) {
         return Err(history_window(floor));
     }
     check_single_log_floor(&head.meta, cut.basis)

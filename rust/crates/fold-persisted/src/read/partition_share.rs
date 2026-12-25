@@ -1,7 +1,11 @@
-use rtdb_value::{error::{Anomaly, Result}, id::{Iid, PlacementClass}};
+use rtdb_value::{error::{Anomaly, Result}, id::Iid};
 
 use crate::history::DbHead;
 use super::Suffix;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod share;
+pub use share::PartitionShare;
 
 /// The top of the 64-bit cell space, the exclusive end of a range that reaches it.
 const TOP: u128 = 1 << 64;
@@ -35,28 +39,7 @@ pub(super) fn require_extension(root: &DbHead, suffix: Suffix<'_>) -> Result<()>
     Ok(())
 }
 
-/// The rows one partition of a read serves (SHARD-v1 §4, §7).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PartitionShare {
-    /// Every row: the one partition of a database of one shard.
-    Whole,
-    /// One shard's rows: of a placed table, those whose iid lies in the inclusive range `placed`, and none where it is
-    /// `None`; of a table placed at `Home`, every row where `home` holds, and none otherwise.
-    Shard { placed: Option<(Iid, Iid)>, home: bool },
-}
-
 impl PartitionShare {
-    /// What this partition reads of a table placed by `class`: `None` for no row, `Some(None)` for every row, and
-    /// `Some(Some(range))` for the rows whose iids lie in the inclusive `range`.
-    pub fn of_table(&self, class: &PlacementClass) -> Option<Option<(Iid, Iid)>> {
-        match self {
-            Self::Whole => Some(None),
-            Self::Shard { home, .. } if class.is_home() => home.then_some(None),
-            Self::Shard { placed, .. } => placed.map(Some),
-        }
-    }
-
-
     /// The share of the placed rows whose cells lie in `[start, end)`, `start < end <= 2^64`: the iids from `start` followed
     /// by zeros to the iids of `end - 1` followed by ones.
     fn cells(start: u64, end: u128) -> Self {
@@ -72,6 +55,7 @@ impl PartitionShare {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_value::id::PlacementClass;
 
     #[test]
     fn a_share_that_reaches_the_top_holds_the_last_cell() {

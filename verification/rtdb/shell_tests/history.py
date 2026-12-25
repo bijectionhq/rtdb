@@ -1137,9 +1137,9 @@ class HistoryShellTests(ShellCase):
              "!page_rules::may_stand(op_leg(op), position.is_some(), origin.is_some(), valid.is_empty())",
              "(origin.is_none() && position.is_none())"),
             ("captured-erasure", "a redacted row can be disclosed only with table-wide row authority",
-             "op == EventOp::Redacted && access != RowAccess::All", "op == EventOp::Redacted"),
+             "read_op::told(op, access == RowAccess::All)", "read_op::told(op, true)"),
             ("captured-erasure", "a redacted row can be disclosed only with table-wide row authority",
-             "op == EventOp::Redacted && access != RowAccess::All", "false"),
+             "read_op::told(op, access == RowAccess::All)", "op"),
             ("captured-erasure", "SQL preserves redaction coverage under a restricted row scope",
              "project_read_op(op, self.visibility.row_access(self.column.is_some()))", "op"),
             ("captured-erasure", "point projection preserves all events and changes their disclosure in place",
@@ -1864,10 +1864,7 @@ class HistoryShellTests(ShellCase):
 
     def test_a_read_across_shards_serves_each_owned_row_once(self):
         shell = "shard-shares"
-        of_table = "a partition reads a Home table only where its share holds home, and a placed table only in its range"
         for law, original, replacement in (
-            (of_table, "Self::Shard { home, .. } if class.is_home() => home.then_some(None),",
-             "Self::Shard { .. } if class.is_home() => Some(None),"),
             ("a cell share runs from its first cell's lowest iid to its last cell's highest",
              "iid((end - 1) as u64, 0xff)", "iid((end - 1) as u64, 0)"),
             ("the cell space ends at 2^64", "const TOP: u128 = 1 << 64;", "const TOP: u128 = 1 << 63;"),
