@@ -1,0 +1,90 @@
+{
+  "summary": "Whether two key buckets and their wrapping keys forget a destroyed key in two regions. A bucket that ever kept versions, sends copies elsewhere or locks objects counts as one that keeps a destroyed key.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/keys/src/bucket.rs",
+    "rust/crates/keys/src/keyrings/lineage_secrets.rs"
+  ],
+  "required_functions": {
+    "proof::media_step::drift": "rust/crates/keys/src/bucket/media_step.rs",
+    "proof::media_step::keeps": "rust/crates/keys/src/bucket/media_step.rs",
+    "proof::media_step::wraps": "rust/crates/keys/src/bucket/media_step.rs",
+    "proof::laws::a_pair_without_a_fault_forgets": "verification/verus/media_step/laws.rs"
+  },
+  "controls": {
+    "the_replica_is_not_looked_at": {
+      "defect": "Only the primary bucket is judged.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/bucket/media_step.rs",
+          "find": "replica: keeps(replica)",
+          "replace": "replica: { let _ = replica; keeps(primary) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/bucket/media_step.rs",
+          "function": "drift",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "old_versions_do_not_count": {
+      "defect": "A bucket that keeps old versions forgets.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/bucket/media_step.rs",
+          "find": "{ !bucket.never_versioned || bucket.replicated || bucket.locked }",
+          "replace": "{ bucket.replicated || bucket.locked }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/bucket/media_step.rs",
+          "function": "keeps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_disabled_key_wraps": {
+      "defect": "A key that is switched off counts as one that wraps.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/bucket/media_step.rs",
+          "find": "-> bool { key.multi_region && key.enabled && key.symmetric }",
+          "replace": "-> bool { key.multi_region && key.symmetric }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/bucket/media_step.rs",
+          "function": "wraps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_region_is_no_fault": {
+      "defect": "The law is asked of two buckets, wherever they are.",
+      "mutate": [
+        {
+          "file": "verification/verus/media_step/laws.rs",
+          "find": "    if !found.primary && !found.replica && !found.one_region {",
+          "replace": "    if !found.primary && !found.replica {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/media_step/laws.rs",
+          "function": "a_pair_without_a_fault_forgets",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

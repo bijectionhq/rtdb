@@ -360,6 +360,26 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("keyring-lease", law, original, (changed,))
 
+    def test_a_key_is_leased_from_before_its_read_and_ended_in_both_regions(self):
+        for law, original, mutant in (
+            ("a filled slot reads the lease clock at its start and keeps the key only until that lease ends",
+             "saturating_add(L_KEY);\n                Told::Done",
+             "saturating_add(L_KEY * 2);\n                Told::Done"),
+            ("a filled slot reads the lease clock at its start and keeps the key only until that lease ends",
+             "self.slot.store(key.clone(), self.until)",
+             "self.slot.store(key.clone(), self.slot.cache.now() + L_KEY)"),
+            ("a generation is made and destroyed in the buckets of both regions",
+             "Region::Recovery => &self.replica,",
+             "Region::Recovery => &self.primary,"),
+            ("a generation is made and destroyed in the buckets of both regions",
+             "What::Copy => Told::Bound(service.replica.bucket",
+             "What::Copy => Told::Bound(service.primary.bucket"),
+            ("a generation is made and destroyed in the buckets of both regions",
+             "same: held.as_ref() == Some(&self.kept) }",
+             "same: true }"),
+        ):
+            self.check_rejected_replacements("keyring-lease", law, original, (mutant,))
+
     def test_the_waits_and_the_caches_share_the_key_watch(self):
         self.check_rejected_replacements(
             "keyring-lease", "every wait for a retired key counts the watch of its caches",

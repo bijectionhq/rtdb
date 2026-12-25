@@ -1,0 +1,107 @@
+{
+  "summary": "What a slot of a key bucket holds, by its bytes. Only the exact tombstone says that a key is destroyed, a live key reads as the bytes that were wrapped, and any other bytes are neither. That each tag ends in its only NUL byte is checked where the tags are declared.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/keys/src/bucket.rs"
+  ],
+  "required_functions": {
+    "proof::stored_key::read": "rust/crates/keys/src/bucket/stored_key.rs",
+    "proof::stored_key::live": "rust/crates/keys/src/bucket/stored_key.rs",
+    "proof::stored_key::tombstone": "rust/crates/keys/src/bucket/stored_key.rs",
+    "proof::laws::no_live_key_is_the_tombstone": "verification/verus/stored_key/laws.rs",
+    "proof::laws::a_stored_key_reads_as_itself": "verification/verus/stored_key/laws.rs"
+  },
+  "controls": {
+    "bytes_that_begin_like_a_tombstone_destroy": {
+      "defect": "Any object that begins with the tombstone's tag counts as a destroyed key.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/bucket/stored_key.rs",
+          "find": "Some(rest) if rest.is_empty() => {",
+          "replace": "Some(_) => {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/bucket/stored_key.rs",
+          "function": "read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "foreign_bytes_are_a_tombstone": {
+      "defect": "Bytes that nobody wrote here say that the key is destroyed.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/bucket/stored_key.rs",
+          "find": "        None => StoredKey::Foreign,\n",
+          "replace": "        None => StoredKey::Tombstone,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/bucket/stored_key.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_live_key_has_no_tag": {
+      "defect": "A key is stored without the tag that it is read by.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/bucket/stored_key.rs",
+          "find": "    bytes.extend_from_slice(LIVE);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/bucket/stored_key.rs",
+          "function": "live",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_tombstone_is_a_live_tag": {
+      "defect": "A destroyed key is replaced by the tag of a live one.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/bucket/stored_key.rs",
+          "find": "&'static [u8] { TOMBSTONE }",
+          "replace": "&'static [u8] { LIVE }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/bucket/stored_key.rs",
+          "function": "tombstone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_two_tags_are_told_apart": {
+      "defect": "The law is asked of tags that nobody checked.",
+      "mutate": [
+        {
+          "file": "verification/verus/stored_key/laws.rs",
+          "find": "    requires told_apart(),\n    ensures live_tag()",
+          "replace": "    ensures live_tag()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_key/laws.rs",
+          "function": "no_live_key_is_the_tombstone",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

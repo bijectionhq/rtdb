@@ -1,0 +1,141 @@
+{
+  "summary": "When a generation of a database's series is minted and when the series is destroyed. A mint makes no gap, and succeeds only when generation 1 was live after the key was in both regions. A destruction ends generation 1 first and then every generation up to the first that is absent.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/keys/src/database_keys.rs"
+  ],
+  "required_functions": {
+    "proof::series_runs::mint": "rust/crates/keys/src/database_keys/series_runs.rs",
+    "proof::series_runs::MintRun::step": "rust/crates/keys/src/database_keys/series_runs.rs",
+    "proof::series_runs::end_series": "rust/crates/keys/src/database_keys/series_runs.rs",
+    "proof::series_runs::SeriesEndRun::step": "rust/crates/keys/src/database_keys/series_runs.rs",
+    "proof::laws::a_destroyed_series_leaves_no_key": "verification/verus/series_runs/laws.rs"
+  },
+  "controls": {
+    "the_number_before_is_not_read": {
+      "defect": "A generation is made without a look at the one before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "find": "    if generation == 1 { return Next::Ask(Ask::Make(1),",
+          "replace": "    if generation >= 1 { return Next::Ask(Ask::Make(generation),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "function": "mint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_gap_is_minted": {
+      "defect": "A generation is made behind one that does not exist, so the walk of a destruction ends before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "find": "            (Minting::Before, Told::Stands(RegionalKey::Absent)) => Next::Done(Err(MintRefusal::Gap)),\n",
+          "replace": "            (Minting::Before, Told::Stands(RegionalKey::Absent)) =>\n                Next::Ask(Ask::Make(generation), MintRun { generation, at: Minting::Make }),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_mint_does_not_ask_whether_the_series_ended": {
+      "defect": "A mint succeeds without a look at generation 1 after the key was made.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "find": "                Next::Ask(Ask::Still, MintRun { generation, at: Minting::Still })\n",
+          "replace": "                Next::Done(Ok(()))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_grant_ends_any_series": {
+      "defect": "The grant of another database ends this series.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "find": "    if !own_service || !own_series {",
+          "replace": "    let _ = own_series;\n    if !own_service {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "function": "end_series",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_walk_begins_without_the_tombstone_of_the_first": {
+      "defect": "The walk begins while generation 1 can still open a mint.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "find": "            (Ending::First, Told::Stands(_)) => return Next::Ask(Ask::End(at), SeriesEndRun { at, step: Ending::FirstEnd }),\n",
+          "replace": "            (Ending::First, Told::Stands(_)) => return Next::Ask(Ask::Look(at), SeriesEndRun { at, step: Ending::Walk }),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_half_destroyed_generation_is_passed_over": {
+      "defect": "A generation with a copy left in one region counts as destroyed.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "find": "            (Ending::Walk, Told::Stands(RegionalKey::Live | RegionalKey::Destroying)) =>\n                return Next::Ask(Ask::End(at), SeriesEndRun { at, step: Ending::WalkEnd }),\n            (Ending::Walk, Told::Stands(RegionalKey::Destroyed))",
+          "replace": "            (Ending::Walk, Told::Stands(RegionalKey::Live)) =>\n                return Next::Ask(Ask::End(at), SeriesEndRun { at, step: Ending::WalkEnd }),\n            (Ending::Walk, Told::Stands(RegionalKey::Destroying | RegionalKey::Destroyed))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_behind_a_gap_is_destroyed_too": {
+      "defect": "The law is asked of a series with gaps.",
+      "mutate": [
+        {
+          "file": "verification/verus/series_runs/laws.rs",
+          "find": "        forall|gap: u64, after: u64| #[trigger] stood(gap, RegionalKey::Absent) && gap <= after ==> !#[trigger] made(after),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/series_runs/laws.rs",
+          "function": "a_destroyed_series_leaves_no_key",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

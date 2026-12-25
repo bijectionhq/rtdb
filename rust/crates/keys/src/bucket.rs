@@ -27,16 +27,16 @@
 //! Every write here is create-only or a tombstone replace; nothing else in
 //! RTDB writes a key bucket.
 
-use std::{collections::BTreeMap, fmt, sync::Arc};
+use std::{collections::BTreeMap, convert::Infallible, fmt, sync::Arc};
 
 use async_trait::async_trait;
-use keyhome::L_KEY;
 use parking_lot::Mutex;
+use rtdb_effects::plan::{drive, lent};
 use rtdb_seal::{Binding, KeySource};
 use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, ordered_hex::hex_bytes};
 use zeroize::Zeroizing;
 
-use crate::{key_state::{self, CreateKey, KeyState, MirrorKey, RegionalKey}, keyrings::leases::Leases};
+use crate::{key_state::KeyState, keyrings::leases::{Held, KeyReads, Leases}, lease_run};
 
 use {
     crate::{
@@ -49,14 +49,18 @@ use {
     crate::names::{KeyName as ServiceGeneration, KeySeries},
 };
 
+mod end_runs;
 mod file;
+mod make_run;
+mod media_step;
 mod memory;
+mod stored_key;
 
 pub use file::{FileBucket, FileDomainKey};
 pub use memory::{MemoryBucket, MemoryDomainKey};
 
-const LIVE: &[u8] = b"rtdb/key/v1\0";
-const TOMBSTONE: &[u8] = b"rtdb/key-destroyed/v1\0";
+use end_runs::Region;
+use stored_key::StoredKey;
 
 /// The unit of object and key isolation. One KMS key, one pair of key buckets
 /// and the pool task roles' grants are scoped to it.
@@ -121,22 +125,25 @@ pub struct BucketPosture {
 }
 
 impl BucketPosture {
-    fn clean(&self) -> bool {
-        self.versioning_never_enabled && !self.replication && !self.object_lock
+    fn settings(&self) -> media_step::Settings {
+        media_step::Settings {
+            never_versioned: self.versioning_never_enabled, replicated: self.replication, locked: self.object_lock,
+        }
     }
 }
 
 /// What keeps two buckets from forgetting a destroyed key in two regions. Empty when nothing does.
 pub(crate) fn pair_drift(primary: &BucketPosture, replica: &BucketPosture) -> Vec<String> {
+    let found = media_step::drift(primary.settings(), replica.settings(), primary.region == replica.region);
     let mut drift = Vec::new();
-    for (role, posture) in [("primary", primary), ("replica", replica)] {
-        if !posture.clean() {
+    for (role, drifted) in [("primary", found.primary), ("replica", found.replica)] {
+        if drifted {
             drift.push(format!(
                 "{role} key bucket is versioned, replicated or locked"
             ));
         }
     }
-    if primary.region == replica.region {
+    if found.one_region {
         drift.push("the replica key bucket is in the primary region".to_owned());
     }
     drift
@@ -186,39 +193,6 @@ pub trait DomainKey: Send + Sync {
 pub struct Medium {
     pub bucket: Arc<dyn KeyBucket>,
     pub key: Arc<dyn DomainKey>,
-}
-
-enum Stored {
-    Live(Vec<u8>),
-    Destroyed,
-}
-
-impl Stored {
-    fn decode(bytes: &[u8]) -> std::result::Result<Self, KeyFailure> {
-        if bytes == TOMBSTONE {
-            Ok(Self::Destroyed)
-        } else if let Some(ciphertext) = bytes.strip_prefix(LIVE) {
-            Ok(Self::Live(ciphertext.to_vec()))
-        } else {
-            Err(KeyFailure::InvalidEnvelope(Anomaly::from_code(
-                crate::errors::KEY_OBJECT,
-                "A key bucket object is neither a generation nor a tombstone",
-            )))
-        }
-    }
-
-    fn live(ciphertext: &[u8]) -> Vec<u8> {
-        [LIVE, ciphertext].concat()
-    }
-
-    /// What a slot's read says to the verified decisions.
-    fn slot(stored: Option<&Self>) -> KeyState {
-        match stored {
-            None => KeyState::Absent,
-            Some(Self::Live(_)) => KeyState::Live,
-            Some(Self::Destroyed) => KeyState::Destroyed,
-        }
-    }
 }
 
 /// `KeyService` for one storage domain on a primary and a replica key bucket.
@@ -300,7 +274,9 @@ impl BucketKeyService {
             ("primary", &primary_key, &primary),
             ("replica", &replica_key, &replica),
         ] {
-            if !(key.multi_region && key.enabled && key.symmetric) {
+            if !media_step::wraps(media_step::WrappingKey {
+                multi_region: key.multi_region, enabled: key.enabled, symmetric: key.symmetric,
+            }) {
                 drift.push(format!(
                     "{role} domain key is not an enabled symmetric multi-Region key"
                 ));
@@ -319,14 +295,11 @@ impl BucketKeyService {
         }
     }
 
-    fn require_qualified(&self) -> Result<()> {
-        if *self.drifted.lock() {
-            return Err(Anomaly::from_code(
-                crate::errors::KEY_MEDIA_DRIFT,
-                "The key buckets or domain key drifted; creation and destruction are refused",
-            ));
+    fn medium(&self, region: Region) -> &Medium {
+        match region {
+            Region::Serving => &self.primary,
+            Region::Recovery => &self.replica,
         }
-        Ok(())
     }
 
     fn object(&self, generation: ServiceGeneration) -> String {
@@ -335,14 +308,6 @@ impl BucketKeyService {
 
     fn context(&self, generation: ServiceGeneration) -> EncryptionContext {
         encryption_context(&self.domain, generation)
-    }
-
-    async fn read(
-        &self,
-        bucket: &dyn KeyBucket,
-        name: &str,
-    ) -> std::result::Result<Option<Stored>, KeyFailure> {
-        read_stored(bucket, name).await
     }
 
     async fn master(
@@ -360,28 +325,6 @@ impl BucketKeyService {
         &self, generation: ServiceGeneration, purpose: &'static [u8], binding: &[u8],
     ) -> std::result::Result<DataKey, KeyFailure> {
         derive(&self.master(generation).await?, purpose, binding)
-    }
-
-    /// Binds `bytes` in the replica, or confirms it already holds them.
-    async fn mirror(&self, name: &str, bytes: &[u8]) -> Result<()> {
-        if self.replica.bucket.create(name, bytes).await? {
-            return Ok(());
-        }
-        let held = self.replica.bucket.get(name).await?;
-        // The bytes decide, so an object that does not decode differs like any other.
-        let slot = match held.as_deref() {
-            None => KeyState::Absent,
-            Some(held) if held == TOMBSTONE => KeyState::Destroyed,
-            Some(_) => KeyState::Live,
-        };
-        match key_state::mirror(slot, held.as_deref() == Some(bytes)) {
-            MirrorKey::Held => Ok(()),
-            MirrorKey::RefuseDestroyed => Err(KeyFailure::Destroyed.into()),
-            MirrorKey::Diverged => Err(Anomaly::from_code(
-                crate::errors::KEY_REPLICA_DIVERGED,
-                "The replica key bucket holds a different generation under this name",
-            )),
-        }
     }
 }
 
@@ -401,16 +344,61 @@ fn encryption_context(domain: &StorageDomain, generation: ServiceGeneration) -> 
     ])
 }
 
-async fn read_stored(bucket: &dyn KeyBucket, name: &str) -> std::result::Result<Option<Stored>, KeyFailure> {
-    match bucket.get(name).await {
-        Ok(Some(bytes)) => Stored::decode(&bytes).map(Some),
-        Ok(None) => Ok(None),
-        Err(error) => Err(KeyFailure::Unavailable(error)),
+async fn read_stored(bucket: &dyn KeyBucket, name: &str) -> std::result::Result<Held<Vec<u8>>, KeyFailure> {
+    let Some(bytes) = bucket.get(name).await.map_err(KeyFailure::Unavailable)? else { return Ok(Held::Absent) };
+    match stored_key::read(&bytes) {
+        StoredKey::Live(wrapped) => Ok(Held::Live(wrapped.to_vec())),
+        StoredKey::Tombstone => Ok(Held::Destroyed),
+        StoredKey::Foreign => Err(KeyFailure::InvalidEnvelope(Anomaly::from_code(
+            crate::errors::KEY_OBJECT,
+            "A key bucket object is neither a generation nor a tombstone",
+        ))),
     }
 }
 
+/// The master of `generation` as `medium` holds it.
+struct MasterReads<'a> {
+    medium: &'a Medium,
+    domain: &'a StorageDomain,
+    generation: ServiceGeneration,
+}
+
+impl KeyReads for MasterReads<'_> {
+    type Wrapped = Vec<u8>;
+    type Key = DataKey;
+    type Error = KeyFailure;
+
+    async fn read(&self) -> std::result::Result<Held<Vec<u8>>, KeyFailure> {
+        read_stored(self.medium.bucket.as_ref(), &object_name(self.domain, self.generation)).await
+    }
+
+    async fn open(&self, wrapped: Vec<u8>) -> std::result::Result<DataKey, KeyFailure> {
+        let plaintext = self.medium.key.decrypt(&wrapped, &encryption_context(self.domain, self.generation)).await
+            .map_err(KeyFailure::Unavailable)?;
+        let bytes: &[u8; 32] = plaintext.as_slice().try_into()
+            .map_err(|_| KeyFailure::InvalidEnvelope(Anomaly::from_code(
+                crate::errors::KEY_OBJECT,
+                "A stored generation does not decrypt to a 32-byte key",
+            )))?;
+        let mut master = DataKey::new([0; 32]);
+        master.copy_from_slice(bytes);
+        Ok(master)
+    }
+}
+
+fn media_drifted() -> Anomaly {
+    Anomaly::from_code(
+        crate::errors::KEY_MEDIA_DRIFT,
+        "The key buckets or domain key drifted; creation and destruction are refused",
+    )
+}
+
+fn unordered() -> Anomaly {
+    Anomaly::from_code(crate::errors::KEY_OBJECT, "A step on a key generation got the answer of another step")
+}
+
 /// `generation`'s master as `medium` holds it, unwrapped under `medium`'s domain key and leased for at most
-/// [`L_KEY`] from the start of the bucket read.
+/// [`keyhome::L_KEY`] from the start of the bucket read.
 async fn unwrap_master(
     masters: &Leases<ServiceGeneration, DataKey>, medium: &Medium, domain: &StorageDomain, generation: ServiceGeneration,
 ) -> std::result::Result<DataKey, KeyFailure> {
@@ -419,31 +407,57 @@ async fn unwrap_master(
     if let Some((master, _)) = slot.live() {
         return Ok(master);
     }
-    let until = masters.now().saturating_add(L_KEY);
-    let ciphertext = match read_stored(medium.bucket.as_ref(), &object_name(domain, generation)).await? {
-        Some(Stored::Live(ciphertext)) => ciphertext,
-        Some(Stored::Destroyed) => return Err(KeyFailure::Destroyed),
-        None => return Err(KeyFailure::Unknown),
-    };
-    let plaintext = medium
-        .key
-        .decrypt(&ciphertext, &encryption_context(domain, generation))
-        .await
-        .map_err(KeyFailure::Unavailable)?;
-    let mut master = DataKey::new([0; 32]);
-    let bytes: &[u8; 32] = plaintext.as_slice().try_into()
-        .map_err(|_| KeyFailure::InvalidEnvelope(Anomaly::from_code(
-            crate::errors::KEY_OBJECT,
-            "A stored generation does not decrypt to a 32-byte key",
-        )))?;
-    master.copy_from_slice(bytes);
-    if !slot.store(master.clone(), until) {
-        return Err(KeyFailure::Unavailable(Anomaly::from_code(
+    slot.fill(&MasterReads { medium, domain, generation }).await.map_err(|refusal| match refusal {
+        lease_run::Refusal::Failed(failure) => failure,
+        lease_run::Refusal::Destroyed => KeyFailure::Destroyed,
+        lease_run::Refusal::Absent => KeyFailure::Unknown,
+        lease_run::Refusal::Late => KeyFailure::Unavailable(Anomaly::from_code(
             Kind::Busy(BusyKind::Busy).code(),
             "The provider did not unwrap the generation within its serving lease",
-        )));
+        )),
+        lease_run::Refusal::Stray => KeyFailure::Unavailable(unordered()),
+    })
+}
+
+/// The calls of [`make_run`] for one generation, and the bytes that the serving region holds for it.
+struct MakePort<'a> {
+    service: &'a BucketKeyService,
+    generation: ServiceGeneration,
+    name: String,
+    kept: Vec<u8>,
+}
+
+impl MakePort<'_> {
+    async fn answer(&mut self, ask: make_run::Ask) -> Result<make_run::Told<Anomaly>> {
+        use make_run::{Told, What};
+
+        let service = self.service;
+        Ok(match ask.what {
+            What::Look => {
+                let held = read_stored(service.primary.bucket.as_ref(), &self.name).await?;
+                let state = held.state();
+                if let Held::Live(wrapped) = held { self.kept = stored_key::live(&wrapped); }
+                Told::Slot(state)
+            }
+            What::Offer => {
+                let master = random_key(service.entropy())?;
+                let wrapped = service.primary.key.encrypt(&*master, &service.context(self.generation)).await?;
+                self.kept = stored_key::live(&wrapped);
+                Told::Bound(service.primary.bucket.create(&self.name, &self.kept).await?)
+            }
+            What::Copy => Told::Bound(service.replica.bucket.create(&self.name, &self.kept).await?),
+            What::LookCopy => {
+                let held = service.replica.bucket.get(&self.name).await?;
+                // The bytes decide, so an object that does not decode differs like any other.
+                let slot = match held.as_deref().map(stored_key::read) {
+                    None => KeyState::Absent,
+                    Some(StoredKey::Tombstone) => KeyState::Destroyed,
+                    Some(StoredKey::Live(_) | StoredKey::Foreign) => KeyState::Live,
+                };
+                Told::Copied { slot, same: held.as_ref() == Some(&self.kept) }
+            }
+        })
     }
-    Ok(master)
 }
 
 fn derive(master: &DataKey, purpose: &'static [u8], binding: &[u8]) -> std::result::Result<DataKey, KeyFailure> {
@@ -501,35 +515,26 @@ impl KeyService for BucketKeyService {
 
 
     async fn create(&self, generation: ServiceGeneration) -> Result<()> {
-        self.require_qualified()?;
-        let name = self.object(generation);
-        loop {
-            let stored = self
-                .read(self.primary.bucket.as_ref(), &name)
-                .await
-                .map_err(Anomaly::from)?;
-            match (key_state::create(Stored::slot(stored.as_ref())), stored) {
-                (CreateKey::AlreadyLive, Some(Stored::Live(ciphertext))) => {
-                    return self.mirror(&name, &Stored::live(&ciphertext)).await;
-                }
-                (CreateKey::RefuseDestroyed | CreateKey::AlreadyLive, _) => return Err(KeyFailure::Destroyed.into()),
-                (CreateKey::Provision, _) => {
-                    let master = random_key(self.entropy())?;
-                    let ciphertext = self
-                        .primary
-                        .key
-                        .encrypt(&*master, &self.context(generation))
-                        .await?;
-                    let bytes = Stored::live(&ciphertext);
-                    if !self.primary.bucket.create(&name, &bytes).await? {
-                        // Another creator bound the name first; adopt its generation.
-                        continue;
-                    }
-                    self.mirror(&name, &bytes).await?;
-                    return Ok(());
-                }
-            }
-        }
+        let port = MakePort { service: self, generation, name: self.object(generation), kept: Vec::new() };
+        let drifted = *self.drifted.lock();
+        let Ok((end, _)) = drive(lent(make_run::begin(drifted), port), |(ask, mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(make_run::Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        end.map(drop).map_err(|refusal| match refusal {
+            make_run::Refusal::Failed(error) => error,
+            make_run::Refusal::Drifted => media_drifted(),
+            make_run::Refusal::Destroyed => KeyFailure::Destroyed.into(),
+            make_run::Refusal::Diverged => Anomaly::from_code(
+                crate::errors::KEY_REPLICA_DIVERGED,
+                "The replica key bucket holds a different generation under this name",
+            ),
+            make_run::Refusal::Unbound => Anomaly::from_code(
+                Kind::Busy(BusyKind::Busy).code(),
+                "The key bucket refuses a new generation and shows none under its name",
+            ),
+            make_run::Refusal::Stray => unordered(),
+        })
     }
 
     async fn wrap(
@@ -556,39 +561,43 @@ impl KeyService for BucketKeyService {
     /// `destroy` that failed after the primary took its tombstone leaves the replica's copy readable, and
     /// `destroy_series` destroys a [`GenerationState::Destroying`] generation again.
     async fn state(&self, generation: ServiceGeneration) -> Result<GenerationState> {
-        let name = self.object(generation);
-        let serving = Stored::slot(self.read(self.primary.bucket.as_ref(), &name).await.map_err(Anomaly::from)?.as_ref());
-        let recovery = match serving {
-            KeyState::Destroyed => {
-                Some(Stored::slot(self.read(self.replica.bucket.as_ref(), &name).await.map_err(Anomaly::from)?.as_ref()))
-            }
-            KeyState::Absent | KeyState::Live => None,
-        };
-        Ok(match key_state::regional(serving, recovery) {
-            RegionalKey::Absent => GenerationState::Absent,
-            RegionalKey::Live => GenerationState::Live,
-            RegionalKey::Destroying => GenerationState::Destroying,
-            RegionalKey::Destroyed => GenerationState::Destroyed,
-        })
+        let name = &self.object(generation);
+        let Ok(end) = drive(end_runs::state(), |look: end_runs::Look| async move {
+            let read = read_stored(self.medium(look.region).bucket.as_ref(), name).await;
+            Ok::<_, Infallible>(match read {
+                Ok(held) => end_runs::Seen::Slot(held.state()),
+                Err(failure) => end_runs::Seen::Failed(Anomaly::from(failure)),
+            })
+        }).await;
+        end
     }
 }
 
 #[async_trait]
 impl RetirementBackend for BucketKeyService {
     async fn destroy_key(&self, generation: ServiceGeneration) -> Result<()> {
-        self.require_qualified()?;
-        let name = self.object(generation);
         let slot = self.masters.slot(generation);
         let _guard = slot.lock().await;
         slot.clear();
-        self.primary.bucket.replace(&name, TOMBSTONE).await?;
-        self.replica.bucket.replace(&name, TOMBSTONE).await?;
-        Ok(())
+        let name = &self.object(generation);
+        let drifted = *self.drifted.lock();
+        let Ok(end) = drive(end_runs::destroy(drifted), |bury: end_runs::Bury| async move {
+            let replaced = self.medium(bury.region).bucket.replace(name, stored_key::tombstone()).await;
+            Ok::<_, Infallible>(match replaced {
+                Ok(()) => end_runs::Buried::Done,
+                Err(error) => end_runs::Buried::Failed(error),
+            })
+        }).await;
+        end.map_err(|refusal| match refusal {
+            end_runs::EndRefusal::Failed(error) => error,
+            end_runs::EndRefusal::Drifted => media_drifted(),
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use keyhome::L_KEY;
     use rtdb_value::{coord::SpaceId, error::UnavailableKind};
 
     use super::{memory::ReplaceFault, *};
@@ -717,7 +726,7 @@ mod tests {
         async fn assert_destroyed(&self, generation: ServiceGeneration) {
             assert_eq!(self.service.state(generation).await.unwrap(), GenerationState::Destroyed);
             for bucket in [&self.primary, &self.replica] {
-                assert_eq!(bucket.get(&self.service.object(generation)).await.unwrap().as_deref(), Some(TOMBSTONE));
+                assert_eq!(bucket.get(&self.service.object(generation)).await.unwrap().as_deref(), Some(stored_key::tombstone()));
             }
         }
     }

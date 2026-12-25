@@ -284,7 +284,7 @@
   "rust/crates/keys/src/database_secret.rs"
  ],
  "require": {
-  "the secret of a database is created once and read back": "let series = series\\(keys, database\\);\\s*series\\.create\\(GENERATION\\)\\.await\\?;[\\s\\S]*?record\\.create\\(wrapped\\.into\\(\\)\\)\\.await\\?;\\s*\\}\\s*self\\.open\\(database, record\\)\\.await\\?"
+  "the secret of a database is created once and read back": "Ask::Open\\s+\\|\\s+Ask::ReadBack\\s+=>\\s+\\{\\s+self\\.opened\\s+=\\s+self\\.secrets\\.open\\(database,\\s+record\\)\\.await\\?;[\\s\\S]*?Ask::Key\\s+=>\\s+series\\(keys\\(\\)\\?,\\s+database\\)\\.create\\(GENERATION\\)\\.await\\?,[\\s\\S]*?record\\.create\\(wrapped\\.into\\(\\)\\)\\.await\\?;"
  }
 }
   ]

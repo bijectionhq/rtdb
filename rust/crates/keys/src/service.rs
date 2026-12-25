@@ -37,20 +37,7 @@ impl Qualification {
     pub const DRIFTED: Self = Self { replica_in_step: false };
 }
 
-/// Three-way point state of a generation in a [`KeyService`] (Pass L X13-g'').
-///
-/// Distinguishes `Destroyed` from `Absent` so [`crate::database_keys::DatabaseKeys`] can enforce
-/// dense generation minting and terminate `destroy_series` without any listing method.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum GenerationState {
-    Live,
-    /// Destroyed in the serving region, while the recovery region may still hold a readable copy: a destruction that
-    /// failed after the serving region took it. It is not destroyed until a destroy reaches every region.
-    Destroying,
-    /// Destroyed in every region.
-    Destroyed,
-    Absent,
-}
+pub use crate::key_state::RegionalKey as GenerationState;
 
 #[derive(Debug)]
 pub enum KeyFailure {

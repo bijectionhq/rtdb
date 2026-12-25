@@ -1,0 +1,105 @@
+{
+  "summary": "When the secret of a database is served. It goes to the store only after the key that wraps it is in both regions, and what is served was read back from the store.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/keys/src/database_secret.rs"
+  ],
+  "required_functions": {
+    "proof::secret_run::begin": "rust/crates/keys/src/database_secret/secret_run.rs",
+    "proof::secret_run::SecretRun::step": "rust/crates/keys/src/database_secret/secret_run.rs",
+    "proof::laws::nothing_is_stored_under_a_key_that_is_not_durable": "verification/verus/secret_run/laws.rs"
+  },
+  "controls": {
+    "the_store_is_asked_first": {
+      "defect": "A new secret is stored before anybody read whether one stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_secret/secret_run.rs",
+          "find": "{ Next::Ask(Ask::Open, SecretRun { at: Ask::Open }) }",
+          "replace": "{ Next::Ask(Ask::Store, SecretRun { at: Ask::Store }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_secret/secret_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_secret_is_stored_under_a_key_that_is_not_made": {
+      "defect": "A secret is stored while its key may be in no region.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_secret/secret_run.rs",
+          "find": "            (Ask::Open, Told::Opened(false)) => Ask::Key,\n",
+          "replace": "            (Ask::Open, Told::Opened(false)) => Ask::Store,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_secret/secret_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stored_secret_is_not_read_back": {
+      "defect": "The writer that lost serves the secret that it drew.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_secret/secret_run.rs",
+          "find": "            (Ask::Store, Told::Done) => Ask::ReadBack,\n",
+          "replace": "            (Ask::Store, Told::Done) => return Next::Done(Ok(())),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_secret/secret_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_record_is_served": {
+      "defect": "A secret whose record is gone counts as opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_secret/secret_run.rs",
+          "find": "            (Ask::ReadBack, Told::Opened(false)) => return Next::Done(Err(Refusal::Gone)),\n",
+          "replace": "            (Ask::ReadBack, Told::Opened(false)) => return Next::Done(Ok(())),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_secret/secret_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_is_stored_at_all": {
+      "defect": "The law is asked under a durable key.",
+      "mutate": [
+        {
+          "file": "verification/verus/secret_run/laws.rs",
+          "find": "        !durable(),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/secret_run/laws.rs",
+          "function": "nothing_is_stored_under_a_key_that_is_not_durable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

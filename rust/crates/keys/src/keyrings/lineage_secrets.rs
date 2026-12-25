@@ -3,14 +3,14 @@
 
 use std::sync::Arc;
 
-use keyhome::{Change, Error, Held, Key32, KeyHome, Kms, L_KEY, LeaseClock, RecoveryReplica, Result};
+use keyhome::{Change, Error, Held, Key32, KeyHome, Kms, LeaseClock, RecoveryReplica, Result};
 use logkeeper_proto::Bucket;
 use rtdb_domain::key_home::KeyHomeKind;
 use rtdb_value::ordered_hex::hex_bytes;
 
-use super::{LineageId, LineageKey, custody, leases::Leases, page};
+use super::{LineageId, LineageKey, custody, leases::{self, KeyReads, Leases}, page};
 use crate::bucket::{KeyBucket, pair_drift};
-use crate::key_state::{self, CreateKey, KeyState};
+use crate::{key_state::{self, CreateKey, KeyState}, lease_run};
 
 /// What the opener of a key home knows of its two buckets.
 #[derive(Clone)]
@@ -144,6 +144,30 @@ pub struct LineageSecrets {
     leases: Leases<LineageId, Key32>,
 }
 
+/// The stored key of one family. The key home tells a retired one as [`Error::Punctured`].
+struct LineageReads<'a> {
+    secrets: &'a LineageSecrets,
+    lineage: LineageId,
+}
+
+impl<'a> KeyReads for LineageReads<'a> {
+    type Wrapped = keyhome::StoredKey<'a>;
+    type Key = Key32;
+    type Error = Error;
+
+    async fn read(&self) -> Result<leases::Held<keyhome::StoredKey<'a>>> {
+        let secrets: &'a LineageSecrets = self.secrets;
+        Ok(match secrets.home().read(&path(self.lineage)).await? {
+            Some(stored) => leases::Held::Live(stored),
+            None => leases::Held::Absent,
+        })
+    }
+
+    async fn open(&self, stored: keyhome::StoredKey<'a>) -> Result<Key32> {
+        self.secrets.kms.unwrap(&context(self.lineage), stored.payload()).await
+    }
+}
+
 impl LineageSecrets {
     pub fn new(home: Arc<PublicationKeyHome>, kms: Arc<dyn Kms>) -> Self {
         let clock = home.storage().runtime().lease_clock();
@@ -238,7 +262,7 @@ impl LineageSecrets {
         Ok(matches!(self.home().commit(&path(lineage), Change::Keep).await?.held, Held::Retired))
     }
 
-    /// `lineage`'s key, unwrapped at most [`L_KEY`] ago on the lease clock; concurrent callers share one unwrap. It
+    /// `lineage`'s key, unwrapped at most [`keyhome::L_KEY`] ago on the lease clock; concurrent callers share one unwrap. It
     /// never leaves the crate.
     pub(crate) async fn key(&self, lineage: LineageId) -> Result<Key32> {
         let slot = self.leases.slot(lineage);
@@ -246,15 +270,13 @@ impl LineageSecrets {
         if let Some((key, _)) = slot.live() {
             return Ok(key);
         }
-        let started = self.leases.now();
-        let Some(stored) = self.home().read(&path(lineage)).await? else {
-            return Err(Error::NotFound(path(lineage)));
-        };
-        let key = self.kms.unwrap(&context(lineage), stored.payload()).await?;
-        if !slot.store(key.clone(), started.saturating_add(L_KEY)) {
-            return Err(Error::Busy("lineage key lease elapsed during unwrap".into()));
-        }
-        Ok(key)
+        slot.fill(&LineageReads { secrets: self, lineage }).await.map_err(|refusal| match refusal {
+            lease_run::Refusal::Failed(error) => error,
+            lease_run::Refusal::Absent => Error::NotFound(path(lineage)),
+            lease_run::Refusal::Destroyed => Error::Punctured,
+            lease_run::Refusal::Late => Error::Busy("lineage key lease elapsed during unwrap".into()),
+            lease_run::Refusal::Stray => Error::Invalid("a step on a lineage key got the answer of another step".into()),
+        })
     }
 
     /// A secret shared by every database of `lineage`'s family, derived from its lineage key, for keyed hashes such as

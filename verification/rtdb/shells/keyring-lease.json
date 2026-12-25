@@ -10,7 +10,8 @@
       "paths": ["rust/crates/keys/src/bucket.rs"],
       "require": {
         "serving and partner master caches use the selected lease and scheduling clocks": "(?s)async fn open_with_ceiling.*?masters: Leases::new\\(crate::keyrings::key_runtime\\(effects\\)\\.lease_clock\\(\\), effects\\.monotonic\\(\\)\\.clone\\(\\)\\).*?impl RegionalGenerations.*?masters: Leases::new\\(crate::keyrings::key_runtime\\(effects\\)\\.lease_clock\\(\\), effects\\.monotonic\\(\\)\\.clone\\(\\)\\)",
-        "no generation master is served if the lease expired during unwrap": "(?s)async fn unwrap_master.*?let until = masters\\.now\\(\\)\\.saturating_add\\(L_KEY\\);.*?\\.decrypt\\(.*?if !slot\\.store\\(master\\.clone\\(\\), until\\) \\{\\s*return Err"
+        "a generation master comes from a live lease or is read under a new one": "(?s)async fn unwrap_master.*?if\\s+let\\s+Some\\(\\(master,\\s+_\\)\\)\\s+=\\s+slot\\.live\\(\\)\\s+\\{\\s+return\\s+Ok\\(master\\);\\s+\\}\\s+slot\\.fill\\(\\&MasterReads\\s+\\{\\s+medium,\\s+domain,\\s+generation\\s+\\}\\)\\.await",
+        "a generation is made and destroyed in the buckets of both regions": "Region::Serving\\s+=>\\s+\\&self\\.primary,\\s+Region::Recovery\\s+=>\\s+\\&self\\.replica,[\\s\\S]*?Told::Bound\\(service\\.primary\\.bucket\\.create\\(\\&self\\.name,\\s+\\&self\\.kept\\)\\.await\\?\\)[\\s\\S]*?What::Copy\\s+=>\\s+Told::Bound\\(service\\.replica\\.bucket\\.create\\(\\&self\\.name,\\s+\\&self\\.kept\\)\\.await\\?\\),[\\s\\S]*?let\\s+held\\s+=\\s+service\\.replica\\.bucket\\.get\\(\\&self\\.name\\)\\.await\\?;[\\s\\S]*?same:\\s+held\\.as_ref\\(\\)\\s+==\\s+Some\\(\\&self\\.kept\\)\\s+\\}[\\s\\S]*?self\\.medium\\(look\\.region\\)\\.bucket[\\s\\S]*?self\\.medium\\(bury\\.region\\)\\.bucket\\.replace\\(name,\\s+stored_key::tombstone\\(\\)\\)\\.await"
       }
     },
     {
@@ -86,7 +87,8 @@
         "rust/crates/keys/src/keyrings/leases.rs"
       ],
       "require": {
-        "a cache hit keeps the original unexpired deadline": "let\\s+state\\s+=\\s+self\\.state\\.read\\(\\);\\s+let\\s+\\(value,\\s+until\\)\\s+=\\s+state\\.entries\\.get\\(key\\)\\?\\.lease\\.as_ref\\(\\)\\?;\\s+runs\\(self\\.now\\(\\), \\*until\\)\\.then\\(\\|\\|\\s+\\(value\\.clone\\(\\),\\s+\\*until\\)\\)"
+        "a cache hit keeps the original unexpired deadline": "let\\s+state\\s+=\\s+self\\.state\\.read\\(\\);\\s+let\\s+\\(value,\\s+until\\)\\s+=\\s+state\\.entries\\.get\\(key\\)\\?\\.lease\\.as_ref\\(\\)\\?;\\s+runs\\(self\\.now\\(\\), \\*until\\)\\.then\\(\\|\\|\\s+\\(value\\.clone\\(\\),\\s+\\*until\\)\\)",
+        "a filled slot reads the lease clock at its start and keeps the key only until that lease ends": "Ask::Start\\s+=>\\s+\\{\\s+self\\.until\\s+=\\s+self\\.slot\\.cache\\.now\\(\\)\\.saturating_add\\(L_KEY\\);[\\s\\S]*?Ask::Keep\\s+=>\\s+Told::Kept\\(self\\.key\\.as_ref\\(\\)\\.is_some_and\\(\\|key\\|\\s+self\\.slot\\.store\\(key\\.clone\\(\\),\\s+self\\.until\\)\\)\\),"
       }
     },
     {

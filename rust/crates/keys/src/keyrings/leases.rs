@@ -2,6 +2,8 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    convert::Infallible,
+    future::Future,
     sync::{Arc, Weak},
     time::Duration,
 };
@@ -12,10 +14,12 @@ use tokio::{
     task::AbortHandle,
 };
 
-use keyhome::LeaseClock;
+use keyhome::{L_KEY, LeaseClock};
 use logkeeper_contract::KEY_WATCH;
+use rtdb_effects::plan::{drive, lent};
 
 use super::slot_users::{entered, is_kept, left};
+use crate::{key_state::KeyState, lease_run};
 
 pub(crate) const MAX_CACHED_KEYS: usize = 1024;
 
@@ -123,6 +127,74 @@ impl<K, V> Drop for Leases<K, V> {
     }
 }
 
+/// What a slot of a key medium held.
+pub(crate) enum Held<R> {
+    Absent,
+    Destroyed,
+    Live(R),
+}
+
+impl<R> Held<R> {
+    pub(crate) fn state(&self) -> KeyState {
+        match self {
+            Self::Absent => KeyState::Absent,
+            Self::Destroyed => KeyState::Destroyed,
+            Self::Live(_) => KeyState::Live,
+        }
+    }
+}
+
+/// Where a leased key comes from.
+pub(crate) trait KeyReads: Sync {
+    /// The wrapped key.
+    type Wrapped: Send;
+    type Key: Send;
+    type Error: Send;
+
+    fn read(&self) -> impl Future<Output = Result<Held<Self::Wrapped>, Self::Error>> + Send;
+
+    fn open(&self, wrapped: Self::Wrapped) -> impl Future<Output = Result<Self::Key, Self::Error>> + Send;
+}
+
+/// The calls of [`lease_run`] for one slot of the cache.
+struct Filling<'s, 'c, K: Ord, V, R: KeyReads> {
+    slot: &'s Slot<'c, K, V>,
+    reads: &'s R,
+    until: Duration,
+    wrapped: Option<R::Wrapped>,
+    key: Option<V>,
+}
+
+impl<K, V, R> Filling<'_, '_, K, V, R>
+where
+    K: Clone + Ord + Send + Sync + 'static,
+    V: Clone + Send + Sync + 'static,
+    R: KeyReads<Key = V>,
+{
+    async fn answer(&mut self, ask: lease_run::Ask) -> Result<lease_run::Told<R::Error>, R::Error> {
+        use lease_run::{Ask, Told};
+
+        Ok(match ask {
+            Ask::Start => {
+                self.until = self.slot.cache.now().saturating_add(L_KEY);
+                Told::Done
+            }
+            Ask::Read => {
+                let held = self.reads.read().await?;
+                let state = held.state();
+                if let Held::Live(wrapped) = held { self.wrapped = Some(wrapped); }
+                Told::Found(state)
+            }
+            Ask::Open => {
+                let Some(wrapped) = self.wrapped.take() else { return Ok(Told::Found(KeyState::Absent)) };
+                self.key = Some(self.reads.open(wrapped).await?);
+                Told::Done
+            }
+            Ask::Keep => Told::Kept(self.key.as_ref().is_some_and(|key| self.slot.store(key.clone(), self.until))),
+        })
+    }
+}
+
 pub(crate) struct Slot<'a, K: Ord, V> {
     cache: &'a Leases<K, V>,
     key: K,
@@ -141,6 +213,18 @@ where
     /// The caller holds the slot's gate while reading or changing the lease.
     pub(crate) fn live(&self) -> Option<(V, Duration)> {
         self.cache.live_cached(&self.key)
+    }
+
+    /// Reads and opens the key, and keeps it for at most [`L_KEY`] from before the read. The caller holds the slot's gate and
+    /// found no live lease.
+    pub(crate) async fn fill<R: KeyReads<Key = V>>(&self, reads: &R) -> Result<V, lease_run::Refusal<R::Error>> {
+        let port = Filling { slot: self, reads, until: Duration::ZERO, wrapped: None, key: None };
+        let Ok((end, port)) = drive(lent(lease_run::begin(), port), |(ask, mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(lease_run::Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        end?;
+        port.key.ok_or(lease_run::Refusal::Stray)
     }
 
     pub(crate) fn store(&self, value: V, until: Duration) -> bool {

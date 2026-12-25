@@ -6,18 +6,22 @@
 //! database lives, the erase of one row destroys nothing here, so a sealed copy of its key has to be deleted.
 //! Lean `RTDB.Erase.SealedCopies`.
 
-use std::sync::Arc;
+use std::{convert::Infallible, sync::Arc};
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use keyhome::L_KEY;
 use rtdb_crypto::symmetric::{HmacSha256, hkdf_sha256};
+use rtdb_effects::plan::{drive, lent};
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
 use rtdb_value::{coord::{DatabaseId, SpaceId}, error::{Anomaly, BusyKind, Kind, Result}};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::{DataKey, KeyService, database_keys::DatabaseKeys, keyrings::leases::Leases, random_key};
+use crate::{
+    DataKey, KeyService, database_keys::DatabaseKeys, keyrings::leases::{Held, KeyReads, Leases}, lease_run, random_key,
+};
+
+mod secret_run;
 
 /// The generation that wraps the secret. It opens the series and its destruction ends it.
 const GENERATION: u64 = 1;
@@ -83,7 +87,7 @@ impl DatabaseSubkeys {
 
 fn binding(place: &str) -> Binding { Binding::new(PLACE_PURPOSE).with_str(place) }
 
-/// Opens the secrets of a process's databases and holds their keys for at most [`L_KEY`] from the start of the read.
+/// Opens the secrets of a process's databases and holds their keys for at most [`keyhome::L_KEY`] from the start of the read.
 pub struct DatabaseSecrets(Source);
 
 enum Source {
@@ -113,31 +117,99 @@ impl DatabaseSecrets {
         let slot = leases.slot(name.clone());
         let _guard = slot.lock().await;
         if let Some((held, _)) = slot.live() { return Ok(Some(held)); }
-        let until = leases.now().saturating_add(L_KEY);
-        let Some(wrapped) = record.read().await? else { return Ok(None) };
-        let series = series(keys, database);
-        let secret = keys.unwrap(series.name(GENERATION), &wrapped, &wrapping(database, &name)).await?;
-        let opened = Arc::new(DatabaseSubkeys::derive(&secret, database)?);
-        if !slot.store(Arc::clone(&opened), until) {
-            return Err(Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(),
-                "The database secret did not open within its serving lease"));
+        match slot.fill(&SecretReads { keys, database, record, name: &name }).await {
+            Ok(opened) => Ok(Some(opened)),
+            Err(lease_run::Refusal::Absent) => Ok(None),
+            Err(lease_run::Refusal::Failed(error)) => Err(error),
+            Err(lease_run::Refusal::Destroyed) => Err(crate::KeyFailure::Destroyed.into()),
+            Err(lease_run::Refusal::Late) => Err(Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(),
+                "The database secret did not open within its serving lease")),
+            Err(lease_run::Refusal::Stray) => Err(unordered()),
         }
-        Ok(Some(opened))
     }
 
     /// [`Self::open`], and the creation of the secret where none stands. Of two first writers one record stands and both
     /// take it. A database whose series is destroyed gets none.
     pub async fn ensure(&self, database: Uuid, record: &dyn SecretRecord) -> Result<Arc<DatabaseSubkeys>> {
-        if let Some(opened) = self.open(database, record).await? { return Ok(opened); }
-        if let Source::Service { keys, .. } = &self.0 {
-            let series = series(keys, database);
-            series.create(GENERATION).await?;
-            let secret = random_key(keys.entropy())?;
-            let wrapped = keys.wrap(series.name(GENERATION), &secret, &wrapping(database, &record.name())).await?;
-            record.create(wrapped.into()).await?;
+        let port = SecretPort { secrets: self, database, record, opened: None };
+        let Ok((end, port)) = drive(lent(secret_run::begin(), port), |(ask, mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(secret_run::Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        end.map_err(|refusal| match refusal {
+            secret_run::Refusal::Failed(error) => error,
+            secret_run::Refusal::Gone =>
+                Anomaly::from_code(crate::errors::KEY_OBJECT, "The database secret is absent after its creation"),
+            secret_run::Refusal::Stray => unordered(),
+        })?;
+        port.opened.ok_or_else(unordered)
+    }
+}
+
+fn unordered() -> Anomaly {
+    Anomaly::from_code(crate::errors::KEY_OBJECT, "A step on a database secret got the answer of another step")
+}
+
+/// The stored secret of one database.
+struct SecretReads<'a> {
+    keys: &'a Arc<dyn KeyService>,
+    database: Uuid,
+    record: &'a dyn SecretRecord,
+    name: &'a str,
+}
+
+impl KeyReads for SecretReads<'_> {
+    type Wrapped = Bytes;
+    type Key = Arc<DatabaseSubkeys>;
+    type Error = Anomaly;
+
+    async fn read(&self) -> Result<Held<Bytes>> {
+        Ok(match self.record.read().await? {
+            Some(wrapped) => Held::Live(wrapped),
+            None => Held::Absent,
+        })
+    }
+
+    async fn open(&self, wrapped: Bytes) -> Result<Arc<DatabaseSubkeys>> {
+        let generation = series(self.keys, self.database).name(GENERATION);
+        let secret = self.keys.unwrap(generation, &wrapped, &wrapping(self.database, self.name)).await?;
+        DatabaseSubkeys::derive(&secret, self.database).map(Arc::new)
+    }
+}
+
+/// The calls of [`secret_run`] for one database, and the keys that they opened.
+struct SecretPort<'a> {
+    secrets: &'a DatabaseSecrets,
+    database: Uuid,
+    record: &'a dyn SecretRecord,
+    opened: Option<Arc<DatabaseSubkeys>>,
+}
+
+impl SecretPort<'_> {
+    async fn answer(&mut self, ask: secret_run::Ask) -> Result<secret_run::Told<Anomaly>> {
+        use secret_run::{Ask, Told};
+
+        let (database, record) = (self.database, self.record);
+        let keys = || match &self.secrets.0 {
+            Source::Service { keys, .. } => Ok(keys),
+            // The keys of memory media open at the first step.
+            Source::Memory => Err(unordered()),
+        };
+        match ask {
+            Ask::Open | Ask::ReadBack => {
+                self.opened = self.secrets.open(database, record).await?;
+                return Ok(Told::Opened(self.opened.is_some()));
+            }
+            Ask::Key => series(keys()?, database).create(GENERATION).await?,
+            Ask::Store => {
+                let keys = keys()?;
+                let secret = random_key(keys.entropy())?;
+                let generation = series(keys, database).name(GENERATION);
+                let wrapped = keys.wrap(generation, &secret, &wrapping(database, &record.name())).await?;
+                record.create(wrapped.into()).await?;
+            }
         }
-        self.open(database, record).await?
-            .ok_or_else(|| Anomaly::from_code(crate::errors::KEY_OBJECT, "The database secret is absent after its creation"))
+        Ok(Told::Done)
     }
 }
 

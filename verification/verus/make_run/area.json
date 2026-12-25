@@ -1,0 +1,122 @@
+{
+  "summary": "When a key generation is told as made. Both regions held the same bytes of it, on media that forget a destroyed key. A tombstone in either region refuses it. That the port keeps the bytes that it read or wrote stays with the caller.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/keys/src/bucket.rs"
+  ],
+  "required_functions": {
+    "proof::make_run::begin": "rust/crates/keys/src/bucket/make_run.rs",
+    "proof::make_run::MakeRun::step": "rust/crates/keys/src/bucket/make_run.rs",
+    "proof::laws::drifted_media_make_no_key": "verification/verus/make_run/laws.rs"
+  },
+  "controls": {
+    "a_key_is_made_on_media_that_drifted": {
+      "defect": "A generation is made on media that could keep it after its destruction.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/bucket/make_run.rs",
+          "find": "    if drifted { return Next::Done(Err(Refusal::Drifted)); }\n",
+          "replace": "    let _ = drifted;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/bucket/make_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_region_is_enough": {
+      "defect": "A generation is told as made with its bytes in the serving region alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/bucket/make_run.rs",
+          "find": "            (What::Offer, Told::Bound(true)) => What::Copy,\n",
+          "replace": "            (What::Offer, Told::Bound(true)) => return Next::Done(Ok(round)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/bucket/make_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_live_generation_is_not_copied": {
+      "defect": "A generation that the serving region has is told as made, wherever its copy is.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/bucket/make_run.rs",
+          "find": "                CreateKey::AlreadyLive => What::Copy,\n",
+          "replace": "                CreateKey::AlreadyLive => return Next::Done(Ok(round)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/bucket/make_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_copy_was_refused_and_counts": {
+      "defect": "A copy that the recovery region refused counts as one that it took.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/bucket/make_run.rs",
+          "find": "            (What::Copy, Told::Bound(false)) => What::LookCopy,\n",
+          "replace": "            (What::Copy, Told::Bound(false)) => return Next::Done(Ok(round)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/bucket/make_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_object_is_the_copy": {
+      "defect": "Any object under the name in the recovery region counts as the copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/bucket/make_run.rs",
+          "find": "                MirrorKey::Diverged => Err(Refusal::Diverged),\n",
+          "replace": "                MirrorKey::Diverged => Ok(round),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/bucket/make_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_media_make_a_key": {
+      "defect": "The law is asked of every medium.",
+      "mutate": [
+        {
+          "file": "verification/verus/make_run/laws.rs",
+          "find": "        drifted,\n        true_of",
+          "replace": "        true_of"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/make_run/laws.rs",
+          "function": "drifted_media_make_no_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

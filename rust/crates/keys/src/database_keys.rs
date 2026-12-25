@@ -1,9 +1,13 @@
-use std::sync::Arc;
+use std::{convert::Infallible, sync::Arc};
 
 use crate::{GenerationState, KeyRetirement, KeyService, names::KeyName};
+use rtdb_effects::plan::drive;
 use rtdb_reclaim::CondemnedSeries;
 use rtdb_value::{coord::SpaceId, error::{Anomaly, Result}};
 use uuid::Uuid;
+
+mod series_runs;
+use series_runs::{Ask, EndRefusal, MintRefusal, Told};
 
 /// One database's dense generation series in its domain's key service (Pass L §3.4, X13-g'').
 ///
@@ -48,32 +52,38 @@ impl DatabaseKeys {
     /// Refuses once the series is destroyed. A mint that overlaps the destruction can leave its slot behind, but it
     /// refuses, so that key never wrapped anything.
     pub async fn create(&self, generation: u64) -> Result<()> {
-        if generation == 0 {
-            return Err(Anomaly::from_code(
-                crate::errors::GENERATION_GAP,
-                "Database key generations start at 1",
-            ));
-        }
-        if generation > 1 {
-            match self.service.state(self.name(generation - 1)).await? {
-                GenerationState::Live => {}
-                GenerationState::Absent => return Err(Anomaly::from_code(
-                    crate::errors::GENERATION_GAP,
-                    format!(
-                        "Cannot create generation {generation} while predecessor {} is absent",
-                        generation - 1
-                    ),
-                )),
-                // Only the end of the series destroys a generation.
-                GenerationState::Destroying | GenerationState::Destroyed => return Err(crate::KeyFailure::Destroyed.into()),
+        let Ok(end) = drive(series_runs::mint(generation), |ask| async move {
+            Ok::<_, Infallible>(self.answer(None, ask).await.unwrap_or_else(Told::Failed))
+        }).await;
+        end.map_err(|refusal| match refusal {
+            MintRefusal::Failed(error) => error,
+            MintRefusal::Gap => Anomaly::from_code(crate::errors::GENERATION_GAP, match generation.checked_sub(1) {
+                None => "Database key generations start at 1".to_owned(),
+                Some(before) => format!("Cannot create generation {generation} while predecessor {before} is absent"),
+            }),
+            MintRefusal::Destroyed => crate::KeyFailure::Destroyed.into(),
+            MintRefusal::Stray => unordered(),
+        })
+    }
+
+    /// The calls of [`series_runs`]. Only the end of the series brings a `retirement`.
+    async fn answer(&self, retirement: Option<&KeyRetirement>, ask: Ask) -> Result<Told<Anomaly>> {
+        Ok(match (ask, retirement) {
+            (Ask::Look(generation), _) => Told::Stands(self.state(generation).await?),
+            (Ask::Still, _) => Told::Stands(self.state(1).await?),
+            (Ask::Make(generation), None) => {
+                self.service.create(self.name(generation)).await?;
+                Told::Done
             }
-        }
-        self.service.create(self.name(generation)).await?;
-        // The slot of generation 1 refuses its own creation once destroyed. A later slot is new and refuses nothing.
-        if generation > 1 && self.service.state(self.name(1)).await? != GenerationState::Live {
-            return Err(crate::KeyFailure::Destroyed.into());
-        }
-        Ok(())
+            (Ask::End(generation), Some(retirement)) => {
+                if rtdb_effects::buggify!("keys::delay_generation_retirement") {
+                    rtdb_effects::yield_now().await;
+                }
+                retirement.destroy_generation(self.name(generation)).await?;
+                Told::Done
+            }
+            (Ask::Make(_), Some(_)) | (Ask::End(_), None) => return Err(unordered()),
+        })
     }
 
     /// Walks the dense series `1, 2, ...` to the first absent generation and mints it.
@@ -134,36 +144,27 @@ impl DatabaseKeys {
     }
 
     async fn destroy_series_in(&self, retirement: &KeyRetirement, space: SpaceId) -> Result<()> {
-        if !retirement.belongs_to(self.service.as_ref()) || space != self.domain {
-            return Err(Anomaly::from_code(
+        let first = series_runs::end_series(retirement.belongs_to(self.service.as_ref()), space == self.domain);
+        let Ok(end) = drive(first, |ask| async move {
+            Ok::<_, Infallible>(self.answer(Some(retirement), ask).await.unwrap_or_else(Told::Failed))
+        }).await;
+        end.map(drop).map_err(|refusal| match refusal {
+            EndRefusal::Failed(error) => error,
+            EndRefusal::Grant => Anomaly::from_code(
                 crate::errors::KEY_GRANT,
                 "The destruction grant condemns another database's generation series",
-            ));
-        }
-        if self.service.state(self.name(1)).await? != GenerationState::Destroyed {
-            retirement.destroy_generation(self.name(1)).await?;
-        }
-        let mut generation = 1u64;
-        loop {
-            let name = self.name(generation);
-            match self.service.state(name).await? {
-                GenerationState::Live | GenerationState::Destroying => {
-                    if rtdb_effects::buggify!("keys::delay_generation_retirement") {
-                        rtdb_effects::yield_now().await;
-                    }
-                    retirement.destroy_generation(name).await?;
-                }
-                GenerationState::Destroyed => {}
-                GenerationState::Absent => return Ok(()),
-            }
-            generation = generation.checked_add(1).ok_or_else(|| {
-                Anomaly::from_code(
-                    crate::errors::GENERATION_OVERFLOW,
-                    "Database key generation counter exhausted",
-                )
-            })?;
-        }
+            ),
+            EndRefusal::Overflow => Anomaly::from_code(
+                crate::errors::GENERATION_OVERFLOW,
+                "Database key generation counter exhausted",
+            ),
+            EndRefusal::Stray => unordered(),
+        })
     }
+}
+
+fn unordered() -> Anomaly {
+    Anomaly::from_code(crate::errors::KEY_OBJECT, "A step on a generation series got the answer of another step")
 }
 
 #[cfg(test)]

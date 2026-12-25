@@ -1,0 +1,108 @@
+{
+  "summary": "The order of one opening of a leased key. A key is served only when the lease began before the slot was read, the slot held a live key, and the key was open while the lease ran. Destroyed and absent are told only of a slot that was read.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/keys/src/keyrings/leases.rs",
+    "rust/crates/keys/src/bucket.rs",
+    "rust/crates/keys/src/database_secret.rs",
+    "rust/crates/keys/src/keyrings/lineage_secrets.rs"
+  ],
+  "required_functions": {
+    "proof::lease_run::begin": "rust/crates/keys/src/lease_run.rs",
+    "proof::lease_run::LeaseRun::step": "rust/crates/keys/src/lease_run.rs",
+    "proof::laws::a_destroyed_key_is_not_served": "verification/verus/lease_run/laws.rs"
+  },
+  "controls": {
+    "the_clock_is_read_after_the_key": {
+      "defect": "The slot is read before the lease begins.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/lease_run.rs",
+          "find": "{ Next::Ask(Ask::Start, LeaseRun { at: Ask::Start }) }",
+          "replace": "{ Next::Ask(Ask::Read, LeaseRun { at: Ask::Read }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/lease_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_destroyed_key_is_opened": {
+      "defect": "A slot that holds the tombstone is opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/lease_run.rs",
+          "find": "            (Ask::Read, Told::Found(KeyState::Destroyed)) => return Next::Done(Err(Refusal::Destroyed)),\n",
+          "replace": "            (Ask::Read, Told::Found(KeyState::Destroyed)) => Ask::Open,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/lease_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_absent_key_is_told_as_destroyed": {
+      "defect": "A slot without a key is told as destroyed.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/lease_run.rs",
+          "find": "            (Ask::Read, Told::Found(KeyState::Absent)) => return Next::Done(Err(Refusal::Absent)),\n",
+          "replace": "            (Ask::Read, Told::Found(KeyState::Absent)) => return Next::Done(Err(Refusal::Destroyed)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/lease_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_is_served_after_its_lease": {
+      "defect": "The key is served although its lease ended while it was opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/lease_run.rs",
+          "find": "(Ask::Keep, Told::Kept(false)) => return Next::Done(Err(Refusal::Late))",
+          "replace": "(Ask::Keep, Told::Kept(false)) => return Next::Done(Ok(()))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/lease_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_live_key_is_not_served_either": {
+      "defect": "The law is asked of every slot.",
+      "mutate": [
+        {
+          "file": "verification/verus/lease_run/laws.rs",
+          "find": "        held(KeyState::Destroyed),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lease_run/laws.rs",
+          "function": "a_destroyed_key_is_not_served",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

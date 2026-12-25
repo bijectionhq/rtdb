@@ -54,14 +54,19 @@ pub fn destroy(state: KeyState) -> DestroyKey {
     }
 }
 
-/// A generation over the serving region's slot and the recovery region's.
+/// Where a generation stands, over the serving region's slot and the recovery region's (Pass L X13-g'').
+///
+/// `Destroyed` and `Absent` differ so that [`crate::database_keys::DatabaseKeys`] can mint without a gap and end the
+/// destruction of a series without a listing.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RegionalKey {
     Absent,
     Live,
-    /// The serving region holds the tombstone and the recovery region is not known to.
+    /// The serving region holds the tombstone and the recovery region is not known to, so a readable copy may be left there.
+    /// It is not destroyed until a destroy reaches every region.
     Destroying,
+    /// Destroyed in every region.
     Destroyed,
 }
 

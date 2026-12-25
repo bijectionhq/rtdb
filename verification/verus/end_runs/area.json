@@ -1,0 +1,124 @@
+{
+  "summary": "When a key generation is told as destroyed. A destruction is done only after both regions took the tombstone, on media that forget a replaced object. A generation is told as destroyed only when the tombstone was read in both regions, and a slot that was not read gives no answer.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/keys/src/bucket.rs"
+  ],
+  "required_functions": {
+    "proof::end_runs::destroy": "rust/crates/keys/src/bucket/end_runs.rs",
+    "proof::end_runs::EndRun::step": "rust/crates/keys/src/bucket/end_runs.rs",
+    "proof::end_runs::state": "rust/crates/keys/src/bucket/end_runs.rs",
+    "proof::end_runs::StateRun::step": "rust/crates/keys/src/bucket/end_runs.rs",
+    "proof::laws::a_copy_that_is_left_is_told": "verification/verus/end_runs/laws.rs"
+  },
+  "controls": {
+    "a_key_is_ended_on_media_that_drifted": {
+      "defect": "A destruction on media that keep copies is told as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/bucket/end_runs.rs",
+          "find": "    if drifted { return Next::Done(Err(EndRefusal::Drifted)); }\n",
+          "replace": "    let _ = drifted;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/bucket/end_runs.rs",
+          "function": "destroy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_tombstone_is_enough": {
+      "defect": "The destruction is told as done with the tombstone in the serving region alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/bucket/end_runs.rs",
+          "find": "            (Buried::Done, Region::Serving) => Next::Ask(Bury { region: Region::Recovery }, EndRun { region: Region::Recovery }),\n",
+          "replace": "            (Buried::Done, Region::Serving) => Next::Done(Ok(())),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/bucket/end_runs.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_recovery_region_is_looked_at_first": {
+      "defect": "The question begins with the recovery region, whose slot decides nothing alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/bucket/end_runs.rs",
+          "find": "{ Next::Ask(Look { region: Region::Serving }, StateRun { region: Region::Serving }) }",
+          "replace": "{ Next::Ask(Look { region: Region::Recovery }, StateRun { region: Region::Recovery }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/bucket/end_runs.rs",
+          "function": "state",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_copy_is_not_looked_at": {
+      "defect": "A generation is told as destroyed although nobody read the recovery region.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/bucket/end_runs.rs",
+          "find": "                Next::Ask(Look { region: Region::Recovery }, StateRun { region: Region::Recovery }),\n            (Seen::Slot(state), Region::Serving)",
+          "replace": "                Next::Done(Ok(RegionalKey::Destroyed)),\n            (Seen::Slot(state), Region::Serving)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/bucket/end_runs.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_copy_that_is_left_does_not_count": {
+      "defect": "A generation whose copy is still in the recovery region is told as destroyed.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/bucket/end_runs.rs",
+          "find": "key_state::regional(KeyState::Destroyed, Some(state))",
+          "replace": "{ let _ = state; RegionalKey::Destroyed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/bucket/end_runs.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_generation_is_ever_destroyed": {
+      "defect": "The law is asked without a copy that is left.",
+      "mutate": [
+        {
+          "file": "verification/verus/end_runs/laws.rs",
+          "find": "        held(Region::Recovery, KeyState::Live),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/end_runs/laws.rs",
+          "function": "a_copy_that_is_left_is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
