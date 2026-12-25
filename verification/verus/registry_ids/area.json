@@ -1,0 +1,174 @@
+{
+  "summary": "Tables, schemas and definitions share one allocator of ids. An id has one holder, only a table changes its id, and only for a higher one, and the allocator gives no id that is held or below its mark.",
+  "caller_sources": [
+    "rust/crates/catalog/src/registry.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::id_rule::adoption": "rust/crates/catalog/src/registry/id_rule.rs",
+    "proof::id_rule::next_id": "rust/crates/catalog/src/registry/id_rule.rs",
+    "proof::laws::an_id_never_changes_hands": "verification/verus/registry_ids/laws.rs",
+    "proof::laws::an_id_changes_only_upward": "verification/verus/registry_ids/laws.rs",
+    "proof::laws::a_given_id_is_free": "verification/verus/registry_ids/laws.rs"
+  },
+  "controls": {
+    "a_held_id_is_taken": {
+      "defect": "An id that another holds goes to a second holder.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/id_rule.rs",
+          "find": "        (Some(_), _) => Adoption::Refuse,",
+          "replace": "        (Some(_), _) => Adoption::Take,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/id_rule.rs",
+          "function": "adoption",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_table_moves_back": {
+      "defect": "A table goes back to an id that it had before.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/id_rule.rs",
+          "find": "if renews && held < id {",
+          "replace": "if renews && held != id {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/id_rule.rs",
+          "function": "adoption",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_schema_takes_a_second_id": {
+      "defect": "A schema or a definition changes its id.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/id_rule.rs",
+          "find": "if renews && held < id {",
+          "replace": "if held < id {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/id_rule.rs",
+          "function": "adoption",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_highest_id_is_given_again": {
+      "defect": "The allocator gives the highest id that is held.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/id_rule.rs",
+          "find": "next = held + 1;",
+          "replace": "next = held;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/id_rule.rs",
+          "function": "next_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_mark_is_passed_over": {
+      "defect": "The allocator gives an id below its mark, which a dropped table had.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/id_rule.rs",
+          "find": "if first < mark { mark } else { first }",
+          "replace": "if first < mark { first } else { first }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/id_rule.rs",
+          "function": "next_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rule_takes_a_held_id": {
+      "defect": "The rule and its check give an id to a second holder.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/id_rule.rs",
+          "find": "    out is Take <==> by is None && (mine is None || (renews && mine->0 < id)),\n",
+          "replace": "    out is Take <==> (by == Some(false) && mine is None) || (by is None && (mine is None || (renews && mine->0 < id))),\n"
+        },
+        {
+          "file": "rust/crates/catalog/src/registry/id_rule.rs",
+          "find": "        (Some(_), _) => Adoption::Refuse,",
+          "replace": "        (Some(same), None) => if same { Adoption::Refuse } else { Adoption::Take },\n        (Some(_), Some(_)) => Adoption::Refuse,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/registry_ids/laws.rs",
+          "function": "an_id_never_changes_hands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rule_moves_a_table_back": {
+      "defect": "The rule and its check let a table go back to an older id.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/id_rule.rs",
+          "find": "    out is Take <==> by is None && (mine is None || (renews && mine->0 < id)),\n",
+          "replace": "    out is Take <==> by is None && (mine is None || (renews && mine->0 != id)),\n"
+        },
+        {
+          "file": "rust/crates/catalog/src/registry/id_rule.rs",
+          "find": "if renews && held < id {",
+          "replace": "if renews && held != id {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/registry_ids/laws.rs",
+          "function": "an_id_changes_only_upward",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rule_gives_a_held_id": {
+      "defect": "The rule and its check give the highest id that is held.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/id_rule.rs",
+          "find": "highest->0 < out->0",
+          "replace": "highest->0 <= out->0"
+        },
+        {
+          "file": "rust/crates/catalog/src/registry/id_rule.rs",
+          "find": "out->0 == highest->0 + 1",
+          "replace": "out->0 == highest->0"
+        },
+        {
+          "file": "rust/crates/catalog/src/registry/id_rule.rs",
+          "find": "next = held + 1;",
+          "replace": "next = held;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/registry_ids/laws.rs",
+          "function": "a_given_id_is_free",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

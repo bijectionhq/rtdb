@@ -6,7 +6,9 @@ use rtdb_format::derived::IndexDeclaration;
 use rtdb_value::{built_in_schema::BuiltInSchema, error::{Anomaly, Result}, logical::LogicalType, id::{PlacementClass, TableRef, survives_restore}, unit_digest::UNITS};
 use rtdb_typed::{client_write::untyped_may_write, seek::is_units};
 use serde::{Deserialize, Serialize};
+use id_rule::Adoption;
 
+mod id_rule;
 mod sketch_drop;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,7 +91,8 @@ impl TableMeta {
 pub struct TableCatalog {
     tables: BTreeMap<TableRef, TableMeta>,
     entries: BTreeMap<TableRef, TableEntry>,
-    by_oid: imbl::OrdMap<u32, TableRef>,
+    /// The one holder of each id given and not taken back: a table's oid, a schema's id or a definition's ordinal.
+    ids: imbl::OrdMap<u32, IdHolder>,
     /// The id of each schema that is not built in, taken from the oid allocator with the schema's first table. The schema
     /// keeps it for good, as its tables keep their entries, so the id is never another schema's.
     schemas: BTreeMap<String, u32>,
@@ -99,13 +102,38 @@ pub struct TableCatalog {
     /// A version a later event on its row ended at or below the catalog's history floor is pruned
     /// ([`TableCatalog::without_definitions_ended_before`]); its ordinal is never given again.
     definitions: BTreeMap<DefinitionKey, HeldDefinition>,
-    /// `definitions` keyed by ordinal, so an artefact row resolves its definition without a scan.
-    by_ordinal: imbl::OrdMap<u32, DefinitionKey>,
     /// The placement class of each table declared placed (SHARD-v1 §7); every other table is at `Home`.
     /// A class never changes once the table holds one, so neither a drop nor a fork takes it away.
     placements: BTreeMap<TableRef, PlacementClass>,
     /// Generic side-index declarations in force in this catalog, unique per `(table, name)`.
     index_declarations: BTreeMap<(TableRef, String), IndexDeclaration>,
+}
+
+/// What an id of the allocator was given to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum IdHolder {
+    Table(TableRef),
+    Schema(String),
+    Definition(DefinitionKey),
+}
+
+/// What another registry allocated and this one lacks.
+#[derive(Default)]
+struct Allocated<'a> {
+    entries: Vec<&'a TableEntry>,
+    schemas: Vec<(&'a str, u32)>,
+    definitions: Vec<(&'a DefinitionKey, &'a HeldDefinition)>,
+    ended: Vec<(&'a DefinitionKey, rtdb_value::timestamp::Timestamp)>,
+    placements: Vec<(&'a TableRef, &'a PlacementClass)>,
+    /// The other allocator's mark, where it is above this one's.
+    next_oid: Option<u32>,
+}
+
+impl Allocated<'_> {
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty() && self.schemas.is_empty() && self.definitions.is_empty() && self.ended.is_empty()
+            && self.placements.is_empty() && self.next_oid.is_none()
+    }
 }
 
 /// A definition version as its catalog row names it: the scope of its catalog (its schema, `xt` or an owner's), the
@@ -177,31 +205,42 @@ impl TableCatalog {
         Ok(registry)
     }
 
-    fn hold_entry(&mut self, entry: TableEntry) -> Result<()> {
-        let table = entry.table.clone();
-        let oid = entry.oid;
-        if self.table_of(oid).is_some_and(|held| *held != table) {
-            return Err(invalid(format!("Table {table} would take an oid another table holds")));
+    /// Whether `holder`, which has the id `mine`, takes `id` now: `false` where it has it already. Refuses an id that
+    /// another holds, and a second id for one that never changes it.
+    fn takes(&self, holder: std::fmt::Arguments<'_>, mine: Option<u32>, id: u32, renews: bool, is_holder: impl Fn(&IdHolder) -> bool) -> Result<bool> {
+        match id_rule::adoption(mine, id, self.ids.get(&id).map(is_holder), renews) {
+            Adoption::Same => Ok(false),
+            Adoption::Take => Ok(true),
+            Adoption::Refuse => Err(invalid(format!("{holder} cannot take the id {id}"))),
         }
-        if let Some(previous) = self.entries.insert(table.clone(), entry) && previous.oid != oid {
-            self.by_oid.remove(&previous.oid);
-        }
-        self.by_oid.insert(oid, table);
-        Ok(())
     }
-    fn hold_schema(&mut self, schema: &str, oid: u32) -> Result<()> {
+    fn table_takes(&self, entry: &TableEntry) -> Result<bool> {
+        let table = &entry.table;
+        let mine = self.entries.get(table).map(|held| held.oid);
+        self.takes(format_args!("Table {table}"), mine, entry.oid, true, |held| matches!(held, IdHolder::Table(held) if held == table))
+    }
+    fn schema_takes(&self, schema: &str, oid: u32) -> Result<bool> {
         if built_in_schema(schema).is_some() || oid < FIRST_TABLE_OID {
             return Err(invalid(format!("Schema {schema} would take or replace the id of a built-in schema")));
         }
-        match self.schemas.get(schema) {
-            Some(held) if *held == oid => return Ok(()),
-            Some(_) => return Err(invalid(format!("Schema {schema} would take a second id"))),
-            None => {}
-        }
-        if self.table_of(oid).is_some() || self.by_ordinal.contains_key(&oid) || self.schemas.values().any(|held| *held == oid) {
-            return Err(invalid(format!("Schema {schema} would take an id that is given already")));
-        }
+        let mine = self.schemas.get(schema).copied();
+        self.takes(format_args!("Schema {schema}"), mine, oid, false, |held| matches!(held, IdHolder::Schema(held) if held == schema))
+    }
+    fn definition_takes(&self, key: &DefinitionKey, ordinal: u32) -> Result<bool> {
+        let mine = self.definition_ordinal(key);
+        self.takes(format_args!("Definition {key:?}"), mine, ordinal, false, |held| matches!(held, IdHolder::Definition(held) if held == key))
+    }
+    fn hold_entry(&mut self, entry: TableEntry) -> Result<()> {
+        if !self.table_takes(&entry)? { return Ok(()); }
+        let (table, oid) = (entry.table.clone(), entry.oid);
+        if let Some(previous) = self.entries.insert(table.clone(), entry) { self.ids.remove(&previous.oid); }
+        self.ids.insert(oid, IdHolder::Table(table));
+        Ok(())
+    }
+    fn hold_schema(&mut self, schema: &str, oid: u32) -> Result<()> {
+        if !self.schema_takes(schema, oid)? { return Ok(()); }
         self.schemas.insert(schema.to_owned(), oid);
+        self.ids.insert(oid, IdHolder::Schema(schema.to_owned()));
         Ok(())
     }
     /// The id of `schema`: a built-in schema's own, or the one that its first table brought.
@@ -334,17 +373,14 @@ impl TableCatalog {
 
     /// The definition an ordinal was given to, for display.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn definition_of(&self, ordinal: u32) -> Option<&DefinitionKey> { self.by_ordinal.get(&ordinal) }
+    pub fn definition_of(&self, ordinal: u32) -> Option<&DefinitionKey> {
+        match self.ids.get(&ordinal) { Some(IdHolder::Definition(key)) => Some(key), _ => None }
+    }
 
     fn hold_definition(&mut self, key: DefinitionKey, held: HeldDefinition) -> Result<()> {
-        let ordinal = held.ordinal;
-        if self.by_ordinal.get(&ordinal).is_some_and(|db_writer| *db_writer != key) {
-            return Err(invalid("Two definitions would share an ordinal"));
-        }
-        if let Some(previous) = self.definitions.insert(key.clone(), held) && previous.ordinal != ordinal {
-            self.by_ordinal.remove(&previous.ordinal);
-        }
-        self.by_ordinal.insert(ordinal, key);
+        if !self.definition_takes(&key, held.ordinal)? { return Ok(()); }
+        self.ids.insert(held.ordinal, IdHolder::Definition(key.clone()));
+        self.definitions.insert(key, held);
         Ok(())
     }
 
@@ -384,18 +420,14 @@ impl TableCatalog {
         if ended.is_empty() { return None; }
         let mut next = self.clone();
         for key in ended {
-            if let Some(held) = next.definitions.remove(&key) { next.by_ordinal.remove(&held.ordinal); }
+            if let Some(held) = next.definitions.remove(&key) { next.ids.remove(&held.ordinal); }
         }
         Some(next)
     }
 
-    /// The oid the next table registered takes: above every oid this registry ever gave, held or renewed away.
+    /// The id that the allocator gives next: above every id this registry ever gave, held or renewed away.
     pub fn next_oid(&self) -> Result<u32> {
-        let above_held = match self.by_oid.get_max() {
-            Some((oid, _)) => oid_after(*oid)?,
-            None => FIRST_TABLE_OID,
-        };
-        Ok(self.next_oid.max(above_held).max(FIRST_TABLE_OID))
+        id_rule::next_id(FIRST_TABLE_OID, self.next_oid, self.ids.get_max().map(|(id, _)| *id)).ok_or_else(ids_exhausted)
     }
     /// This registry with each of `tables` it holds given a fresh oid, as a table redeclared after its drop takes:
     /// what named the dropped table by its oid then names no table, so it fails closed rather than reach the new one.
@@ -414,78 +446,57 @@ impl TableCatalog {
         }
         Ok(next)
     }
-    /// This registry with every entry of `allocated` it lacks, or holds under an older oid, taken from it: the oids
-    /// the transactions staged since this registry's catalog was folded allocated, which the catalog adopts before
-    /// it folds a `Publish`.
-    /// `allocated` descends from this registry, so an oid it holds was never given to another table here.
-    pub fn with_allocations_of(&self, allocated: &TableCatalog) -> Result<Self> {
-        let mut next = self.clone();
+    /// What `allocated` gave that this registry lacks. Refuses an id that another holds here, an older oid of a table, a
+    /// second id of a schema or a definition, and a definition that another row put.
+    fn lacks_of<'a>(&self, allocated: &'a TableCatalog) -> Result<Allocated<'a>> {
+        let mut lacks = Allocated { next_oid: (allocated.next_oid > self.next_oid).then_some(allocated.next_oid), ..Allocated::default() };
         for entry in allocated.entries.values() {
-            match next.entries.get(&entry.table) {
-                Some(held) if held.oid == entry.oid => {}
-                Some(held) if held.oid > entry.oid =>
-                    return Err(invalid(format!("Table {} would move back to an older oid", entry.table))),
-                _ => next.hold_entry(entry.clone())?,
-            }
+            if self.table_takes(entry)? { lacks.entries.push(entry); }
         }
-        for (schema, oid) in &allocated.schemas { next.hold_schema(schema, *oid)?; }
-        next.next_oid = next.next_oid.max(allocated.next_oid);
+        for (schema, oid) in &allocated.schemas {
+            if self.schema_takes(schema, *oid)? { lacks.schemas.push((schema.as_str(), *oid)); }
+        }
         for (key, held) in &allocated.definitions {
-            match next.definitions.get_mut(key) {
-                Some(mine) if mine.ordinal != held.ordinal || mine.row != held.row =>
-                    return Err(invalid("A definition would take a second ordinal")),
-                // `allocated` may predate an end this registry folded, so an end either holds stays.
-                Some(mine) => { mine.ended = mine.ended.or(held.ended); }
-                None => next.hold_definition(key.clone(), held.clone())?,
+            if self.definition_takes(key, held.ordinal)? {
+                lacks.definitions.push((key, held));
+                continue;
             }
+            let Some(mine) = self.definitions.get(key) else { continue };
+            if mine.row != held.row { return Err(invalid("A definition version would be put by a second row")); }
+            // `allocated` may predate an end this registry folded, so an end either holds stays.
+            if let (None, Some(ended)) = (mine.ended, held.ended) { lacks.ended.push((key, ended)); }
         }
-        for (table, class) in &allocated.placements {
-            next.hold_placement(table, class)?;
+        lacks.placements.extend(allocated.placements.iter().filter(|(table, class)| !class.is_home() && self.placements.get(*table) != Some(*class)));
+        Ok(lacks)
+    }
+
+    fn taking(&self, lacks: Allocated<'_>) -> Result<Self> {
+        let mut next = self.clone();
+        for entry in lacks.entries { next.hold_entry(entry.clone())?; }
+        for (schema, oid) in lacks.schemas { next.hold_schema(schema, oid)?; }
+        for (key, held) in lacks.definitions { next.hold_definition(key.clone(), held.clone())?; }
+        for (key, ended) in lacks.ended {
+            if let Some(mine) = next.definitions.get_mut(key) { mine.ended = Some(ended); }
         }
+        for (table, class) in lacks.placements { next.hold_placement(table, class)?; }
+        if let Some(next_oid) = lacks.next_oid { next.next_oid = next_oid; }
         Ok(next)
     }
 
-    /// Adopts `allocated`'s entries, definition ordinals/ends, placements and
-    /// staged index declarations only when any of them actually changes `self`.
+    /// This registry with every entry of `allocated` it lacks, or holds under an older oid, taken from it: the oids
+    /// the transactions staged since this registry's catalog was folded allocated, which the catalog adopts before
+    /// it folds a `Publish`.
+    /// `allocated` descends from this registry, so an id it holds was never given to another holder here.
+    pub fn with_allocations_of(&self, allocated: &TableCatalog) -> Result<Self> {
+        self.taking(self.lacks_of(allocated)?)
+    }
+
+    /// This registry with what [`Self::with_allocations_of`] takes from `allocated` and with its staged index declarations,
+    /// or `None` where neither changes it.
     pub fn adopt_allocations_and_indexes_if_changed(&self, allocated: &TableCatalog) -> Result<Option<Self>> {
-        let mut changed = allocated.next_oid > self.next_oid || self.index_declarations != allocated.index_declarations;
-        for entry in allocated.entries.values() {
-            match self.entries.get(&entry.table) {
-                Some(held) if held.oid == entry.oid => {}
-                Some(held) if held.oid > entry.oid =>
-                    return Err(invalid(format!("Table {} would move back to an older oid", entry.table))),
-                _ => changed = true,
-            }
-        }
-        changed |= allocated.schemas.keys().any(|schema| !self.schemas.contains_key(schema));
-        for (key, held) in &allocated.definitions {
-            match self.definitions.get(key) {
-                Some(mine) if mine.ordinal != held.ordinal || mine.row != held.row =>
-                    return Err(invalid("A definition would take a second ordinal")),
-                Some(mine) => {
-                    if mine.ended.is_none() && held.ended.is_some() {
-                        changed = true;
-                    }
-                }
-                None => changed = true,
-            }
-        }
-        for (table, class) in &allocated.placements {
-            if class.is_home() || self.placements.get(table) == Some(class) {
-                continue;
-            }
-            if self.placements.contains_key(table) {
-                return Err(Anomaly::from_code(
-                    crate::errors::PLACEMENT_IMMUTABLE,
-                    format!("Table {table} is already placed by another class"),
-                ));
-            }
-            changed = true;
-        }
-        if !changed {
-            return Ok(None);
-        }
-        Ok(Some(self.with_allocations_of(allocated)?.with_index_declarations_at_staged_cut(allocated)))
+        let lacks = self.lacks_of(allocated)?;
+        if lacks.is_empty() && self.index_declarations == allocated.index_declarations { return Ok(None); }
+        Ok(Some(self.taking(lacks)?.with_index_declarations_at_staged_cut(allocated)))
     }
 
     /// Installs the declaration set folded at the staged cut, including drops.
@@ -510,11 +521,7 @@ impl TableCatalog {
         self.entries.get(table).ok_or_else(|| invalid(format!("Table {table} has no oid")))
     }
     pub fn table_of(&self, oid: u32) -> Option<&TableRef> {
-        self.by_oid.get(&oid)
-    }
-    /// Every table by its oid.
-    pub fn tables_by_oid(&self) -> BTreeMap<u32, &TableRef> {
-        self.by_oid.iter().map(|(&oid, table)| (oid, table)).collect()
+        match self.ids.get(&oid) { Some(IdHolder::Table(table)) => Some(table), _ => None }
     }
     pub fn metadata(&self, table: &TableRef) -> Option<&TableMeta> { self.tables.get(table) }
     pub fn contributed_type(&self, table: &TableRef, name: &str) -> LogicalType {
@@ -667,7 +674,9 @@ pub fn built_in_schema(name: &str) -> Option<BuiltInSchema> {
     }
 }
 
-fn oid_after(oid: u32) -> Result<u32> { rtdb_value::counter::next_u32(oid, || invalid("Table OID space exhausted")) }
+fn oid_after(oid: u32) -> Result<u32> { rtdb_value::counter::next_u32(oid, ids_exhausted) }
+
+fn ids_exhausted() -> Anomaly { invalid("Table OID space exhausted") }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_TABLE_CATALOG, message.to_string()) }
 
@@ -787,6 +796,29 @@ mod tests {
         ] {
             assert!(page(refused).is_err());
         }
+    }
+
+    #[test]
+    fn no_id_goes_to_a_second_holder_of_another_kind_and_a_schema_keeps_its_own() {
+        let table = TableRef::new("app", "a");
+        let held = TableCatalog::default().with_entries_for([table.clone()]).unwrap().with_definition_events(&[put("body", 1, 1)]).unwrap();
+        let (app, ordinal) = (held.schema_oid("app").unwrap(), held.definition_ordinal(&key("body", 1)).unwrap());
+        let definition = held.definitions().next().map(|(key, held)| (key.clone(), held.clone())).unwrap();
+        for taken in [app, ordinal] {
+            let mut other = held.clone();
+            assert!(other.hold_entry(TableEntry::new(taken, docs()).unwrap()).is_err());
+        }
+        let mut second = TableCatalog::default().with_next_oid(ordinal + 1);
+        second.hold_entry(TableEntry::new(ordinal, docs()).unwrap()).unwrap();
+        assert!(second.with_definitions([definition]).is_err(), "a table holds the ordinal");
+
+        // Another history of the same schema: the ids differ, and neither adoption passes over it.
+        let elsewhere = TableCatalog::default().with_entries_for([docs(), table]).unwrap();
+        let mut schema_only = TableCatalog::default().with_next_oid(held.next_oid().unwrap());
+        schema_only.hold_schema("app", elsewhere.schema_oid("app").unwrap() + 40).unwrap();
+        assert!(held.with_allocations_of(&schema_only).is_err());
+        assert!(held.adopt_allocations_and_indexes_if_changed(&schema_only).is_err());
+        assert!(held.adopt_allocations_and_indexes_if_changed(&held).unwrap().is_none(), "nothing is lacking");
     }
 
     #[test]
