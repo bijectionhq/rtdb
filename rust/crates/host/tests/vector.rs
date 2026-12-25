@@ -118,6 +118,53 @@ async fn vector_index_definitions_require_their_options_and_show_in_the_catalog(
 }
 
 #[tokio::test]
+async fn an_index_dropped_and_created_in_one_transaction_is_the_one_last_written() {
+    let placed = Placed::start(local()).await;
+    let mut session = placed.node.session("rtdb", authz::catalog_principal(placed.node.memory()).await).unwrap();
+    commit(&mut session, "INSERT INTO vecs RECORDS {_id: 1, label: 'a', other: 'b', embedding: [1.0, 0.0], moved: [0.0, 1.0]}").await;
+    let declared = |rows: Vec<Vec<Value>>| match rows.as_slice() {
+        [row] => row.clone(),
+        rows => panic!("one index has the name: {rows:?}"),
+    };
+    for (drop, create, column, changed) in [
+        ("DROP INDEX x", "CREATE INDEX x ON vecs (label)", "label", "CREATE INDEX x ON vecs (other)"),
+        ("DROP SEARCH INDEX x", "CREATE SEARCH INDEX x ON vecs (label)", "label", "CREATE SEARCH INDEX x ON vecs (other)"),
+        ("DROP VECTOR INDEX x", "CREATE VECTOR INDEX x ON vecs (embedding) WITH (dimensions = 2, method = 'ivf', recall = 0.95)", "embedding",
+            "CREATE VECTOR INDEX x ON vecs (moved) WITH (dimensions = 2, method = 'ivf', recall = 0.95)"),
+    ] {
+        let definition = "SELECT columns, generation FROM xt.indexes WHERE name = 'x'";
+        commit(&mut session, create).await;
+        let first = declared(rows(session.query_sql(definition, vec![]).await.unwrap()).await);
+        for (statement, kept) in [(create, true), (changed, false)] {
+            let replaced = session.state_mut().execute_tx(vec![sql(drop).into(), sql(statement).into()], AutonomousTxOptions::default()).await.unwrap();
+            assert!(replaced.committed(), "{drop}; {statement}");
+            let now = declared(rows(session.query_sql(definition, vec![]).await.unwrap()).await);
+            assert_eq!(now[0] == Value::list(vec![Value::Utf8(column.into())]), kept, "{drop}; {statement}");
+            assert_ne!(now[1], first[1], "the index was declared anew: {drop}; {statement}");
+        }
+        let created = session.state_mut().execute_tx(vec![sql(drop).into(), sql(create).into(), sql(drop).into()], AutonomousTxOptions::default()).await.unwrap();
+        assert!(created.committed());
+        assert!(rows(session.query_sql(definition, vec![]).await.unwrap()).await.is_empty(), "{drop}");
+    }
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn a_table_created_twice_in_one_transaction_keeps_the_types_of_its_columns() {
+    let placed = Placed::start(local()).await;
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
+    for (second, commits) in [("CREATE TABLE twice (_id BIGINT, a TEXT)", false), ("CREATE TABLE twice (_id BIGINT, a BIGINT, b TEXT)", true)] {
+        let created = session.state_mut().execute_tx(
+            vec![sql("CREATE TABLE twice (_id BIGINT, a BIGINT)").into(), sql(second).into()], AutonomousTxOptions::default(),
+        ).await;
+        assert_eq!(created.is_ok_and(|created| created.committed()), commits, "{second}");
+    }
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
 async fn a_built_vector_index_ranks_compacted_and_live_rows_exactly_as_the_exact_route() {
     let placed = Placed::start(local()).await;
     let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();

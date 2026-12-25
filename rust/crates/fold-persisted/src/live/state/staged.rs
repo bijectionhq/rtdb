@@ -55,8 +55,8 @@ pub struct StagedWrite {
     pub(super) tables: BTreeMap<TableRef, TableWrite>,
     pub(super) labels: Vec<Vec<u8>>,
     pub(super) renewed: std::collections::BTreeSet<TableRef>,
-    /// SQL index edits of this batch, keyed by table and name.
-    pub(super) index_changes: BTreeMap<(TableRef, String), SqlIndexEdit>,
+    /// The SQL index edits of this batch by table and name, in the order that they were made.
+    pub(super) index_changes: Vec<((TableRef, String), SqlIndexEdit)>,
     /// The signed index entries this write derives, which applying it adds to the head sections.
     pub(super) index: rtdb_index::section::IndexDelta,
     /// The automatic row deadline changes for this ordered write's head reservation.
@@ -85,7 +85,7 @@ impl StagedWrite {
             tables,
             labels: Vec::new(),
             renewed: Default::default(),
-            index_changes: BTreeMap::new(),
+            index_changes: Vec::new(),
             index: BTreeMap::new(),
             automatic_expiries: BTreeMap::new(),
             erased_series: Default::default(),
@@ -454,16 +454,16 @@ impl StagedWrite {
         self
     }
 
-    /// Records the side-index declaration changes (`Some` = declare/update, `None` = drop) carried by this batch.
+    /// Records the side-index declaration changes carried by this batch, in the order that they were made.
     pub fn with_index_changes(
         mut self,
-        index_changes: BTreeMap<(TableRef, String), SqlIndexEdit>,
+        index_changes: Vec<((TableRef, String), SqlIndexEdit)>,
     ) -> Self {
         self.index_changes = index_changes;
         self
     }
 
-    pub fn index_changes(&self) -> &BTreeMap<(TableRef, String), SqlIndexEdit> {
+    pub fn index_changes(&self) -> &[((TableRef, String), SqlIndexEdit)] {
         &self.index_changes
     }
 

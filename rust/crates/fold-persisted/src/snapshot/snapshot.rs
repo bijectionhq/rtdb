@@ -805,10 +805,11 @@ impl Snapshot {
         Ok(next)
     }
 
-    /// This snapshot with side-index declaration changes (`Some` = declare/update, `None` = drop) applied to its table catalog.
+    /// This snapshot with side-index declaration changes (`Some` = declare/update, `None` = drop) applied to its table catalog
+    /// one after another.
     pub fn with_index_changes(
         &self,
-        changes: &BTreeMap<(TableRef, String), Option<rtdb_format::derived::IndexDeclaration>>,
+        changes: &[((TableRef, String), Option<rtdb_format::derived::IndexDeclaration>)],
     ) -> Result<Self> {
         let mut next = self.clone();
         if changes.is_empty() { return Ok(next); }
@@ -922,7 +923,7 @@ impl TransactionBase for Snapshot {
 
     fn with_transaction_index_changes(
         &self,
-        changes: &BTreeMap<(TableRef, String), Option<rtdb_format::derived::IndexDeclaration>>,
+        changes: &[((TableRef, String), Option<rtdb_format::derived::IndexDeclaration>)],
     ) -> Result<Self> {
         self.with_index_changes(changes)
     }

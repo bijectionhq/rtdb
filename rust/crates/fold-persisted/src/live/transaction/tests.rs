@@ -32,7 +32,7 @@ impl TransactionBase for TestBase {
     fn with_transaction_placements(&self, _: &BTreeMap<TableRef, PlacementClass>) -> Result<Self> { Ok(self.clone()) }
     fn find_index_declaration(&self, _: &str) -> Option<rtdb_format::derived::IndexDeclaration> { None }
     fn with_transaction_index_changes(
-        &self, _: &BTreeMap<(TableRef, String), Option<rtdb_format::derived::IndexDeclaration>>,
+        &self, _: &[((TableRef, String), Option<rtdb_format::derived::IndexDeclaration>)],
     ) -> Result<Self> { Ok(self.clone()) }
 }
 

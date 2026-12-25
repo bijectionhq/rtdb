@@ -33,7 +33,7 @@ mod tests;
 mod write_order;
 
 pub use self::placement::*;
-use self::index_step::Edit;
+use self::index_step::{Edit, Standing};
 use self::pending::*;
 use self::write_order::WritePosition;
 
@@ -51,10 +51,11 @@ pub trait TransactionBase: Clone {
     fn with_transaction_placements(&self, placements: &BTreeMap<TableRef, PlacementClass>) -> Result<Self>;
     /// Looks up an active side-index declaration by name in this base's table catalog.
     fn find_index_declaration(&self, name: &str) -> Option<rtdb_format::derived::IndexDeclaration>;
-    /// This base reading the side-index declaration changes (`Some` = declared, `None` = dropped) staged by this transaction.
+    /// This base reading the side-index declaration changes (`Some` = declared, `None` = dropped) staged by this transaction,
+    /// one after another.
     fn with_transaction_index_changes(
         &self,
-        changes: &BTreeMap<(TableRef, String), Option<rtdb_format::derived::IndexDeclaration>>,
+        changes: &[((TableRef, String), Option<rtdb_format::derived::IndexDeclaration>)],
     ) -> Result<Self>;
 }
 
@@ -63,7 +64,8 @@ pub struct TransactionBuffer<S> {
     tx_key: TransactionKey,
     budget: Arc<MemoryBudget>,
     tables: BTreeMap<TableRef, PendingTable>,
-    index_changes: BTreeMap<(TableRef, String), SqlIndexEdit>,
+    /// The index edits of the transaction by table and name, in the order of its statements.
+    index_changes: Vec<((TableRef, String), SqlIndexEdit)>,
     next_event_ordinal: u64,
     /// Each table's transaction segment as last read, with the events and declarations it holds; a read appends only what was written since.
     segments: std::sync::Mutex<BTreeMap<TableRef, (Arc<LiveTable>, WritePosition, StructFields<LogicalType>)>>,
@@ -77,7 +79,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
             tx_key,
             budget,
             tables: BTreeMap::new(),
-            index_changes: BTreeMap::new(),
+            index_changes: Vec::new(),
             next_event_ordinal: 0,
             segments: Default::default(),
         })
@@ -170,31 +172,30 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         self.change_index((table, name), SqlIndexEdit::Drop)
     }
 
-    /// Takes `change` as the edit of the index at `key`, in the place of an earlier one.
+    /// Holds `change` after the edits before it: the writer runs them one after another, as the statements were.
     fn change_index(&mut self, key: (TableRef, String), change: SqlIndexEdit) -> Result<()> {
-        let edit = |change: &SqlIndexEdit| match change {
-            SqlIndexEdit::Install(_) => Edit::Install,
-            SqlIndexEdit::Prepare(_) => Edit::Prepare,
-            SqlIndexEdit::Drop => Edit::Drop,
-        };
-        if !index_step::replaces(self.index_changes.get(&key).map(edit), edit(&change)) {
-            return Err(invalid("One transaction cannot prepare an index and also declare or drop it"));
+        let held = self.index_changes.iter().rev().find(|((_, name), _)| *name == key.1).map(|(_, held)| index_edit(held));
+        if !index_step::follows(held, index_edit(&change)) {
+            let statement = if matches!(change, SqlIndexEdit::Drop) { "DROP" } else { "PREPARE" };
+            return Err(invalid(format!("The {statement} of index {} follows its PREPARE in the same transaction", key.1)));
         }
-        self.index_changes.insert(key, change);
+        self.index_changes.push((key, change));
         Ok(())
     }
 
     /// Looks up the effective side-index declaration named `name`, layering this transaction's own
     /// index declarations and drops over the base snapshot's table catalog.
     pub fn index_declaration_by_name(&self, name: &str) -> Option<rtdb_format::derived::IndexDeclaration> {
-        let installed = self.index_changes.values().find_map(|change| match change {
-            SqlIndexEdit::Install(declaration) => (declaration.name == name).then_some(declaration),
-            SqlIndexEdit::Drop | SqlIndexEdit::Prepare(_) => None,
-        });
-        if let Some(declaration) = installed { return Some(declaration.clone()); }
-        let base = self.base.find_index_declaration(name)?;
-        let key = (base.table.clone(), base.name.clone());
-        (!matches!(self.index_changes.get(&key), Some(SqlIndexEdit::Drop))).then_some(base)
+        let held: Vec<_> = self.index_changes.iter().filter(|((_, held), _)| held == name).map(|(_, change)| change).collect();
+        let edits: Vec<_> = held.iter().map(|change| index_edit(change)).collect();
+        match index_step::standing(&edits) {
+            Standing::Base => self.base.find_index_declaration(name),
+            Standing::Dropped => None,
+            Standing::Installed(at) => held.get(at).and_then(|change| match change {
+                SqlIndexEdit::Install(declaration) => Some(declaration.clone()),
+                SqlIndexEdit::Prepare(_) | SqlIndexEdit::Drop => None,
+            }),
+        }
     }
 
     /// The iid this transaction keys `id` under in `table`, whose put carries `document`: see [`row_iid`].
@@ -223,6 +224,10 @@ impl<S: TransactionBase> TransactionBuffer<S> {
             pending.reservations.push(reservation);
         }
         Ok(())
+    }
+    /// The type that this transaction's SQL declarations give the column `name` of `table`.
+    pub fn sql_declared_type(&self, table: &TableRef, name: &str) -> Option<&LogicalType> {
+        self.tables.get(table)?.sql_declarations.get(name)
     }
     pub fn record_sql_declaration(
         &mut self, table: &TableRef, fields: &[(String, LogicalType)],
@@ -464,7 +469,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
             view = view.with_transaction_placements(&placements)?;
         }
         if !self.index_changes.is_empty() {
-            let active = self.index_changes.iter().filter_map(|(key, change)| {
+            let active: Vec<_> = self.index_changes.iter().filter_map(|(key, change)| {
                 let declaration = match change {
                     SqlIndexEdit::Install(declaration) => Some(declaration.clone()),
                     SqlIndexEdit::Drop => None,
@@ -518,6 +523,14 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         }).collect::<Result<_>>()?;
         Ok(StagedWrite::new(self.tx_key, self.base.tx_basis(), tables)?
             .with_index_changes(self.index_changes.clone()))
+    }
+}
+
+fn index_edit(change: &SqlIndexEdit) -> Edit {
+    match change {
+        SqlIndexEdit::Install(_) => Edit::Install,
+        SqlIndexEdit::Prepare(_) => Edit::Prepare,
+        SqlIndexEdit::Drop => Edit::Drop,
     }
 }
 

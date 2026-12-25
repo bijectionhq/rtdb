@@ -53,7 +53,8 @@ pub(super) fn unnamed_entities(staged: &StagedWrite) -> Result<BTreeMap<TableRef
 
 /// The typed catalog and row effects of `staged` in its order within each table, with the ids `ids` holds for the
 /// entities [`unnamed_entities`] listed. A valid-time bound at the write's system time is relative to the writer's.
-/// Side-index declarations and drops staged on `staged.index_changes()` lower to [`CatalogEffect::Declare`] effects.
+/// Side-index declarations and drops staged on `staged.index_changes()` lower to [`CatalogEffect::Declare`] effects, each of
+/// them and in their order, so the writer runs them as the statements were written.
 /// A delete or an erase of an entity `localities` holds a locality value for, a row of a table placed by another column
 /// (SHARD-v1 §7), names it by `_id` and that value in a [`RowEffect::DeletePlaced`] or a [`RowEffect::ErasePlaced`], so
 /// the writer deletes or erases it at its place. [`put_localities`] holds the values of the rows the same write puts.
@@ -391,5 +392,15 @@ mod tests {
         assert!(rows.is_empty(), "{rows:?}");
         let [CatalogEffect::Declare { table, change: Declaration::DropIndex(name) }] = ops.as_slice() else { panic!("{ops:?}") };
         assert_eq!((table, name.as_str()), (&docs(), "body_text"));
+
+        dropping.declare_index(IndexDeclaration {
+            table: docs(), name: "body_text".into(), kind: ORDERED_KIND, columns: vec!["body".into()],
+            partition_columns: Vec::new(), generation: 0, spec: vec![1],
+        }).unwrap();
+        let (ops, _) = session_ops(&dropping.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
+        assert!(matches!(ops.as_slice(), [
+            CatalogEffect::Declare { change: Declaration::DropIndex(dropped), .. },
+            CatalogEffect::Declare { change: Declaration::Index(declared), .. },
+        ] if dropped == "body_text" && declared.name == "body_text"), "{ops:?}");
     }
 }

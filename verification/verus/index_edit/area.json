@@ -1,5 +1,5 @@
 {
-  "summary": "Which edits of one index a transaction can hold. It keeps the last one, and that one leaves what all of them would (replaces, the_last_edit_is_both). A preparation takes the place of no drop and no declaration, and neither takes the place of a preparation. Each definition that a record gives a table changes the catalog from the one before it (change), so the catalog holds the indexes of the last (the_catalog_has_the_last_definition).",
+  "summary": "What the edits of an index leave. A transaction keeps them in the order of its statements, and its later statements read what a writer that runs them one after another commits (standing, a_transaction_reads_what_it_commits). A name that is being prepared can only be declared next (follows). Each definition that a record gives a table changes the catalog from the one before it (change), so the catalog holds the indexes of the last (the_catalog_has_the_last_definition).",
   "flags": [
     "--edition",
     "2024",
@@ -12,59 +12,95 @@
     "rust/crates/tx/src/transact/system_tables.rs"
   ],
   "required_functions": {
-    "proof::index_step::replaces": "rust/crates/fold-persisted/src/live/transaction/index_step.rs",
+    "proof::index_step::standing": "rust/crates/fold-persisted/src/live/transaction/index_step.rs",
+    "proof::index_step::follows": "rust/crates/fold-persisted/src/live/transaction/index_step.rs",
     "proof::index_change::change": "rust/crates/tx/src/transact/index_change.rs",
-    "proof::laws::the_last_edit_is_both": "verification/verus/index_edit/laws.rs",
+    "proof::laws::a_transaction_reads_what_it_commits": "verification/verus/index_edit/laws.rs",
+    "proof::laws::a_preparation_is_not_lost": "verification/verus/index_edit/laws.rs",
     "proof::laws::the_catalog_has_the_last_definition": "verification/verus/index_edit/laws.rs"
   },
   "controls": {
-    "a_preparation_replaces_a_drop": {
-      "defect": "A transaction that drops an index and prepares it again keeps the index that it dropped.",
+    "a_dropped_index_is_read_as_before": {
+      "defect": "A statement after a drop reads the index that the transaction dropped.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/transaction/index_step.rs",
-          "find": "            Edit::Prepare => false,\n",
-          "replace": "            Edit::Prepare => true,\n"
+          "find": "Edit::Drop => return Standing::Dropped,",
+          "replace": "Edit::Drop => return Standing::Base,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/live/transaction/index_step.rs",
-          "function": "replaces",
+          "function": "standing",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "a_drop_replaces_a_preparation": {
-      "defect": "A transaction that prepares an index and drops the installed one loses the stage.",
+    "a_preparation_hides_the_drop_before_it": {
+      "defect": "A statement after a drop and a preparation reads the index that the transaction dropped.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/transaction/index_step.rs",
-          "find": "            Edit::Install | Edit::Drop => false,\n",
-          "replace": "            Edit::Install | Edit::Drop => true,\n"
+          "find": "Edit::Prepare => at -= 1,",
+          "replace": "Edit::Prepare => return Standing::Base,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/live/transaction/index_step.rs",
-          "function": "replaces",
+          "function": "standing",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "the_law_keeps_the_first_edit": {
-      "defect": "The law keeps the first of two edits.",
+    "a_drop_loses_a_preparation": {
+      "defect": "A drop is taken after a preparation of the same name.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/index_step.rs",
+          "find": "Edit::Install => true, Edit::Prepare | Edit::Drop => false",
+          "replace": "Edit::Install | Edit::Drop => true, Edit::Prepare => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/index_step.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_reads_the_first_declaration": {
+      "defect": "The law reads the index of the first edit in the place of the one that stands.",
       "mutate": [
         {
           "file": "verification/verus/index_edit/laws.rs",
-          "find": "{ Some(next) }",
-          "replace": "{ Some(held) }"
+          "find": "Some(declared[at]) } else { None }",
+          "replace": "Some(declared[0]) } else { None }"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/index_edit/laws.rs",
-          "function": "the_last_edit_is_both",
+          "function": "a_transaction_reads_what_it_commits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_forgets_the_preparation": {
+      "defect": "The law asks what can follow a drop in the place of a preparation.",
+      "mutate": [
+        {
+          "file": "verification/verus/index_edit/laws.rs",
+          "find": "follows(Some(Edit::Prepare), next)",
+          "replace": "follows(Some(Edit::Drop), next)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/index_edit/laws.rs",
+          "function": "a_preparation_is_not_lost",
           "category": "postcondition not satisfied"
         }
       ]

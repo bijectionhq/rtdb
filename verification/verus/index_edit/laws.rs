@@ -1,33 +1,79 @@
-//! What a transaction's edits of one index leave.
+//! What the edits of one index leave, in a transaction and in the catalog.
 
 use crate::index_change::{Change, change};
-use crate::index_step::{Edit, replaces};
+use crate::index_step::{Edit, Standing, follows, run, standing};
 use vstd::prelude::*;
 
 verus! {
 
-/// Whether the index is installed after the transaction, and whether a stage of it was prepared.
-struct Left {
-    installed: bool,
-    prepared: bool,
+/// INDEX-EDIT-1: what a statement of the transaction reads is what a writer that runs the edits one after another commits.
+/// `base` is the index of the name before the transaction, and `declared` has the index of each edit that declares one.
+fn a_transaction_reads_what_it_commits(base: Option<u64>, edits: &Vec<Edit>, declared: &Vec<u64>) -> (out: (Option<u64>, Option<u64>))
+    requires
+        edits@.len() == declared@.len(),
+    ensures
+        out.0 == out.1,
+{
+    let read = match standing(edits.as_slice()) {
+        Standing::Base => base,
+        Standing::Dropped => None,
+        Standing::Installed(at) => if at < declared.len() { Some(declared[at]) } else { None },
+    };
+    let mut committed = base;
+    let mut at: usize = 0;
+    while at < edits.len()
+        invariant
+            at <= edits@.len(),
+            edits@.len() == declared@.len(),
+            committed == left(base, edits@, declared@, at as int),
+        decreases edits@.len() - at,
+    {
+        committed = match edits[at] {
+            Edit::Install => Some(declared[at]),
+            Edit::Drop => None,
+            Edit::Prepare => committed,
+        };
+        at += 1;
+    }
+    proof { standing_is_left(base, edits@, declared@, edits@.len() as int); }
+    (read, committed)
 }
 
-/// One edit as its statement says it.
-spec fn told(before: Left, edit: Edit) -> Left {
-    match edit {
-        Edit::Install => Left { installed: true, ..before },
-        Edit::Drop => Left { installed: false, ..before },
-        Edit::Prepare => Left { prepared: true, ..before },
+spec fn left(base: Option<u64>, edits: Seq<Edit>, declared: Seq<u64>, count: int) -> Option<u64>
+    decreases count,
+{
+    if count <= 0 {
+        base
+    } else {
+        match edits[count - 1] {
+            Edit::Install => Some(declared[count - 1]),
+            Edit::Drop => None,
+            Edit::Prepare => left(base, edits, declared, count - 1),
+        }
     }
 }
 
-/// INDEX-EDIT-1: a transaction that keeps only the last of two edits leaves what the two would leave one after the other.
-fn the_last_edit_is_both(before: Ghost<Left>, held: Edit, next: Edit) -> (out: Option<Edit>)
+proof fn standing_is_left(base: Option<u64>, edits: Seq<Edit>, declared: Seq<u64>, count: int)
+    requires
+        0 <= count <= edits.len() <= usize::MAX,
+        edits.len() == declared.len(),
     ensures
-        out is Some ==> told(before@, out->0) == told(told(before@, held), next),
-        (held is Drop && next is Prepare && before@.installed) ==> out is None,
+        match run(edits, count) {
+            Standing::Base => left(base, edits, declared, count) == base,
+            Standing::Dropped => left(base, edits, declared, count) is None,
+            Standing::Installed(at) => at < count && left(base, edits, declared, count) == Some(declared[at as int]),
+        },
+    decreases count,
 {
-    if replaces(Some(held), next) { Some(next) } else { None }
+    if count > 0 && edits[count - 1] is Prepare { standing_is_left(base, edits, declared, count - 1); }
+}
+
+/// INDEX-EDIT-3: a transaction that prepares an index and then drops or prepares the name again is refused.
+fn a_preparation_is_not_lost(next: Edit) -> (out: bool)
+    ensures
+        out ==> next is Install,
+{
+    follows(Some(Edit::Prepare), next)
 }
 
 /// INDEX-EDIT-2: a catalog that takes each definition of a record as a change from the one before it holds the index of the
