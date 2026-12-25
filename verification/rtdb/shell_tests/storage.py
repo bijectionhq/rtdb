@@ -258,6 +258,91 @@ class StorageShellTests(ShellCase):
             "keyring-lease", "each synchronous opening rechecks at release", "keyring.current(object)?;", ("",), occurrences=3,
         )
 
+    def test_a_cache_keeps_and_serves_by_the_proved_step(self):
+        for law, original, mutant in (
+            ("every hit on a decoded page asks its lease",
+             "cached.lease.admits(storage, key)\n",
+             "true\n"),
+            ("every hit on a decoded section asks its lease",
+             "cached.lease.admits(storage, &object.key) && ",
+             ""),
+            ("what is decoded is kept only if nothing was erased since its read began",
+             "if keeps(Brought { live: live(), unrevoked: current.count() == generation, vacant: true }) { publish(); }",
+             "publish();"),
+            ("a disk copy that was forgotten is never found again",
+             "outlives(seq, self.tombstones.get(key).copied())",
+             "!self.tombstones.contains_key(key) || seq > 0"),
+            ("opened bytes are kept only if nothing was erased since their read began",
+             "live: evidence.lease.live(), unrevoked: Arc::ptr_eq(&state.revocation, &insertion.0), vacant: state.entries.get(key).is_none(),\n            };\n            if !keeps(brought) ",
+             "live: evidence.lease.live(), unrevoked: true, vacant: state.entries.get(key).is_none(),\n            };\n            if !keeps(brought) "),
+            ("spilled bytes are kept only as the proved step says",
+             "if keeps(brought) { state.spilled.insert(key, spilled); }",
+             "state.spilled.insert(key, spilled);"),
+        ):
+            self.check_rejected_replacements("plaintext-egress", law, original, (mutant,))
+
+    def test_every_seal_names_its_place(self):
+        for law, original, mutant in (
+            ("a unit's pages are sealed for the object's name and the locator of its key",
+             ".with_str(object.as_str()).with_part(locator)",
+             ".with_str(object.as_str())"),
+            ("a held answer is sealed for its own key",
+             "Binding::new(\"rtdb/held-answer\").with_str(key.as_str())",
+             "Binding::new(\"rtdb/held-answer\")"),
+            ("a scratch block is sealed for its file and its index",
+             "        .with_u64(file_id)\n        .with_u64(block_index)",
+             "        .with_u64(block_index)"),
+            ("a portable record is sealed for its kind and its key",
+             "            .with_str(self.record_tag)\n            .with_u64(u64::from(key_id));",
+             "            .with_u64(u64::from(key_id));"),
+            ("a portable record says of each context whether it is there",
+             "binding = binding.with_part(&[u8::from(context.is_some())]);",
+             ""),
+        ):
+            self.check_rejected_replacements("keyring-lease", law, original, (mutant,))
+
+    def test_an_outline_is_served_under_its_lease(self):
+        for law, original, mutant in (
+            ("a hit on the outline of a run asks its lease and its digest",
+             "held.digest == self.digest && held.lease.admits(self.storage, self.key)",
+             "held.digest == self.digest"),
+        ):
+            self.check_rejected_replacements("plaintext-egress", law, original, (mutant,))
+
+    def test_a_key_is_taken_only_for_its_place(self):
+        for law, original, mutant in (
+            ("a stored token key is taken only as the generation of its name",
+             "if key.generation() != KeyName::token(self.domain, number) {\n            return Err(invalid_metadata());",
+             "if false {\n            return Err(invalid_metadata());"),
+            ("a token key is unwrapped only for its own domain",
+             "if key.generation.space != self.domain {\n            return Err(invalid_metadata());",
+             "if false {\n            return Err(invalid_metadata());"),
+            ("a pool key is wrapped for its purpose and its path",
+             "[self.purpose.context, path.as_bytes()].concat()",
+             "self.purpose.context.to_vec()"),
+            ("the two copies of a pool key are the same bytes",
+             "Some((existing, _)) if existing == wrapped => Ok(()),",
+             "Some(_) => Ok(()),"),
+            ("a remembered row is given only under the tag that it was read with",
+             ".filter(|(held, _)| held == tag)",
+             ""),
+        ):
+            self.check_rejected_replacements("keyring-lease", law, original, (mutant,))
+
+    def test_what_is_remembered_ends(self):
+        for law, original, mutant in (
+            ("a verified password is remembered for its time and not longer",
+             "entry.verified.elapsed(clock) >= self.ttl)",
+             "entry.verified.elapsed(clock) > self.ttl * 2)"),
+            ("a remembered password is of one stored hash",
+             "        hasher.update(encoded);\n",
+             ""),
+            ("decoded definitions are used again only while every lease under them runs",
+             "pool.budget().fill_generation() == entry.fill_generation\n                    && entry.leases.iter().all(|(key, lease)| lease.admits(pool, key))",
+             "pool.budget().fill_generation() == entry.fill_generation"),
+        ):
+            self.check_rejected_replacements("plaintext-egress", law, original, (mutant,))
+
     def test_a_token_opens_only_at_its_place(self):
         for law, original, mutant in (
             ("a token is read only as one of the reader's database and purpose",

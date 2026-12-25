@@ -191,6 +191,72 @@
       "require": {
         "the opened bytes of a unit are zeroed when they are freed": "let mut plaintext = Zeroizing::new\\(Vec::with_capacity\\(lengths\\(\\)\\.sum::<usize>\\(\\)\\.min\\(sealed_chunks\\.len\\(\\)\\)\\)\\);\\s*let mut buffer = Zeroizing::new\\("
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/page_reader.rs"
+      ],
+      "require": {
+        "every hit on a decoded page asks its lease": "\\A(?![\\s\\S]*?get_decoded(?:_held)?::<\\w+>\\((?![^|]*\\|cached\\|\\s*(?:\\{\\s*)?cached\\.lease\\.admits\\())[\\s\\S]*?get_decoded(?:_held)?::<"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/index.rs"
+      ],
+      "require": {
+        "every hit on a decoded section asks its lease": "\\A(?![\\s\\S]*?get_decoded(?:_held)?::<\\w+>\\((?![^|]*\\|cached\\|\\s*(?:\\{\\s*)?cached\\.lease\\.admits\\())[\\s\\S]*?get_decoded(?:_held)?::<"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/read-tiers/src/cache.rs"
+      ],
+      "require": {
+        "what is decoded is kept only if nothing was erased since its read began": "if keeps\\(Brought \\{ live: live\\(\\), unrevoked: current\\.count\\(\\) == generation, vacant: true \\}\\) \\{ publish\\(\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/read-tiers/src/disk_cache.rs"
+      ],
+      "require": {
+        "a disk copy that was forgotten is never found again": "outlives\\(seq, self\\.tombstones\\.get\\(key\\)\\.copied\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/plaintext_cache.rs"
+      ],
+      "require": {
+        "opened bytes are kept only if nothing was erased since their read began": "live: evidence\\.lease\\.live\\(\\), unrevoked: Arc::ptr_eq\\(\\&state\\.revocation, \\&insertion\\.0\\), vacant: state\\.entries\\.get\\(key\\)\\.is_none\\(\\),\\s*\\};\\s*if !keeps\\(brought\\) ",
+        "spilled bytes are kept only as the proved step says": "if keeps\\(brought\\) \\{ state\\.spilled\\.insert\\(key, spilled\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/index/paged.rs"
+      ],
+      "require": {
+        "a hit on the outline of a run asks its lease and its digest": "held\\.digest == self\\.digest \\&\\& held\\.lease\\.admits\\(self\\.storage, self\\.key\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/auth/src/password.rs"
+      ],
+      "require": {
+        "a verified password is remembered for its time and not longer": "entry\\.verified\\.elapsed\\(clock\\) >= self\\.ttl\\)",
+        "a remembered password is of one stored hash": " hasher\\.update\\(encoded\\);\\s*"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_read.rs"
+      ],
+      "require": {
+        "decoded definitions are used again only while every lease under them runs": "pool\\.budget\\(\\)\\.fill_generation\\(\\) == entry\\.fill_generation\\s*\\&\\& entry\\.leases\\.iter\\(\\)\\.all\\(\\|\\(key, lease\\)\\| lease\\.admits\\(pool, key\\)\\)"
+      }
     }
   ]
 }

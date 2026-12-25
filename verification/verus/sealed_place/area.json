@@ -10,7 +10,10 @@
   "caller_sources": [
     "rust/crates/seal/src/key_source.rs",
     "rust/crates/seal/src/frames.rs",
-    "rust/crates/unit-store/src/unit.rs"
+    "rust/crates/unit-store/src/unit.rs",
+    "rust/crates/unit-store/src/ephemeral.rs",
+    "rust/crates/scratch/src/lib.rs",
+    "rust/crates/session/src/portable.rs"
   ],
   "required_functions": {
     "proof::place::Place::of": "rust/crates/seal/src/place.rs",
@@ -21,7 +24,9 @@
     "proof::laws::a_place_begins_with_its_purpose": "verification/verus/sealed_place/laws.rs",
     "proof::laws::one_encoding_has_one_place": "verification/verus/sealed_place/laws.rs",
     "proof::laws::a_chunk_opens_only_at_its_own_place": "verification/verus/sealed_place/laws.rs",
-    "proof::laws::a_page_opens_only_for_its_own_unit": "verification/verus/sealed_place/laws.rs"
+    "proof::laws::a_page_opens_only_for_its_own_unit": "verification/verus/sealed_place/laws.rs",
+    "proof::laws::a_context_ends": "verification/verus/sealed_place/laws.rs",
+    "proof::laws::a_portable_record_has_one_context": "verification/verus/sealed_place/laws.rs"
   },
   "controls": {
     "a_part_loses_its_length": {
@@ -88,6 +93,23 @@
         {
           "file": "rust/crates/seal/src/place.rs",
           "function": "chunk_place",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_context_does_not_say_that_it_is_there": {
+      "defect": "A principal of sixteen bytes opens the record of a database.",
+      "mutate": [
+        {
+          "file": "verification/verus/sealed_place/laws.rs",
+          "find": "        Some(given) => seq![seq![1u8], given],\n        None => seq![seq![0u8]],",
+          "replace": "        Some(given) => seq![seq![0u8], given],\n        None => seq![seq![0u8]],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sealed_place/laws.rs",
+          "function": "a_context_ends",
           "category": "assertion failed"
         }
       ]

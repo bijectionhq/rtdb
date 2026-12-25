@@ -154,6 +154,72 @@
         "an unscoped claim is of the reader's database": "if !of_reader\\(\\&evidence\\.basis\\.database_id\\(\\), database_id\\.as_bytes\\(\\)\\) \\{",
         "a token key that a store returns is of the generation that was asked": "if material\\.generation != number \\{\\s*return Err\\(invalid_metadata\\(\\)\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/unit.rs"
+      ],
+      "require": {
+        "a unit's pages are sealed for the object's name and the locator of its key": "\\.with_str\\(object\\.as_str\\(\\)\\)\\.with_part\\(locator\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/ephemeral.rs"
+      ],
+      "require": {
+        "a held answer is sealed for its own key": "Binding::new\\(\"rtdb/held\\-answer\"\\)\\.with_str\\(key\\.as_str\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/scratch/src/lib.rs"
+      ],
+      "require": {
+        "a scratch block is sealed for its file and its index": " \\.with_u64\\(file_id\\)\\s*\\.with_u64\\(block_index\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/portable.rs"
+      ],
+      "require": {
+        "a portable record is sealed for its kind and its key": " \\.with_str\\(self\\.record_tag\\)\\s*\\.with_u64\\(u64::from\\(key_id\\)\\);",
+        "a portable record says of each context whether it is there": "binding = binding\\.with_part\\(\\&\\[u8::from\\(context\\.is_some\\(\\)\\)\\]\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/token_keys.rs"
+      ],
+      "require": {
+        "a stored token key is taken only as the generation of its name": "if key\\.generation\\(\\) != KeyName::token\\(self\\.domain, number\\) \\{\\s*return Err\\(invalid_metadata\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/tokens.rs"
+      ],
+      "require": {
+        "a token key is unwrapped only for its own domain": "if key\\.generation\\.space != self\\.domain \\{\\s*return Err\\(invalid_metadata\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/pool_keys.rs"
+      ],
+      "require": {
+        "a pool key is wrapped for its purpose and its path": "\\[self\\.purpose\\.context, path\\.as_bytes\\(\\)\\]\\.concat\\(\\)",
+        "the two copies of a pool key are the same bytes": "Some\\(\\(existing, _\\)\\) if existing == wrapped => Ok\\(\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/remembered_rows.rs"
+      ],
+      "require": {
+        "a remembered row is given only under the tag that it was read with": "\\.filter\\(\\|\\(held, _\\)\\| held == tag\\)"
+      }
     }
   ]
 }

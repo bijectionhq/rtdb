@@ -112,4 +112,62 @@ pub proof fn a_page_opens_only_for_its_own_unit(
     assert(one[1] == other[1] && one[2] == other[2]);
 }
 
+/// A context of a portable record: whether it is there, and then itself.
+pub open spec fn context(given: Option<Seq<u8>>) -> Seq<Seq<u8>> {
+    match given {
+        Some(given) => seq![seq![1u8], given],
+        None => seq![seq![0u8]],
+    }
+}
+
+/// The parts that `PortableBinding` seals a session record for.
+pub open spec fn portable(head: Seq<Seq<u8>>, database: Option<Seq<u8>>, principal: Option<Seq<u8>>) -> Seq<Seq<u8>> {
+    head + (context(database) + context(principal))
+}
+
+/// Whatever follows a context, its end is known.
+pub proof fn a_context_ends(
+    given: Option<Seq<u8>>, other: Option<Seq<u8>>, rest: Seq<Seq<u8>>, others: Seq<Seq<u8>>,
+)
+    requires context(given) + rest == context(other) + others
+    ensures given == other, rest == others
+{
+    let one = context(given) + rest;
+    let two = context(other) + others;
+    assert(one[0] == context(given)[0] && two[0] == context(other)[0]);
+    assert(one[0][0] == two[0][0]);
+    assert(seq![1u8][0] != seq![0u8][0]);
+    assert(given is Some <==> other is Some);
+    if given is Some {
+        assert(one[1] == context(given)[1] && two[1] == context(other)[1]);
+        assert(rest =~= one.skip(2) && others =~= two.skip(2));
+    } else {
+        assert(rest =~= one.skip(1) && others =~= two.skip(1));
+    }
+}
+
+/// A record of one database and principal is no record of another, and one without a context is none with it.
+/// `head` is the purpose, the kind of the record and the number of its key.
+pub proof fn a_portable_record_has_one_context(
+    head: Seq<Seq<u8>>, database: Option<Seq<u8>>, principal: Option<Seq<u8>>,
+    other_head: Seq<Seq<u8>>, other_database: Option<Seq<u8>>, other_principal: Option<Seq<u8>>,
+)
+    requires
+        head.len() == 3, other_head.len() == 3,
+        encodable(portable(head, database, principal)),
+        encodable(portable(other_head, other_database, other_principal)),
+        place(portable(head, database, principal)) == place(portable(other_head, other_database, other_principal)),
+    ensures head == other_head, database == other_database, principal == other_principal
+{
+    let one = portable(head, database, principal);
+    let other = portable(other_head, other_database, other_principal);
+    one_encoding_has_one_place(one, other);
+    assert(head =~= one.take(3));
+    assert(other_head =~= other.take(3));
+    assert(context(database) + context(principal) =~= one.skip(3));
+    assert(context(other_database) + context(other_principal) =~= other.skip(3));
+    a_context_ends(database, other_database, context(principal), context(other_principal));
+    a_context_ends(principal, other_principal, Seq::empty(), Seq::empty());
+}
+
 }

@@ -14405,3 +14405,6 @@ verification/verus/page_age/laws.rs	-	verus	keep	r-w1-core	A decoded catalog pag
 verification/verus/page_age/laws.rs	page_age	verus	keep	r-w1-core	A decoded catalog page is gone at the second end of a turn after it was read (page_age)	design	active
 verification/verus/page_age/proof.rs	-	verus	keep	r-w1-core	A decoded catalog page is gone at the second end of a turn after it was read (page_age)	design	active
 verification/verus/page_age/proof.rs	page_age	verus	keep	r-w1-core	A decoded catalog page is gone at the second end of a turn after it was read (page_age)	design	active
+rust/crates/unit-store/src/ephemeral.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
+rust/crates/scratch/src/lib.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
+rust/crates/session/src/portable.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
