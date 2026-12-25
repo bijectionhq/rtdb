@@ -12470,3 +12470,11 @@ rust/crates/typed/src/ordered_merge/selection.rs	interval_tree	verus	keep	r-w1-c
 rust/crates/value/src/algebra/heap.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 rust/crates/value/src/index_key/bound.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 rust/crates/value/src/lex.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/fold-persisted/src/durable_roots/birth_order.rs	birth_order	verus	keep	r-w2-fold	A stored birth root has every record that its readers, its erases and its collection go by, wherever an attempt stopped	design	active
+rust/crates/fold-persisted/src/durable_roots.rs	birth_order	verus	keep	r-w2-fold	A stored birth root has every record that its readers, its erases and its collection go by, wherever an attempt stopped	design	active
+verification/verus/birth_order/area.json	-	verus	keep	r-w2-fold	A stored birth root has every record that its readers, its erases and its collection go by, wherever an attempt stopped	design	active
+verification/verus/birth_order/area.json	birth_order	verus	keep	r-w2-fold	A stored birth root has every record that its readers, its erases and its collection go by, wherever an attempt stopped	design	active
+verification/verus/birth_order/laws.rs	-	verus	keep	r-w2-fold	A stored birth root has every record that its readers, its erases and its collection go by, wherever an attempt stopped	design	active
+verification/verus/birth_order/laws.rs	birth_order	verus	keep	r-w2-fold	A stored birth root has every record that its readers, its erases and its collection go by, wherever an attempt stopped	design	active
+verification/verus/birth_order/proof.rs	-	verus	keep	r-w2-fold	A stored birth root has every record that its readers, its erases and its collection go by, wherever an attempt stopped	design	active
+verification/verus/birth_order/proof.rs	birth_order	verus	keep	r-w2-fold	A stored birth root has every record that its readers, its erases and its collection go by, wherever an attempt stopped	design	active

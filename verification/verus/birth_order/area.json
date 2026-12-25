@@ -1,0 +1,157 @@
+{
+  "summary": "The order in which an attempt to bear a database writes. Wherever it stops, a stored birth root has its place in the family, its reference to a borrowed catalog and its admission, and a child is told as born only behind its root.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/durable_roots.rs"
+  ],
+  "required_functions": {
+    "proof::birth_order::Done::at_start": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
+    "proof::birth_order::Done::and": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
+    "proof::birth_order::Attempt::next": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
+    "proof::laws::a_stop_leaves_a_sound_birth": "verification/verus/birth_order/laws.rs"
+  },
+  "controls": {
+    "a_child_is_admitted_before_its_reference": {
+      "defect": "The birth is admitted while nothing keeps the borrowed catalog.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
+          "find": "        if self.borrows && !done.referred { return Some(Step::Refer); }\n        if self.borrows && !done.rechecked { return Some(Step::Recheck); }\n        if self.follows && !done.admitted { return Some(Step::Admit); }\n",
+          "replace": "        if self.follows && !done.admitted { return Some(Step::Admit); }\n        if self.borrows && !done.referred { return Some(Step::Refer); }\n        if self.borrows && !done.rechecked { return Some(Step::Recheck); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_source_is_not_read_again": {
+      "defect": "The source of a borrowed catalog is not read again after the reference stands, so a collection between the two is not seen.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
+          "find": "        if self.borrows && !done.rechecked { return Some(Step::Recheck); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_is_stored_before_its_admission": {
+      "defect": "The birth root is stored before the database before it admits the birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
+          "find": "        if self.follows && !done.admitted { return Some(Step::Admit); }\n        if !done.stored { return Some(Step::Store); }\n",
+          "replace": "        if !done.stored { return Some(Step::Store); }\n        if self.follows && !done.admitted { return Some(Step::Admit); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_child_is_born_without_a_root": {
+      "defect": "A child is told as born before its root is stored.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
+          "find": "        if !done.stored { return Some(Step::Store); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_settled_birth_is_not_confirmed": {
+      "defect": "A repeat over a stored root ends without asking the register of the child.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
+          "find": "        if !done.confirmed { Some(Step::Confirm) } else { None }",
+          "replace": "        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_begins_as_placed": {
+      "defect": "An attempt takes it for granted that the place in the family is recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
+          "find": "Self { placed: false, referred: false, rechecked: settled,",
+          "replace": "Self { placed: true, referred: false, rechecked: settled,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
+          "function": "at_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_step_is_not_kept": {
+      "defect": "The attempt forgets that it stored the root.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
+          "find": "Step::Store => Self { stored: true, ..self },",
+          "replace": "Step::Store => self,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
+          "function": "and",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_forgets_a_step": {
+      "defect": "The law records a step as done that it does not store.",
+      "mutate": [
+        {
+          "file": "verification/verus/birth_order/laws.rs",
+          "find": "            stored = also(was, step);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/birth_order/laws.rs",
+          "function": "a_stop_leaves_a_sound_birth",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

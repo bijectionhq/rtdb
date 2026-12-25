@@ -863,8 +863,9 @@ The table says what is registered. A run record says what passed.
 | [`binding_probe`](../verus/binding_probe/area.json) | 11 | 17 | `rust/crates/typed/src/erase/binding/probe.rs`, `rust/crates/typed/src/erase/binding/unit.rs` |
 | [`birth_debt`](../verus/birth_debt/area.json) | 4 | 3 | `rust/crates/writer/src/pipeline/fork/owed_step.rs` |
 | [`birth_image`](../verus/birth_image/area.json) | 36 | 19 | `rust/crates/history/src/lineage/birth.rs`, `rust/crates/history/src/lineage/birth_image.rs` |
+| [`birth_order`](../verus/birth_order/area.json) | 4 | 8 | `rust/crates/fold-persisted/src/durable_roots/birth_order.rs` |
 | [`birth_release`](../verus/birth_release/area.json) | 2 | 5 | `rust/crates/reclaim/src/birth_release.rs` |
-| [`birth_step`](../verus/birth_step/area.json) | 4 | 4 | `rust/crates/fold-persisted/src/durable_roots/birth_step.rs` |
+| [`birth_step`](../verus/birth_step/area.json) | 6 | 8 | `rust/crates/fold-persisted/src/durable_roots/birth_step.rs` |
 | [`bit_lanes`](../verus/bit_lanes/area.json) | 12 | 4 | `rust/crates/format/src/series_pack/bit_lanes.rs`, `rust/crates/value/src/word_bits.rs` |
 | [`bit_laws`](../verus/bit_laws/area.json) | 5 | 2 | - |
 | [`bit_run`](../verus/bit_run/area.json) | 12 | 13 | `rust/crates/columnar/src/builders/bit_run.rs` |

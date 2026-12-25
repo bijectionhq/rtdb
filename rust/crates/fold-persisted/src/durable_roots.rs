@@ -28,6 +28,8 @@ use rtdb_lineage::lineage::{BornOn, Inherits, NamedRoot};
 use rtdb_unit_store::unit_store::UnitStore;
 pub mod fetch;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod birth_order;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod birth_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fork_catalog;
@@ -52,7 +54,8 @@ mod stored;
 
 pub use fetch::{ParentLogs, ParentRoots, StoredRoots};
 
-use birth_step::{Begins, Birth, Named};
+use birth_order::{Attempt, Done, Step};
+use birth_step::{Begins, Birth, Descent, Family, Named, Stray, family_of};
 use fork_catalog::{CatalogFacts, CutFacts, Point, SharedFacts, Unsound};
 use object_frame::Unframed;
 use root_choice::{Found, OwnedRoot, RootSearch, Standing, newest_owned};
@@ -1821,58 +1824,66 @@ pub async fn put_birth_root(
         rtdb_lineage::lineage::require_fork_cut(store, parent, version.0).await?;
     }
     let t_birth_hi = witnessed.map(|witness| witness.upper());
-    record_birth(store, child, &root).await?;
     let borrowed = borrowed_catalog(child, &root);
     let born_on = BornOn {
         source: inherits(&root), borrowed: borrowed.map(|(owner, at, digest)| NamedRoot { owner, at, digest }),
     };
-    if let Some((owner, at, digest)) = borrowed {
-        rtdb_lineage::lineage::reference_birth_root(store, owner, child, at, digest).await?;
-        // What kept the catalog until now may have let it go before the reference was durable: a fork edge that its timer
-        // or another attempt closed, or a lost birth that was released. Collection may then have passed without seeing the
-        // reference, so the child is not born. Its manifest settles whether an earlier attempt already was, whose reference this is too.
-        if !settled && let Err(refused) = require_birth_source(store, child, &root, &cold.basis).await {
-            if refused.code == crate::errors::BASIS_RETIRED {
-                rtdb_lineage::lineage::refuse_birth(store, owner, child).await?;
+    let attempt = Attempt { follows: parent.is_some(), borrows: borrowed.is_some() };
+    let mut done = Done::at_start(settled);
+    while let Some(step) = attempt.next(done) {
+        match step {
+            Step::Place => { record_birth(store, child, &root).await?; }
+            Step::Refer => if let Some((owner, at, digest)) = borrowed {
+                rtdb_lineage::lineage::reference_birth_root(store, owner, child, at, digest).await?;
+            },
+            // What kept the catalog until now may have let it go before the reference was durable: a fork edge that its timer
+            // or another attempt closed, or a lost birth that was released. Collection may then have passed without seeing the
+            // reference, so the child is not born. Its manifest settles whether an earlier attempt already was, whose reference this is too.
+            Step::Recheck => if let Err(refused) = require_birth_source(store, child, &root, &cold.basis).await {
+                if refused.code == crate::errors::BASIS_RETIRED && let Some((owner, ..)) = borrowed {
+                    rtdb_lineage::lineage::refuse_birth(store, owner, child).await?;
+                }
+                return Err(refused);
+            },
+            // Recording the parent admits the birth. From here the reference ends only with the child's disposal.
+            Step::Admit => {
+                let admitted = match birth {
+                    Birth::Founder => Ok(()),
+                    Birth::Successor { lost, .. } => {
+                        rtdb_lineage::lineage::record_loss(store, lost, child, version.0, t_birth_hi, born_on).await
+                    }
+                    Birth::Fork { parent, fork } => {
+                        rtdb_lineage::lineage::record_child(store, parent, child, fork.manifest_birth(version), t_birth_hi, born_on).await
+                    }
+                };
+                if let Err(error) = admitted {
+                    // If `child` was refused or admitted under another parent while this attempt held a reference under `owner`,
+                    // `refuse_birth` drops only the losing `owner`'s reference and never touches the winning birth.
+                    if let Some((owner, ..)) = borrowed
+                        && (error.code == rtdb_lineage::errors::FORK_PARENT_CONFLICT
+                            || error.code == rtdb_lineage::errors::LINEAGE_UNLINKED)
+                    {
+                        let _ = rtdb_lineage::lineage::refuse_birth(store, owner, child).await;
+                    }
+                    return Err(error);
+                }
             }
-            return Err(refused);
+            Step::Store => if let Err(refused) = object.write(store, bytes.clone()).await {
+                let refused = Anomaly::from(refused);
+                // Only a deletion closes the name, and the disposal of `child` can be the one. The register then says so. The mark of
+                // that disposal refuses before it.
+                if [rtdb_unit_store::retirement::ADMISSION_CLOSED, rtdb_unit_store::errors::CLAIMS_CLOSED].contains(&refused.code) {
+                    require_birth_open(store, child, parent).await?;
+                }
+                return Err(refused);
+            },
+            Step::Confirm => if parent.is_some() {
+                withdrawn(store, child, rtdb_lineage::lineage::confirm_birth(store, child).await).await?;
+            } else {
+                require_birth_open(store, child, parent).await?;
+            },
         }
-    }
-    // Recording the parent admits the birth. From here the reference ends only with the child's disposal.
-    let admitted = match birth {
-        Birth::Founder => Ok(()),
-        Birth::Successor { lost, .. } => {
-            rtdb_lineage::lineage::record_loss(store, lost, child, version.0, t_birth_hi, born_on).await
-        }
-        Birth::Fork { parent, fork } => {
-            rtdb_lineage::lineage::record_child(store, parent, child, fork.manifest_birth(version), t_birth_hi, born_on).await
-        }
-    };
-    if let Err(error) = admitted {
-        // If `child` was refused or admitted under another parent while this attempt held a reference under `owner`,
-        // `refuse_birth` drops only the losing `owner`'s reference and never touches the winning birth.
-        if let Some((owner, ..)) = borrowed
-            && (error.code == rtdb_lineage::errors::FORK_PARENT_CONFLICT
-                || error.code == rtdb_lineage::errors::LINEAGE_UNLINKED)
-        {
-            let _ = rtdb_lineage::lineage::refuse_birth(store, owner, child).await;
-        }
-        return Err(error);
-    }
-    // A settled birth can stand in a copy, beside a damaged object under this name.
-    if !settled && let Err(refused) = object.write(store, bytes).await {
-        let refused = Anomaly::from(refused);
-        // Only a deletion closes the name, and the disposal of `child` can be the one. The register then says so. The mark of
-        // that disposal refuses before it.
-        if [rtdb_unit_store::retirement::ADMISSION_CLOSED, rtdb_unit_store::errors::CLAIMS_CLOSED].contains(&refused.code) {
-            require_birth_open(store, child, parent).await?;
-        }
-        return Err(refused);
-    }
-    if parent.is_some() {
-        withdrawn(store, child, rtdb_lineage::lineage::confirm_birth(store, child).await).await?;
-    } else {
-        require_birth_open(store, child, parent).await?;
+        done = done.and(step);
     }
     // §2.10-H.19 G7: the child is registered before its first slot read, and births are never refused by a fence
     // instance. An eraser's post-create scan finds it, or its first slot read follows the create and gates it by its
@@ -2106,24 +2117,26 @@ pub async fn put_unflushed_loss_successor(
 /// written: a fork child's parent, `database` itself for one created empty, or the founder in another Cell a regional
 /// replacement inherits, whose import already recorded the region it came from. A repeat is a completed retry.
 async fn record_birth(store: &UnitStore, database: Uuid, root: &ColdRoot) -> Result<()> {
-    let parent = match root {
-        ColdRoot::Empty { lost: None, .. } => database,
-        ColdRoot::Empty { lost: Some(lost), .. } => *lost,
-        ColdRoot::Imported(ImportedRoot { lost: None, binding, .. }) => {
-            return rtdb_lineage::lineage_secrets::rejoin_birth(store, database, binding.lineage).await;
-        }
-        ColdRoot::Imported(ImportedRoot { lost: Some(lost), binding, .. }) => {
-            if rtdb_lineage::lineage_secrets::lineage_of(store, *lost).await? != binding.lineage {
-                return Err(malformed("an imported loss successor names another fork family than its predecessor"));
-            }
-            return rtdb_lineage::lineage_secrets::rejoin_birth(store, database, binding.lineage).await;
-        }
-        ColdRoot::Fork(fork) => fork.parent,
-        ColdRoot::Root(_) => {
-            return Err(Anomaly::from_code(crate::errors::BIRTH_ROOT, "A database is born only on an empty root or a fork root"));
-        }
+    let id = |database: &Uuid| database.as_u128();
+    let descent = match root {
+        ColdRoot::Empty { lost: None, .. } => Descent::Alone,
+        ColdRoot::Empty { lost: Some(lost), .. } => Descent::After(id(lost)),
+        ColdRoot::Fork(fork) => Descent::After(id(&fork.parent)),
+        ColdRoot::Imported(imported) => Descent::Imported { founder: id(&imported.binding.lineage), lost: imported.lost.is_some() },
+        ColdRoot::Root(_) => Descent::Cut,
     };
-    rtdb_lineage::lineage_secrets::write_birth(store, database, parent).await
+    let recorded = match root {
+        ColdRoot::Imported(ImportedRoot { lost: Some(lost), .. }) => Some(rtdb_lineage::lineage_secrets::lineage_of(store, *lost).await?),
+        _ => None,
+    };
+    match family_of(id(&database), descent, recorded.as_ref().map(id)) {
+        Ok(Family::Founds) => rtdb_lineage::lineage_secrets::write_birth(store, database, database).await,
+        Ok(Family::Joins(member)) => rtdb_lineage::lineage_secrets::write_birth(store, database, Uuid::from_u128(member)).await,
+        Ok(Family::Inherits(founder)) => rtdb_lineage::lineage_secrets::rejoin_birth(store, database, Uuid::from_u128(founder)).await,
+        Err(Stray::Cut) => Err(Anomaly::from_code(crate::errors::BIRTH_ROOT, "A database is born only on an empty root or a fork root")),
+        Err(Stray::OtherFamily) => Err(malformed("an imported loss successor names another fork family than its predecessor")),
+        Err(Stray::Itself) => Err(Anomaly::from_code(rtdb_lineage::errors::FORK_PARENT_CONFLICT, "A fork child needs a distinct parent")),
+    }
 }
 
 #[cfg(test)]

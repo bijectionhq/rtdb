@@ -110,6 +110,70 @@ impl<P: Copy, F: Copy> Birth<P, F> {
     }
 }
 
+/// What a birth root says of the fork family of its database. Databases and founders are told by their ids.
+#[derive(Clone, Copy)]
+pub(super) enum Descent {
+    /// It names no database before its own.
+    Alone,
+    /// It follows this database of the same storage domain, or reads its files.
+    After(u128),
+    /// It was imported from the family of `founder`, which was founded in another Cell. `lost` says that it follows the declared
+    /// loss of a database here.
+    Imported { founder: u128, lost: bool },
+    /// Its database cut it, so nothing is born on it.
+    Cut,
+}
+
+/// The family that a database is recorded in.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Family {
+    /// A new one, which it founds.
+    Founds,
+    /// The family of this member.
+    Joins(u128),
+    /// The family that this database founded in another Cell.
+    Inherits(u128),
+}
+
+/// Why a root gives its database no family.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Stray {
+    Cut,
+    /// The database that it follows is of another family than the root says, or its family is not known.
+    OtherFamily,
+    /// It follows itself.
+    Itself,
+}
+
+/// The family of `database`, born on a root of this descent. `recorded` is the founder on record for the database whose loss an
+/// import follows.
+///
+/// The keys of a family and every erase over it go by this record. A database in another family than the one whose rows it has
+/// cannot read them, and an erase of that family passes it over. A founder is recorded only for a root that names nobody.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match descent {
+    Descent::Alone => Ok::<Family, Stray>(Family::Founds),
+    Descent::After(member) => if member == database { Err(Stray::Itself) } else { Ok(Family::Joins(member)) },
+    Descent::Imported { founder, lost } =>
+        if lost && recorded != Some(founder) { Err(Stray::OtherFamily) } else { Ok(Family::Inherits(founder)) },
+    Descent::Cut => Err(Stray::Cut),
+}))]
+pub(super) fn family_of(database: u128, descent: Descent, recorded: Option<u128>) -> Result<Family, Stray> {
+    match descent {
+        Descent::Alone => Ok(Family::Founds),
+        Descent::After(member) => if member == database { Err(Stray::Itself) } else { Ok(Family::Joins(member)) },
+        Descent::Imported { founder, lost: false } => Ok(Family::Inherits(founder)),
+        Descent::Imported { founder, lost: true } => match recorded {
+            Some(known) => if known == founder { Ok(Family::Inherits(founder)) } else { Err(Stray::OtherFamily) },
+            None => Err(Stray::OtherFamily),
+        },
+        Descent::Cut => Err(Stray::Cut),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,5 +186,18 @@ mod tests {
         assert_eq!((stated(Some(2)).parent(), stated(Some(2)).begins()), (Some(2), Begins::At(Version(7))));
         assert_eq!((selected(Some(2)).parent(), selected(Some(2)).begins()), (Some(2), Begins::Selected('f')), "the lost one admits its successor, not the parent of its files");
         assert_eq!(selected(None).begins(), Begins::Selected('f'));
+    }
+
+    #[test]
+    fn a_child_is_of_the_family_of_the_one_before_it() {
+        let import = |lost| Descent::Imported { founder: 9, lost };
+        assert_eq!(family_of(1, Descent::Alone, None), Ok(Family::Founds));
+        assert_eq!(family_of(1, Descent::After(2), None), Ok(Family::Joins(2)));
+        assert_eq!(family_of(1, Descent::After(1), None), Err(Stray::Itself));
+        assert_eq!(family_of(1, import(false), None), Ok(Family::Inherits(9)));
+        assert_eq!(family_of(1, import(true), Some(9)), Ok(Family::Inherits(9)));
+        assert_eq!(family_of(1, import(true), Some(8)), Err(Stray::OtherFamily));
+        assert_eq!(family_of(1, import(true), None), Err(Stray::OtherFamily));
+        assert_eq!(family_of(1, Descent::Cut, None), Err(Stray::Cut));
     }
 }

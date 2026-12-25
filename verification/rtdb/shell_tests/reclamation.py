@@ -1533,7 +1533,8 @@ class ReclamationShellTests(ShellCase):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
         self.check_rejected_replacements(
             "reverse-birth", "an attempt is born only once the register of its child says so after the put",
-            "        return Err(refused);\n    }\n    if parent.is_some() {", ("    }\n    if parent.is_some() {",),
+            "                return Err(refused);\n            },\n            Step::Confirm => if parent.is_some() {",
+            ("            },\n            Step::Confirm => if parent.is_some() {",),
         )
         literal = "no production erasure code constructs Known coverage from a literal"
         for original, replacement in (

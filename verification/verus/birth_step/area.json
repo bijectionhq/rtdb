@@ -10,7 +10,9 @@
     "proof::birth_step::Birth::of": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
     "proof::birth_step::Birth::parent": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
     "proof::birth_step::Birth::begins": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
-    "proof::laws::a_named_predecessor_admits_the_birth": "verification/verus/birth_step/laws.rs"
+    "proof::laws::a_named_predecessor_admits_the_birth": "verification/verus/birth_step/laws.rs",
+    "proof::birth_step::family_of": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
+    "proof::laws::a_child_keeps_the_family": "verification/verus/birth_step/laws.rs"
   },
   "controls": {
     "the_successor_of_a_lost_fork_joins_its_parent": {
@@ -77,6 +79,74 @@
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
           "function": "begins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_import_after_a_loss_keeps_its_own_family": {
+      "defect": "An imported root names another family than the lost database that it follows, and is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
+          "find": "if known == founder { Ok(Family::Inherits(founder)) } else { Err(Stray::OtherFamily) }",
+          "replace": "{ let _ = known; Ok(Family::Inherits(founder)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
+          "function": "family_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_family_that_is_not_known_is_taken": {
+      "defect": "The family of the lost database is not known, and the import is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
+          "find": "            None => Err(Stray::OtherFamily),\n",
+          "replace": "            None => Ok(Family::Inherits(founder)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
+          "function": "family_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_child_founds_a_family": {
+      "defect": "A child of another database founds a family of its own, so an erase of its parent's family passes it over.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
+          "find": "if member == database { Err(Stray::Itself) } else { Ok(Family::Joins(member)) },\n        Descent::Imported { founder, lost: false }",
+          "replace": "if member == database { Err(Stray::Itself) } else { Ok(Family::Founds) },\n        Descent::Imported { founder, lost: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
+          "function": "family_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_forgets_what_is_recorded": {
+      "defect": "The law hands over no recorded founder.",
+      "mutate": [
+        {
+          "file": "verification/verus/birth_step/laws.rs",
+          "find": "    family_of(child, descent, recorded)\n",
+          "replace": "    { let _ = recorded; family_of(child, Descent::Alone, None) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/birth_step/laws.rs",
+          "function": "a_child_keeps_the_family",
           "category": "postcondition not satisfied"
         }
       ]
