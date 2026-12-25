@@ -143,7 +143,7 @@
         "rust/crates/catalog/src/unit_filter.rs"
       ],
       "require": {
-        "R97 retained registration uses stored attachments and skips held postings": "(?s)pub fn unit_anchor_keys_of\\(.*?require_hold_selected\\(table, event, memory\\)\\?;\\s*if event\\.header\\(\\)\\.op != EventOp::Put \\|\\| is_held_units\\(table\\) \\{\\s*return Ok\\(Vec::new\\(\\)\\);\\s*\\}\\s*let Some\\(\\(Value::List\\(attachments\\), _charge\\)\\) = read_put_column\\(event, UNITS, memory\\)\\?.*?Value::Binary\\(unit\\) => Some\\(UnitAnchorKey::of\\(unit\\)\\)"
+        "R97 retained registration uses stored attachments and skips held postings": "(?s)pub fn unit_anchor_keys_of\\(.*?require_hold_selected\\(table, event, memory\\)\\?;\\s*if event\\.header\\(\\)\\.op != EventOp::Put \\|\\| is_held_units\\(table\\) \\{\\s*return Ok\\(Vec::new\\(\\)\\);\\s*\\}\\s*let cell = read_put_column\\(event, UNITS, memory\\)\\?;\\s*attached\\(cell\\.as_ref\\(\\)\\.map\\(\\|\\(value, _\\)\\| value\\), UnitAnchorKey::of\\)\\.ok_or_else\\(unlisted_units\\)\\?"
       }
     },
     {
@@ -459,7 +459,7 @@
         "rust/crates/tx/src/transact/decide/author.rs"
       ],
       "require": {
-        "an untyped put names no erasure unit, since no index would hold it": "Some\\(Cell::Value\\(units\\)\\) if !crate::erased_units::row_units\\(Some\\(units\\)\\)\\.is_empty\\(\\)\\)[\\s\\S]*?rows\\.iter\\(\\)\\.any\\(names_a_unit\\) \\{\\s*return Err\\(untyped_row_keeps_units\\(\\)\\);"
+        "an untyped put names no erasure unit, since no index would hold it": "Some\\(Cell::Value\\(units\\)\\) if !crate::erased_units::names_no_unit\\(Some\\(units\\)\\)\\)[\\s\\S]*?rows\\.iter\\(\\)\\.any\\(names_a_unit\\) \\{\\s*return Err\\(untyped_row_keeps_units\\(\\)\\);"
       }
     },
     {
@@ -467,7 +467,7 @@
         "rust/crates/tx/src/transact/checked.rs"
       ],
       "require": {
-        "no record is appended with a unit in a table that posts none, and a record of the log is not asked": "fn after\\(before: &HeadState, tx: &ResolvedTransact\\) -> Result<Self> \\{\\s*let refused = \\|cause\\| unrecordable\\(before, cause\\);\\s*units_are_posted\\(&tx\\.effects\\)\\.map_err\\(refused\\)\\?;[\\s\\S]*?\\*table == receipts \\|\\| posts_units\\(table\\)\\s*\\|\\| crate::erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\)\\.is_empty\\(\\),\\s*Effect::Delete \\{ table, units, \\.\\. \\} \\| Effect::DeletePlaced \\{ table, units, \\.\\. \\} => units\\.is_empty\\(\\) \\|\\| posts_units\\(table\\),[\\s\\S]*?fn after\\(before: &HeadState, position: u64, tx: &'a ResolvedTransact\\) -> Result<Self> \\{\\s*let records = check\\("
+        "no record is appended with a unit in a table that posts none, and a record of the log is not asked": "fn after\\(before: &HeadState, tx: &ResolvedTransact\\) -> Result<Self> \\{\\s*let refused = \\|cause\\| unrecordable\\(before, cause\\);\\s*units_are_posted\\(&tx\\.effects\\)\\.map_err\\(refused\\)\\?;[\\s\\S]*?if \\*table == receipts \\|\\| posts_units\\(table\\) \\{\\s*rtdb_value::unit_digest::attached\\(cells\\.get\\(rtdb_typed::model::UNITS\\), \\|_\\| \\(\\)\\)\\.is_some\\(\\)\\s*\\} else \\{\\s*crate::erased_units::names_no_unit\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\)\\s*\\},\\s*Effect::Delete \\{ table, units, \\.\\. \\} \\| Effect::DeletePlaced \\{ table, units, \\.\\. \\} => units\\.is_empty\\(\\) \\|\\| posts_units\\(table\\),[\\s\\S]*?fn after\\(before: &HeadState, position: u64, tx: &'a ResolvedTransact\\) -> Result<Self> \\{\\s*let records = check\\("
       }
     }
   ]

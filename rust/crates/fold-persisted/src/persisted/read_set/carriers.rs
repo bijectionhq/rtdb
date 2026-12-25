@@ -84,7 +84,7 @@ impl<'r> Gathered<'r> {
                 self.held.retain(|_, (held, _)| *held > precedence);
                 return Ok(());
             }
-            StoredOperation::Put(cells) => listed_units(&self.read.table, cells)?,
+            StoredOperation::Put(cells) => listed_units(&self.read.table, UNITS, cells)?.into_iter().collect(),
             StoredOperation::Delete(units) => units.iter().map(<[u8]>::to_vec).collect(),
             StoredOperation::Redacted => BTreeSet::new(),
         };
@@ -123,19 +123,6 @@ fn unit_bytes(unit: &[u8]) -> usize { unit.len().saturating_add(size_of::<Vec<u8
 
 fn held_bytes(units: &BTreeSet<Vec<u8>>) -> usize {
     units.iter().fold(EVENT_OVERHEAD, |bytes, unit| bytes.saturating_add(unit_bytes(unit)))
-}
-
-/// The units that a stored row lists. A cell that lists none is refused, since an erase that skipped it would leave its row.
-fn listed_units(table: &TableRef, cells: &StructFields<Value>) -> Result<BTreeSet<Vec<u8>>> {
-    let invalid = || Anomaly::from_code(crate::errors::CORRUPT_PAGE, format!("A row of {table} holds units that are not a list of binaries"));
-    match cells.get(UNITS) {
-        None => Ok(BTreeSet::new()),
-        Some(Value::List(units)) => units.iter().map(|unit| match unit.into_owned() {
-            Value::Binary(unit) => Ok(unit),
-            _ => Err(invalid()),
-        }).collect(),
-        Some(_) => Err(invalid()),
-    }
 }
 
 impl Reader<'_> {

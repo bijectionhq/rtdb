@@ -588,6 +588,13 @@ fn a_count_is_a_read_of_the_rows_it_counted() {
     set.counted.insert((table.clone(), range.clone()), counted(1, &b"u1"[..]));
     assert_eq!(set.dependencies(), entries(&[(1, &b"u1"[..])]));
 
+    let mut damaged = Counted::default();
+    damaged.extend_row(&table, row(1, b"u1").iid, &StructFields::from([("_units".into(), Value::Binary(b"u1".to_vec()))]));
+    let mut every = Dependencies::default();
+    every.row(&table, row(1, b"u1").iid);
+    every.any();
+    assert_eq!(damaged.dependencies().entries(), every.entries(), "a row whose units cannot be read depends on every erase");
+
     let mut receipts = Counted::default();
     receipts.extend_events(&receipts_table(), &[row(2, b"r")]);
     assert_eq!(receipts, Counted::default(), "a receipt row is no row of the read");

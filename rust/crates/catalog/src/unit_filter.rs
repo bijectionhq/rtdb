@@ -5,7 +5,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::ColumnReader;
 use rtdb_format::{batch::EventBatch, bloom::{BLOOM_K, BloomFilter}, event::{EncodedEvent, PageEvent, PutColumn, encoded_units}};
 use rtdb_typed::{erase::{HELD_POSTING_UNITS, HOLD_ID, hold_unit, unit_columns}, seek::{is_held_units, is_units}, model::{ID, TableName, UNITS}};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::EventOp, unit_digest::UnitDigest, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::EventOp, unit_digest::{UnitDigest, attached}, value::Value};
 use rtdb_unit_store::unit_store::UnitStore;
 
 use super::{CatalogTrie, proto::publication, unit_set::{UnitSet, fingerprint, read_unit_set}};
@@ -104,11 +104,14 @@ pub fn erasure_units_of(table: &TableRef, event: &impl EncodedEvent, memory: &Ar
 }
 
 /// The unit that a put of a typed table's `units` index names: the digest its storage key starts with. `None` for a put of any
-/// other table and for a held posting, whose attachments [`erasure_units_of`] reads.
+/// other table and for a held posting, whose attachments [`erasure_units_of`] reads. A posting whose key starts with no digest is
+/// refused, since an erase of its unit would pass it over.
 pub fn posting_unit_of(table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>) -> Result<Option<UnitDigest>> {
     if !is_units(table) || is_held_units(table) || event.header().op != EventOp::Put { return Ok(None); }
-    let Some((Value::Binary(key), _charge)) = read_put_column(event, ID, memory)? else { return Ok(None) };
-    Ok(key.first_chunk().map(|digest| UnitDigest(*digest)))
+    match read_put_column(event, ID, memory)? {
+        Some((Value::Binary(key), _charge)) => key.first_chunk().map(|digest| Some(UnitDigest(*digest))),
+        _ => None,
+    }.ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_ROW, "A posting of a unit has a key that starts with no unit digest"))
 }
 
 /// Opaque R97 keys for registration from a retained put or delete.
@@ -125,13 +128,8 @@ pub fn unit_anchor_keys_of(
     if event.header().op != EventOp::Put || is_held_units(table) {
         return Ok(Vec::new());
     }
-    let Some((Value::List(attachments), _charge)) = read_put_column(event, UNITS, memory)? else {
-        return Ok(Vec::new());
-    };
-    attachments.iter().filter_map(|unit| match unit.as_ref() {
-        Value::Binary(unit) => Some(UnitAnchorKey::of(unit)),
-        _ => None,
-    }).collect()
+    let cell = read_put_column(event, UNITS, memory)?;
+    attached(cell.as_ref().map(|(value, _)| value), UnitAnchorKey::of).ok_or_else(unlisted_units)?.into_iter().collect()
 }
 
 pub(crate) fn encoded_unit_digests(
@@ -193,16 +191,19 @@ pub fn require_hold_selected(table: &TableRef, event: &impl EncodedEvent, memory
 
 fn pre_cutover(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::PRE_CUTOVER_HELD, message.to_owned()) }
 
+fn unlisted_units() -> Anomaly {
+    Anomaly::from_code(crate::errors::INVALID_ROW, "A row holds units that are not a list of binaries")
+}
+
+/// The digests of the units that a put's attachment cell lists. A cell that is there and lists none is refused: a reader that
+/// took it for a row without units would show the row after an erase of its unit.
 pub fn attachment_digests(columns: &[&str], first: Option<&Value>) -> Result<Vec<UnitDigest>> {
-    let Some(Value::List(units)) = first else { return Ok(Vec::new()) };
     if columns == [HELD_POSTING_UNITS] {
         let invalid = || Anomaly::from_code(crate::errors::INVALID_ROW, "A held posting has an invalid erasure-unit digest");
-        return units.iter().map(|unit| match unit.as_ref() {
-            Value::Binary(digest) => <[u8; 32]>::try_from(digest.as_slice()).map(UnitDigest).map_err(|_| invalid()),
-            _ => Err(invalid()),
-        }).collect();
+        return attached(first, |digest| <[u8; 32]>::try_from(digest).map(UnitDigest).map_err(|_| invalid()))
+            .ok_or_else(invalid)?.into_iter().collect();
     }
-    Ok(units.iter().filter_map(|unit| match unit.as_ref() { Value::Binary(unit) => Some(UnitDigest::of(unit)), _ => None }).collect())
+    attached(first, UnitDigest::of).ok_or_else(unlisted_units)
 }
 
 // The input is already a domain-separated SHA-256 digest. An odd step gives distinct positions for the five probes.
@@ -373,6 +374,43 @@ mod tests {
             rtdb_value::unit_digest::UnitAnchorKey::of(&hold_unit(b"standing")).unwrap(),
             rtdb_value::unit_digest::UnitAnchorKey::of(&next.to_unit()).unwrap(),
         ]);
+    }
+
+    #[test]
+    fn a_cell_that_lists_no_binaries_is_refused_and_an_absent_one_names_no_unit() {
+        let damaged = [Value::Binary(b"unit".to_vec()), Value::Set(vec![Value::Binary(b"unit".to_vec())]), Value::list(vec![Value::Binary(b"unit".to_vec()), Value::I64(1)])];
+        for column in [UNITS, HELD_POSTING_UNITS] {
+            for cell in [None, Some(&Value::Null), Some(&Value::Undefined), Some(&Value::list(Vec::new()))] {
+                assert!(attachment_digests(&[column], cell).unwrap().is_empty());
+            }
+            for cell in &damaged { assert_eq!(attachment_digests(&[column], Some(cell)).unwrap_err().code, crate::errors::INVALID_ROW); }
+        }
+    }
+
+    #[test]
+    fn a_put_with_damaged_units_is_refused_by_each_reader_of_its_file() {
+        use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}};
+        use rtdb_value::{id::Iid, ordered::StructFields, time::Interval, timestamp::Timestamp};
+
+        let memory = MemoryBudget::new(1 << 20);
+        let page = |column: &str, cell: Value| {
+            let fields = StructFields::from([(column.to_owned(), cell.logical_type())]);
+            build_event_batch(&[StoredEvent {
+                admission: None, iid: Iid([1; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
+                position: None, commit_position: 0, origin: None, recency: None, entity_key: None,
+                operation: StoredOperation::Put(StructFields::from([(column.to_owned(), cell)])),
+            }], Some(fields), None).unwrap()
+        };
+        let docs = TableRef::new("app", "docs");
+        let damaged = page(UNITS, Value::Binary(b"unit-of-a-subject".to_vec()));
+        let events = EventBatch::new(damaged.clone()).unwrap();
+        let event = events.borrow_event(0).unwrap();
+        assert_eq!(erasure_units_of(&docs, &event, &memory).unwrap_err().code, crate::errors::INVALID_ROW);
+        assert_eq!(unit_anchor_keys_of(&docs, &event, &memory).unwrap_err().code, crate::errors::INVALID_ROW);
+        assert_eq!(SegmentUnits::default().observe_page(&damaged, &memory).unwrap_err().code, crate::errors::INVALID_ROW);
+        let postings = EventBatch::new(page(ID, Value::Binary(b"short".to_vec()))).unwrap();
+        assert_eq!(posting_unit_of(&TableRef::new("app", "docs$units"), &postings.borrow_event(0).unwrap(), &memory).unwrap_err().code,
+            crate::errors::INVALID_ROW);
     }
 
     #[test]

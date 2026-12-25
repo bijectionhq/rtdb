@@ -94,6 +94,8 @@ pub(crate) fn stored_event_mask(masks: &LineageErasures, table: &TableRef, event
     let Ok(mask) = event_mask::<std::convert::Infallible>(masks, table, event.header(), |columns| {
         let cells = match &event.operation {
             StoredOperation::Put(cells) => cells,
+            // No receipt is deleted with units: a record names units in a delete only for a table that posts them
+            // (`rtdb_tx` `units_are_posted`). So the units of a delete are never the dependencies that `closes_any` judges.
             StoredOperation::Delete(units) => {
                 return Ok(units.iter().any(|unit| masks.closes_in_memory(&UnitDigest::of(unit).0)));
             }

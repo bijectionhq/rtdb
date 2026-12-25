@@ -634,8 +634,8 @@ class TransactionShellTests(ShellCase):
             ("hosted erase decisions recheck the posting candidates by the same membership",
              "if !units.is_disjoint(erased) {", "if true {"),
             ("a version's stored attachment digest is taken from its attachment cell",
-             "Value::Binary(unit) => Some(UnitDigest::of(unit)), _ => None",
-             "Value::Binary(_) => None, _ => None"),
+             "attached(first, UnitDigest::of).ok_or_else(unlisted_units)",
+             "Ok(attached(first, UnitDigest::of).unwrap_or_default())"),
             ("a matching hold unit or exact generation masks the held copy without a member's exact report",
              "units.iter().any(|unit| masks.closes_in_memory(&unit.0))",
              "units.iter().all(|unit| masks.closes_in_memory(&unit.0))"),
@@ -1730,7 +1730,9 @@ class TransactionShellTests(ShellCase):
             ("R97 retained registration uses stored attachments and skips held postings",
              "if event.header().op != EventOp::Put || is_held_units(table) {", "if event.header().op != EventOp::Put {"),
             ("R97 retained registration uses stored attachments and skips held postings",
-             "read_put_column(event, UNITS, memory)? else", "read_put_column(event, \"image\", memory)? else"),
+             "let cell = read_put_column(event, UNITS, memory)?;", "let cell = read_put_column(event, \"image\", memory)?;"),
+            ("R97 retained registration uses stored attachments and skips held postings",
+             "UnitAnchorKey::of).ok_or_else(unlisted_units)?", "UnitAnchorKey::of).unwrap_or_default()"),
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
@@ -1882,6 +1884,8 @@ class TransactionShellTests(ShellCase):
             ("no record is appended with a unit in a table that posts none, and a record of the log is not asked", "        units_are_posted(&tx.effects).map_err(refused)?;\n", ""),
             ("no record is appended with a unit in a table that posts none, and a record of the log is not asked",
              "=> units.is_empty() || posts_units(table),", "=> true,"),
+            ("no record is appended with a unit in a table that posts none, and a record of the log is not asked",
+             "rtdb_value::unit_digest::attached(cells.get(rtdb_typed::model::UNITS), |_| ()).is_some()", "true"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

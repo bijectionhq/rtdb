@@ -1,11 +1,24 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{cell::Cell, error::{Anomaly, IncorrectKind, Kind, Result}, id::EntityId};
+use crate::{cell::Cell, error::{Anomaly, IncorrectKind, Kind, Result}, id::EntityId, value::Value};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 /// The stored column that carries a row's erasure attachments.
 pub const UNITS: &str = "_units";
+
+/// The units that an attachment cell lists, each through `of`: none for a cell that is absent or null. `None` for any other
+/// cell that is not a list of binaries. Its row may carry a unit that nobody can read, so it is not a row without units.
+pub fn attached<T>(cell: Option<&Value>, mut of: impl FnMut(&[u8]) -> T) -> Option<Vec<T>> {
+    match cell {
+        None | Some(Value::Null | Value::Undefined) => Some(Vec::new()),
+        Some(Value::List(units)) => units.iter().map(|unit| match unit.as_ref() {
+            Value::Binary(unit) => Some(of(unit)),
+            _ => None,
+        }).collect(),
+        Some(_) => None,
+    }
+}
 
 /// Checks a column name from application DDL against the stored attachment name.
 pub fn require_application_column(name: &str) -> Result<()> {

@@ -15,8 +15,8 @@
 //! store keeps no plaintext unit once the erase is purged. Only an erase by unit writes the table: it lies in the
 //! reserved `xt` schema, which no transaction writes.
 
-use rtdb_value::{id::{EntityId, TableRef}, list_value::ListValue, value::Value};
-use rtdb_value::unit_digest::UnitDigest;
+use rtdb_value::{id::{EntityId, TableRef}, value::Value};
+use rtdb_value::unit_digest::{UnitDigest, attached};
 
 /// The table of erased-unit markers: one row per unit an erase by unit closed, written by that erase's decision.
 pub fn marker_table() -> TableRef { TableRef::new("xt", "erased_units") }
@@ -27,20 +27,13 @@ pub(crate) fn is_marker_table(table: &TableRef) -> bool { table.schema == "xt" &
 /// The marker row id of `unit`: its [`UnitDigest`].
 pub fn marker_id(unit: &[u8]) -> EntityId { EntityId::Binary(UnitDigest::of(unit).0.to_vec()) }
 
-/// The units a stored row's `_units` cell names: each binary entry of its list. A row with no such cell carries none.
-pub fn row_units(units: Option<&Value>) -> Vec<Vec<u8>> {
-    match units {
-        Some(Value::List(list)) => list_units(list),
-        _ => Vec::new(),
-    }
-}
+/// The units that the `_units` cell of a row in a record names. No record is appended with a cell of another form
+/// (`units_are_posted`), so a cell that lists no binaries names none here. A caller that decides by "no unit" asks
+/// [`names_no_unit`].
+pub fn row_units(units: Option<&Value>) -> Vec<Vec<u8>> { attached(units, <[u8]>::to_vec).unwrap_or_default() }
 
-fn list_units(list: &ListValue) -> Vec<Vec<u8>> {
-    list.iter().filter_map(|unit| match unit.into_owned() {
-        Value::Binary(unit) => Some(unit),
-        _ => None,
-    }).collect()
-}
+/// Whether a `_units` cell says that its row carries no unit. A cell that is not a list of binaries does not say it.
+pub(crate) fn names_no_unit(units: Option<&Value>) -> bool { attached(units, |_| ()).is_some_and(|units| units.is_empty()) }
 
 #[cfg(test)]
 mod tests {
@@ -105,5 +98,7 @@ mod tests {
         assert_eq!(row_units(Some(&cell)), vec![b"a".to_vec(), b"b".to_vec()]);
         assert!(row_units(None).is_empty());
         assert!(row_units(Some(&Value::Utf8("a".into()))).is_empty());
+        for none in [None, Some(&Value::Null), Some(&Value::list(Vec::new()))] { assert!(names_no_unit(none)); }
+        for named in [&cell, &Value::Utf8("a".into()), &Value::list(vec![Value::I64(1)])] { assert!(!names_no_unit(Some(named))); }
     }
 }

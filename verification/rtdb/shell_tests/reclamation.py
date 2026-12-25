@@ -88,7 +88,7 @@ class ReclamationShellTests(ShellCase):
              "let Some(filter) = filter else { return Ok(true) };",
              "let Some(filter) = filter else { return Ok(false) };"),
             ("the filter hashes every binary attachment in each written put",
-             "units.iter().filter_map(|unit| match unit.as_ref()", "units.iter().take(1).filter_map(|unit| match unit.as_ref()"),
+             "attached(first, UnitDigest::of).ok_or_else(unlisted_units)", "Ok(attached(first, UnitDigest::of).unwrap_or_default())"),
             ("a candidate is retained when any probed digest is positive",
              "std::iter::once(first).chain(units).any(|unit| {",
              "std::iter::once(first).chain(units).all(|unit| {"),

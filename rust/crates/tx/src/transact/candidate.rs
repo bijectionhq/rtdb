@@ -1368,6 +1368,7 @@ mod registration_tests {
             cells: StructFields::from([(rtdb_typed::model::UNITS.to_owned(), Cell::Value(units))]),
         }], if_absent: false }]);
         assert!(ClearedArm::of(&put(Value::Null)).is_ok(), "a SQL update copies a null");
+        assert!(ClearedArm::of(&put(Value::Utf8("unit".into()))).is_err(), "a cell that lists no units cannot be read back");
         let effects = put(Value::list(vec![Value::Binary(b"unit/subject".to_vec())]));
         let reserved = rtdb_value::unit_digest::require_application_column(rtdb_typed::model::UNITS).unwrap_err();
         let refused = ClearedArm::of(&effects).err().unwrap();

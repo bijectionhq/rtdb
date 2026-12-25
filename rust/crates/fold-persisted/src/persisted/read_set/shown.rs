@@ -52,7 +52,7 @@ impl Newest {
         };
         let mut more = 0usize;
         for column in unit_columns(&read.table) {
-            for unit in cells.get(*column).map(attached_units).unwrap_or_default() {
+            for unit in listed_units(&read.table, column, cells)? {
                 let bytes = unit.len().saturating_add(size_of::<Vec<u8>>());
                 if self.units.insert(unit) { more = more.saturating_add(bytes); }
             }

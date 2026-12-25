@@ -166,7 +166,7 @@ impl ReadSet {
             for event in events {
                 let cells = if let StoredOperation::Put(cells) = &event.operation { Some(cells) } else { None };
                 if let Some(cells) = cells {
-                    read.units(rtdb_typed::erase::unit_columns(table).iter().filter_map(|column| cells.get(*column)).flat_map(attached_units));
+                    depend_on_units(&mut read, table, cells);
                 }
                 if folds.contains(table) {
                     match cells.and_then(|cells| folded_table(&groups, table, cells)) {

@@ -70,12 +70,16 @@ pub(super) fn evidence_not_read(basis: Basis, piece: Piece, table: &TableName, n
 
 /// Refuses a row or a delete with a unit in a table that posts none. An erase by unit names the rows that it finds in the unit
 /// index, so it would hide such a row and tell no reader. A record of an earlier build can hold one, and it still replays. The
-/// units of a receipt are what the receipt depends on, and no index has them.
+/// units of a receipt are what the receipt depends on, and no index has them. In every table the cell has to list its units, since a
+/// reader refuses a stored cell of another form.
 fn units_are_posted(effects: &[Effect]) -> Result<()> {
     let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
     let is_posted = |effect: &Effect| match effect {
-        Effect::Put { table, cells, .. } => *table == receipts || posts_units(table)
-            || crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).is_empty(),
+        Effect::Put { table, cells, .. } => if *table == receipts || posts_units(table) {
+            rtdb_value::unit_digest::attached(cells.get(rtdb_typed::model::UNITS), |_| ()).is_some()
+        } else {
+            crate::erased_units::names_no_unit(cells.get(rtdb_typed::model::UNITS))
+        },
         Effect::Delete { table, units, .. } | Effect::DeletePlaced { table, units, .. } => units.is_empty() || posts_units(table),
         _ => true,
     };
@@ -179,4 +183,37 @@ fn check(before: &HeadState, position: u64, tx: &ResolvedTransact, occasion: Occ
     let records = Records::of(&order);
     super::adapter_resolve::check_record(tx, before, order, occasion)?;
     Ok(records)
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_typed::model::UNITS;
+    use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, time::Interval, value::Value};
+
+    use super::*;
+
+    #[test]
+    fn a_record_names_units_only_where_a_reader_finds_them() {
+        let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
+        let (typed, untyped) = (TableRef::new("app", "docs"), TableRef::new("public", "docs"));
+        let delete = |table: &TableRef, units: &[&[u8]]| [Effect::Delete {
+            table: table.clone(), id: EntityId::Integer(1), valid: Interval::ALL, units: units.iter().map(|unit| unit.to_vec()).collect(),
+        }];
+        assert!(units_are_posted(&delete(&typed, &[b"unit"])).is_ok());
+        for table in [&receipts, &untyped] {
+            assert!(units_are_posted(&delete(table, &[])).is_ok());
+            assert!(units_are_posted(&delete(table, &[b"unit"])).is_err(), "{table}");
+        }
+        let put = |table: &TableRef, cell: Value| [Effect::Put {
+            table: table.clone(), valid: Interval::ALL, cells: StructFields::from([(UNITS.to_owned(), cell)]),
+        }];
+        let listed = Value::list(vec![Value::Binary(b"unit".to_vec())]);
+        for (table, takes) in [(&typed, true), (&receipts, true), (&untyped, false)] {
+            assert_eq!(units_are_posted(&put(table, listed.clone())).is_ok(), takes, "{table}");
+            assert!(units_are_posted(&put(table, Value::Null)).is_ok(), "{table}");
+            for damaged in [Value::Binary(b"unit".to_vec()), Value::list(vec![Value::I64(1)])] {
+                assert!(units_are_posted(&put(table, damaged)).is_err(), "{table}");
+            }
+        }
+    }
 }

@@ -1,3 +1,5 @@
+use rtdb_value::unit_digest::attached;
+
 use super::*;
 
 /// The document an entity's newest-first `events` show at `valid_at`; an erasure ends the history below it, while a
@@ -15,7 +17,7 @@ impl Counted {
     pub(super) fn extend_row(&mut self, table: &TableRef, iid: Iid, cells: &StructFields<Value>) {
         if *table == receipts_table() { return; }
         self.0.row(table, iid);
-        self.0.units(rtdb_typed::erase::unit_columns(table).iter().filter_map(|column| cells.get(*column)).flat_map(attached_units));
+        depend_on_units(&mut self.0, table, cells);
     }
 
     /// Every put among `events`: an over-approximation of the counted version that never misses it.
@@ -41,15 +43,22 @@ pub(super) fn folded_table(groups: &TableRef, table: &TableRef, cells: &StructFi
     Some(TableRef::new(schema, name))
 }
 
-/// The raw unit ids an attachment cell lists: each binary entry of its list.
-pub(super) fn attached_units(cell: &Value) -> Vec<Vec<u8>> {
-    match cell {
-        Value::List(list) => list.iter().filter_map(|unit| match unit.into_owned() {
-            Value::Binary(unit) => Some(unit),
-            _ => None,
-        }).collect(),
-        _ => Vec::new(),
+/// Adds the units of a row's attachment cell to `read`. A cell that does not list them leaves the unit unknown, so what reads the
+/// row depends on every erase.
+pub(super) fn depend_on_units(read: &mut Dependencies, table: &TableRef, cells: &StructFields<Value>) {
+    for column in rtdb_typed::erase::unit_columns(table) {
+        match attached(cells.get(*column), <[u8]>::to_vec) {
+            Some(units) => read.units(units),
+            None => read.any(),
+        }
     }
+}
+
+/// The units that a stored row lists in `column`. A cell that lists none is refused, since an erase that skipped it would leave
+/// its row.
+pub(super) fn listed_units(table: &TableRef, column: &str, cells: &StructFields<Value>) -> Result<Vec<Vec<u8>>> {
+    attached(cells.get(column), <[u8]>::to_vec).ok_or_else(||
+        Anomaly::from_code(crate::errors::CORRUPT_PAGE, format!("A row of {table} holds units that are not a list of binaries")))
 }
 
 pub(super) fn unordered_id(table: &TableRef) -> Anomaly {

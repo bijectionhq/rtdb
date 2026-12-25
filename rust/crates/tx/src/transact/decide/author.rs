@@ -46,9 +46,9 @@ pub(in crate::transact) struct ClearedArm<'a> {
 }
 
 /// Whether `row` would store a unit. A SQL update copies the cells that it does not set, so it brings the unit of a row that an
-/// earlier build stored, or a null.
+/// earlier build stored, or a null. A cell of another form than a list of units is refused like a unit.
 fn names_a_unit(row: &Row) -> bool {
-    matches!(row.cells.get(UNITS), Some(Cell::Value(units)) if !crate::erased_units::row_units(Some(units)).is_empty())
+    matches!(row.cells.get(UNITS), Some(Cell::Value(units)) if !crate::erased_units::names_no_unit(Some(units)))
 }
 
 impl<'a> ClearedArm<'a> {

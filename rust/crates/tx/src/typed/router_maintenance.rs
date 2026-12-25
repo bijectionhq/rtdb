@@ -628,7 +628,8 @@ impl SampleImage<'_> {
             }
             Self::Sql => {
                 let components = stored.get(column).and_then(routing_components).ok_or_else(invalid_router_record)?;
-                let units = crate::erased_units::row_units(stored.get(UNITS)).iter().map(|unit| UnitDigest::of(unit).0).collect();
+                let units = rtdb_value::unit_digest::attached(stored.get(UNITS), |unit| UnitDigest::of(unit).0)
+                    .ok_or_else(invalid_router_record)?.into_iter().collect();
                 Ok((components, units))
             }
         }

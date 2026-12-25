@@ -55,7 +55,7 @@
         "rust/crates/catalog/src/unit_filter.rs"
       ],
       "require": {
-        "a version's stored attachment digest is taken from its attachment cell": "Ok\\(units\\.iter\\(\\)\\.filter_map\\(\\|unit\\| match unit\\.as_ref\\(\\) \\{ Value::Binary\\(unit\\) => Some\\(UnitDigest::of\\(unit\\)\\), _ => None \\}\\)\\.collect\\(\\)\\)"
+        "a version's stored attachment digest is taken from its attachment cell": "attached\\(first, \\|digest\\| <\\[u8; 32\\]>::try_from\\(digest\\)\\.map\\(UnitDigest\\)[\\s\\S]*?\\n    attached\\(first, UnitDigest::of\\)\\.ok_or_else\\(unlisted_units\\)"
       }
     },
     {
