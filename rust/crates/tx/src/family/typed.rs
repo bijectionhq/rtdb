@@ -11,7 +11,7 @@ use rtdb_index::projection::RouterScheme;
 use rtdb_value::labels::{Visibility};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
-use super::{array, each_once, invalid, known, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, HolderRow, PutTimes, SelectorRow, TotalForm, ValidEnds}, proto, required, unboxed};
+use super::{array, each_once, invalid, known, listed, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, HolderRow, PutTimes, SelectorRow, TotalForm, ValidEnds}, proto, required, unboxed};
 use super::column_types::{column_type, column_type_said};
 pub(crate) use super::stored_deadlines::{cancelled_deadline, row_deadline, row_deadline_cancelled};
 use super::stored_deadlines::{address_said, cancelled_schedule_said, row_deadline_cancelled_said, row_deadline_edit, row_deadline_edit_said, row_deadline_said};
@@ -1316,6 +1316,7 @@ pub(crate) fn row(row: &Row) -> proto::TypedRow {
     proto::TypedRow {
         id: Some(row.id.clone()),
         place: Some(row.place.clone()),
+        units_count: Some(row.units.len() as u64),
         units: set(&row.units),
         valid: Some(valid_time(row.valid)),
         expires: row.expires,
@@ -1328,7 +1329,7 @@ pub(crate) fn row_of(row: Option<proto::TypedRow>) -> Result<Row> {
     Ok(Row {
         id: required(row.id, "a row's id")?,
         place: required(row.place, "a row's place")?,
-        units: set_of(row.units, "a row's units")?,
+        units: set_of(listed(row.units_count, row.units, "a row's units")?, "a row's units")?,
         valid: valid_time_of(row.valid)?,
         expires: row.expires,
         columns: columns_of(row.columns)?,
@@ -1463,6 +1464,7 @@ pub(crate) fn write(write: &Write) -> proto::Write {
         Write::Drop(dropped) => Kind::Drop(table(dropped)),
         Write::Put { table: written, row: version } => Kind::Put(Put { table: Some(table(written)), row: Some(row(version)) }),
         Write::Delete { table: written, key, valid, units } => Kind::Delete(Delete {
+            units_count: Some(units.len() as u64),
             units: set(units),
             table: Some(table(written)), key: Some(key.clone()),
             valid: Some(match valid {
@@ -1479,6 +1481,9 @@ pub(crate) fn write(write: &Write) -> proto::Write {
             versions: versions.iter().map(version_at).collect(),
             ends_visible: Some(*ends_visible),
             expiries: expiries.iter().copied().collect(),
+            units_count: Some(units.len() as u64),
+            versions_count: Some(versions.len() as u64),
+            expiries_count: Some(expiries.len() as u64),
         }),
         Write::InstantSeries(edit) => Kind::InstantSeries(rtdb_fold_persisted::persisted::timeseries_store::encode_edit(edit)),
         Write::SetGlobal { key, value_digest } => Kind::SetGlobal(proto::SetGlobal {
@@ -1518,7 +1523,7 @@ pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
         Kind::Put(put) => Write::Put { table: table_name_of(put.table)?, row: row_of(put.row)? },
         Kind::Delete(delete) => Write::Delete {
             table: table_name_of(delete.table)?, key: required(delete.key, "a delete's key")?,
-            units: removal_units(delete.units)?,
+            units: removal_units(listed(delete.units_count, delete.units, "a delete's units")?)?,
             valid: match required(delete.valid, "the valid time that a delete ends")? {
                 Valid::All(_) => DeleteValidTime::All,
                 Valid::FromCommit(_) => DeleteValidTime::FromCommit,
@@ -1533,10 +1538,10 @@ pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
             table: table_name_of(erase.table)?,
             key: required(erase.key, "an erase's key")?,
             permit: array(required(erase.permit, "an erase's permit")?, "erase permit")?,
-            units: set_of(erase.units, "an erase's units")?,
-            versions: erase.versions.into_iter().map(version_at_of).collect::<Result<_>>()?,
+            units: set_of(listed(erase.units_count, erase.units, "an erase's units")?, "an erase's units")?,
+            versions: listed(erase.versions_count, erase.versions, "an erase's versions")?.into_iter().map(version_at_of).collect::<Result<_>>()?,
             ends_visible: required(erase.ends_visible, "an erase's visibility flag")?,
-            expiries: ends_of(erase.expiries)?,
+            expiries: ends_of(listed(erase.expiries_count, erase.expiries, "an erase's expiries")?)?,
         },
         Kind::InstantSeries(edit) => Write::InstantSeries(rtdb_fold_persisted::persisted::timeseries_store::decode_edit(edit)?),
         Kind::SetGlobal(change) => Write::SetGlobal {

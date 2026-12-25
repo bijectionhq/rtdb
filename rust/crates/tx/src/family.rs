@@ -54,6 +54,12 @@ pub(crate) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
 }
 
 /// `field`'s value, refusing its absence.
+/// The list whose entries the record counted. One that got lost is refused: read as empty, it would leave versions, units or
+/// readers out of an erase.
+pub(crate) fn listed<T>(count: Option<u64>, list: Vec<T>, name: &'static str) -> Result<Vec<T>> {
+    rtdb_value::needed::whole(name, count, list).map_err(|refused| invalid(format!("A tx outcome record's {refused}")))
+}
+
 pub(crate) fn required<T>(field: Option<T>, name: &str) -> Result<T> {
     field.ok_or_else(|| invalid(format!("A tx outcome record leaves out {name}")))
 }

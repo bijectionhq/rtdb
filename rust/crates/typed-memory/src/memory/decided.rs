@@ -9,7 +9,7 @@ use super::{*, ancestry::{Ancestry, Step}};
 use rtdb_typed::submit::{ArmEffects, Branch, Commitments, HistoryWindow, Part, WindowSide};
 use rtdb_value::{epochs::StructuralMask, retry_identity::RetryIdentity};
 
-const FORM: &[u8; 32] = b"rtdb.memory/decided-submit/v4\0\0\0";
+const FORM: &[u8; 32] = b"rtdb.memory/decided-submit/v5\0\0\0";
 /// What the names of all its forms begin with.
 const FORMS: &[u8] = b"rtdb.memory/decided-submit/v";
 

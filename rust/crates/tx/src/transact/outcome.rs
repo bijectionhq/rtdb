@@ -69,18 +69,20 @@ impl TransactionRecord {
         let dated_units = message.dated_units.into_iter()
             .map(|unit| dated_work::unit_from_message(unit, &receipt)).collect::<Result<_>>()?;
         // One encoding per set: strictly ascending, so every replica's receipt row and fold digest agree.
-        if !message.receipt_units.is_sorted_by(|left, right| left < right) {
+        let receipt_units = family::listed(message.receipt_units_count, message.receipt_units, "the units of a receipt")?;
+        if !receipt_units.is_sorted_by(|left, right| left < right) {
             return Err(invalid_record());
         }
-        let receipt_units = message.receipt_units.into_iter().collect();
+        let receipt_units = receipt_units.into_iter().collect();
         // Each names a label by its digest, or is the unknown label. No record spells one, because it outlives an erase.
-        if !message.ended_labels.is_sorted_by(|left, right| left < right)
-            || message.ended_labels.iter().any(|label| !matches!(label.len(), 0 | 32))
+        let ended_labels = family::listed(message.ended_labels_count, message.ended_labels, "the ended labels")?;
+        if !ended_labels.is_sorted_by(|left, right| left < right)
+            || ended_labels.iter().any(|label| !matches!(label.len(), 0 | 32))
         {
             return Err(invalid_record());
         }
-        let ended_labels = message.ended_labels.into_iter().collect();
-        let held_losses = held_losses_of(message.held_losses)?;
+        let ended_labels = ended_labels.into_iter().collect();
+        let held_losses = held_losses_of(family::listed(message.held_losses_count, message.held_losses, "the losses of the holds")?)?;
         let tx = ResolvedTransact {
             fingerprint: required(fingerprint, "a record's fingerprint")?.try_into()
                 .map_err(|_| family::invalid("A tx outcome record's fingerprint is not 32 bytes"))?,
@@ -229,6 +231,9 @@ fn encode_tx(tx: &ResolvedTransact, include_metadata: bool) -> Result<Vec<u8>> {
         row_addresses: None,
         authority: None,
         dated_units: tx.dated_units().iter().map(dated_work::unit_message).collect(),
+        receipt_units_count: Some(tx.receipt_units.len() as u64),
+        ended_labels_count: Some(tx.ended_labels.len() as u64),
+        held_losses_count: Some(tx.held_losses.len() as u64),
         receipt_units: tx.receipt_units.iter().cloned().collect(),
         ended_labels: tx.ended_labels.iter().cloned().collect(),
         recorded_request: Some(request.as_bytes().to_vec()),
@@ -585,6 +590,7 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
         }),
         Effect::Delete { table, id, valid, units } => Kind::Delete(message::Delete {
             table: Some(table_ref(table)), id: Some(entity_id(id)), valid: Some(interval(*valid)), units: family::typed::set(units),
+            units_count: Some(units.len() as u64),
         }),
         Effect::Erase { table, id } => Kind::Erase(message::Erase { table: Some(table_ref(table)), id: Some(entity_id(id)) }),
         Effect::CountGroup { group, count } => Kind::CountGroup(message::CountGroup {
@@ -600,6 +606,7 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
         Effect::EraseVersions { table, id, iid: erased, versions, ends_visible, kept_counts } => Kind::EraseVersions(message::EraseVersions {
             table: Some(table_ref(table)), id: Some(entity_id(id)), iid: iid(erased),
             versions: versions.iter().map(|mark| proto::EraseMark { time: Some(mark.time.0), ordinal: Some(mark.ordinal), version: Some(mark.version) }).collect(),
+            versions_count: Some(versions.len() as u64),
             ends_visible: Some(*ends_visible),
             kept_counts: kept_counts.iter().map(|count| message::erase_versions::KeptCount {
                 index: Some(count.index.clone()), projection: Some(count.projection.to_vec()),
@@ -610,10 +617,11 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
         Effect::Place { table, placement: class } => Kind::Place(message::Place { table: Some(table_ref(table)), placement: Some(placement(class)) }),
         Effect::DeletePlaced { table, id, iid: placed, valid, units } => Kind::DeletePlaced(message::DeletePlaced {
             table: Some(table_ref(table)), id: Some(entity_id(id)), iid: iid(placed), valid: Some(interval(*valid)), units: family::typed::set(units),
+            units_count: Some(units.len() as u64),
         }),
         Effect::FamilyErase { issuer, position, units, part, more } => Kind::FamilyErase(message::FamilyErase {
             issuer: Some(issuer.to_vec()), position: Some(*position), units: units.iter().map(|unit| unit.to_vec()).collect(),
-            part: (*part != 0).then_some(*part), more: more.then_some(true),
+            units_count: Some(units.len() as u64), part: Some(*part), more: Some(*more),
         }),
         Effect::RowsOwed { subjects } => Kind::RowsOwed(message::RowsOwed { subjects: Some(*subjects) }),
         Effect::HeldCopies { unit, step } => {
@@ -670,7 +678,7 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
     Ok(match required(effect.kind, "an effect's kind")? {
         Kind::Put(put) => Effect::Put { table: table_of(put.table)?, valid: interval_of(put.valid)?, cells: fields_of(put.cells)? },
         Kind::Delete(delete) => Effect::Delete {
-            table: table_of(delete.table)?, id: entity_id_of(delete.id)?, valid: interval_of(delete.valid)?, units: family::typed::set_of(delete.units, "a delete's units")?,
+            table: table_of(delete.table)?, id: entity_id_of(delete.id)?, valid: interval_of(delete.valid)?, units: family::typed::set_of(family::listed(delete.units_count, delete.units, "a delete's units")?, "a delete's units")?,
         },
         Kind::Erase(erase) => Effect::Erase { table: table_of(erase.table)?, id: entity_id_of(erase.id)? },
         Kind::CountGroup(count) => {
@@ -702,7 +710,7 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
             }).collect::<Result<_>>()?;
             Effect::EraseVersions {
                 table, id, iid,
-                versions: erase.versions.into_iter().map(|mark| Ok(rtdb_fold_core::erasure::EraseMark {
+                versions: family::listed(erase.versions_count, erase.versions, "an erase's versions")?.into_iter().map(|mark| Ok(rtdb_fold_core::erasure::EraseMark {
                     time: timestamp_of(mark.time, "an erased version's time")?, version: required(mark.version, "an erased version's transaction")?, ordinal: required(mark.ordinal, "an erased version's ordinal")?,
                 })).collect::<Result<_>>()?,
                 ends_visible: required(erase.ends_visible, "whether an erase ends its row's visible version")?,
@@ -713,8 +721,9 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
         Kind::FamilyErase(family) => Effect::FamilyErase {
             issuer: array(required(family.issuer, "a family erase's issuer")?, "family erase issuer")?,
             position: required(family.position, "a family erase's position")?,
-            units: family.units.into_iter().map(|unit| array(unit, "family erase unit")).collect::<Result<_>>()?,
-            part: family.part.unwrap_or_default(), more: family.more.unwrap_or_default(),
+            units: family::listed(family.units_count, family.units, "the units of a family erase")?.into_iter().map(|unit| array(unit, "family erase unit")).collect::<Result<_>>()?,
+            part: required(family.part, "the part of a family erase")?,
+            more: required(family.more, "whether a later record names the rest of a family erase")?,
         },
         Kind::RowsOwed(owed) => Effect::RowsOwed { subjects: required(owed.subjects, "what an erase owes its ledger")? },
         Kind::HeldCopies(copies) => {
@@ -777,7 +786,7 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
             Effect::FoldExpired { table, place, projection, events }
         }
         Kind::DeletePlaced(delete) => Effect::DeletePlaced {
-            table: table_of(delete.table)?, id: entity_id_of(delete.id)?, iid: iid_of(delete.iid)?, valid: interval_of(delete.valid)?, units: family::typed::set_of(delete.units, "a delete's units")?,
+            table: table_of(delete.table)?, id: entity_id_of(delete.id)?, iid: iid_of(delete.iid)?, valid: interval_of(delete.valid)?, units: family::typed::set_of(family::listed(delete.units_count, delete.units, "a delete's units")?, "a delete's units")?,
         },
         Kind::CensusIndex(census) => Effect::CensusIndex {
             table: table_of(census.table)?,
@@ -1333,6 +1342,41 @@ mod tests {
         let mut message = proto::TransactionRecord::decode(TransactionRecord::Tx(record(Vec::new(), Metadata::default())).encode().unwrap()).unwrap();
         message.recorded_request = None;
         assert_eq!(TransactionRecord::decode(&message.encode_to_vec()).unwrap_err().code, crate::errors::INVALID_FAMILY_RECORD);
+    }
+
+    #[test]
+    fn a_record_whose_list_of_an_erase_got_lost_is_refused() {
+        let table = TableRef::new("app", "t");
+        let effects = vec![
+            Effect::EraseVersions {
+                table: table.clone(), id: EntityId::Integer(1), iid: Iid([8; 16]),
+                versions: vec![rtdb_fold_core::erasure::EraseMark { time: Timestamp(20), version: 0, ordinal: 1 }], ends_visible: true,
+                kept_counts: Default::default(),
+            },
+            Effect::Delete { table, id: EntityId::Integer(2), valid: Interval::ALL, units: [b"unit/removal".to_vec()].into() },
+            Effect::FamilyErase { issuer: [3; 16], position: 11, units: vec![[0xaa; 32]], part: 0, more: true },
+        ];
+        let read = |lose: fn(&mut proto::effect::Kind)| {
+            effects.iter().cloned().map(|sent| {
+                let mut wire = effect(&sent);
+                lose(wire.kind.as_mut().unwrap());
+                effect_of(wire).is_ok()
+            }).collect::<Vec<_>>()
+        };
+        use proto::effect::Kind;
+        assert_eq!(read(|_| ()), [true; 3]);
+        assert_eq!(read(|kind| match kind {
+            Kind::EraseVersions(erase) => erase.versions.clear(),
+            Kind::Delete(delete) => delete.units.clear(),
+            Kind::FamilyErase(family) => family.units.clear(),
+            _ => unreachable!(),
+        }), [false; 3]);
+        assert_eq!(read(|kind| match kind {
+            Kind::EraseVersions(erase) => erase.versions_count = None,
+            Kind::Delete(delete) => delete.units_count = None,
+            Kind::FamilyErase(family) => family.more = None,
+            _ => unreachable!(),
+        }), [false; 3]);
     }
 
     #[test]

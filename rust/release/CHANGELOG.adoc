@@ -374,7 +374,7 @@ The index table `<table>$expires` names the key of each row that has an end.
 An erase by unit now ends the entries whose end no version of the row has any more, and its record names them (`rtdb.tx.Write.Erase.expiries`).
 Before, such an entry stayed with the key of the erased row until a sweep reached its day, and an earlier cut or a restore showed it after that too.
 Reset a database in which an earlier build erased rows that had an end: a repeated erase does not find these entries, because the versions of the row are gone.
-The decided submit of the embedded engine has a new form (`rtdb.memory/decided-submit/v4`), and one in the form before is refused by its name.
+The decided submit of the embedded engine has a new form (`rtdb.memory/decided-submit/v5`), and one in the form before is refused by its name.
 
 === The copies of a hold are listed by the place of their source
 
@@ -1765,6 +1765,7 @@ It holds as well for the series of `valid: "instant"` tables, the structural epo
 A column type that lost a part, such as the scale of a decimal or the unit of a timestamp, is refused with `rtdb.format/col-meta-type`.
 A list whose loss would leave a duty undone or give a right has the number of its entries beside it: the holds, the pins, the open erases, the fences, the caps of a fork and the rows that an inherited erase names.
 A list that got lost was read as an empty one, so nobody was held to it. Now the record is refused.
+The same holds for a transaction in the log: the units of a row that it writes or deletes, the units, versions and expiry entries of an erase, the units of a receipt, the labels that it ended and the losses of the holds.
 
 === A stored column has the type of its own cells
 

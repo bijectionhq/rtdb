@@ -231,6 +231,8 @@ message Effect {
     optional EntityId id = 2;
     optional ValidInterval valid = 3;
     repeated bytes units = 4;
+    // How many entries `units` has. A list that got lost reads as an empty one, so one without its count is refused.
+    optional uint64 units_count = 5;
   }
   message Erase {
     optional TableRef table = 1;
@@ -278,6 +280,8 @@ message Effect {
     // Whether one of the versions is the row's visible one, so the erase removes the row.
     optional bool ends_visible = 5;
     repeated KeptCount kept_counts = 6;
+    // How many entries `versions` has. A list that got lost reads as an empty one, so one without its count is refused.
+    optional uint64 versions_count = 7;
   }
   message Place {
     optional TableRef table = 1;
@@ -289,6 +293,8 @@ message Effect {
     optional bytes iid = 3;
     optional ValidInterval valid = 4;
     repeated bytes units = 5;
+    // How many entries `units` has. A list that got lost reads as an empty one, so one without its count is refused.
+    optional uint64 units_count = 6;
   }
   message CensusIndex {
     optional TableRef table = 1;
@@ -301,10 +307,13 @@ message Effect {
     optional bytes issuer = 1;
     optional uint64 position = 2;
     repeated bytes units = 3;
-    // The number of this part, from 0, where one record does not name every version. Left out for 0.
+    // The number of this part, from 0, where one record does not name every version.
     optional uint64 part = 4;
-    // Whether a later record names the rest, so this one resolves nothing. Left out for false.
+    // Whether a later record names the rest, so this one resolves nothing. Always written: a part that lost it would settle
+    // the erase for the versions that no record has named.
     optional bool more = 5;
+    // How many entries `units` has. A list that got lost reads as an empty one, so one without its count is refused.
+    optional uint64 units_count = 6;
   }
   // An erase by unit that closed its units and leaves versions that carry them to later `family_erase` records of the
   // same database. It names only those of rows that its batch changes in another way too. `subjects` is how much those add to what the ledger's readers hold.
@@ -769,6 +778,10 @@ message TransactionRecord {
   // What each erase of the applied arm took from the legal holds, in strictly ascending order of its operation: one for
   // every erase, also one that took nothing. Its ledger entry repeats them. The submit frame and the receipt do not.
   repeated HeldErasureLosses held_losses = 18;
+  // How many entries each of these lists has. A list that got lost is refused, and never read as an empty one.
+  optional uint64 receipt_units_count = 19;
+  optional uint64 ended_labels_count = 20;
+  optional uint64 held_losses_count = 21;
 }
 
 // The holds' copies and losses by one erase (rtdb_typed::held_losses).
@@ -2037,6 +2050,8 @@ message TypedRow {
   optional TypedValidTime valid = 4;
   optional sint64 expires = 5;
   repeated TypedValue.Field columns = 6;
+  // How many entries `units` has. A list that got lost reads as an empty one, so one without its count is refused.
+  optional uint64 units_count = 7;
 }
 
 // How a recorded definition stands to the table it defines.
@@ -2113,6 +2128,8 @@ message Write {
       Empty from_commit = 7;
     }
     repeated bytes units = 5;
+    // How many entries `units` has. A list that got lost reads as an empty one, so one without its count is refused.
+    optional uint64 units_count = 8;
   }
   message Erase {
     optional TypedTable table = 1;
@@ -2123,6 +2140,10 @@ message Write {
     optional bool ends_visible = 6;
     // The ends (ascending, distinct) that no version of the row has any more. Their `expires` entries go with the erase.
     repeated sint64 expiries = 7;
+    // How many entries each of these lists has. A list that got lost is refused, and never read as an empty one.
+    optional uint64 units_count = 8;
+    optional uint64 versions_count = 9;
+    optional uint64 expiries_count = 10;
   }
   // A sweep's end of the `expires` entries at `expiries` (ascending, distinct, at least one) naming the row at `key`.
   message EndExpiries {
