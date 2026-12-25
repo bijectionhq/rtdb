@@ -5,7 +5,9 @@ use rtdb_effects::HeldSince;
 
 use crate::error::{Error, LeaseCutoff, Result};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod join;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod verdict;
 
 use join::{Ends, Join, join};

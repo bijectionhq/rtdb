@@ -15,7 +15,8 @@ pub(crate) const MOVED_REBUILDS: usize = 3;
 
 /// One job visits erase positions sequentially. Only the retry counters
 /// reset between positions, never the minimum lease generation.
-#[cfg_attr(not(verus_keep_ghost), derive(Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct SwapFloor(u64);
 
 #[cfg(verus_keep_ghost)]

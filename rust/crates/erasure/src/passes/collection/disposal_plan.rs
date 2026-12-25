@@ -8,7 +8,8 @@ use vstd::prelude::*;
 
 /// How a completed disposal pass maps onto `DisposalStep`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum DisposedOutcome {
     Gone,
     RemainingChildren,
@@ -17,7 +18,8 @@ pub(crate) enum DisposedOutcome {
 
 /// How an error from driving a disposal maps onto deferral vs propagation.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum DisposedErrorKind {
     Defer,
     Propagate,
@@ -25,7 +27,8 @@ pub(crate) enum DisposedErrorKind {
 
 /// How a damaged-object error maps onto an operator incident.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum DamageAction {
     Ignore,
     ObjectUnsettled,
@@ -34,7 +37,8 @@ pub(crate) enum DamageAction {
 
 /// What a single reverse birth-root reference requires during interrupted-birth settlement.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum BirthRefAction {
     RefuseDirectly,
     QueueUnadmitted,
@@ -43,7 +47,8 @@ pub(crate) enum BirthRefAction {
 
 /// How a condemned object's deadline check decides incident raising and deadline tracking.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum CondemnedVerdict {
     Ignore,
     RecordOnly,
@@ -52,7 +57,8 @@ pub(crate) enum CondemnedVerdict {
 
 /// How a fresh head probe classifies a stray audit candidate.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum StrayHeadVerdict {
     Present,
     Missing,

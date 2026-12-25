@@ -6,7 +6,8 @@ use vstd::prelude::*;
 
 /// What the pages taken so far amount to.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Progress {
     /// Every page so far was read, and the last of them names another.
     Open,
@@ -18,7 +19,8 @@ pub(super) enum Progress {
 
 /// The provider's answer for one page.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Page { Refused, More, Last }
 
 /// The caller relies on `Ended` standing for all pages of one listing: a refusal never reads as an empty page.
@@ -73,12 +75,14 @@ pub(super) fn began_after(read: u64, seen: u64) -> bool { read > seen }
 
 /// A place drawn once an observation had answered.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Observed(pub(super) u64);
 
 /// A place drawn before the first request of a reading. Only a reading makes one.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ReadSince(pub(super) u64);
 
 #[cfg(verus_keep_ghost)]

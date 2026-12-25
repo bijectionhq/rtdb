@@ -30,8 +30,11 @@ pub mod fork_attachable;
 use ended::{OwnHead, ReadThrough};
 mod remote_idle_beacon;
 pub use remote_idle_beacon::RemoteIdleBeacon;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod due_page;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod filter_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod judge_step;
 mod row_deadlines;
 mod fired_databases;

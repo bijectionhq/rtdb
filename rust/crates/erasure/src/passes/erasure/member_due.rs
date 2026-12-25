@@ -28,7 +28,8 @@ pub(super) const REWRITE_LEAD: u64 = 3_600_000_000;
 
 /// Each time is no later than the next.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Due {
     /// The member's work starts: it is woken where its newest root does not show the erase yet.
     pub(super) start: i64,
@@ -40,7 +41,8 @@ pub(super) struct Due {
 
 /// How far a review drives a member that still owes an erase.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Drive {
     /// The member's work has not started.
     Waits,

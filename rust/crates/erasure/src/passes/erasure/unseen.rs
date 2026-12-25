@@ -16,7 +16,8 @@ use vstd::prelude::*;
 /// after, and none past the cap of the restore or fork over the file. A fork at a valid time shows of these only what starts
 /// at `until` or before it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Shown {
     pub(crate) from: u64,
     pub(crate) to: u64,

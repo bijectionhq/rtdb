@@ -51,16 +51,21 @@ use leave_step::{gives_back, takes_dues};
 
 #[allow(clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 mod director;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod claim_step;
 mod claims;
 mod firing;
 pub mod late;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod late_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lease_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod leave_step;
 pub mod limits;
 mod ranges;
 pub mod row_deadlines;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod row_step;
 mod tenure;
 

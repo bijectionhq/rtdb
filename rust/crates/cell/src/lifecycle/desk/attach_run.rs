@@ -10,7 +10,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// `D` is the pool that was reserved, `P` the fork as it was published there, and `T` the open attach as it was read last.
@@ -118,7 +118,7 @@ pub struct AttachRun<D, O, F> {
 pub type End<O, F> = Result<O, Unattached<F>>;
 pub type Turn<D, P, T, O, F> = Next<Act<D, P, T>, AttachRun<D, O, F>, End<O, F>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the attach at hand. They have no definition, so whatever is proved holds for every history.
@@ -247,7 +247,7 @@ impl<D, P, T, O, F> Law<Act<D, P, T>, Told<D, P, T, O, F>, End<O, F>> for Attach
 }
 
 /// Finishes an attach that was read as open, with its name taken.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<D, P, T>, Told<D, P, T, O, F>, End<O, F>, AttachRun<D, O, F>>(out, ()),
         out == ask::<D, P, T, O, F>(Act::Reserve, Stage::Reserving),
@@ -256,10 +256,10 @@ pub fn begin<D, P, T, O, F>() -> Turn<D, P, T, O, F> {
     Next::Ask(Act::Reserve, AttachRun { stage: Stage::Reserving })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<D, O, F> AttachRun<D, O, F> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<D, P, T>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<D, P, T>, Told<D, P, T, O, F>, End<O, F>, AttachRun<D, O, F>>(out, ()),
@@ -358,7 +358,7 @@ impl<D, O, F> AttachRun<D, O, F> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<D, P, T, O, F> Plan<Act<D, P, T>, Told<D, P, T, O, F>, End<O, F>> for AttachRun<D, O, F> {
     fn step(self, answer: Told<D, P, T, O, F>) -> Turn<D, P, T, O, F> {
         self.on(answer)

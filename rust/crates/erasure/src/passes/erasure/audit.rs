@@ -31,7 +31,9 @@ use super::searched_step;
 use rtdb_erase_ledger::erase_ledger;
 use unnamed_step::CarryingRow;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unnamed_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod verdict;
 
 pub use verdict::EraseAudit;

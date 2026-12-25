@@ -540,7 +540,8 @@ pub fn lost_step<S>(successor: Option<S>) -> Option<S> {
 
 /// The first and last published roots and the start of the failover window.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct PublishedRoots {
     pub oldest: usize,
     pub newest: usize,
@@ -723,7 +724,8 @@ pub(crate) fn restore_anchor<H: Fn(usize) -> RootPoint, P: Fn(usize) -> bool, C:
 /// A single root object in the ordered listing can have several protections.
 /// The verdict records the first applicable reason.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RootDecision {
     NewestRoot,
     PreviousRoot,
@@ -900,7 +902,8 @@ where
 
 /// What holds one upload claim, as the collectability rule sees it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ClaimStep {
     /// A writer epoch's upload.
     WriterEpoch(u64),
@@ -930,7 +933,8 @@ pub fn claim_collectable_step(ended: bool, claimant: ClaimStep, registered_epoch
 
 /// What an upload holds, as far as its claim or its name says.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum UploadContent {
     /// The database through this version. Zero names none: the content can reach a record that was under way.
     Version(u64),
@@ -940,7 +944,8 @@ pub enum UploadContent {
 
 /// One upload of a writer.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct UploadStep {
     pub epoch: u64,
     pub content: UploadContent,
@@ -950,7 +955,8 @@ pub struct UploadStep {
 
 /// What the newest published root of a database covers, as far as it was read.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RootReach {
     pub at: u64,
     /// The version of `at`, on the version line that the database was born with.
@@ -961,7 +967,8 @@ pub struct RootReach {
 
 /// Every record of a writer epoch below `below` lies at or below the position `through`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct TenuresEnded {
     pub below: u64,
     pub through: u64,
@@ -995,7 +1002,8 @@ pub fn upload_covered_step(upload: UploadStep, root: Option<RootReach>, ended: O
 
 /// One candidate object's removal verdict; `R` names the reader that reaches it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Removal<R> {
     KeepUnknownCoverage,
     KeepUnsettledRetirement,
@@ -1104,7 +1112,8 @@ pub fn loss_live_through(durable: u64, end: u64) -> u64 {
 
 /// A checked ending's kind; `S` names a declared loss's successor.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EndingStep<S> {
     Dropped,
     Lost(S),
@@ -1126,7 +1135,8 @@ pub fn skips_coverage_step<S>(ending: &EndingStep<S>) -> bool {
 
 /// Who else of the ended database's fork family can still read, from the family's permanent register.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum FamilyReaders {
     /// The register was not read whole, or does not list the database.
     Unknown,
@@ -1137,7 +1147,8 @@ pub enum FamilyReaders {
 
 /// What allows a drop to finish although part of its range is not certified.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct UnreadFacts {
     /// The incident naming the uncovered range is durable. If part of the range can never be read, so is the flag of every
     /// living reader.
@@ -1155,7 +1166,8 @@ pub struct UnreadFacts {
 
 /// Whether a legal hold acknowledged after the decision that a drop's order carries can cover the dropped database.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum LaterHolds {
     /// It can, or nothing is known.
     Possible,
@@ -1185,7 +1197,8 @@ pub enum LaterHolds {
 
 /// The branch that a drop's order says had ended, and the database that recorded the end.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct EndedBranch {
     pub branch: u128,
     pub original: u128,
@@ -1194,7 +1207,8 @@ pub struct EndedBranch {
 /// Which read of which list of holds a decision rests on. The orders of an original and of its branches carry one decision, so
 /// equal rulings mean one owner and one read. The fence is no part of it: each database has a suspension of its own.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum HoldRuling {
     /// No hold stood at `position` of the database `ledger`.
     NoneStands { ledger: u128, position: u64 },
@@ -1204,7 +1218,8 @@ pub enum HoldRuling {
 
 /// The recorded drop of the database that a branch was forked from, and where that database comes from.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct DroppedOriginal {
     pub database: u128,
     /// As in [`HoldOrigin`]. The original founded its own family.
@@ -1219,7 +1234,8 @@ pub struct DroppedOriginal {
 
 /// Where a dropped database comes from, by RTDB's own records, and the branch that its order says had ended.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct HoldOrigin {
     pub database: u128,
     /// The founder of its family that its birth record names. `None` if the record is missing or unreadable.
@@ -1353,7 +1369,8 @@ pub fn drop_fence_step(told: Option<u64>, read: Option<u64>, fence: Option<u64>,
 
 /// What a suspension that names a writer epoch does.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum SuspendWriter {
     /// It freezes the head as it is now, whichever writer sealed it last.
     Frozen,
@@ -1381,7 +1398,8 @@ pub fn suspend_writer_step(named: u64, current: u64, retired: u64) -> SuspendWri
 
 /// What the uncovered range of an ended database allows.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum UnreadStep {
     Keep,
     Record,
@@ -1419,7 +1437,8 @@ pub fn unread_step<H, S>(facts: &DisposalFacts<H, S>) -> UnreadStep {
 
 /// What is known, before its masking mark closes, about the erase that an ended log may still owe its relatives.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct OwedFacts {
     pub readers: FamilyReaders,
     /// A masking record stands above the newest stored root. A writer publishes every erase below a root before the root.
@@ -1437,7 +1456,8 @@ pub struct OwedFacts {
 
 /// What the masking mark of an ended database may do.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum OwedStep {
     Close,
     Record,
@@ -1469,7 +1489,8 @@ pub fn owed_step(facts: &OwedFacts) -> OwedStep {
 
 /// The fresh evidence one disposal pass decides on; `H` is an active retention hold's deadline.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct DisposalFacts<H, S> {
     pub ending: EndingStep<S>,
     pub held: Option<H>,
@@ -1489,7 +1510,8 @@ pub struct DisposalFacts<H, S> {
 
 /// One ended database's next disposal step.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Disposal<H, S> {
     AwaitHeld(H),
     AwaitSuccessor(S),

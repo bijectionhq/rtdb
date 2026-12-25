@@ -13,7 +13,8 @@ use super::lawful_step::{Act, Place};
 
 /// Two standings, one written over the other, compared in what they carry. What one of them does not have counts as the same.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Carried {
     /// Both name the order of the same suspension.
     pub same_order: bool,

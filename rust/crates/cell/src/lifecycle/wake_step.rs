@@ -11,7 +11,8 @@ use vstd::prelude::*;
 
 /// Where the head leaves an act of this node.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum HeadAt {
     /// Ended, by a drop or a declared loss.
     Ended,
@@ -26,7 +27,8 @@ pub(crate) enum HeadAt {
 
 /// What a wake does with the head it read.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum WakeStep {
     Gone,
     Elsewhere,
@@ -36,7 +38,8 @@ pub(crate) enum WakeStep {
 
 /// What a wake does once its seal was refused.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum RefusedStep {
     /// Read the head again.
     Again,
@@ -48,7 +51,8 @@ pub(crate) enum RefusedStep {
 
 /// What the writer tick does with a writer of this node, by what storage reports of it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Reseal {
     /// Its segment needs no reseal.
     Keep,

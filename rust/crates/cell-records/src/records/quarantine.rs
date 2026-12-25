@@ -5,6 +5,7 @@ use crate::standing::quarantined;
 use super::*;
 use rtdb_store::register::{Exchanged, unsettled};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
 
 pub use step::{QuarantineBound, QuarantineRecord, QuarantineStatus};

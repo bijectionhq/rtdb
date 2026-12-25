@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act of a seat. `H` is a head as it was read, `P` the permission to seal over it, `L` that head with what a writer opens
@@ -126,7 +126,7 @@ pub struct SeatRun<P, R, F> {
 
 pub type Turn<H, P, L, V, S, A, R, F> = Next<Act<H, P, L, V, S>, SeatRun<P, R, F>, Result<End<A, R>, Unfinished<F>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the database at hand. They have no definition, so whatever is proved holds for every history.
@@ -320,7 +320,7 @@ impl<H, P, L, V, S, A, R, F> Law<Act<H, P, L, V, S>, Told<H, P, L, V, S, A, R, F
 }
 
 /// Begins a seat over the head that `order` was decided on.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<H, P, L, V, S>, Told<H, P, L, V, S, A, R, F>, Result<End<A, R>, Unfinished<F>>, SeatRun<P, R, F>>(out, ()),
         out == goes::<H, P, L, V, S, A, R, F>(order, Act::Hold, Stage::Holding),
@@ -329,13 +329,13 @@ pub fn begin<H, P, L, V, S, A, R, F>(order: Order) -> Turn<H, P, L, V, S, A, R, 
     Next::Ask(Act::Hold, SeatRun { order, stage: Stage::Holding })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == goes::<H, P, L, V, S, A, R, F>(order, act, stage)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == goes::<H, P, L, V, S, A, R, F>(order, act, stage)))]
 fn go<H, P, L, V, S, A, R, F>(order: Order, act: Act<H, P, L, V, S>, stage: Stage<P, R, F>) -> Turn<H, P, L, V, S, A, R, F> {
     Next::Ask(act, SeatRun { order, stage })
 }
 
 /// Judges the head that was read. The first thing that stands against a seat is told, in this order.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == judges::<H, P, L, V, S, A, R, F>(order, head, found)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == judges::<H, P, L, V, S, A, R, F>(order, head, found)))]
 fn judge<H, P, L, V, S, A, R, F>(order: Order, head: H, found: Found<P, F>) -> Turn<H, P, L, V, S, A, R, F> {
     // The grant was judged from this standing. Another one, such as a quarantine its old writer recorded, is a fact nobody
     // judged for this seat.
@@ -354,10 +354,10 @@ fn judge<H, P, L, V, S, A, R, F>(order: Order, head: H, found: Found<P, F>) -> T
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<P, R, F> SeatRun<P, R, F> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<H, P, L, V, S>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<
@@ -409,7 +409,7 @@ impl<P, R, F> SeatRun<P, R, F> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<H, P, L, V, S, A, R, F> Plan<Act<H, P, L, V, S>, Told<H, P, L, V, S, A, R, F>, Result<End<A, R>, Unfinished<F>>>
     for SeatRun<P, R, F> {
     fn step(self, answer: Told<H, P, L, V, S, A, R, F>) -> Turn<H, P, L, V, S, A, R, F> {

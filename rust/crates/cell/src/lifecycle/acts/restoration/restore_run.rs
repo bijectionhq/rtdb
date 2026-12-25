@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 #[derive(Clone, Copy)]
@@ -128,7 +128,7 @@ pub struct RestoreRun<S, E> {
 type End<R, S, E> = Result<Answer<R, S>, Refusal<E>>;
 type Step<R, S, E> = Next<Ask, RestoreRun<S, E>, End<R, S, E>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the database and the order. They have no definition, so whatever is proved holds for every history.
@@ -267,7 +267,7 @@ impl<R, S, E> Law<Ask, Told<R, S, E>, End<R, S, E>> for RestoreRun<S, E> {
 } // verus!
 
 /// What an admitted `order` asks of a head whose last version is `frontier`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == way_of(order, frontier, ends_suspension)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == way_of(order, frontier, ends_suspension)))]
 pub fn way(order: Order, frontier: u64, ends_suspension: bool) -> Way {
     // A stamp would move the head and undo nothing, so no restored head would end the suspension.
     let stamps_suspended = order.custody && ends_suspension;
@@ -282,7 +282,7 @@ pub fn way(order: Order, frontier: u64, ends_suspension: bool) -> Way {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures leads::<Ask, Told<R, S, E>, End<R, S, E>, RestoreRun<S, E>>(out, order),
 ))]
 pub fn begin<R, S, E>(order: Order) -> Step<R, S, E> {
@@ -290,7 +290,7 @@ pub fn begin<R, S, E>(order: Order) -> Step<R, S, E> {
 }
 
 /// The way of an order that was admitted at `frontier`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires settled(), unrecorded(), admitted(frontier, ends_suspension),
     ensures
         leads::<Ask, Told<R, S, E>, End<R, S, E>, RestoreRun<S, E>>(out, order),
@@ -309,7 +309,7 @@ fn go<R, S, E>(order: Order, frontier: u64, ends_suspension: bool) -> Step<R, S,
         Way::Unchanged => false,
         Way::Record => true,
     };
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(admitted(frontier, ends_suspension)); assert(goes(order, undoes)); }
     if order.keeps {
         Next::Ask(Ask::Keep, RestoreRun { order, stage: Stage::Keeping { undoes }, sealed: None })
@@ -320,7 +320,7 @@ fn go<R, S, E>(order: Order, frontier: u64, ends_suspension: bool) -> Step<R, S,
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<R, S, E> Plan<Ask, Told<R, S, E>, End<R, S, E>> for RestoreRun<S, E> {
     fn step(self, answer: Told<R, S, E>) -> Step<R, S, E> {
         let order = self.order;

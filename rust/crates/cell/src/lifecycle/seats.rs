@@ -53,9 +53,12 @@ mod asked_dues;
 mod bear_run;
 mod birth;
 mod fence_recovery;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fork_admission;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod grant_step;
 mod hot_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod instant_step;
 mod leave_run;
 mod lose_run;

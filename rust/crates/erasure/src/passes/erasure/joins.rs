@@ -219,7 +219,8 @@ pub(super) fn collect(opened: &OpenedRoot, listed: &[ListedRoot]) -> Option<Coll
     Some(Collected { newest: Some(opened.at), held })
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl From<Collected> for crate::progress::Walk {
     fn from(walk: Collected) -> Self {
         Self { newest: walk.newest, held: walk.held.into_iter().collect(), ..Self::default() }

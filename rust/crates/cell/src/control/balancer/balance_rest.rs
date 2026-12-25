@@ -18,7 +18,8 @@ pub const TOLD_AFTER: u32 = 3;
 
 /// The times in a row that a source took a database back from one destination.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct GivenBack {
     pub times: u32,
     /// The wall time at which the move may be ordered again.

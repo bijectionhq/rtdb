@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// What a pool's name says, with each database by its number.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum NameState {
     Bound(u128),
     Dropped(u128),
@@ -77,7 +78,8 @@ pub(crate) fn may_follow(held: Option<NameState>, next: NameState) -> bool {
 }
 
 /// The kept seal of a park differs from the new one and is of its writer epoch or a later one.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct NewerPark;
 
 /// Rules over the seal of a park, by the writer epochs. `same` says that the kept seal is the new one.
@@ -100,7 +102,8 @@ pub(crate) fn parking(held: Option<u64>, same: bool, epoch: u64) -> Ruling<u64, 
     }
 }
 
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum KeyTime {
     Admitted,
     /// Its receipt may be forgotten, so nothing tells whether the order ran.

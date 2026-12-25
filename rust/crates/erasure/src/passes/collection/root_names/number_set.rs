@@ -12,7 +12,7 @@ use vstd::prelude::*;
 
 /// Bit `n` says whether the set holds `n`, 64 to a word from the lowest.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 pub(super) struct NumberSet { words: Vec<u64> }
 
 #[cfg(verus_keep_ghost)]

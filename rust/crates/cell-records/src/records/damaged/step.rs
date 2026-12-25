@@ -8,7 +8,8 @@
 use vstd::prelude::*;
 
 /// What stands under one key, once the store answered.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Apart<T, E> {
     Absent,
     Found(T),
@@ -31,7 +32,8 @@ pub fn told_apart<T, E>(read: Result<Option<T>, E>, undecodable: bool) -> Result
 }
 
 /// What one receipt means for the start of a node.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum StartRuling<E> {
     GoOn,
     /// The node starts, and tells the operator.
@@ -56,7 +58,8 @@ pub fn start_over<E>(receipt: Apart<bool, E>) -> StartRuling<E> {
 }
 
 /// What the index of a pool says of one database.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Indexed<T, E> {
     /// Its route holds the reference.
     Held(T),

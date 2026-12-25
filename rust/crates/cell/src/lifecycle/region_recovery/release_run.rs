@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// Why a source is not freed.
@@ -88,7 +88,7 @@ pub struct ReleaseRun {
 
 pub type Turn<T, F> = Next<Act<T>, ReleaseRun, Result<(), Unfinished<F>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the source. They have no definition, so whatever is proved holds for every history.
@@ -191,7 +191,7 @@ impl<T, F> Law<Act<T>, Told<T, F>, Result<(), Unfinished<F>>> for ReleaseRun {
 }
 
 /// Begins the release of one source.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<T>, Told<T, F>, Result<(), Unfinished<F>>, ReleaseRun>(out, ()),
         out == next::<T, F>(Act::Look, Stage::Looking),
@@ -200,10 +200,10 @@ pub fn begin<T, F>() -> Turn<T, F> {
     Next::Ask(Act::Look, ReleaseRun { stage: Stage::Looking })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl ReleaseRun {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<T>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<T>, Told<T, F>, Result<(), Unfinished<F>>, ReleaseRun>(out, ()),
@@ -240,7 +240,7 @@ impl ReleaseRun {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<T, F> Plan<Act<T>, Told<T, F>, Result<(), Unfinished<F>>> for ReleaseRun {
     fn step(self, answer: Told<T, F>) -> Turn<T, F> {
         self.on(answer)

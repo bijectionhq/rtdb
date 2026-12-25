@@ -8,7 +8,8 @@ use vstd::prelude::*;
 
 /// Where a page of restores begins, which is read from the newest restore back.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Begin {
     At(u64),
     /// The database was never restored.
@@ -52,7 +53,8 @@ pub(super) fn follows(at: u64, linked: bool, previous_last: u64, last: u64) -> O
 
 /// The positions of a page that are asked whether a restore undid them.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Ends {
     pub(super) first: Option<u64>,
     /// `None` where it is the first one, or where the page ends before the first frame.

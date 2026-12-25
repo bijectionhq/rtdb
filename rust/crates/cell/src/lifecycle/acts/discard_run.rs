@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act of a discard. `P` is its claim as the register holds it, `H` the head of the fork as it was read, and `F` the end of
@@ -108,7 +108,7 @@ pub struct DiscardRun<P, F> {
 
 pub type Turn<P, H, F, E> = Next<Act<P, H, F>, DiscardRun<P, F>, Result<F, Undone<E>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the fork. They have no definition, so whatever is proved holds for every history.
@@ -218,17 +218,17 @@ impl<P, H, F, E> Law<Act<P, H, F>, Told<P, H, F, E>, Result<F, Undone<E>>> for D
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures leads::<Act<P, H, F>, Told<P, H, F, E>, Result<F, Undone<E>>, DiscardRun<P, F>>(out, ()),
 ))]
 pub fn begin<P, H, F, E>() -> Turn<P, H, F, E> {
     Next::Ask(Act::Look, DiscardRun { stage: Stage::Looking })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<P, F> DiscardRun<P, F> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<P, H, F>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<P, H, F>, Told<P, H, F, E>, Result<F, Undone<E>>, DiscardRun<P, F>>(out, ()),
@@ -280,7 +280,7 @@ impl<P, F> DiscardRun<P, F> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<P, H, F, E> Plan<Act<P, H, F>, Told<P, H, F, E>, Result<F, Undone<E>>> for DiscardRun<P, F> {
     fn step(self, answer: Told<P, H, F, E>) -> Turn<P, H, F, E> {
         self.on(answer)

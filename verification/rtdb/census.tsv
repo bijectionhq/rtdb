@@ -672,7 +672,7 @@ rust/crates/cell/src/lifecycle/seats/wake.rs	rust/crates/cell	kernel+test	21	0	0
 rust/crates/cell/src/lifecycle/started.rs	rust/crates/cell	kernel+test	18	0	0	0	0	9	4	1	4	0	0	0	-
 rust/crates/cell/src/lifecycle/started_step.rs	rust/crates/cell	kernel	4	4	0	0	0	0	0	0	0	0	4	0	given_back
 rust/crates/cell/src/lifecycle/succession.rs	rust/crates/cell	kernel+test	34	0	11	0	0	0	0	0	10	13	11	0	-
-rust/crates/cell/src/lifecycle/tenure.rs	rust/crates/cell	kernel+test	33	15	5	1	0	0	0	0	10	2	20	0	seat_ownership
+rust/crates/cell/src/lifecycle/tenure.rs	rust/crates/cell	kernel+test	33	14	5	1	0	1	0	0	10	2	19	0	seat_ownership
 rust/crates/cell/src/lifecycle/wake_step.rs	rust/crates/cell	kernel	8	4	0	0	0	0	0	0	0	4	4	0	wake_step
 rust/crates/cell/src/node_dues.rs	rust/crates/cell	kernel+test	85	0	0	3	0	57	1	6	14	4	0	0	-
 rust/crates/cell/src/node_dues/drop_due_step.rs	rust/crates/cell	kernel	2	1	0	0	0	0	0	0	0	1	1	0	unfinished_drop
@@ -1043,7 +1043,7 @@ rust/crates/erasure/src/passes/collection/loss.rs	rust/crates/erasure	kernel	4	0
 rust/crates/erasure/src/passes/collection/retirement_seals.rs	rust/crates/erasure	kernel+test	7	0	0	0	0	5	0	0	2	0	0	0	-
 rust/crates/erasure/src/passes/collection/ring_step.rs	rust/crates/erasure	kernel	15	14	0	0	0	0	0	0	0	1	14	0	collection_steps
 rust/crates/erasure/src/passes/collection/root_names.rs	rust/crates/erasure	kernel+test	8	0	0	0	0	2	0	0	5	1	0	0	-
-rust/crates/erasure/src/passes/collection/root_names/number_set.rs	rust/crates/erasure	kernel	4	3	0	1	0	0	0	0	0	0	2	0	named_numbers
+rust/crates/erasure/src/passes/collection/root_names/number_set.rs	rust/crates/erasure	kernel	4	3	0	1	0	0	0	0	0	0	3	0	named_numbers
 rust/crates/erasure/src/passes/collection/root_objects.rs	rust/crates/erasure	kernel+test	6	0	0	0	0	4	0	0	2	0	0	0	-
 rust/crates/erasure/src/passes/collection/rooted.rs	rust/crates/erasure	kernel+test	7	0	0	1	0	4	0	0	1	1	0	0	-
 rust/crates/erasure/src/passes/collection/tests.rs	rust/crates/erasure	test	204	0	0	0	0	0	0	0	204	0	0	0	-
@@ -1081,7 +1081,7 @@ rust/crates/erasure/src/passes/erasure/retractions.rs	rust/crates/erasure	kernel
 rust/crates/erasure/src/passes/erasure/searched_step.rs	rust/crates/erasure	kernel+test	12	8	0	0	0	0	0	0	3	1	8	0	unnamed_row
 rust/crates/erasure/src/passes/erasure/swap.rs	rust/crates/erasure	kernel+test	54	0	0	2	0	37	0	0	13	2	0	0	-
 rust/crates/erasure/src/passes/erasure/swap/floor.rs	rust/crates/erasure	kernel	3	3	0	0	0	0	0	0	0	0	3	0	swap_floor
-rust/crates/erasure/src/passes/erasure/swap/hold.rs	rust/crates/erasure	kernel+test	7	6	0	0	0	0	0	0	1	0	4	0	swap_hold
+rust/crates/erasure/src/passes/erasure/swap/hold.rs	rust/crates/erasure	kernel+test	7	6	0	0	0	0	0	0	1	0	5	0	swap_hold
 rust/crates/erasure/src/passes/erasure/swap/send_run.rs	rust/crates/erasure	kernel	7	3	0	0	0	0	0	0	0	4	2	0	swap_or_mark
 rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs	rust/crates/erasure	kernel	10	5	0	0	0	0	0	0	0	5	4	0	upload_discard_run
 rust/crates/erasure/src/passes/erasure/taken_step.rs	rust/crates/erasure	kernel+test	5	2	0	0	0	0	0	0	2	1	2	0	resolved_posting
@@ -2935,7 +2935,7 @@ rust/crates/reclaim/src/fixtures.rs	rust/crates/reclaim	test	3	0	0	0	0	0	0	0	3	0
 rust/crates/reclaim/src/history.rs	rust/crates/reclaim	kernel+test	9	4	0	0	0	1	0	0	3	1	4	0	reclaim_kernel;segment_collection
 rust/crates/reclaim/src/kernel_step.rs	rust/crates/reclaim	kernel+test	60	26	0	0	0	0	0	0	22	12	26	0	receipt_lifetime;reclaim_kernel_step
 rust/crates/reclaim/src/outside.rs	rust/crates/reclaim	kernel+test	28	0	0	5	0	8	0	0	13	2	0	0	-
-rust/crates/reclaim/src/outside_step.rs	rust/crates/reclaim	kernel	4	2	0	0	0	0	0	0	0	2	1	0	outside_readers
+rust/crates/reclaim/src/outside_step.rs	rust/crates/reclaim	kernel	4	2	0	0	0	0	0	0	0	2	2	0	outside_readers
 rust/crates/reclaim/src/physical.rs	rust/crates/reclaim	kernel+test	10	0	0	0	0	5	0	0	2	3	0	0	-
 rust/crates/reclaim/src/reach.rs	rust/crates/reclaim	kernel+test	30	0	0	0	0	10	0	0	18	2	0	0	-
 rust/crates/reclaim/src/reach_walk.rs	rust/crates/reclaim	kernel	2	1	0	0	0	0	0	0	0	1	1	0	reclaim_kernel_step

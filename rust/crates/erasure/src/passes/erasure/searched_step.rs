@@ -53,7 +53,8 @@ pub(crate) fn search_owed(units: usize, rows_owed: bool, erased_at: u64, searche
 
 /// What a relative of an issuer that ended reads of the issuer's files.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Relative {
     /// It ended too and has no root, so it opens no file.
     Gone,
@@ -75,7 +76,8 @@ pub(crate) fn by_own_entry(closes: bool, owed: bool) -> Relative {
 
 /// A database of the first reading of the scope, and how it stands to the files of the issuer.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Judged {
     pub(crate) database: u128,
     pub(crate) relative: Relative,

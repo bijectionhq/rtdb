@@ -11,42 +11,56 @@
 //! stored, and every page no erase reached reads as stored for all of them.
 
 mod answers;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod asked_step;
 pub(crate) mod audit;
 mod content;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod deadline;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod drops;
 mod ended_issuer;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod extent;
 mod fold;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod frame_bound;
 pub(crate) mod census_names;
 pub(crate) mod frames;
 pub(crate) mod holders;
 pub(crate) mod images;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod joins;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod line_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod member_due;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod named_rows;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pass_state;
 pub(crate) mod patch;
 pub(crate) mod plan;
 mod posting_wait;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retained;
 mod retractions;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod searched_step;
 mod swap;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod taken_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unseen;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(in crate::passes) mod upload_claim;
 pub(in crate::passes) mod walks;
 

@@ -16,7 +16,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// `E` is the edge of this attempt, and `I` the birth image that it wrote.
@@ -90,7 +90,7 @@ pub struct BearRun<H, F> {
 pub type End<H, F> = Result<H, Unborn<F>>;
 pub type Turn<E, I, H, F> = Next<Act<E, I>, BearRun<H, F>, End<H, F>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the attempt at hand. They have no definition, so whatever is proved holds for every history.
@@ -187,7 +187,7 @@ impl<E, I, H, F> Law<Act<E, I>, Told<E, I, H, F>, End<H, F>> for BearRun<H, F> {
 }
 
 /// Bears a database. `prepares` says that a later attach publishes it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<E, I>, Told<E, I, H, F>, End<H, F>, BearRun<H, F>>(out, ()),
         out == if prepares { ask::<E, I, H, F>(Act::Arm, Stage::Arming) }
@@ -201,10 +201,10 @@ pub fn begin<E, I, H, F>(prepares: bool) -> Turn<E, I, H, F> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<H, F> BearRun<H, F> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<E, I>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<E, I>, Told<E, I, H, F>, End<H, F>, BearRun<H, F>>(out, ()),
@@ -259,7 +259,7 @@ impl<H, F> BearRun<H, F> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<E, I, H, F> Plan<Act<E, I>, Told<E, I, H, F>, End<H, F>> for BearRun<H, F> {
     fn step(self, answer: Told<E, I, H, F>) -> Turn<E, I, H, F> {
         self.on(answer)

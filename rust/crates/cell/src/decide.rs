@@ -23,9 +23,11 @@ use crate::lifecycle::wake_step::{HeadAt, RefusedStep, WakeStep, refused_step, w
 pub use crate::lifecycle::wake_step::{Reseal, keeps_writer, reseal};
 
 mod continued;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod evidence_step;
 pub use continued::Continued;
 mod quiet_window;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod terminal_step;
 pub use quiet_window::QuietWindow;
 

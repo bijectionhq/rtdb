@@ -9,7 +9,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act of a Suspend.
@@ -60,7 +60,7 @@ pub struct SuspendRun<F> {
 
 pub type Turn<C, F> = Next<Act, SuspendRun<F>, Result<C, Unfinished<F>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the database. They have no definition, so whatever is proved holds for every history.
@@ -134,7 +134,7 @@ impl<C, F> Law<Act, Told<C, F>, Result<C, Unfinished<F>>> for SuspendRun<F> {
 }
 
 /// Suspends the database whose head of version `at` was read.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act, Told<C, F>, Result<C, Unfinished<F>>, SuspendRun<F>>(out, ()),
         out == next::<C, F>(Act::Sign { at }, Stage::Signing { at }),
@@ -144,7 +144,7 @@ pub fn begin<C, F>(at: u64) -> Turn<C, F> {
 }
 
 /// Ends the run with `why`, after the writer that it seated is given up.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == gives_up::<C, F>(seated, why)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == gives_up::<C, F>(seated, why)))]
 fn give_up<C, F>(seated: bool, why: Unfinished<F>) -> Turn<C, F> {
     if seated {
         Next::Ask(Act::GiveUp, SuspendRun { stage: Stage::GivingUp { why } })
@@ -153,10 +153,10 @@ fn give_up<C, F>(seated: bool, why: Unfinished<F>) -> Turn<C, F> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<F> SuspendRun<F> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act, Told<C, F>, Result<C, Unfinished<F>>, SuspendRun<F>>(out, ()),
@@ -196,7 +196,7 @@ impl<F> SuspendRun<F> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<C, F> Plan<Act, Told<C, F>, Result<C, Unfinished<F>>> for SuspendRun<F> {
     fn step(self, answer: Told<C, F>) -> Turn<C, F> {
         self.on(answer)

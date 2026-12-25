@@ -6,6 +6,7 @@
 use super::*;
 use number_set::NumberSet;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod number_set;
 
 /// How many names one catalog may add. A larger catalog is walked for each question.

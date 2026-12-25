@@ -2,9 +2,12 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 
 use crate::error::{Error, Result};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod order;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod path;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod space;
 pub use space::FamilySpace;
 pub use path::{KEY_HOME_PREFIX, ObjectKey};

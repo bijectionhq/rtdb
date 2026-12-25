@@ -7,7 +7,7 @@ use vstd::prelude::*;
 
 /// Where a lease ends on the two readings of its clock, in nanoseconds. A host suspend stops the ticks and not the count.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 pub(super) struct Ends {
     /// On the ticks, from a start that both leases share.
     pub(super) ticks: u128,
@@ -16,7 +16,7 @@ pub(super) struct Ends {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(super) enum Join {
     /// The lease that is held never ends after the other one.
     Keep,

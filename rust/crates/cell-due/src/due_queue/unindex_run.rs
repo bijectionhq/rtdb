@@ -9,7 +9,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act. `H` is the index as it was read, without the item, and `W` the item.
@@ -73,7 +73,7 @@ pub struct UnindexRun {
 pub type End<W, F> = Result<Cleared<W>, Unfinished<F>>;
 pub type Turn<H, W, F> = Next<Act<H, W>, UnindexRun, End<W, F>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the item at hand. They have no definition, so whatever is proved holds for every history.
@@ -154,7 +154,7 @@ impl<H, W, F> Law<Act<H, W>, Told<H, W, F>, End<W, F>> for UnindexRun {
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<H, W>, Told<H, W, F>, End<W, F>, UnindexRun>(out, ()),
         out == asked::<H, W, F>(Act::Read, disposing, Stage::Reading),
@@ -163,10 +163,10 @@ pub fn begin<H, W, F>(disposing: bool) -> Turn<H, W, F> {
     Next::Ask(Act::Read, UnindexRun { disposing, stage: Stage::Reading })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl UnindexRun {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<H, W>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<H, W>, Told<H, W, F>, End<W, F>, UnindexRun>(out, ()),
@@ -215,7 +215,7 @@ impl UnindexRun {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<H, W, F> Plan<Act<H, W>, Told<H, W, F>, End<W, F>> for UnindexRun {
     fn step(self, answer: Told<H, W, F>) -> Turn<H, W, F> {
         self.on(answer)

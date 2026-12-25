@@ -5,6 +5,7 @@
 //! come, and stores for the rest that the content is destroyed and which line is not proved. Once everything is gone, it never waits
 //! past the legal deadline of the erase. A legal hold and content that is left are never ended by time.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod word;
 
 use std::collections::BTreeSet;

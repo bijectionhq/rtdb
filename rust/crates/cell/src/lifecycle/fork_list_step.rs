@@ -13,7 +13,8 @@ use vstd::prelude::*;
 
 /// What the committed head says of a parent.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ParentStands {
     /// It serves, or a suspension begins or ends and does not stand.
     Serving,
@@ -28,7 +29,8 @@ pub enum ParentStands {
 
 /// Whether a database that the list does not name can still be forked from the parent.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum ForkGrowth {
     Open,
     /// Not while the suspension stands that the answer names.

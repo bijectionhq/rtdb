@@ -2,9 +2,13 @@
 
 pub mod census;
 pub mod rebuild;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod set_aside;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod disposal_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod mark_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
 
 use std::{collections::BTreeSet, num::NonZeroU64};

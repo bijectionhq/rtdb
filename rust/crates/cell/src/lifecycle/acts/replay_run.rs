@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 pub enum Act {
@@ -81,7 +81,7 @@ pub struct ReplayRun<B, D, F> {
 pub type End<B, D, F> = Result<Heard<B, D>, Unheard<F>>;
 pub type Turn<B, D, F> = Next<Act, ReplayRun<B, D, F>, End<B, D, F>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the child at hand. They have no definition, so whatever is proved holds for every history.
@@ -195,7 +195,7 @@ impl<B, D, F> Law<Act, Told<B, D, F>, End<B, D, F>> for ReplayRun<B, D, F> {
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act, Told<B, D, F>, End<B, D, F>, ReplayRun<B, D, F>>(out, names_parent),
         out == ask::<B, D, F>(Act::ReadBirth, names_parent, Stage::Birth),
@@ -204,10 +204,10 @@ pub fn begin<B, D, F>(names_parent: bool) -> Turn<B, D, F> {
     Next::Ask(Act::ReadBirth, ReplayRun { names_parent, stage: Stage::Birth })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<B, D, F> ReplayRun<B, D, F> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act, Told<B, D, F>, End<B, D, F>, ReplayRun<B, D, F>>(out, self.names_parent),
@@ -315,7 +315,7 @@ impl<B, D, F> ReplayRun<B, D, F> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<B, D, F> Plan<Act, Told<B, D, F>, End<B, D, F>> for ReplayRun<B, D, F> {
     fn step(self, answer: Told<B, D, F>) -> Turn<B, D, F> {
         self.on(answer)

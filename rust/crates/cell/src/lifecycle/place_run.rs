@@ -9,7 +9,7 @@
 
 use super::succession::EndRoute;
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// Where an End is sent. `H` is a held batch that a quorum corroborated, and `B` a last batch.
@@ -81,7 +81,7 @@ pub struct PlaceRun<B> {
 
 pub type Turn<H, B, O, F> = Next<Act<H, B>, PlaceRun<B>, Result<O, Unfinished<F>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the head and its segment. They have no definition, so whatever is proved holds for every history.
@@ -178,7 +178,7 @@ impl<H, B, O, F> Law<Act<H, B>, Told<H, B, O, F>, Result<O, Unfinished<F>>> for 
 
 /// Ends the head by `route`. `held` says that the incident holds a batch of the segment that the head has, and that the Drop
 /// was ordered.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<H, B>, Told<H, B, O, F>, Result<O, Unfinished<F>>, PlaceRun<B>>(out, route),
         out == match route {
@@ -205,13 +205,13 @@ pub fn begin<H, B, O, F>(route: EndRoute, held: bool) -> Turn<H, B, O, F> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures tries(out, route, left@)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures tries(out, route, left@)))]
 fn guess<H, B, O, F>(route: EndRoute, left: Vec<B>) -> Turn<H, B, O, F> {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost all = left@; }
     let mut left = left;
     let last = left.pop();
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { if all.len() > 0 { assert(left@ =~= all.drop_last()); } }
     match last {
         Some(batch) => Next::Ask(Act::End(At::Disputed(Some(batch))), PlaceRun { route, stage: Stage::Guessing { left } }),
@@ -219,10 +219,10 @@ fn guess<H, B, O, F>(route: EndRoute, left: Vec<B>) -> Turn<H, B, O, F> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<B> PlaceRun<B> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<H, B>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<H, B>, Told<H, B, O, F>, Result<O, Unfinished<F>>, PlaceRun<B>>(out, self.route),
@@ -270,7 +270,7 @@ impl<B> PlaceRun<B> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<H, B, O, F> Plan<Act<H, B>, Told<H, B, O, F>, Result<O, Unfinished<F>>> for PlaceRun<B> {
     fn step(self, answer: Told<H, B, O, F>) -> Turn<H, B, O, F> {
         self.on(answer)

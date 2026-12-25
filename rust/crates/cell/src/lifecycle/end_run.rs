@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act of the settlement. `H` is a head as it was read.
@@ -76,7 +76,7 @@ pub struct EndRun<W> {
 
 pub type Turn<H, R, W, F> = Next<Act<H>, EndRun<W>, Result<H, Unfinished<H, R, W, F>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the head at hand. They have no definition, so whatever is proved holds for every history.
@@ -174,7 +174,7 @@ impl<H, R, W, F> Law<Act<H>, Told<H, R, W, F>, Result<H, Unfinished<H, R, W, F>>
 }
 
 /// Sends the envelope, and again at most `more` times.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<H>, Told<H, R, W, F>, Result<H, Unfinished<H, R, W, F>>, EndRun<W>>(out, ()),
         out == next::<H, R, W, F>(Act::Send, more, Stage::Sending),
@@ -183,10 +183,10 @@ pub fn begin<H, R, W, F>(more: u64) -> Turn<H, R, W, F> {
     Next::Ask(Act::Send, EndRun { more, stage: Stage::Sending })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<W> EndRun<W> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<H>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<H>, Told<H, R, W, F>, Result<H, Unfinished<H, R, W, F>>, EndRun<W>>(out, ()),
@@ -246,7 +246,7 @@ impl<W> EndRun<W> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<H, R, W, F> Plan<Act<H>, Told<H, R, W, F>, Result<H, Unfinished<H, R, W, F>>> for EndRun<W> {
     fn step(self, answer: Told<H, R, W, F>) -> Turn<H, R, W, F> {
         self.on(answer)

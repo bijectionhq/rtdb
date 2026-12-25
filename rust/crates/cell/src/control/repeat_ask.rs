@@ -13,7 +13,8 @@ use rtdb_value::outcome::{Fate, Recourse};
 
 /// What one node said instead of an answer.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Heard {
     /// The node refused. `for_good` says that the same request is refused again.
     Refused { for_good: bool },
@@ -24,7 +25,8 @@ pub(super) enum Heard {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum AskNext {
     /// The request ends with what this node said.
     End,
@@ -44,7 +46,8 @@ pub(super) fn next_ask(heard: Heard) -> AskNext {
 
 /// What one node said of an act that Control asked it for, where it did not answer it as done.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum ActHeard {
     /// The act was never sent.
     Unsent,

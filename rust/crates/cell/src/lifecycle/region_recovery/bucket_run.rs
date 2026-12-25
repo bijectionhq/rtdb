@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act on a bucket. `E` is the bucket as an expired one, `D` as one without keys.
@@ -61,7 +61,7 @@ pub struct BucketRun {
 
 pub type Turn<E, D, F> = Next<Act<E, D>, BucketRun, Result<End, Unfinished<F>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the bucket. They have no definition, so whatever is proved holds for every history.
@@ -137,7 +137,7 @@ impl<E, D, F> Law<Act<E, D>, Told<E, D, F>, Result<End, Unfinished<F>>> for Buck
 }
 
 /// Begins with the expiry of one bucket.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<E, D>, Told<E, D, F>, Result<End, Unfinished<F>>, BucketRun>(out, ()),
         out == next::<E, D, F>(Act::Judge, Stage::Judging),
@@ -146,10 +146,10 @@ pub fn begin<E, D, F>() -> Turn<E, D, F> {
     Next::Ask(Act::Judge, BucketRun { stage: Stage::Judging })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl BucketRun {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<E, D>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<E, D>, Told<E, D, F>, Result<End, Unfinished<F>>, BucketRun>(out, ()),
@@ -169,9 +169,9 @@ impl BucketRun {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<E, D, F> Plan<Act<E, D>, Told<E, D, F>, Result<End, Unfinished<F>>> for BucketRun {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.follows(answer)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.follows(answer)))]
     fn step(self, answer: Told<E, D, F>) -> Turn<E, D, F> {
         self.on(answer)
     }

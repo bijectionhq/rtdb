@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act of an expiry. `P` is a claim as it was read, and `D` the discard that took the fork.
@@ -78,7 +78,7 @@ pub struct ExpireRun {
 /// It ends with whether this run ended the fork.
 pub type Turn<P, D, F> = Next<Act<P, D>, ExpireRun, Result<bool, Unfinished<F>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the fork. They have no definition, so whatever is proved holds for every history.
@@ -175,7 +175,7 @@ impl<P, D, F> Law<Act<P, D>, Told<P, D, F>, Result<bool, Unfinished<F>>> for Exp
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<P, D>, Told<P, D, F>, Result<bool, Unfinished<F>>, ExpireRun>(out, ()),
         out == next::<P, D, F>(Act::Take, Stage::Taking),
@@ -184,10 +184,10 @@ pub fn begin<P, D, F>() -> Turn<P, D, F> {
     Next::Ask(Act::Take, ExpireRun { stage: Stage::Taking })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl ExpireRun {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<P, D>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<P, D>, Told<P, D, F>, Result<bool, Unfinished<F>>, ExpireRun>(out, ()),
@@ -214,7 +214,7 @@ impl ExpireRun {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<P, D, F> Plan<Act<P, D>, Told<P, D, F>, Result<bool, Unfinished<F>>> for ExpireRun {
     fn step(self, answer: Told<P, D, F>) -> Turn<P, D, F> {
         self.on(answer)

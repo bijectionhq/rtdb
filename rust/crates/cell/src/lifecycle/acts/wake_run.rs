@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act of a wake. `H` is a head as it was read, `S` its standing, `T` a seat that landed, `R` the report of a writer that
@@ -122,7 +122,7 @@ pub struct WakeRun<H, F> {
 
 pub type Turn<H, S, T, R, W, O, F> = Next<Act<H, S, T, R, W>, WakeRun<H, F>, Result<End<O>, Unfinished<F>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the database at hand. They have no definition, so whatever is proved holds for every history.
@@ -302,7 +302,7 @@ impl<H, S, T, R, W, O, F> Law<Act<H, S, T, R, W>, Told<H, S, T, R, W, O, F>, Res
 }
 
 /// Begins a wake that reads the head at most `left` times and waits at most `waits` times for an earlier writer of this node.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<H, S, T, R, W>, Told<H, S, T, R, W, O, F>, Result<End<O>, Unfinished<F>>, WakeRun<H, F>>(out, ()),
         out == Next::<Act<H, S, T, R, W>, WakeRun<H, F>, Result<End<O>, Unfinished<F>>>::Ask(
@@ -312,13 +312,13 @@ pub fn begin<H, S, T, R, W, O, F>(handed: bool, left: usize, waits: usize) -> Tu
     Next::Ask(Act::Keep, WakeRun { handed, left, waits, head: None, stage: Stage::Keeping })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == reads::<H, S, T, R, W, O, F>(handed, left, waits)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == reads::<H, S, T, R, W, O, F>(handed, left, waits)))]
 fn read<H, S, T, R, W, O, F>(handed: bool, left: usize, waits: usize) -> Turn<H, S, T, R, W, O, F> {
     if left == 0 { return Next::Done(Err(Unfinished::Contended)); }
     Next::Ask(Act::Look, WakeRun { handed, left, waits, head: None, stage: Stage::Looking })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => 
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => 
     ensures out == Next::<Act<H, S, T, R, W>, WakeRun<H, F>, Result<End<O>, Unfinished<F>>>::Ask(
         act, WakeRun { handed, left, waits, head: None, stage }),
 ))]
@@ -328,10 +328,10 @@ fn go<H, S, T, R, W, O, F>(
     Next::Ask(act, WakeRun { handed, left, waits, head: None, stage })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<H, F> WakeRun<H, F> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<H, S, T, R, W>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<H, S, T, R, W>, Told<H, S, T, R, W, O, F>, Result<End<O>, Unfinished<F>>, WakeRun<H, F>>(out, ()),
@@ -402,7 +402,7 @@ impl<H, F> WakeRun<H, F> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<H, S, T, R, W, O, F> Plan<Act<H, S, T, R, W>, Told<H, S, T, R, W, O, F>, Result<End<O>, Unfinished<F>>> for WakeRun<H, F> {
     fn step(self, answer: Told<H, S, T, R, W, O, F>) -> Turn<H, S, T, R, W, O, F> {
         self.on(answer)

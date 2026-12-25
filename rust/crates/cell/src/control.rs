@@ -9,11 +9,14 @@ mod balancer;
 pub(crate) mod administration;
 mod fence_recovery;
 pub use fence_recovery::CensusDrop;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kek_rotation;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod member_step;
 mod partner_node;
 mod pool_kek;
 mod reclamation;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod repeat_ask;
 mod revocation_carry;
 mod store_admission;

@@ -9,7 +9,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// Why an import binds nothing.
@@ -125,7 +125,7 @@ pub struct ImportRun<F> {
 
 pub type Turn<K, W, H, P, F> = Next<Act<K, W, H>, ImportRun<F>, Result<P, Unfinished<F>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the two databases. They have no definition, so whatever is proved holds for every history.
@@ -294,7 +294,7 @@ impl<K, W, H, P, F> Law<Act<K, W, H>, Told<K, W, H, P, F>, Result<P, Unfinished<
 }
 
 /// Begins the import of one source.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<K, W, H>, Told<K, W, H, P, F>, Result<P, Unfinished<F>>, ImportRun<F>>(out, ()),
         out == next::<K, W, H, P, F>(Act::Look, Stage::Looking),
@@ -303,15 +303,15 @@ pub fn begin<K, W, H, P, F>() -> Turn<K, W, H, P, F> {
     Next::Ask(Act::Look, ImportRun { stage: Stage::Looking })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == next::<K, W, H, P, F>(act, stage)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == next::<K, W, H, P, F>(act, stage)))]
 fn go<K, W, H, P, F>(act: Act<K, W, H>, stage: Stage<F>) -> Turn<K, W, H, P, F> {
     Next::Ask(act, ImportRun { stage })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<F> ImportRun<F> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<K, W, H>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<K, W, H>, Told<K, W, H, P, F>, Result<P, Unfinished<F>>, ImportRun<F>>(out, ()),
@@ -362,7 +362,7 @@ impl<F> ImportRun<F> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<K, W, H, P, F> Plan<Act<K, W, H>, Told<K, W, H, P, F>, Result<P, Unfinished<F>>> for ImportRun<F> {
     fn step(self, answer: Told<K, W, H, P, F>) -> Turn<K, W, H, P, F> {
         self.on(answer)

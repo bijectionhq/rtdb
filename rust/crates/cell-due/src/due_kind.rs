@@ -17,8 +17,9 @@ const WEEK: u64 = 604_800_000;
 
 /// Why a timer fires (SPEC r4 §5.5, and the storage lane's kinds).
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
-#[cfg_attr(not(verus_keep_ghost), serde(rename_all = "snake_case"))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "snake_case"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum DueKind {
     /// `awake/<db>`: armed when the writer that holds an erase back stays silent, and by nothing else. A live writer brings its
     /// hold lease up to date, seated again where its process holds no seat. A writer that is gone is failed over.
@@ -71,7 +72,8 @@ pub enum DueKind {
 /// How long a due fails before an operator is told, and how much later again, in milliseconds. Without `every`, each later
 /// failure tells.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Told {
     pub after: i64,
     pub every: Option<u64>,

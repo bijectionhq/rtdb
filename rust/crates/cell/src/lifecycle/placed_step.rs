@@ -8,7 +8,8 @@ use vstd::prelude::*;
 
 /// The actor that the node names, against the member key of the chain.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Actor {
     Key { same: bool },
     /// An account that proved itself to the node. No signature of it reaches Control.
@@ -33,7 +34,8 @@ pub struct Shown {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum PlacedStep {
     Admitted,
     AnotherCaller,
@@ -59,7 +61,8 @@ pub fn placed_step(shown: Shown) -> PlacedStep {
 
 /// What the membership of a pool says of its room.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Room {
     Free,
     /// It has a live node that is not draining, and not enough free capacity.

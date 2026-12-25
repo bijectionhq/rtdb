@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// What the hot segment continues. `E` is the recorded end of a segment.
@@ -84,7 +84,7 @@ pub type End<P, E, F> = Result<Option<Found<P, E>>, Unfinished<P, E, F>>;
 
 pub type Turn<P, E, F> = Next<Act, PointRun<P, E>, End<P, E, F>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the lost database. They have no definition, so whatever is proved holds for every history.
@@ -161,7 +161,7 @@ impl<P, E, F> Law<Act, Told<P, F>, End<P, E, F>> for PointRun<P, E> {
 }
 
 /// Looks for the point that survives below the hot segment, which continues `below`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act, Told<P, F>, End<P, E, F>, PointRun<P, E>>(out, below),
         out == next::<P, E, F>(Act::Read, below, Stage::Reading),
@@ -170,10 +170,10 @@ pub fn begin<P, E, F>(below: Below<E>) -> Turn<P, E, F> {
     Next::Ask(Act::Read, PointRun { below, stage: Stage::Reading })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<P, E> PointRun<P, E> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act, Told<P, F>, End<P, E, F>, PointRun<P, E>>(out, self.below),
@@ -248,7 +248,7 @@ impl<P, E> PointRun<P, E> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<P, E, F> Plan<Act, Told<P, F>, End<P, E, F>> for PointRun<P, E> {
     fn step(self, answer: Told<P, F>) -> Turn<P, E, F> {
         self.on(answer)

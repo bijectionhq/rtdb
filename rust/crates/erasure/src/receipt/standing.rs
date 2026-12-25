@@ -8,7 +8,8 @@ use vstd::prelude::*;
 
 /// What a receipt archived of one member. `at` is the erase position whose job recorded it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Archived {
     Covered { through: u64 },
     Disposed { at: u64, end: u64 },
@@ -18,12 +19,14 @@ pub(crate) enum Archived {
 
 /// The strongest completed claim that names the member: a rewrite counts before a pass that found it clear.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Claim { Rewritten, Clear }
 
 /// What the job at `at` shows of the member now.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Shown {
     pub(crate) at: u64,
     pub(crate) covered: Option<u64>,

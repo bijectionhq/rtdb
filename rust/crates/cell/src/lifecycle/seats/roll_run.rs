@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act of a roll. `W` is a withdrawn writer, `K` one whose seal was refused before any fence, `O` a segment that a fresh
@@ -105,7 +105,7 @@ pub struct RollRun<W, F> {
 
 pub type Turn<W, K, O, S, N, F> = Next<Act<W, K, O, S, N>, RollRun<W, F>, Result<End, Unfinished<F>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the database at hand. They have no definition, so whatever is proved holds for every history.
@@ -235,7 +235,7 @@ impl<W, K, O, S, N, F> Law<Act<W, K, O, S, N>, Told<W, K, O, S, N, F>, Result<En
 }
 
 /// Begins the roll of a segment that is due.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<W, K, O, S, N>, Told<W, K, O, S, N, F>, Result<End, Unfinished<F>>, RollRun<W, F>>(out, ()),
         out == goes::<W, K, O, S, N, F>(Act::Mark, Stage::Marking),
@@ -244,15 +244,15 @@ pub fn begin<W, K, O, S, N, F>() -> Turn<W, K, O, S, N, F> {
     Next::Ask(Act::Mark, RollRun { stage: Stage::Marking })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == goes::<W, K, O, S, N, F>(act, stage)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == goes::<W, K, O, S, N, F>(act, stage)))]
 fn go<W, K, O, S, N, F>(act: Act<W, K, O, S, N>, stage: Stage<W, F>) -> Turn<W, K, O, S, N, F> {
     Next::Ask(act, RollRun { stage })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<W, F> RollRun<W, F> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<W, K, O, S, N>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<W, K, O, S, N>, Told<W, K, O, S, N, F>, Result<End, Unfinished<F>>, RollRun<W, F>>(out, ()),
@@ -296,7 +296,7 @@ impl<W, F> RollRun<W, F> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<W, K, O, S, N, F> Plan<Act<W, K, O, S, N>, Told<W, K, O, S, N, F>, Result<End, Unfinished<F>>> for RollRun<W, F> {
     fn step(self, answer: Told<W, K, O, S, N, F>) -> Turn<W, K, O, S, N, F> {
         self.on(answer)

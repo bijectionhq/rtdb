@@ -22,13 +22,15 @@ use {crate::kernel_step::removal_of, vstd::prelude::*};
 /// fn copied(evidence: rtdb_reclaim::Unneeded) -> rtdb_reclaim::Unneeded { evidence.clone() }
 /// ```
 #[must_use]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Unneeded { database: DatabaseId, object: ObjectKey, since: ReadSince }
 
 /// [`Unneeded`] for an object of a database that ended. Nothing closes the name, so a write can follow the readings. No
 /// reader opens an ended database, and its next inventory finds what was written late, so that write serves nobody.
 #[must_use]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Abandoned(Unneeded);
 
 #[cfg(verus_keep_ghost)]

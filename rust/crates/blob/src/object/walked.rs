@@ -12,7 +12,7 @@ use vstd::prelude::*;
 /// ask more or keep more takes [`Self::may_hold`].
 #[must_use]
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 pub enum Walked<T, G = ()> {
     /// Every link was followed.
     Whole(T),
@@ -44,9 +44,18 @@ impl<T, G> Walked<T, G> {
 
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl<T: Default, G> Default for Walked<T, G> {
     fn default() -> Self { Self::Whole(T::default()) }
+}
+
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+impl<T, G> Walked<T, G> {
+    pub fn seen_mut(&mut self) -> &mut T {
+        match self { Self::Whole(seen) | Self::Gapped(seen, _) => seen }
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -79,11 +88,6 @@ impl<T, G> Walked<T, G> {
     /// The collected names. They prove presence and never absence.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.names()))]
     pub fn seen(&self) -> &T {
-        match self { Self::Whole(seen) | Self::Gapped(seen, _) => seen }
-    }
-
-    #[cfg(not(verus_keep_ghost))]
-    pub fn seen_mut(&mut self) -> &mut T {
         match self { Self::Whole(seen) | Self::Gapped(seen, _) => seen }
     }
 

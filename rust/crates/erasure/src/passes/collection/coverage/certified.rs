@@ -22,7 +22,7 @@ use vstd::prelude::*;
 
 /// The position of the newest root, the archive's retired prefix and the inclusive ranges of its packs in manifest order.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
 pub(super) struct Certified {
     pub(super) root: Option<u64>,
     pub(super) retired: u64,
@@ -31,7 +31,7 @@ pub(super) struct Certified {
 
 /// What the evidence says of a declared loss.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, Eq, PartialEq))]
 pub(super) struct Loss {
     /// Whether every generation that the loss still owes is certified.
     pub(super) known: bool,

@@ -29,19 +29,25 @@ use rtdb_net::{Acceptance, BoundListener, Hello, NetAddress, Network, dial_name,
 use rtdb_net::listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening};
 use tokio_util::sync::CancellationToken;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ask_step;
 pub mod control_client;
 pub mod control_entries;
 pub mod idle_owner;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod heard_step;
 pub mod image_holders;
 pub mod keeper_probes;
 pub(crate) mod mark_codec;
 pub mod node;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod open_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod order_step;
 pub mod pool_dues;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod refusal_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod relay_admission;
 pub mod served_claims;
 

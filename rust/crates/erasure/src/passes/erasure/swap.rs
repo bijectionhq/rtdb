@@ -29,7 +29,9 @@ use crate::progress::{EraseProgress, EraseProgressRecords};
 
 mod upload_discard_run;
 mod send_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod floor;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod hold;
 
 pub(super) use floor::MOVED_REBUILDS;

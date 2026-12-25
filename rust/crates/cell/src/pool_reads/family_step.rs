@@ -10,7 +10,8 @@ use vstd::prelude::*;
 
 /// What the walk found of a member.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Met {
     /// The database that the scan was asked for.
     Root,
@@ -22,7 +23,8 @@ pub(super) enum Met {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Takes {
     Nothing,
     /// Its children are looked at, and it is not read itself.
@@ -46,7 +48,8 @@ pub(super) fn takes(met: Met) -> Takes {
 
 /// What the head register names, and what a quorum round after that read answered.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Rest {
     Awake,
     /// Parked with everything through `recorded`. `answered` is what the round names, and `None` where it names no parked root.
@@ -55,7 +58,8 @@ pub(super) enum Rest {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum ReadBy {
     /// Its writer answers for it.
     Writer,
@@ -84,7 +88,8 @@ pub(super) fn read_by(rest: Rest) -> ReadBy {
 /// What the records say of the database that a climb stands at. A record that cannot be read, or that lost the birth it should
 /// tell of, is none of these: the driver ends the climb with that error.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Rung {
     /// Its disposal is over.
     Disposed,
@@ -95,7 +100,8 @@ pub(super) enum Rung {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Rise {
     On,
     /// The root bore the database that the climb stood at.
@@ -104,7 +110,8 @@ pub(super) enum Rise {
 }
 
 /// A climb from a member of a family to its root.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Climb {
     /// The member, and then each parent up to the database that the climb stands at.
     pub(super) path: Vec<u128>,
@@ -180,7 +187,8 @@ impl Climb {
 
 /// What the walk above the root of a scan says at one ancestor.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Passes {
     On,
     /// The ancestor still lives, so the family is read from there.

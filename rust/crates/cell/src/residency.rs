@@ -1,9 +1,13 @@
 //! Node residency monitor for lifecycle turns and serving attachments.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod admission_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod entry_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod left_step;
 pub(crate) mod held_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod visit_step;
 
 use std::{collections::BTreeMap, ops::Bound::{Excluded, Unbounded}, time::Duration};

@@ -26,7 +26,8 @@ use vstd::prelude::*;
 /// One suspension: the epoch and the retry key it was ordered under, and the cut it fixed. An erase during the suspension
 /// moves the head, and none of these.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Frozen<'a> {
     pub epoch: u64,
     pub retry_key: &'a [u8],
@@ -36,7 +37,8 @@ pub(super) struct Frozen<'a> {
 
 /// What an order rests on.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Ground<'a> {
     /// No hold stood under the suspension `named`, and `by` orders the restore that ends it.
     Suspension { named: Frozen<'a>, by: Party<'a> },
@@ -46,7 +48,8 @@ pub(super) enum Ground<'a> {
 
 /// What the head says when the order runs.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Stand<'a> {
     Serving { last_commit: u64 },
     Suspended { standing: Frozen<'a>, began_by: Party<'a>, relied_on: bool },
@@ -55,7 +58,8 @@ pub(super) enum Stand<'a> {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Refusal {
     OtherDatabase,
     OtherStanding,
@@ -65,7 +69,8 @@ pub(super) enum Refusal {
 
 /// Why a restore was refused, as far as it says whether the same order can still run.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RestoreRefusal {
     /// The hold decision is about another database.
     OtherDatabase,
@@ -81,7 +86,8 @@ pub enum RestoreRefusal {
 
 /// A suspension by the order that began it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Named<'a> {
     pub database: u128,
     pub epoch: u64,
@@ -90,7 +96,8 @@ pub(crate) struct Named<'a> {
 
 /// Who began a suspension, or orders the act that ends it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Party<'a> {
     /// A caller of a hosted cell, by its lifecycle principal.
     Caller(&'a [u8]),
@@ -100,7 +107,8 @@ pub(crate) enum Party<'a> {
 
 /// An order that finds a suspension or begins one.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum SuspensionOrder {
     /// A caller's freeze or an operator's. Nothing is decided about the database yet.
     Freeze,
@@ -111,7 +119,8 @@ pub enum SuspensionOrder {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum ResumeRefusal {
     /// The named epoch does not come back.
     Retired,
@@ -121,7 +130,8 @@ pub(crate) enum ResumeRefusal {
 
 /// An order that may run on the head it was judged with. Only [`admit_restore`] makes one, and every seal of a restore
 /// needs it, so nothing is undone before the judgment.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct AdmittedRestore {
     database: u128,
     ends_suspension: bool,

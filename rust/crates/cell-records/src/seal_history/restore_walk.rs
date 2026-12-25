@@ -8,7 +8,7 @@
 
 use rtdb_history::basis::{RestoreBoundary, RestoreStep};
 use rtdb_history::frame_header::RestoredControlFields;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_history::frame_header::restored::{caps, decided, extend, linked, remains};
 use rtdb_value::coord::Version;
 #[cfg(verus_keep_ghost)]
@@ -33,7 +33,7 @@ pub(super) enum Next {
     Floor,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 type Fields = RestoredControlFields;
@@ -60,9 +60,9 @@ impl RestoreWalk {
 
 } // verus!
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl RestoreWalk {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             out.holds(Seq::empty()),
             out.named() == Some(marker),
@@ -74,7 +74,7 @@ impl RestoreWalk {
     }
 
     /// A retired restore ends the page before its capacity does.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             out is Birth <==> self.named() is None,
             out is Floor <==> (self.named() matches Some(marker) && marker.0 < self.at_floor()),
@@ -99,7 +99,7 @@ impl RestoreWalk {
     }
 
     /// Accept the record read at the named marker against this page's newer records.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires
             exists|rows: Seq<Fields>| self.holds(rows),
             self.left() > 0,
@@ -115,24 +115,28 @@ impl RestoreWalk {
             },
     ))]
     pub(super) fn take(self, fields: &RestoredControlFields) -> Option<Self> {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! {
             let ghost w_rows = choose|rows: Seq<Fields>| self.holds(rows);
             let ghost prev_newer = self.newer;
         }
         let Self { floor, room, current, newer } = self;
         if current?.0 != fields.marker_version.0 { return None; }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             extend(w_rows, *fields);
             decided(newer, w_rows, *fields);
             assert(w_rows.len() == 0 ==> caps(w_rows) =~= Seq::empty());
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost all = caps(w_rows); }
-        let newer = match fields.backlink(newer, #[cfg(verus_keep_ghost)] verus_exec_expr!(Ghost(all))) {
+        let newer = match fields.backlink(
+            newer,
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))] verus_exec_expr!(Ghost(all)),
+            #[cfg(all(verus_keep_ghost, feature = "verus"))] verus_exec_expr!(Ghost(Seq::empty())),
+        ) {
             RestoreStep::Discontinuous => {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     assert forall|rows: Seq<Fields>| #[trigger] self.holds(rows) implies !linked(rows.push(*fields)) by {
                         let other_all = caps(rows);
@@ -155,7 +159,7 @@ impl RestoreWalk {
             RestoreStep::Earlier(boundary) => Some(boundary),
             RestoreStep::Birth => None,
         };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|rows: Seq<Fields>| #[trigger] self.holds(rows) implies {
                 &&& linked(rows.push(*fields))

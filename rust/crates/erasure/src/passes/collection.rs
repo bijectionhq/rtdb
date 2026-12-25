@@ -65,12 +65,15 @@ mod root_objects;
 mod late_erase;
 mod family_points;
 mod root_names;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod withdrawal;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod announcement;
 mod rooted;
 mod unrooted_uploads;
 mod claims_after;
 #[allow(clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod catalog_candidates;
 mod history_floor;
 pub use history_floor::HistoryWriter;
@@ -78,7 +81,9 @@ mod erase_retirement;
 mod disposed_log;
 mod last_word;
 mod end_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod disposal_plan;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ring_step;
 pub(super) mod disposal_evidence;
 

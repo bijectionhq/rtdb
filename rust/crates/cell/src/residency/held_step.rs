@@ -9,13 +9,13 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::actor::exclusive::{ExclusiveCore, Posture};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_effects::actor::exclusive::ExclusiveLaw;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(crate) enum Asking {
     /// Looks at what this node holds, and enters it if it serves.
     Entering,
@@ -33,7 +33,7 @@ pub(crate) enum Asking {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(crate) enum AskingNews {
     Entered,
     Parking,
@@ -48,7 +48,7 @@ pub(crate) enum AskingNews {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(crate) enum AskingAct {
     Enter,
     Check,
@@ -57,7 +57,7 @@ pub(crate) enum AskingAct {
     Follow,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
     impl ExclusiveLaw for Asking {
         /// Every state is one that a request can be in.
@@ -65,9 +65,9 @@ verus! {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Asking {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             // Only a head that names the tenure of the entered seat accepts.
             out is Accepted ==> self is Accepted || self is Checking && news is Serves,
@@ -99,7 +99,7 @@ impl Asking {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl ExclusiveCore for Asking {
     /// The request hears nothing but its own acts.
     type Source = ();

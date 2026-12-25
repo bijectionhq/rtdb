@@ -8,7 +8,8 @@ use vstd::{
 };
 
 /// Opaque continuation token for unordered paged listing.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct ListContinuation(pub(super) String);
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

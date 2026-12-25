@@ -45,8 +45,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
-          "find": "    Next::Ask(act, HotRun { more, pinned, stage })\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == again",
-          "replace": "    Next::Ask(act, HotRun { more, pinned: false, stage })\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == again"
+          "find": "    Next::Ask(act, HotRun { more, pinned, stage })\n}\n\n#[cfg_attr(all(verus_keep_ghost, not(feature = \"verus\")), verus_spec(out => ensures out == again",
+          "replace": "    Next::Ask(act, HotRun { more, pinned: false, stage })\n}\n\n#[cfg_attr(all(verus_keep_ghost, not(feature = \"verus\")), verus_spec(out => ensures out == again"
         }
       ],
       "expect": [

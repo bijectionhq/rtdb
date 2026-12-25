@@ -10,7 +10,8 @@
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum AfterFailedPark {
     /// The caller gets the refusal of the park and orders the Drop again.
     Refuse,
@@ -38,7 +39,8 @@ pub(super) fn after_failed_park(held: bool, lasting: bool, ends_from_hot: bool, 
 
 /// What the scope of an operator's Drop is.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum OrderedScope {
     /// The head ended. The order repeats one whose answer was lost, and ends nothing more.
     Repetition,

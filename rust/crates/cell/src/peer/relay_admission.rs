@@ -10,7 +10,8 @@ use vstd::prelude::*;
 /// Where a follower's relayed reads stand: while it admits, each relayed read in flight holds a permit; once it
 /// drains, it refuses new relays and the ones in flight finish.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RelayAdmission {
     Admitting { in_flight: usize },
     Draining { in_flight: usize },

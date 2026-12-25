@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act. `W` is a create of exactly one write.
@@ -70,7 +70,7 @@ pub struct CreateRowRun {
 pub type End<T, R, F> = Result<Created<T, R>, Unfinished<F>>;
 pub type Turn<W, T, R, F> = Next<Act<W>, CreateRowRun, End<T, R, F>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the key at hand. They have no definition, so whatever is proved holds for every history.
@@ -141,7 +141,7 @@ impl<W, T, R, F> Law<Act<W>, Told<W, T, R, F>, End<T, R, F>> for CreateRowRun {
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<W>, Told<W, T, R, F>, End<T, R, F>, CreateRowRun>(out, ()),
         out == asked::<W, T, R, F>(Act::Create, Stage::Creating),
@@ -150,10 +150,10 @@ pub fn begin<W, T, R, F>() -> Turn<W, T, R, F> {
     Next::Ask(Act::Create, CreateRowRun { stage: Stage::Creating })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl CreateRowRun {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<W>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<W>, Told<W, T, R, F>, End<T, R, F>, CreateRowRun>(out, ()),
@@ -188,7 +188,7 @@ impl CreateRowRun {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<W, T, R, F> Plan<Act<W>, Told<W, T, R, F>, End<T, R, F>> for CreateRowRun {
     fn step(self, answer: Told<W, T, R, F>) -> Turn<W, T, R, F> {
         self.on(answer)

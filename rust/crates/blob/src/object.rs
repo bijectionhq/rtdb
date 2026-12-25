@@ -73,12 +73,18 @@ impl AbortOutcome {
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod delete_outcome;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod provider_text;
 use provider_text::{Entry, Unsaid, is_chunked, is_strong, stated_range};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod gathering;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod walked;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod listing;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod listing_walk;
 mod reading;
 

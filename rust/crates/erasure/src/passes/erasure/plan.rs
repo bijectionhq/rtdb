@@ -35,6 +35,7 @@ use crate::{ErasureStorage, progress::EraseEvidence};
 use super::super::collection;
 use search_step::{is_below, ordered_below, searched_below};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod search_step;
 
 /// One database the erase job may reach, with the newest root it can still read and its lineage chain nearest first.

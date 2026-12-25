@@ -43,21 +43,33 @@ mod control_family;
 pub use control_family::{ControlFamily, CreateOnlyScope, MembershipHistory};
 mod control_members;
 pub use control_members::{ControlRoster, MemberStanding, MemberTag, SeatRegistration};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admission_floor_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod bounds_step;
 mod authority_cut;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_step;
 mod damaged;
 pub use damaged::{Undecoded, undecoded};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod founder_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kek_order_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod life_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod member_end_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod receipt_write_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replace_step;
 use replace_step::{KeyTime, NameState, NewerPark, before_end, key_time, may_follow, parking};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod roster_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sweep_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod witness_step;
 use receipt_write_step::{HeldReceipt, finishing, repeating, reserving};
 pub use authority_cut::AuthorityEpoch;
@@ -69,17 +81,22 @@ mod drop_row_run;
 use drop_row_run::Dropped;
 mod ended;
 mod fork;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod fork_step;
 mod founder_authority;
 pub use founder_authority::{ControlStatementCheck, FounderRaise, OpenedFounder};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod history_window;
 mod domain_media;
 mod keeper_release;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_page;
 use key_page::{Disorder, KeyPage};
 pub use keeper_release::{DestroyedKeeperStore, HeldPoolSegments, MAX_DESTROYED_STORE_STATEMENT, PoolSegmentHold};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod exit_limit;
 mod loss;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod move_claim;
 mod served_logs;
 pub use served_logs::{ServedExit, ServedLogGivenUp, ServedLogRow};
@@ -103,9 +120,11 @@ mod rebuildable;
 mod reads;
 pub use reads::RecordReads;
 pub use rebuildable::Rebuildable;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod raise_step;
 mod restore;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod restore_step;
 pub use restore_step::{AdmittedRestore, RestoreRefusal, SuspensionOrder};
 mod reservation_limits;

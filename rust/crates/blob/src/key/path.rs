@@ -10,7 +10,8 @@ pub const KEY_HOME_PREFIX: &str = "keys";
 
 /// Validated relative object key within a provider namespace or disjoint space. Keys are ordered as their texts (`super::order`).
 #[allow(clippy::derived_hash_with_manual_eq, reason = "Equality and the hash both read the text alone.")]
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Hash))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Hash))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ObjectKey(String);
 
 #[cfg(verus_keep_ghost)]

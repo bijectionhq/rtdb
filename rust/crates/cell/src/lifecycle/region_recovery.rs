@@ -29,9 +29,11 @@ pub mod barrier;
 pub mod buckets;
 pub mod enrollment;
 pub mod history;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(in crate::lifecycle) mod import_end_step;
 mod import_run;
 mod bucket_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pass_step;
 mod release_run;
 mod replacement_run;

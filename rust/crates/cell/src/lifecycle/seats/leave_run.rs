@@ -8,12 +8,12 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// Where the source finds a head that selects no move.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub enum Place {
     Ended,
     /// Another pool holds it.
@@ -24,7 +24,7 @@ pub enum Place {
 
 /// What the head says against a move.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub struct Stance {
     pub quarantined: bool,
     /// This very move was refused for good.
@@ -36,7 +36,7 @@ pub struct Stance {
 
 /// Why the source refuses to fence.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub enum Why {
     Ended,
     Elsewhere,
@@ -85,7 +85,7 @@ pub enum Unfinished<F> {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub enum Stage {
     Reading,
     Weighing { hot: bool },
@@ -103,7 +103,7 @@ pub struct LeaveRun {
 pub type End<C, F> = Result<C, Unfinished<F>>;
 pub type Turn<O, H, C, F> = Next<Act<O, H>, LeaveRun, End<C, F>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the database at hand. They have no definition, so whatever is proved holds for every history.
@@ -187,7 +187,7 @@ impl<O, H, C, F> Law<Act<O, H>, Told<O, H, C, F>, End<C, F>> for LeaveRun {
 }
 
 /// Why a head at `place` cannot leave this pool.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == match place {
         Place::Ended => Some(Why::Ended),
         Place::Elsewhere => Some(Why::Elsewhere),
@@ -203,7 +203,7 @@ fn not_here(place: Place) -> Option<Why> {
 }
 
 /// The first thing on the head that refuses the move.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out is None <==> free(stance),
         out == if stance.quarantined { Some(Why::Quarantined) } else if stance.retired { Some(Why::Retired) }
@@ -223,7 +223,7 @@ fn refusal(stance: Stance) -> Option<Why> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<O, H>, Told<O, H, C, F>, End<C, F>, LeaveRun>(out, ()),
         out == ask::<O, H, C, F>(Act::Read, Stage::Reading),
@@ -232,10 +232,10 @@ pub fn begin<O, H, C, F>() -> Turn<O, H, C, F> {
     Next::Ask(Act::Read, LeaveRun { stage: Stage::Reading })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl LeaveRun {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<O, H>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<O, H>, Told<O, H, C, F>, End<C, F>, LeaveRun>(out, ()),
@@ -286,7 +286,7 @@ impl LeaveRun {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<O, H, C, F> Plan<Act<O, H>, Told<O, H, C, F>, End<C, F>> for LeaveRun {
     fn step(self, answer: Told<O, H, C, F>) -> Turn<O, H, C, F> {
         self.on(answer)

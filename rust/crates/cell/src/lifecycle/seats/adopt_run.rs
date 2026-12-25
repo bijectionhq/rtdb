@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 use crate::lifecycle::succession::{Adoption, Landing, MoveStep, adoption};
@@ -58,7 +58,7 @@ pub struct AdoptRun {
 
 pub type Turn<H, F> = Next<Act<H>, AdoptRun, Result<H, Unfinished<F>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the database at hand. They have no definition, so whatever is proved holds for every history.
@@ -177,7 +177,7 @@ impl<H, F> Law<Act<H>, Told<H, F>, Result<H, Unfinished<F>>> for AdoptRun {
 }
 
 /// Starts the adoption of the Move that was read at `step` in `head`, or goes on with one that already stands there.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         (step is Adopted ==> adopted(cut, head))
             ==> leads::<Act<H>, Told<H, F>, Result<H, Unfinished<F>>, AdoptRun>(out, cut),
@@ -194,10 +194,10 @@ pub fn begin<H, F>(cut: u64, step: MoveStep, head: H) -> Turn<H, F> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl AdoptRun {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<H>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<H>, Told<H, F>, Result<H, Unfinished<F>>, AdoptRun>(out, self.cut),
@@ -234,7 +234,7 @@ impl AdoptRun {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<H, F> Plan<Act<H>, Told<H, F>, Result<H, Unfinished<F>>> for AdoptRun {
     fn step(self, answer: Told<H, F>) -> Turn<H, F> {
         self.on(answer)

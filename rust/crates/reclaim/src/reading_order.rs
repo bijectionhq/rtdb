@@ -13,7 +13,8 @@ use vstd::prelude::*;
 
 /// What a reading of its roots said of one database.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Word {
     /// It keeps what its roots name.
     Rooted,
@@ -25,7 +26,8 @@ pub enum Word {
 
 /// The place of each half of one database's reading: its roots, and the list of the births from its catalogs.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Reading {
     pub word: Word,
     pub read: ReadSince,
@@ -34,7 +36,8 @@ pub struct Reading {
     pub listed: Observed,
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl Reading {
     pub fn of<T, U>(word: Word, roots: &rtdb_blob::Dated<T>, births: &rtdb_blob::Dated<U>) -> Self {
         Self { word, read: roots.since(), answered: roots.answered(), list: births.since(), listed: births.answered() }
@@ -44,11 +47,13 @@ impl Reading {
 /// A birth between two databases of the walk. `child` was born on a catalog of `owner`, and that catalog shares what the walk
 /// looks for. The walk knows it from the list of the owner or from the register of the child.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Named { pub owner: usize, pub child: usize }
 
 /// What a walk does next.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Again<T> {
     /// Its answer counts.
     Settled,

@@ -23,7 +23,8 @@ pub open spec fn releasable(certified: bool, held: bool, pending: bool, born: bo
 
 /// What the release of a disposed leaf rests on.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct BirthReleaseCheck {
     pub certified_disposal: bool,
     pub has_lineage_holds: bool,

@@ -2,6 +2,7 @@
 
 use rtdb_value::error::{Anomaly, Result};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
 pub(super) use step::{Apart, Indexed, StartRuling, indexed, start_over};
 

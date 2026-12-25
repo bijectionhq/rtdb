@@ -9,6 +9,7 @@ use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_fold_persisted::history::evidence::{archived_birth, archived_frame, live_frame};
 use {rtdb_value::error::Anomaly, rtdb_log::{sealed_frame::{SealedBirth, SealedFrame, SealedFrames, SealedRestore}, writer_seal::WriterSeal}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_step;
 mod restore_walk;
 

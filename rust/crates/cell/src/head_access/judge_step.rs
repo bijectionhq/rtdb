@@ -31,7 +31,8 @@ pub(super) fn opens_left(followed: bool, left: usize) -> Option<usize> {
 
 /// What a page with one due of each database does at a database whose due it listed.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum AtDatabase {
     /// The page tells of it: its due stands, or it is named as not judged.
     Told,

@@ -11,9 +11,9 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::ownership::Named;
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use rtdb_log::scoped_head::Named;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -64,7 +64,8 @@ pub fn continues(held: u64, opened: u64, recorded: bool) -> bool {
 
 /// What a controlled act was decided on besides the writer epoch.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: seat_ownership
 pub enum Basis {
     /// The digest of the Standing the head carries.
@@ -75,7 +76,8 @@ pub enum Basis {
 
 /// One head as a controlled act reads it: its writer epoch and the fact it is decided on, from the same observation.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: seat_ownership
 pub struct Decision {
     pub epoch: u64,
@@ -120,7 +122,8 @@ fn succeeds(predecessor: u64, named: Option<u64>) -> bool {
 /// Why a seat may replace the head of one version, as its caller established it. Every variant that reaches another
 /// node's writer names the exact head version it was read at, and all but the last name that writer.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Permit {
     /// Nothing more: a parked head, or this node's own `Hot` head.
     Own,
@@ -134,7 +137,7 @@ pub enum Permit {
 }
 
 /// The only production source of [`Permit::Absent`]: a settled absence, at the exact predecessor it names.
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl From<&rtdb_cell_membership::membership::WriterAbsence> for Permit {
     fn from(absence: &rtdb_cell_membership::membership::WriterAbsence) -> Self {
         Self::Absent { version: absence.subject().version(), writer: absence.subject().writer() }
@@ -193,7 +196,8 @@ fn same_key(a: &[u8; 32], b: &[u8; 32]) -> bool {
 /// quiet window (`NotSilent`), and a `Hot` head is replaced only over a quorum of those fences. Every permit relies on
 /// that check, and [`Permit::Unborn`] has no other evidence about the writer.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct SealOver {
     version: u64,
     pinned: bool,
@@ -201,21 +205,24 @@ pub struct SealOver {
 
 /// The epoch of an admitted seal, before its writer opened. It installs nothing.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct SealedTenure {
     epoch: u64,
 }
 
 /// Evidence that one observation of the head found a seat's writer serving at its epoch. Only [`Serving::read`] forms it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Serving {
     epoch: u64,
 }
 
 /// The epoch of a seat whose writer opened at it and was then named by the head.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Tenure {
     epoch: u64,
 }
@@ -240,7 +247,7 @@ impl Serving {
 }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == match named { Some(named) => Some(named.at()), None => None },
 ))]
 fn epoch_of(named: Option<Named>) -> Option<u64> {
@@ -251,7 +258,7 @@ fn epoch_of(named: Option<Named>) -> Option<u64> {
 }
 
 /// Whether the head that `named` a pre-warmed target begins a tenure above the predecessor it was staged on.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (named is Some && predecessor < named->Some_0.at()),
 ))]
 pub fn begins_after(predecessor: u64, named: Option<Named>) -> bool {
@@ -261,11 +268,12 @@ pub fn begins_after(predecessor: u64, named: Option<Named>) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Serving {
     /// Joins the epoch of the writer that occupies a seat with the evidence that one head names it.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             out is Some == (occupied is Some && named is Some && occupied->Some_0 == named->Some_0.at()),
             out matches Some(serving) ==> occupied == Some(serving.at()),
     ))]
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
     pub fn read(occupied: Option<u64>, named: Option<Named>) -> Option<Self> {
         if !serves(occupied, epoch_of(named)) {
             return None;

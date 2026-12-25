@@ -24,8 +24,11 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod closing_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reader_lease;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod work;
 
 pub use work::RewriteWork;

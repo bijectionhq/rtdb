@@ -17,12 +17,14 @@ use vstd::prelude::*;
 
 /// How long databases of one family can still be imported from a lost region: until its last image there ends.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ImportWindow { images_end: Timestamp }
 
 /// What the disposal of one database found out about its family.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum FamilyEvidence {
     /// The database founded the family here and its own id is spent, so nothing can join the family.
     FoundedHere,
@@ -41,7 +43,8 @@ pub enum FamilyEvidence {
 /// What the records of one listed member of a family say. An import writes its birth record before its root, and its end spends the
 /// id before it takes either of them.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct MemberSeen {
     /// The id has ended for good.
     pub spent: bool,
@@ -55,7 +58,8 @@ pub struct MemberSeen {
 
 /// Whether a family has another member that can still need its key.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum OtherMember {
     Stands,
     /// The list changed while it was read, or a member began here and its other records are gone. A record that is absent isn't one
@@ -70,12 +74,14 @@ pub enum OtherMember {
 /// fn made_up(listed: rtdb_blob::ReadSince) -> rtdb_reclaim::NobodyElse { rtdb_reclaim::NobodyElse { listed } }
 /// ```
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct NobodyElse { listed: ReadSince }
 
 /// Why the lineage key stays.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum FamilyKept {
     /// A database of the family can still be imported.
     ImportsOpen,
@@ -100,7 +106,8 @@ pub enum FamilyKept {
 /// }
 /// ```
 #[must_use]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct CondemnedFamily { founder: DatabaseId, last: DatabaseId }
 
 #[cfg(verus_keep_ghost)]

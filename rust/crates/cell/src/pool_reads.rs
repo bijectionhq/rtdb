@@ -29,8 +29,11 @@ use rtdb_cell_due::due_store::DueStore;
 
 mod family;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reach_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod still_head;
 pub use family::{FamilyMember, FamilyRoster};
 use reach_step::{Placed, may_hear, serves_here};

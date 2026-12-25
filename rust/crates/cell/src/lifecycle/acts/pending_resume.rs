@@ -10,7 +10,8 @@
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Left {
     /// The selection stands over the parked head, and no successor is seated.
     Seat,
@@ -38,7 +39,8 @@ pub(super) fn left(selected_at: u64, successor_epoch: u64, version: u64, writer_
 
 /// What an order that ends a pending Resume leaves in its place. Nobody has read or written at the selected epoch.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Withdrawal {
     /// The Resume stands. The order may be older than it.
     Pending,

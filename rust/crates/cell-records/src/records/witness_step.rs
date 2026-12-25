@@ -40,7 +40,8 @@ pub(crate) fn proves_absence(exhaustive: bool, unreadable_names: u64, unread_mem
 
 /// How a cut of the authority disposed of one record of the authority before it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Disposed { Fenced, Retired, CarriedOn }
 
 /// Whether the disposal fits the record. Who holds the authority is fenced, and only that. A revocation is never retired,
@@ -62,7 +63,8 @@ pub(crate) fn disposes(how: Disposed, holder: bool, revocation: bool, proved: bo
 
 /// The place of a head: its version and its recorded end.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct HeadPlace {
     pub(crate) version: u64,
     pub(crate) position: u64,

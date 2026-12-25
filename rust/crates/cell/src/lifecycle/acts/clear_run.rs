@@ -9,7 +9,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act of a clearance. `through` is the position up to which the held batch was verified.
@@ -70,7 +70,7 @@ pub struct ClearRun {
 
 pub type Turn<F> = Next<Act, ClearRun, Result<(), Unfinished<F>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the database and its one incident. They have no definition, so whatever is proved holds for every history.
@@ -148,7 +148,7 @@ impl<F> Law<Act, Told<F>, Result<(), Unfinished<F>>> for ClearRun {
 }
 
 /// Clears the incident that the head of version `at` marks.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act, Told<F>, Result<(), Unfinished<F>>, ClearRun>(out, ()),
         out == next::<F>(Act::Bound { at }, Stage::Bounding { at }),
@@ -157,10 +157,10 @@ pub fn begin<F>(at: u64) -> Turn<F> {
     Next::Ask(Act::Bound { at }, ClearRun { stage: Stage::Bounding { at } })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl ClearRun {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act, Told<F>, Result<(), Unfinished<F>>, ClearRun>(out, ()),
@@ -219,7 +219,7 @@ impl ClearRun {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<F> Plan<Act, Told<F>, Result<(), Unfinished<F>>> for ClearRun {
     fn step(self, answer: Told<F>) -> Turn<F> {
         self.on(answer)

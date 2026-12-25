@@ -55,7 +55,8 @@ pub enum ForkEnd {
 
 /// What the discard of an ended fork answers.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum OverFork {
     /// The order names another fork.
     Another,
@@ -71,7 +72,8 @@ pub enum OverFork {
 
 /// What an attach may do with a fork whose disposition stands as it was read.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum AttachStep {
     /// Nothing took the fork. An attach may claim it.
     Claim,
@@ -96,7 +98,8 @@ pub enum Reservation {
 
 /// Where an attach begins.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum AttachStart {
     /// It may claim the fork.
     Claim,
@@ -133,7 +136,8 @@ pub enum OwnAudience {
 
 /// Who says whether a caller hears of a fork.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ForkAudience {
     Admits,
     Refuses,
@@ -143,7 +147,8 @@ pub enum ForkAudience {
 
 /// What a reader hears of a fork that was reserved for an attach.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum AttachTold {
     /// Nobody claimed the fork when it was read. An expiry, a discard or another attach may take it at once.
     Attachable,

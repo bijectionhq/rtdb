@@ -8,6 +8,7 @@ use super::{Collected, CollectionRecords, Reclamation};
 use crate::passes::erasure::ErasureIncident;
 use members::{Closing, closing, shared};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod members;
 
 /// What the next erase in the order waits for.

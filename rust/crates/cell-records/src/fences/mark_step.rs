@@ -8,7 +8,8 @@ use vstd::prelude::*;
 
 /// How a proposed lineage relates to the one that stands.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Proposed {
     Same,
     /// On the ledger that stands. `later` compares its marker and epoch.
@@ -19,7 +20,8 @@ pub(super) enum Proposed {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Swap {
     /// The proposal stands already.
     Done,
@@ -48,14 +50,16 @@ pub(super) fn swapping(proposed: Proposed, operator: bool) -> Swap {
 
 /// The mark of a rebuild, with the rebuild by its number.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Mark {
     Draining(u128),
     Published(u128),
 }
 
 /// Another rebuild drains the lineage.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct OtherRebuild;
 
 /// Rules over the mark for `rebuild`. The value to write is the mark that drains.

@@ -14,7 +14,8 @@ use crate::backoff::failures_of;
 
 /// The failures of an item since its last success: how many in a row, and when the first and the last one were settled.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Tries {
     pub(crate) failures: u8,
     pub(crate) first: Option<i64>,
@@ -23,7 +24,8 @@ pub(crate) struct Tries {
 
 /// How an attempt ended for the failures of its item.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Tried {
     /// Nothing is decided: the item is claimed, waits, or its act still runs.
     Undecided,
@@ -78,7 +80,8 @@ pub(crate) fn tries_after(prior: Tries, tried: Tried) -> Tries {
 /// For how long an item failed, in milliseconds: `failing` at the attempt that was just settled, and `before` at the one that
 /// failed before it. What an operator is told of lies between the two.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Failing {
     pub(crate) before: i64,
     pub(crate) failing: i64,

@@ -37,6 +37,7 @@ use rtdb_cell_due::due_store::DueStore;
 use crate::peer::HoldCloseOutcome;
 use rtdb_cell_records::standing::{Service, Standing, SuspensionId, TerminalDecision};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drop_due_step;
 mod segment_fence;
 use drop_due_step::{DropDue, drop_due};

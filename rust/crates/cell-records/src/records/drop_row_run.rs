@@ -9,7 +9,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act. `R` is the row as it was read, and `D` a delete of exactly that write.
@@ -51,7 +51,7 @@ pub enum Told<R, D, F> {
 
 /// What became of the row.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub enum Dropped {
     /// The judged row is gone by this delete, or by another after this one had no answer.
     Deleted,
@@ -105,7 +105,7 @@ pub struct Tally {
     pub live: bool,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the row at hand. They have no definition, so whatever is proved holds for every history.
@@ -206,7 +206,7 @@ pub open spec fn unjudged(how: Dropped) -> bool { how is Replaced || how is Unre
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<R, D>, Told<R, D, F>, End<F>, DropRowRun>(out, ()),
         out == asked::<R, D, F>(Act::Read, Stage::Reading),
@@ -215,10 +215,10 @@ pub fn begin<R, D, F>() -> Turn<R, D, F> {
     Next::Ask(Act::Read, DropRowRun { stage: Stage::Reading })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl DropRowRun {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<R, D>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<R, D>, Told<R, D, F>, End<F>, DropRowRun>(out, ()),
@@ -273,17 +273,17 @@ impl DropRowRun {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<R, D, F> Plan<Act<R, D>, Told<R, D, F>, End<F>> for DropRowRun {
     fn step(self, answer: Told<R, D, F>) -> Turn<R, D, F> {
         self.on(answer)
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Tally {
     /// The tally of a page that goes on where the pass before it stopped.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out == (Tally { deleted: 0, scanned: 0, deferred: 0, kept: 0, incomplete, live }),
     ))]
     pub fn resumed(incomplete: bool, live: bool) -> Self {
@@ -291,7 +291,7 @@ impl Tally {
     }
 
     /// Counts one row. What a pass has to come back to is never forgotten.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.incomplete == (self.incomplete || unjudged(how)),
         out.live == (self.live || how is Kept),
         out.deleted == (if how is Deleted && self.deleted < usize::MAX { (self.deleted + 1) as usize } else { self.deleted }),

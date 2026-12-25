@@ -9,6 +9,7 @@
 
 mod carried;
 pub(crate) mod lost_regions;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod member_log;
 mod missing;
 mod source_region;

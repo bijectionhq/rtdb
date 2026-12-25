@@ -10,7 +10,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act of the seal of a loss. `C` is the case for the End, `L` the End that stands, and `O` what the caller is told of it.
@@ -72,7 +72,7 @@ pub struct LoseRun<C, L, O, F> {
 
 pub type Turn<C, L, O, F> = Next<Act<C, L>, LoseRun<C, L, O, F>, Result<O, Unfinished<F>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the lost database. They have no definition, so whatever is proved holds for every history.
@@ -165,7 +165,7 @@ impl<C, L, O, F> Law<Act<C, L>, Told<C, L, O, F>, Result<O, Unfinished<F>>> for 
 }
 
 /// Seals the loss over the head of version `over`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<C, L>, Told<C, L, O, F>, Result<O, Unfinished<F>>, LoseRun<C, L, O, F>>(out, over),
         out == next::<C, L, O, F>(Act::Judge { over }, over, Stage::Judging),
@@ -174,10 +174,10 @@ pub fn begin<C, L, O, F>(over: u64) -> Turn<C, L, O, F> {
     Next::Ask(Act::Judge { over }, LoseRun { over, stage: Stage::Judging })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<C, L, O, F> LoseRun<C, L, O, F> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<C, L>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<C, L>, Told<C, L, O, F>, Result<O, Unfinished<F>>, LoseRun<C, L, O, F>>(out, self.over),
@@ -233,7 +233,7 @@ impl<C, L, O, F> LoseRun<C, L, O, F> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<C, L, O, F> Plan<Act<C, L>, Told<C, L, O, F>, Result<O, Unfinished<F>>> for LoseRun<C, L, O, F> {
     fn step(self, answer: Told<C, L, O, F>) -> Turn<C, L, O, F> {
         self.on(answer)

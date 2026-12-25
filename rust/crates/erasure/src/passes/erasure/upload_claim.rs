@@ -11,7 +11,8 @@ use vstd::prelude::*;
 
 /// Who claimed the upload, as far as it orders the content on the history of the erase.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Holder {
     /// A writer took the content from the version `projected`. The writer of a birth (`genesis`) took it from another history.
     Writer { genesis: bool, projected: u64 },

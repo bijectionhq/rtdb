@@ -8,7 +8,7 @@ use vstd::prelude::*;
 
 /// `bytes first-last/total`. `total` is `None` where the provider writes `*`.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(crate) struct StatedRange {
     pub(crate) first: u64,
     pub(crate) last: u64,

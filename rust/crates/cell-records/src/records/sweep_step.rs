@@ -7,7 +7,8 @@ use vstd::prelude::*;
 
 /// The tenure that a claim writes.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Tenure {
     pub(crate) epoch: u64,
     /// Whether the place and the end of the sweep before it still count.

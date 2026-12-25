@@ -6,7 +6,7 @@ use vstd::prelude::*;
 
 /// What the metadata of an object says of its content.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(crate) enum ByHead {
     Same,
     Other,

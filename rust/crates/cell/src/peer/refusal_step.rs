@@ -15,7 +15,8 @@ pub(super) const FORGOTTEN_AFTER: u64 = 24 * 3_600_000;
 
 /// One pool's unbroken refusals of one database.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Refused {
     pub since: u64,
     pub last: u64,

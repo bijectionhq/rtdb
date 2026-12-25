@@ -640,6 +640,7 @@ mod expire_run;
 mod loss_run;
 mod movement;
 mod parking;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pending_resume;
 mod replay_run;
 mod restoration;

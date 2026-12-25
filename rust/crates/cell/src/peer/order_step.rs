@@ -16,7 +16,8 @@ use super::ask_step::Asks;
 
 /// How recent the roster entry behind a request of Control has to be.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Seen {
     /// Read for this very request, so a process that has left the roster is refused at once. Whatever changes something or
     /// hands out a key needs this.
@@ -27,7 +28,8 @@ pub(crate) enum Seen {
 
 /// What the records must say of the sender of a request.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Needs {
     /// Nothing: its certificate is enough.
     Certificate,
@@ -47,7 +49,8 @@ pub(super) enum Needs {
 
 /// What the look at the records found.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Looked {
     Stands,
     /// The sender is not what the request needs, or is it no longer. A look that was not needed says this too.

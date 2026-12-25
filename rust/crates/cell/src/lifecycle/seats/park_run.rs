@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act of a park. `P` is a writer that is ready to park, `C` the root that it cut under its fence and `D` the sealed head.
@@ -106,7 +106,7 @@ pub struct ParkRun<P, C, D, F> {
 
 pub type Turn<P, C, D, F> = Next<Act<P, C, D>, ParkRun<P, C, D, F>, Result<D, Unfinished<F>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the database at hand. They have no definition, so whatever is proved holds for every history.
@@ -266,7 +266,7 @@ impl<P, C, D, F> Law<Act<P, C, D>, Told<P, C, D, F>, Result<D, Unfinished<F>>> f
 }
 
 /// Begins a park that seals its root at most `most` times.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<P, C, D>, Told<P, C, D, F>, Result<D, Unfinished<F>>, ParkRun<P, C, D, F>>(out, ()),
         out == goes::<P, C, D, F>(1, most, Act::Roll, Stage::Rolling(None)),
@@ -275,15 +275,15 @@ pub fn begin<P, C, D, F>(most: u32) -> Turn<P, C, D, F> {
     Next::Ask(Act::Roll, ParkRun { attempt: 1, most, stage: Stage::Rolling(None) })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == goes::<P, C, D, F>(attempt, most, act, stage)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == goes::<P, C, D, F>(attempt, most, act, stage)))]
 fn go<P, C, D, F>(attempt: u32, most: u32, act: Act<P, C, D>, stage: Stage<P, C, D, F>) -> Turn<P, C, D, F> {
     Next::Ask(act, ParkRun { attempt, most, stage })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<P, C, D, F> ParkRun<P, C, D, F> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<P, C, D>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<P, C, D>, Told<P, C, D, F>, Result<D, Unfinished<F>>, ParkRun<P, C, D, F>>(out, ()),
@@ -359,7 +359,7 @@ impl<P, C, D, F> ParkRun<P, C, D, F> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<P, C, D, F> Plan<Act<P, C, D>, Told<P, C, D, F>, Result<D, Unfinished<F>>> for ParkRun<P, C, D, F> {
     fn step(self, answer: Told<P, C, D, F>) -> Turn<P, C, D, F> {
         self.on(answer)

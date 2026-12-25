@@ -23,7 +23,8 @@ use {crate::kernel_step::disposal_of, vstd::prelude::*};
 /// }
 /// ```
 #[must_use]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct CondemnedSeries { database: DatabaseId }
 
 #[cfg(verus_keep_ghost)]
@@ -49,7 +50,8 @@ impl CondemnedSeries {
     }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl CondemnedSeries {
     pub fn space(&self) -> rtdb_value::coord::SpaceId {
         rtdb_value::coord::SpaceId::catalog(self.database)

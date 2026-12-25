@@ -11,7 +11,8 @@ use vstd::prelude::*;
 
 /// Why no writer can park a `Hot` head, so that a Drop has to end it directly.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Unparkable {
     /// Only the terminal reserve of its versions is left.
     LastVersions,
@@ -24,7 +25,8 @@ pub(super) enum Unparkable {
 
 /// What the erase ledgers say that every writer of the database reads.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Ledgers {
     /// Every entry that a writer needs is there and opens.
     Whole,
@@ -35,7 +37,8 @@ pub(super) enum Ledgers {
 
 /// What follows for a writer.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum LedgerWord {
     /// The ledgers keep no writer out.
     Opens,
@@ -105,7 +108,8 @@ pub(super) fn may_precede_commits(
 
 /// What the receipt of a restore that hides the head says.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Hidden {
     /// It could not be read now.
     Unread,
@@ -119,7 +123,8 @@ pub(super) enum Hidden {
 
 /// Whether a Drop may end the database under the restore.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum UnderRestore {
     /// The receipt could not be read, and the order gives up what only a writer could tell.
     UnreadReceipt,
@@ -174,7 +179,8 @@ pub(super) fn under_restore(hidden: Hidden, ledgers_open: bool, damaged: bool, g
 
 /// Over what the order of a Drop was made, as the record of its End states it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Ordered {
     /// Nobody ordered it: no caller was told of the database.
     ByNobody,
@@ -185,7 +191,8 @@ pub(super) enum Ordered {
 
 /// The incident that the record of an End carries.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Incident {
     None,
     /// `of_this`: it is one of this database. `named`: the order names its digest.
@@ -220,7 +227,7 @@ pub(super) fn fits_incident(ordered: Ordered, incident: Incident) -> bool {
 verus! {
 
 /// A ledger bars every writer, and nobody suspended the head.
-pub(crate) open spec fn is_barred_unsuspended(unparkable: Option<Unparkable>, suspended: bool) -> bool {
+pub(super) open spec fn is_barred_unsuspended(unparkable: Option<Unparkable>, suspended: bool) -> bool {
     !suspended && (unparkable == Some(Unparkable::LostEntry) || unparkable == Some(Unparkable::UnreadEntry))
 }
 

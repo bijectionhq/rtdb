@@ -6,6 +6,7 @@ use logkeeper_contract::effects::WallClock;
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod late;
 
 use late::{Wait, first_late, since, stands};

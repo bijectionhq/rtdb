@@ -5,14 +5,15 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use std::collections::BTreeMap;
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use rtdb_value::{coord::HistoryFloor, id::TableRef, timestamp::Timestamp};
 
 /// Read refusal returned by [`check_history_floor`].
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Refusal {
     BelowFloor { floor: u64 },
@@ -107,7 +108,8 @@ pub fn certified_history_version(
 /// Within a complete map, an absent table has no floor.
 /// An absent cap leaves only the cut restriction.
 /// `BelowFloor` identifies the greatest violated floor position.
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 pub fn check_history_floor<'a>(
     floors: Option<&BTreeMap<TableRef, HistoryFloor>>,
     tables: impl IntoIterator<Item = &'a TableRef>,

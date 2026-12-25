@@ -5,10 +5,10 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_store::register::creates_only;
 use rtdb_store::register::{GrantClass, RegisterFamily, WriteDiscipline};
 
@@ -17,7 +17,7 @@ use super::OWNER;
 /// Scope for control-plane register families whose grant class is structurally create-only for
 /// pool nodes (`cell-create` or `pool-create`).
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
 pub enum CreateOnlyScope {
     Cell,
     Pool,
@@ -25,7 +25,7 @@ pub enum CreateOnlyScope {
 
 /// The append records and checkpoint shards retained by one pool membership history.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
 pub enum MembershipHistory {
     Delta,
     Checkpoint,
@@ -33,7 +33,7 @@ pub enum MembershipHistory {
 
 /// Every control-plane register family owned by `rtdb-cell` (T2, T46).
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
 pub enum ControlFamily {
     /// Cell-scoped database placement, written only by settling a route journal entry.
     Route,
@@ -153,7 +153,7 @@ pub enum ControlFamily {
     ServedLogGivenUp,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 broadcast use vstd::string::axiom_new_strlit_view_id;
@@ -285,12 +285,12 @@ pub open spec fn family_named(word: Seq<char>) -> Option<ControlFamily> {
 
 } // verus!
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl ControlFamily {
     /// Constructs a node-create-only [`RegisterFamily`] whose [`GrantClass`] is structurally
     /// derived from `scope` (`CellCreateOnly` or `PoolCreateOnly`) so protected families such as
     /// `route` and `name-binding` cannot be declared mutable by editing one field.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.class() == (if scope is Cell { GrantClass::CellCreateOnly } else { GrantClass::PoolCreateOnly }),
         out.discipline() == write_discipline, out.name() == family@, out.version() == format,
     ))]
@@ -308,7 +308,7 @@ impl ControlFamily {
     }
 
     /// Exhaustive declaration mapping every control family to its [`RegisterFamily`].
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         family_named(out.name()) == Some(self),
         creates_only(out.class()) ==> out.discipline() is CreateOnly || out.discipline() is CreateThenDelete,
         out.version() > 0,

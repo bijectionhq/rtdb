@@ -9,7 +9,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// How often a birth that wins against the fence is judged again.
@@ -157,7 +157,7 @@ pub struct UnboundRun<N, F> {
 
 pub type Turn<R, D, N, V, F> = Next<Act<R, D, N, V>, UnboundRun<N, F>, Result<End<N>, Unfinished<F>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the id. They have no definition, so whatever is proved holds for every history.
@@ -400,7 +400,7 @@ impl<R, D, N, V, F> Law<Act<R, D, N, V>, Told<R, D, N, V, F>, Result<End<N>, Unf
 }
 
 /// Judges the id whose timer has come, and ends what is left under it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<R, D, N, V>, Told<R, D, N, V, F>, Result<End<N>, Unfinished<F>>, UnboundRun<N, F>>(out, ()),
         out == next::<R, D, N, V, F>(Act::Record, JUDGES_AGAIN, Stage::Recording),
@@ -409,10 +409,10 @@ pub fn begin<R, D, N, V, F>() -> Turn<R, D, N, V, F> {
     Next::Ask(Act::Record, UnboundRun { again: JUDGES_AGAIN, stage: Stage::Recording })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<N, F> UnboundRun<N, F> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<R, D, N, V>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<R, D, N, V>, Told<R, D, N, V, F>, Result<End<N>, Unfinished<F>>, UnboundRun<N, F>>(out, ()),
@@ -516,7 +516,7 @@ impl<N, F> UnboundRun<N, F> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<R, D, N, V, F> Plan<Act<R, D, N, V>, Told<R, D, N, V, F>, Result<End<N>, Unfinished<F>>> for UnboundRun<N, F> {
     fn step(self, answer: Told<R, D, N, V, F>) -> Turn<R, D, N, V, F> {
         self.on(answer)

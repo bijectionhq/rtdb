@@ -4,17 +4,17 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use std::sync::Arc;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub(crate) trait Known {}
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl<T> Known for T {}
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 pub trait Known {
@@ -59,26 +59,26 @@ pub proof fn one_more<T: Known>(list: Seq<T>, one: T)
 } // verus!
 
 /// A handle that others may hold as well.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 pub(crate) trait Shared: Known + Sized {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.leads_to() == other.leads_to())))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (self.leads_to() == other.leads_to())))]
     fn same(&self, other: &Self) -> bool;
 
     /// One more handle to the same thing.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.leads_to() == self.leads_to()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.leads_to() == self.leads_to()))]
     fn share(&self) -> Self;
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl<T: ?Sized> Shared for Arc<T> {
     fn same(&self, other: &Self) -> bool { Arc::ptr_eq(self, other) }
     fn share(&self) -> Self { Arc::clone(self) }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == holds(list@, one.leads_to())))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == holds(list@, one.leads_to())))]
 fn is_held<T: Shared>(list: &[T], one: &T) -> bool {
     let mut read = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             read <= list@.len(),
             forall|i: int| 0 <= i < read ==> (#[trigger] list@[i]).leads_to() != one.leads_to(),
@@ -92,7 +92,7 @@ fn is_held<T: Shared>(list: &[T], one: &T) -> bool {
 }
 
 /// `kept` with everything of `more` that it does not hold yet, each once and in the order of `more`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     forall|thing: int| #[trigger] holds(out@, thing) == (holds(kept@, thing) || holds(more@, thing)),
     once_each(kept@) ==> once_each(out@),
     kept@.len() <= out@.len(),
@@ -101,7 +101,7 @@ fn is_held<T: Shared>(list: &[T], one: &T) -> bool {
 pub(crate) fn joined<T: Shared>(kept: Vec<T>, more: &[T]) -> Vec<T> {
     let mut out = kept;
     let mut read = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             read <= more@.len(),
             forall|thing: int| #[trigger] holds(out@, thing) == (holds(kept@, thing) || holds(more@.take(read as int), thing)),
@@ -111,20 +111,20 @@ pub(crate) fn joined<T: Shared>(kept: Vec<T>, more: &[T]) -> Vec<T> {
         decreases more@.len() - read,
     ))]
     while read < more.len() {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(more@.take(read + 1) =~= more@.take(read as int).push(more@[read as int]));
             one_more(more@.take(read as int), more@[read as int]);
         }
         if !is_held(&out, &more[read]) {
             let one = more[read].share();
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { one_more(out@, one); }
             out.push(one);
         }
         read += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(more@.take(read as int) =~= more@); }
     out
 }

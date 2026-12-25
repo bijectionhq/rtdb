@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act of a Drop. `B` is the head as it was read, `D` the same with the dues that its end leaves, `C` the checked seal, and
@@ -80,7 +80,7 @@ pub struct DropRun {
 
 pub type Turn<B, D, C, O, F> = Next<Act<B, D, C, F>, DropRun, Result<O, Unfinished<F>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the database. They have no definition, so whatever is proved holds for every history.
@@ -191,7 +191,7 @@ impl<B, D, C, O, F> Law<Act<B, D, C, F>, Told<B, D, C, O, F>, Result<O, Unfinish
 }
 
 /// Drops the database whose turn the caller holds.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<B, D, C, F>, Told<B, D, C, O, F>, Result<O, Unfinished<F>>, DropRun>(out, ()),
         out == next::<B, D, C, O, F>(Act::Settle, Stage::Settling),
@@ -200,10 +200,10 @@ pub fn begin<B, D, C, O, F>() -> Turn<B, D, C, O, F> {
     Next::Ask(Act::Settle, DropRun { stage: Stage::Settling })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl DropRun {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<B, D, C, F>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<B, D, C, F>, Told<B, D, C, O, F>, Result<O, Unfinished<F>>, DropRun>(out, ()),
@@ -253,7 +253,7 @@ impl DropRun {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<B, D, C, O, F> Plan<Act<B, D, C, F>, Told<B, D, C, O, F>, Result<O, Unfinished<F>>> for DropRun {
     fn step(self, answer: Told<B, D, C, O, F>) -> Turn<B, D, C, O, F> {
         self.on(answer)

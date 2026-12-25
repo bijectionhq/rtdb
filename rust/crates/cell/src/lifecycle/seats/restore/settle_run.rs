@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 #[derive(Clone, Copy)]
@@ -96,7 +96,7 @@ pub struct SettleRun {
 type End<E> = Result<(), Refusal<E>>;
 type Step<E> = Next<Ask, SettleRun, End<E>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the database. They have no definition, so whatever is proved holds for every history.
@@ -220,7 +220,7 @@ impl<E> Law<Ask, Told<E>, End<E>> for SettleRun {
 } // verus!
 
 /// The cut of a kept fork that lacks the commit at `last`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out is None <==> (kept matches Some(through) ==> last <= through),
         out is Some ==> out == kept,
@@ -232,7 +232,7 @@ fn short_of(kept: Option<u64>, last: u64) -> Option<u64> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures leads::<Ask, Told<E>, End<E>, SettleRun>(out, job),
 ))]
 pub fn begin<E>(job: Job) -> Step<E> {
@@ -243,7 +243,7 @@ pub fn begin<E>(job: Job) -> Step<E> {
 }
 
 /// The end of a job whose shown head has its timers. A new restore reads the head once more, for its answer.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires judged(job), ended(),
     ensures
         leads::<Ask, Told<E>, End<E>, SettleRun>(out, job),
@@ -256,7 +256,7 @@ fn close<E>(job: Job) -> Step<E> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for SettleRun {
     fn step(self, answer: Told<E>) -> Step<E> {
         let job = self.job;

@@ -13,6 +13,7 @@ use super::{ControlFamily, ControlRecords, ForkDisposition, ForkPublication, Hel
 
 mod feed;
 pub(crate) mod appender;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod phase_step;
 use phase_step::Phase;
 mod transition;

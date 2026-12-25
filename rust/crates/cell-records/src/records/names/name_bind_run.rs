@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act. `H` is the name's register as it was read, and `R` a route.
@@ -76,7 +76,7 @@ pub struct BindRun<F> {
 pub type End<R, F> = Result<R, Unfinished<F>>;
 pub type Turn<H, R, F> = Next<Act<H, R>, BindRun<F>, End<R, F>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the name at hand. They have no definition, so whatever is proved holds for every history.
@@ -153,7 +153,7 @@ impl<H, R, F> Law<Act<H, R>, Told<H, R, F>, End<R, F>> for BindRun<F> {
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<H, R>, Told<H, R, F>, End<R, F>, BindRun<F>>(out, ()),
         out == asked::<H, R, F>(Act::Read, Stage::Reading),
@@ -162,10 +162,10 @@ pub fn begin<H, R, F>() -> Turn<H, R, F> {
     Next::Ask(Act::Read, BindRun { stage: Stage::Reading })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<F> BindRun<F> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<H, R>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<H, R>, Told<H, R, F>, End<R, F>, BindRun<F>>(out, ()),
@@ -208,7 +208,7 @@ impl<F> BindRun<F> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<H, R, F> Plan<Act<H, R>, Told<H, R, F>, End<R, F>> for BindRun<F> {
     fn step(self, answer: Told<H, R, F>) -> Turn<H, R, F> {
         self.on(answer)

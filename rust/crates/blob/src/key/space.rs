@@ -8,7 +8,8 @@ use {super::path, vstd::{prelude::*, string::{is_ascii_spec_bytes, StringSliceAd
 
 /// The physical space selected by an object's family.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum FamilySpace {
     Unit,
     Immutable,

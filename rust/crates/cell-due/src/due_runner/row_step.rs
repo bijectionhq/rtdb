@@ -53,7 +53,8 @@ pub(crate) fn is_given_back(staged: bool, selected: bool) -> bool { !staged || !
 
 /// What tells the copies of one pool that may go.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Clearing {
     /// The head is in another pool or ended, so every listed copy goes.
     All,
@@ -81,7 +82,8 @@ pub(crate) fn clearing(elsewhere: bool, ended: bool, selected: bool) -> Clearing
 
 /// How a pass over the wakes of earlier layouts ends.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Pass {
     Failed,
     /// More can wait behind a full page.

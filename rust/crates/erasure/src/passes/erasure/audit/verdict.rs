@@ -19,7 +19,8 @@ use vstd::prelude::*;
 ///
 /// A punctured page opens for nobody, so the audit takes it for clean and cannot tell a page that a reader outside the
 /// subtree still needed. It proves nothing about databases that a version before 228de0ecb8 erased in.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct EraseAudit {
     /// Data files read whose pages hold a version at or below `t_e` of an erased iid.
     pub data_files: usize,

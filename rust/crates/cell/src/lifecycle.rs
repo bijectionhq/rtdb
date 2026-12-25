@@ -10,37 +10,49 @@ use super::PoolLogs;
 pub mod acts;
 pub mod awaited_births;
 mod birth_deadlines;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod caller_step;
 pub mod copy_export;
 pub mod desk;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod dispute;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drop_judge_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drop_park_step;
 mod end_run;
 pub mod equivocation;
 mod incident;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_answer;
 pub mod key_holder;
 mod ledger_loss;
 pub(crate) mod move_fence;
 pub mod node_heads;
 pub mod placed_caller;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod placed_step;
 pub mod placement;
 mod place_run;
 pub mod pool_heads;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod quarantine_bound;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod fork_list_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod receipt_step;
 pub mod region_recovery;
 pub mod seats;
 mod started;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod started_step;
 pub(crate) use started::{OwnWrite, aside, begun, may_stand, nothing_stands, own_write};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod succession;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod tenure;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod wake_step;
 
 pub(crate) use incident::report_contradicted_fence;

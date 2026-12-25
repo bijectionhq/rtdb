@@ -12,7 +12,8 @@ use super::ask_step::PoolOf;
 
 /// What the certificate of the sender says that it is.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Holder {
     /// It may write databases of its pool.
     Member,
@@ -26,7 +27,8 @@ pub(super) enum Holder {
 
 /// What the sender opens.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Opens {
     /// The relay of a client's calls from one node of a pool to another process of it.
     Relay,

@@ -12,7 +12,8 @@ use vstd::prelude::*;
 
 /// What the read of one head gave.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Seen {
     Head,
     /// The head was read, and its parts contradict each other.
@@ -24,7 +25,8 @@ pub enum Seen {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Place {
     /// A home of the cell, which the rebuild drains, reads and lists.
     Home,
@@ -62,7 +64,8 @@ pub fn disposable(place: Place) -> bool {
 
 /// What the annex of a damaged head says of one lineage. A home marks the lineage there before its first append as a ledger.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum LedgerMark { Unmarked, Marked, Unreadable }
 
 /// Whether the rebuild of a lineage waits for a database that was set aside: it is a ledger of that lineage, or nobody can say

@@ -9,12 +9,12 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// What an attempt has to do.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub struct Order {
     /// Nothing was tried under this id before, so storage may have nothing of it.
     pub fresh: bool,
@@ -76,7 +76,7 @@ pub struct CreateRun<T, B> {
 pub type End<T, B, F> = Result<Borne<T, B>, Unborn<F>>;
 pub type Turn<T, B, F> = Next<Act, CreateRun<T, B>, End<T, B, F>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the attempt at hand. They have no definition, so whatever is proved holds for every history.
@@ -160,7 +160,7 @@ impl<T, B, F> Law<Act, Told<T, B, F>, End<T, B, F>> for CreateRun<T, B> {
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act, Told<T, B, F>, End<T, B, F>, CreateRun<T, B>>(out, order),
         out == ask::<T, B, F>(Act::Arm, order, Stage::Arming),
@@ -170,7 +170,7 @@ pub fn begin<T, B, F>(order: Order) -> Turn<T, B, F> {
 }
 
 /// Takes the id: with the birth record, or by the birth itself where the record stands.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == takes::<T, B, F>(order, timer),
 ))]
 fn take<T, B, F>(order: Order, timer: T) -> Turn<T, B, F> {
@@ -181,10 +181,10 @@ fn take<T, B, F>(order: Order, timer: T) -> Turn<T, B, F> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<T, B> CreateRun<T, B> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act, Told<T, B, F>, End<T, B, F>, CreateRun<T, B>>(out, self.order),
@@ -236,7 +236,7 @@ impl<T, B> CreateRun<T, B> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<T, B, F> Plan<Act, Told<T, B, F>, End<T, B, F>> for CreateRun<T, B> {
     fn step(self, answer: Told<T, B, F>) -> Turn<T, B, F> {
         self.on(answer)

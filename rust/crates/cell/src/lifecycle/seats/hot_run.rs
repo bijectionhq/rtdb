@@ -10,7 +10,7 @@
 
 use crate::lifecycle::end_run::Settlement;
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act of the takeover.
@@ -60,7 +60,7 @@ pub type End<S, H, R, F> = Result<S, Unfinished<H, R, F>>;
 
 pub type Turn<S, H, R, F> = Next<Act, HotRun, End<S, H, R, F>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the head at hand. They have no definition, so whatever is proved holds for every history.
@@ -129,7 +129,7 @@ impl<S, H, R, F> Law<Act, Told<S, H, R, F>, End<S, H, R, F>> for HotRun {
 }
 
 /// Sends the seal, and again at most `more` times. `pinned`: over the exact version alone.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act, Told<S, H, R, F>, End<S, H, R, F>, HotRun>(out, ()),
         out == goes::<S, H, R, F>(Act::Send, more, pinned, Stage::Sending),
@@ -138,20 +138,20 @@ pub fn begin<S, H, R, F>(more: u32, pinned: bool) -> Turn<S, H, R, F> {
     go(Act::Send, more, pinned, Stage::Sending)
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == goes::<S, H, R, F>(act, more, pinned, stage)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == goes::<S, H, R, F>(act, more, pinned, stage)))]
 fn go<S, H, R, F>(act: Act, more: u32, pinned: bool, stage: Stage) -> Turn<S, H, R, F> {
     Next::Ask(act, HotRun { more, pinned, stage })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == again::<S, H, R, F>(more, pinned)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == again::<S, H, R, F>(more, pinned)))]
 fn repeat<S, H, R, F>(more: u32, pinned: bool) -> Turn<S, H, R, F> {
     if more > 0 { go(Act::Send, more - 1, pinned, Stage::Sending) } else { Next::Done(Err(Unfinished::Unsettled)) }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl HotRun {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act, Told<S, H, R, F>, End<S, H, R, F>, HotRun>(out, ()),
@@ -191,7 +191,7 @@ impl HotRun {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<S, H, R, F> Plan<Act, Told<S, H, R, F>, End<S, H, R, F>> for HotRun {
     fn step(self, answer: Told<S, H, R, F>) -> Turn<S, H, R, F> {
         self.on(answer)

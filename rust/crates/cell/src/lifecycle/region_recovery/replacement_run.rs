@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act of a birth. `C` is the replacement's root, `H` its head.
@@ -81,7 +81,7 @@ pub struct ReplacementRun<F> {
 
 pub type Turn<C, H, F> = Next<Act<C, H>, ReplacementRun<F>, Result<H, Unfinished<F>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the replacement. They have no definition, so whatever is proved holds for every history.
@@ -190,7 +190,7 @@ impl<C, H, F> Law<Act<C, H>, Told<C, H, F>, Result<H, Unfinished<F>>> for Replac
 }
 
 /// Begins the birth of one replacement.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<C, H>, Told<C, H, F>, Result<H, Unfinished<F>>, ReplacementRun<F>>(out, ()),
         out == next::<C, H, F>(Act::Look, Stage::Looking),
@@ -199,10 +199,10 @@ pub fn begin<C, H, F>() -> Turn<C, H, F> {
     Next::Ask(Act::Look, ReplacementRun { stage: Stage::Looking })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<F> ReplacementRun<F> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<C, H>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<C, H>, Told<C, H, F>, Result<H, Unfinished<F>>, ReplacementRun<F>>(out, ()),
@@ -232,7 +232,7 @@ impl<F> ReplacementRun<F> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<C, H, F> Plan<Act<C, H>, Told<C, H, F>, Result<H, Unfinished<F>>> for ReplacementRun<F> {
     fn step(self, answer: Told<C, H, F>) -> Turn<C, H, F> {
         self.on(answer)

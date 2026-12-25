@@ -13,7 +13,8 @@ use vstd::prelude::*;
 
 /// Why the head of a database does not hold an entry of the fired index as fired and pending.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EntrySeen {
     /// A move brings the database into the pool, and its route is not published yet.
     Incoming,
@@ -30,7 +31,8 @@ pub enum EntrySeen {
 
 /// What becomes of an entry that is not listed.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EntryLeft {
     /// No fired deadline stands behind it yet. The entry stays.
     NotYet,
@@ -61,7 +63,8 @@ pub const SILENT_DATABASES: usize = 4;
 
 /// What a refused read of one database says.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Refused {
     /// Its head moved on during the read.
     Moved,
@@ -75,7 +78,8 @@ pub enum Refused {
 
 /// What a listing does after a read of one database was refused.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum AfterRefusal {
     /// Reads the database again from its head, and may do so `left` times more.
     ReadAgain { left: u32 },
@@ -105,7 +109,8 @@ pub fn after_refusal(refused: Refused, tries: u32, silent: usize) -> AfterRefusa
 
 /// What a key of the due queue says of the due behind it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum KeyNames {
     /// The due that it was written for.
     Due,

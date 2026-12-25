@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 use super::pending_resume::{Left, left};
@@ -92,7 +92,7 @@ pub struct ResumeRun<F> {
 
 pub type Turn<R, F, C> = Next<Act<R>, ResumeRun<F>, Result<C, Unfinished<F>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 pub ghost struct Goal {
@@ -238,7 +238,7 @@ impl<R, F, C> Law<Act<R>, Told<R, F, C>, Result<C, Unfinished<F>>> for ResumeRun
 
 /// Starts or goes on with the Resume of the suspension that is parked at `cut_version`. Its successor has the writer epoch
 /// `epoch`. A caller that `looks` is also answered by another node's completion of its order.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         cut_version < u64::MAX && stands_selected(cut_version, found) ==> leads::<Act<R>, Told<R, F, C>, Result<C, Unfinished<F>>, ResumeRun<F>>(
                 out, Goal { selected_at: (cut_version + 1) as u64, epoch }),
@@ -262,7 +262,7 @@ pub fn begin<R, F, C>(cut_version: u64, epoch: u64, found: Found, looks: bool) -
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == failed::<R, F, C>(order, why),
 ))]
 fn fail<R, F, C>(order: Order, why: Unfinished<F>) -> Turn<R, F, C> {
@@ -273,7 +273,7 @@ fn fail<R, F, C>(order: Order, why: Unfinished<F>) -> Turn<R, F, C> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == if order.epoch < u64::MAX { completion::<R, F, C>(order) } else { failed(order, Unfinished::Exhausted) },
 ))]
 fn complete<R, F, C>(order: Order) -> Turn<R, F, C> {
@@ -284,10 +284,10 @@ fn complete<R, F, C>(order: Order) -> Turn<R, F, C> {
     Next::Ask(Act::Complete { over: order.epoch, epoch: order.epoch, at }, ResumeRun { order, stage: Stage::Completing { at } })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<F> ResumeRun<F> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<R>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<R>, Told<R, F, C>, Result<C, Unfinished<F>>, ResumeRun<F>>(out, self.order.goal()),
@@ -347,7 +347,7 @@ impl<F> ResumeRun<F> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<R, F, C> Plan<Act<R>, Told<R, F, C>, Result<C, Unfinished<F>>> for ResumeRun<F> {
     fn step(self, answer: Told<R, F, C>) -> Turn<R, F, C> {
         self.on(answer)

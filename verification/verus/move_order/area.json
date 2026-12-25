@@ -166,8 +166,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
-          "find": "        Settled::Other => None,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl<F> RouteRun<F>",
-          "replace": "        Settled::Other => Some(Next::Ask(RouteAct::Abort, RouteRun { stage: RouteStage::Aborting })),\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl<F> RouteRun<F>"
+          "find": "        Settled::Other => None,\n    }\n}\n\n#[cfg_attr(all(verus_keep_ghost, not(feature = \"verus\")), verus_verify)]\nimpl<F> RouteRun<F>",
+          "replace": "        Settled::Other => Some(Next::Ask(RouteAct::Abort, RouteRun { stage: RouteStage::Aborting })),\n    }\n}\n\n#[cfg_attr(all(verus_keep_ghost, not(feature = \"verus\")), verus_verify)]\nimpl<F> RouteRun<F>"
         }
       ],
       "expect": [

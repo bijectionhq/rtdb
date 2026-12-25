@@ -3,6 +3,7 @@
 #[allow(clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 mod attach_turns;
 #[allow(clippy::arithmetic_side_effects, reason = "Verus proves that nothing here overflows.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod balance_rest;
 mod pressure;
 

@@ -4,11 +4,14 @@ pub mod admission;
 mod asked_passes;
 pub mod key_watch;
 pub mod mover;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pass_step;
 pub mod pool_acts;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod queue_step;
 pub mod residency;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod wait_step;
 
 use std::sync::{

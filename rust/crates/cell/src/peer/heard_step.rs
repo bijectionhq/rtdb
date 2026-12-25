@@ -10,7 +10,8 @@ use vstd::prelude::*;
 
 /// What came back from one Control process.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Reply {
     /// It did what was asked, or says what it knows.
     Answered,
@@ -23,7 +24,8 @@ pub(super) enum Reply {
 
 /// What the node makes of it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Heard {
     /// The caller gets the answer as it is.
     Settled,
@@ -35,7 +37,8 @@ pub(super) enum Heard {
 
 /// Whether a process that was asked before stayed silent, so that the request may have been carried out.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Doubt(pub bool);
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

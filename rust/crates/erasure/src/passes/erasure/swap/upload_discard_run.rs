@@ -7,12 +7,12 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// What becomes of an upload when a swap stops partway.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub enum Fate {
     /// Nobody knows whether a keyring names it, so its claim stays.
     Kept,
@@ -23,7 +23,7 @@ pub enum Fate {
 }
 
 /// `landed`: a swap that landed leads to the upload. `ambiguous`: so does one of unknown outcome.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         ambiguous ==> out is Kept,
         landed && !ambiguous ==> out is Held,
@@ -101,7 +101,7 @@ pub struct DiscardRun<K, C, O> {
 pub type End<F> = Result<(), Unfinished<F>>;
 pub type Turn<K, C, O, F> = Next<Act<K, C, O>, DiscardRun<K, C, O>, End<F>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the attempt at hand. They have no definition, so whatever is proved holds for every history.
@@ -180,7 +180,7 @@ impl<K, C, O, F> Law<Act<K, C, O>, Told<O, F>, End<F>> for DiscardRun<K, C, O> {
 }
 
 /// `unsealed` are the uploads that no keyring seals.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         all_unopened(unsealed@) ==> leads::<Act<K, C, O>, Told<O, F>, End<F>, DiscardRun<K, C, O>>(out, ()),
         out matches Next::Ask(act, run) && act is Reserve && run.rings == rings && run.shared == shared && run.closed == unsealed,
@@ -189,10 +189,10 @@ pub fn begin<K, C, O, F>(rings: Vec<K>, shared: Vec<C>, unsealed: Vec<O>) -> Tur
     Next::Ask(Act::Reserve, DiscardRun { stage: Stage::Reserving, rings, shared, closed: unsealed, took_key: false })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<K, C, O> DiscardRun<K, C, O> {
     /// The next key to take. After the last one the uploads go.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             self.sound() && reserved() && leased() ==> leads::<Act<K, C, O>, Told<O, F>, End<F>, DiscardRun<K, C, O>>(out, ()),
             out matches Next::Ask(act, run) && run.took_key == self.took_key
@@ -214,7 +214,7 @@ impl<K, C, O> DiscardRun<K, C, O> {
     }
 
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<K, C, O>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<K, C, O>, Told<O, F>, End<F>, DiscardRun<K, C, O>>(out, ()),
@@ -254,7 +254,7 @@ impl<K, C, O> DiscardRun<K, C, O> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<K, C, O, F> Plan<Act<K, C, O>, Told<O, F>, End<F>> for DiscardRun<K, C, O> {
     fn step(self, answer: Told<O, F>) -> Turn<K, C, O, F> {
         self.on(answer)

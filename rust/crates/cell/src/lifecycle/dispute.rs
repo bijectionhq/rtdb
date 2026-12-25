@@ -18,7 +18,8 @@ use vstd::prelude::*;
 
 /// A position of a segment with the chain digest of every record through it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: quarantine_bound
 pub struct HistoryEnd {
     pub last: u64,
@@ -27,7 +28,8 @@ pub struct HistoryEnd {
 
 /// A signed batch: the end it follows and the end it reaches.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: quarantine_bound
 pub struct Batch {
     pub previous: HistoryEnd,
@@ -36,7 +38,8 @@ pub struct Batch {
 
 /// The two batches of an equivocation. `held` is `None` when the writer reported no held seal.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: quarantine_bound
 pub struct Dispute {
     pub held: Option<Batch>,

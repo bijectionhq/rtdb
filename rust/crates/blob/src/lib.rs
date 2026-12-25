@@ -20,6 +20,7 @@ pub mod object;
 pub mod probe;
 pub mod profile;
 pub mod publish;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_back;
 pub mod read_lease;
 pub mod read_reservation;
