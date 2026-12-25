@@ -43,7 +43,7 @@ impl BoundHeads {
         let (admitted, pool, scope) = self.sealed_read_scope(id).await?;
         if self.principal.capability().is_none()
             || scope != ReaderScope::Unrestricted
-            || pool != request.pool
+            || !in_pool(&pool, &request.pool)
         {
             return Err(Reason::Forbidden(Empty {}));
         }

@@ -265,7 +265,7 @@ impl PoolWatch {
         &self, node: &NodeHeads, pool: &str, capability: Option<&AdmittedCapability>, reads: Option<Result<bool>>,
     ) -> Reply<()> {
         let held = capability.zip(reads.as_ref()).map(|(capability, reads)| self.held(node, capability, reads.as_ref().ok().copied()));
-        match (pool_reach(pool == self.pool.as_str(), held), reads) {
+        match (pool_reach(in_pool(pool, self.pool.as_str()), held), reads) {
             (PoolReach::Served, _) => Ok(()),
             (PoolReach::NotThisPool, _) => Err(Reason::InvalidRequest(Default::default())),
             (PoolReach::Unjudged, Some(Err(error))) => Err(refusal(&error)),
@@ -276,7 +276,7 @@ impl PoolWatch {
     fn held(&self, node: &NodeHeads, capability: &AdmittedCapability, reads: Option<bool>) -> PoolHeld {
         PoolHeld {
             cell: capability.cell().as_str() == node.access.cell(),
-            pool: capability.pool().as_str() == self.pool.as_str(),
+            pool: in_pool(capability.pool().as_str(), self.pool.as_str()),
             reads,
         }
     }

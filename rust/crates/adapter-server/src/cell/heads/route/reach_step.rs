@@ -6,8 +6,24 @@
 
 #![allow(unexpected_cfgs)]
 
+use std::cmp::Ordering;
+
+#[cfg(verus_keep_ghost)]
+use rtdb_value::text_order::{texts_compare_by_their_bytes, two_texts};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// Whether a database, a seat or a capability is of the pool that is asked for. A read of a head, of a sealed database or of
+/// an owner compares what the directory says with the pool that it serves, before the read and again where its answer leaves.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (bound@ == asked@)))]
+pub(super) fn in_pool(bound: &str, asked: &str) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        texts_compare_by_their_bytes();
+        two_texts(bound@, asked@);
+    }
+    matches!(str::cmp(bound, asked), Ordering::Equal)
+}
 
 /// A capability that asks for a read of one pool, compared with this node.
 #[derive(Clone, Copy)]
@@ -141,6 +157,14 @@ pub(super) fn same_owner(expected: Option<u32>, ordinal: u32, same_database: boo
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_same_name_is_the_same_pool() {
+        assert!(in_pool("home", "home"));
+        for other in ["", "hom", "home2", "Home", "iome"] {
+            assert!(!in_pool(other, "home") && !in_pool("home", other), "{other}");
+        }
+    }
 
     #[test]
     fn a_capability_of_another_cell_or_pool_reads_no_feed() {

@@ -1,5 +1,5 @@
 {
-  "summary": "Who reaches the directory reads of a node. A capability of another cell or pool reads no feed and no deadline, the journal needs a ceiling over the whole cell, a read that no epoch bounds refuses a caller that names one, and a feed of one owner is served only where that owner has its seat. That the drivers compare the right cell, pool and right is read, not proved.",
+  "summary": "Who reaches the directory reads of a node. A capability of another cell or pool reads no feed and no deadline, the journal needs a ceiling over the whole cell, a read that no epoch bounds refuses a caller that names one, and a feed of one owner is served only where that owner has its seat. That the drivers compare the right cell, pool and right is read, not proved. A pool is the asked one only under the same name.",
   "caller_sources": [
     "rust/crates/adapter-server/src/cell/heads/route.rs",
     "rust/crates/adapter-server/src/cell/heads/route/route_feed.rs",
@@ -8,7 +8,9 @@
     "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs",
     "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs",
     "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs",
-    "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+    "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -16,6 +18,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::reach_step::in_pool": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
     "proof::reach_step::pool_reach": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
     "proof::reach_step::cell_reach": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
     "proof::reach_step::stands_without_epoch": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
@@ -217,6 +220,23 @@
           "file": "verification/verus/directory_reach/laws.rs",
           "function": "an_unjudged_right_serves_nothing",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_database_of_another_pool_is_served": {
+      "defect": "A database that another pool holds passes for one of this pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "find": "matches!(str::cmp(bound, asked), Ordering::Equal)",
+          "replace": "!matches!(str::cmp(bound, asked), Ordering::Greater)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "function": "in_pool",
+          "category": "postcondition not satisfied"
         }
       ]
     }

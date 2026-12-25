@@ -1,5 +1,12 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/lex.rs"]
+pub mod lex;
+#[path = "../../../rust/crates/value/src/text_order.rs"]
+pub mod text_order;
+
 mod laws;
 #[path = "../../../rust/crates/adapter-server/src/cell/heads/route/reach_step.rs"]
 mod reach_step;

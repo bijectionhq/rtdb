@@ -174,7 +174,7 @@ impl BoundHeads {
         let response = sealed.clear_family(&decoded.work, response).await.map_err(|error| refusal(&error))?;
         self.heads.access.confirm_sealed_hold(reader, &pool, admitted).await.map_err(sealed_error())?;
         let (_, current_pool, current_scope) = self.sealed_read_scope(id).await?;
-        if current_pool != pool || current_scope != scope {
+        if !in_pool(&current_pool, &pool) || current_scope != scope {
             return Err(Reason::Unavailable(Empty {}));
         }
         if pin.is_some() { self.archive_pin(request, &pool, sealed.head(), pin.as_ref()).await?; }

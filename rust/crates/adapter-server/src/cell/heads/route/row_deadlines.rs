@@ -87,7 +87,7 @@ impl BoundHeads {
         let (admitted, pool, reader_scope) = self.sealed_read_scope(database).await?;
         let raw_progress = reader_scope == ReaderScope::Unrestricted;
         let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-        if watch.serving_pool() != pool { return Err(Reason::Unavailable(Empty {})); }
+        if !in_pool(watch.serving_pool(), &pool) { return Err(Reason::Unavailable(Empty {})); }
         let reader = self.heads.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let selection = RowRange {
             table: request.range.as_ref().and_then(|range| range.table.as_ref()),

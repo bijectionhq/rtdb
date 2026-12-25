@@ -801,7 +801,7 @@ class ReadShellTests(ShellCase):
              "beyond_terminal(request.after, request.through, terminal)",
              "beyond_terminal(request.after, None, terminal)"),
             ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
-             "if current_pool != pool || current_scope != scope {",
+             "if !in_pool(&current_pool, &pool) || current_scope != scope {",
              "if false {"),
             ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
              "opened_at(&sealed, &cut).await?.attach(&mut page);",

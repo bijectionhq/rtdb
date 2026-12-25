@@ -1200,7 +1200,7 @@ class TrustShellTests(ShellCase):
             ("each confirmed head contributes its whole configured read to the batch",
              "name.or(published.as_deref())", "name"),
             ("directory reads recheck the same pool and current database authority",
-             "if current.pool != pool {", "if false {"),
+             "if !in_pool(&current.pool, pool) {", "if false {"),
             ("directory reads recheck the same pool and current database authority",
              "watch.release_sealed_page(&self.heads, &self.principal, db, Duration::ZERO)", "watch.release_sealed_page(&self.heads, &self.principal, other, Duration::ZERO)"),
             ("fork openings release under the child after the pool check",

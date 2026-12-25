@@ -557,7 +557,7 @@ class ProtocolsShellTests(ShellCase):
             "heads.grant_roots(&pool)", ('heads.grant_roots(&rtdb_cell::records::Pool::new("other"))',))
         self.check_rejected_replacements(
             shell, "the public directory checks the decoded pool before observing roots",
-            "if pool.as_str() != watch.pool.as_str() {", ("if false {",))
+            "if !in_pool(pool.as_str(), watch.pool.as_str()) {", ("if false {",))
         self.check_rejected_replacements(
             shell, "a public call is admitted before any credential or chain is read",
             "let public = route == Route::Public || route == Route::FamilyRelayCapabilities",
@@ -1282,7 +1282,7 @@ class ProtocolsShellTests(ShellCase):
             ("the feed grant must cover the childs birth key and database",
              "PoolReach::Served => Ok(Some(interval)),", "_ => Ok(Some(interval)),"),
             ("a filter opening revalidates its authorized pool before delivery",
-             "if self.fork_filter_pool(id).await?.1 != pool {", "if false {"),
+             "if !in_pool(&self.fork_filter_pool(id).await?.1, &pool) {", "if false {"),
             ("custody checks the signed birth before opening its filter digest",
              "if !opening.verifies(digest).map_err(|_| SealRefused::Malformed)? {", "if false {"),
             ("the split receipt copies the ordered child digests and explicit source",
@@ -2470,7 +2470,7 @@ class ProtocolsShellTests(ShellCase):
     def test_rx1_routed_owner_feed_mutants(self):
         for law, original, mutant in (
             ("RX1 the authorized pool must equal the logical route",
-             "self.binding.pool != authorized_pool", "false"),
+             "!in_pool(&self.binding.pool, authorized_pool)", "false"),
             ("RX1 the keeper witness and the pin come from the installed owner head",
              "self.head.named_feed_hold(name, after, witnessed, bound)", "forwarded_pin"),
             ("RX1 a named owner pin binds regardless of the owner stream id",

@@ -30,7 +30,7 @@ use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_domain::names::RootId;
 use rtdb_trust::{authorization::DirectoryRead, trust_roots::AdmittedCapability};
 
-use reach_step::{CellHeld, CellRead, cell_reach, stands_without_epoch};
+use reach_step::{CellHeld, CellRead, cell_reach, in_pool, stands_without_epoch};
 use super::{address_step::{Confirmed, NameGrant, PoolTold, asks_elsewhere, names, pool_told}, basis_bytes};
 
 mod pool_envelope;
@@ -108,7 +108,7 @@ impl NodeHeads {
     /// private key, seed or token, and only a fresh observation answers it, so a superseded set is never served.
     pub fn grant_roots(&self, pool: &Pool) -> Reply<proto::GrantRootSet> {
         let watch = self.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-        if pool.as_str() != watch.pool.as_str() {
+        if !in_pool(pool.as_str(), watch.pool.as_str()) {
             return Err(Reason::Forbidden(Empty {}));
         }
         let held = watch.roots.observed().map_err(|error| refusal(&error))?;
@@ -163,7 +163,7 @@ impl NodeHeads {
                 Ok(binding) => binding,
                 Err(_) => return Err(self.end_or_unknown(principal, capability, db, watch.wall.now()).await),
             };
-            if binding.pool != pool { return Err(Reason::Unavailable(Empty {})); }
+            if !in_pool(&binding.pool, pool) { return Err(Reason::Unavailable(Empty {})); }
             // The clock is read first, so the head is no older than the time says.
             let observation = challenge.map(|challenge| Observation { challenge, at: Timestamp(watch.wall.now().as_micros()) });
             let confirmed = self.access.read(pool, binding.database, writer_epoch, self.seal_history.as_ref())
@@ -384,11 +384,11 @@ impl BoundHeads {
     async fn directory_release(&self, db: uuid::Uuid, pool: &str) -> Reply<AnswerRelease> {
         if self.principal.is_capability() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-            if pool != watch.serving_pool() { return Err(Reason::Unavailable(Empty {})); }
+            if !in_pool(watch.serving_pool(), pool) { return Err(Reason::Unavailable(Empty {})); }
             return watch.release_sealed_page(&self.heads, &self.principal, db, Duration::ZERO).await.map_err(|error| refusal(&error));
         }
         let current = self.heads.resolve_database(&self.principal, db).await.map_err(|error| refusal(&error))??;
-        if current.pool != pool { return Err(Reason::Unavailable(Empty {})); }
+        if !in_pool(&current.pool, pool) { return Err(Reason::Unavailable(Empty {})); }
         configured_whole_release(self.renewed().await?, current.name.as_deref())
     }
 
@@ -474,7 +474,7 @@ impl BoundHeads {
         let (child, pool) = self.fork_filter_pool(id).await?;
         let reader = self.heads.fork_filter_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let opening = self.heads.access.open_fork_filter(reader, &pool, child, self.writer_epoch).await;
-        if self.fork_filter_pool(id).await?.1 != pool {
+        if !in_pool(&self.fork_filter_pool(id).await?.1, &pool) {
             return Err(Reason::Unavailable(Empty {}));
         }
         let opening = opening.map_err(|error| refusal(&error))?;

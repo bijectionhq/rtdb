@@ -11773,3 +11773,7 @@ verification/verus/restore_judge/proof.rs	-	verus	keep	r-w1-core	What a restore 
 verification/verus/restore_judge/proof.rs	restore_judge	verus	keep	r-w1-core	What a restore says of a cut and of a stored receipt (restore_judge)	design	active
 rust/crates/writer/src/pipeline/restore/judge_step.rs	restore_judge	verus	keep	r-w1-core	What a restore says of a cut and of a stored receipt (restore_judge)	design	active
 rust/crates/writer/src/pipeline/restore.rs	restore_judge	verus	keep	r-w1-core	What a restore says of a cut and of a stored receipt (restore_judge)	design	active
+rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	directory_reach	verus	keep	r-w1-core	A directory read of a node is served to its cell, its pool and its right alone [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	directory_reach	verus	keep	r-w1-core	A directory read of a node is served to its cell, its pool and its right alone [rtdb-adapter-server]	design	active
+rust/crates/value/src/lex.rs	directory_reach	verus	keep	r-w1-core	A directory read of a node is served to its cell, its pool and its right alone [rtdb-adapter-server]	design	active
+rust/crates/value/src/text_order.rs	directory_reach	verus	keep	r-w1-core	A directory read of a node is served to its cell, its pool and its right alone [rtdb-adapter-server]	design	active

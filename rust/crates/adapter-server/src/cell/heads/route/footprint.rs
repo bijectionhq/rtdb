@@ -118,7 +118,7 @@ impl BoundHeads {
             // another pool binds, whether it moved there or was born there, is redirected to the route's pool and
             // generation (round 28 G3: the route says where a database lives).
             match node.access.footprint_binding(database, audience, covers).await.map_err(|_| Reason::Unavailable(Empty {}))? {
-                Ok((binding, _)) if binding.pool.as_str() == pool => Ok(binding),
+                Ok((binding, _)) if in_pool(&binding.pool, pool) => Ok(binding),
                 Ok((binding, generation)) => {
                     let placed = Pool::new(binding.pool);
                     node.access.confirm_database_route(database, &rtdb_cell::head_access::DatabaseRoute {

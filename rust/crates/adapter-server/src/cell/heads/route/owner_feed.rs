@@ -58,14 +58,14 @@ impl OwnerAuthority {
     fn name(&self) -> Reply<&str> { self.binding.name.as_deref().ok_or(Reason::Internal(Empty {})) }
 
     fn require_route_pool(&self, authorized_pool: &str) -> Reply<()> {
-        if self.binding.pool != authorized_pool {
+        if !in_pool(&self.binding.pool, authorized_pool) {
             return Err(Reason::Forbidden(Empty {}));
         }
         Ok(())
     }
 
     fn require_local_owner(&self, seat: &LiveOwner, local_pool: &str) -> Reply<()> {
-        match seat_reach(seat.pool.name.as_str() == local_pool, seat.installed_head.is_some()) {
+        match seat_reach(in_pool(seat.pool.name.as_str(), local_pool), seat.installed_head.is_some()) {
             SeatReach::Here => Ok(()),
             SeatReach::Elsewhere => Err(self.moved(seat)),
             SeatReach::NotYet => Err(Reason::Unavailable(Empty {})),
