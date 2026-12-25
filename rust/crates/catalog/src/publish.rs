@@ -274,8 +274,8 @@ impl TableCat {
         }).collect()
     }
 
-    /// The decision that `verdict` on `p` states. The erase of a refusal is this table's latest.
-    fn told(&self, verdict: Verdict<ObjectName>, p: &Publication) -> Decision {
+    /// The decision that `verdict` on a record with this `witness` states. The erase of a refusal is this table's latest.
+    fn told(&self, verdict: Verdict<ObjectName>, witness: Option<Version>) -> Decision {
         let erase = self.last_erase.unwrap_or_default();
         match verdict {
             Verdict::Applied => Decision::Applied,
@@ -286,7 +286,7 @@ impl TableCat {
             Verdict::InputNotLive(name) => Decision::InputNotLive(name),
             Verdict::OutputNotFresh(name) => Decision::OutputNotFresh(name),
             Verdict::TailMismatch => Decision::TailMismatch,
-            Verdict::FalseWitness => Decision::InvalidErasureWitness(p.absorbs_erase.unwrap_or_default()),
+            Verdict::FalseWitness => Decision::InvalidErasureWitness(witness.unwrap_or_default()),
             Verdict::ErasedSincePlan => Decision::ErasedSincePlan(erase),
             Verdict::Tainted(name) => Decision::TaintedInput { name, erase },
             Verdict::WrongHeldEvidence(name) => Decision::InvalidHeldEvidence(name),
@@ -346,7 +346,7 @@ impl TableCat {
             .min();
         // `at` is the log position this catalog folds the record at, as the planning cut `base` is (engine audit A39).
         let plan = rule::Plan { at, base: p.base_version(), witness: p.absorbs_erase };
-        self.told(rule::judge_derived(&self.stands(), &plan, &tries, retiring, reused), p)
+        self.told(rule::judge_derived(&self.stands(), &plan, &tries, retiring, reused), plan.witness)
     }
 
     fn matches_cold_input(&self, name: ObjectName, own: SpaceId, cold: &crate::ColdReplacement) -> bool {
@@ -375,7 +375,7 @@ impl TableCat {
         if let Some(cold) = record.cold_successor() {
             let settles = cold.erase_settlement().map(crate::ColdEraseSettlement::through);
             return self.told(rule::judge_successor(
-                &self.stands(), &plan, cold.root.frontier, cold.summary.erase_settled_through, settles), p);
+                &self.stands(), &plan, cold.root.frontier, cold.summary.erase_settled_through, settles), witness);
         }
         let cold = record.cold_replacement();
         let inputs = self.named(own, p.inputs.iter().copied(), |name| cold.is_some_and(|cold| self.matches_cold_input(name, own, cold)));
@@ -389,7 +389,7 @@ impl TableCat {
             left: if prunes { left().map(|file| file.object.name).min() } else { None },
         };
         let verdict = rule::judge_files(&self.stands(), &plan, &claim, &inputs, &outputs);
-        if verdict != Verdict::Applied { return self.told(verdict, p); }
+        if verdict != Verdict::Applied { return self.told(verdict, witness); }
         if let Some(name) = self.taken_position(record) { return Decision::PositionTaken(name); }
         self.unaccounted(own, record, |_, _| Grants::every()).unwrap_or(Decision::Applied)
     }
