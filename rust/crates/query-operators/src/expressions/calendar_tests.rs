@@ -315,7 +315,7 @@ async fn date_trunc_resolves_a_stored_zone_only_for_reached_whole_second_fields(
 }
 
 #[tokio::test]
-async fn calendar_projection_date_bin_preserves_origin_labels_units_and_negative_quotients() {
+async fn calendar_projection_date_bin_preserves_origin_labels_and_units_before_the_origin() {
     use TimeUnit::{Microsecond, Millisecond, Nanosecond};
     let ts = field(0, Millisecond, Some("Europe/London"));
     let schema = Schema::new(vec![ts.clone()]).unwrap();
@@ -391,7 +391,7 @@ async fn date_bin_reads_truncated_stride_components_without_an_intermediate_colu
 }
 
 #[tokio::test]
-async fn date_bin_uses_origin_calendar_and_session_zone_across_dst() {
+async fn date_bin_uses_origin_zone_and_session_zone_across_dst() {
     use TimeUnit::{Microsecond, Nanosecond};
     let ny = "America/New_York";
     let london = "Europe/London";
@@ -410,7 +410,7 @@ async fn date_bin_uses_origin_calendar_and_session_zone_across_dst() {
         arrow(TimestampMicrosecondArray::from(vec![Some(wall + day), Some(wall - 34 * day), Some(wall), None]), &local),
         arrow(IntervalMonthDayNanoArray::from(vec![
             Some(IntervalMonthDayNano::new(0, 1, 0)),
-            Some(IntervalMonthDayNano::new(-1, 29, 123)),
+            Some(IntervalMonthDayNano::new(0, 29, 123)),
             None,
             Some(IntervalMonthDayNano::new(1, 0, 0)),
         ]), &stride),
@@ -450,14 +450,14 @@ async fn date_bin_reads_date_source_or_origin_at_local_midnight() {
 }
 
 #[tokio::test]
-async fn date_bin_validates_a_reached_calendar_stride_after_subtraction() {
+async fn date_bin_validates_a_reached_calendar_stride() {
     let ts = field(0, TimeUnit::Microsecond, None);
     let schema = Schema::new(vec![ts.clone()]).unwrap();
     let stride = Expr::Literal(Value::IntervalMonthDayMicro { months: 1, days: 0, nanoseconds: 0 });
     let origin = Expr::Literal(timestamp(-1, TimeUnit::Microsecond, None));
     let bin = call("date_bin", vec![stride, ts.expression(), origin]);
     for (first, second, expected) in [
-        (i64::MAX, 0, "rtdb.lang/overflow-error"),
+        (i64::MAX, 0, "rtdb.lang/cannot-normalize-interval-with-months"),
         (0, i64::MAX, "rtdb.lang/cannot-normalize-interval-with-months"),
     ] {
         let values = [None, Some(first), Some(second)];
@@ -615,7 +615,7 @@ async fn calendar_projection_date_bin_reports_the_first_reached_error() {
     let stride = Expr::Literal(Value::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: 0 });
     let origin = Expr::Literal(timestamp(-1, TimeUnit::Microsecond, Some("UTC")));
     let bin = call("date_bin", vec![stride, ts.expression(), origin]);
-    for (values, code) in [([i64::MAX, 0], "rtdb.lang/overflow-error"),
+    for (values, code) in [([i64::MAX, 0], "rtdb.lang/division-by-zero"),
         ([0, i64::MAX], "rtdb.lang/division-by-zero")]
     {
         let batch = dataset(vec![arrow(TimestampMicrosecondArray::from(vec![None, Some(values[0]), Some(values[1])])

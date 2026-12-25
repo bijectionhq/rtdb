@@ -8,7 +8,6 @@ use rtdb_value::{
     calendar::{CivilDate, CivilDateTime, DateUnit, age::{Age, Apart, age}},
     cut_tick::{Cut, cut_tick},
     decimal_text::DecimalValue,
-    division::{self, Refusal},
     error::{Anomaly, Result},
     logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit},
     numeric::integer,
@@ -438,23 +437,6 @@ fn bin_coordinate(value: &Value) -> Result<(TimeUnit, Option<&str>)> {
     }
 }
 
-fn add_bin_days(ticks: i64, unit: TimeUnit, timezone: Option<&str>, months: i64, days: i64) -> Result<i64> {
-    if months == 0 && days == 0 { return Ok(ticks); }
-    let hz = unit.units_per_second();
-    let seconds = ticks.div_euclid(hz);
-    let zone = timezone.map(ZoneId::parse).transpose()?;
-    let offset = zone.as_ref().map(|zone| zone.offset_at(seconds)).transpose()?;
-    let local = seconds.checked_add(offset.map_or(0, |offset| i64::from(offset.seconds()))).ok_or_else(overflow)?;
-    let date = CivilDate::from_epoch_day(local.div_euclid(86_400))?.plus_months(months)?.plus_days(days)?;
-    let shifted = TimeUnit::Second.midnight_ticks(date.epoch_day())?
-        .checked_add(local.rem_euclid(86_400)).ok_or_else(overflow)?;
-    let seconds = match zone {
-        Some(zone) => shifted.checked_sub(i64::from(zone.offset_for_local(shifted, offset)?.seconds())).ok_or_else(overflow)?,
-        None => shifted,
-    };
-    seconds.checked_mul(hz).and_then(|seconds| seconds.checked_add(ticks.rem_euclid(hz))).ok_or_else(overflow)
-}
-
 fn bin_stride_parts(stride: &Value) -> Result<(i32, i32, i128)> {
     Ok(match stride {
         Value::IntervalMonthDayMicro { months, days, nanoseconds }
@@ -465,44 +447,9 @@ fn bin_stride_parts(stride: &Value) -> Result<(i32, i32, i128)> {
     })
 }
 
+/// The start of the bin that holds the source, at or before it, exact to the nanosecond. A day of the stride has 24 hours in
+/// every zone, so the bins have one width.
 fn eval_date_bin(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    if args.iter().any(is_null) { return Ok(Value::Null); }
-    let (Some(stride), Some(source)) = (args.first(), args.get(1)) else {
-        return Err(time_err("DATE_BIN expects (stride, source[, origin])"));
-    };
-    let default_origin = Value::instant(0, TimeUnit::Microsecond, "UTC");
-    let origin = args.get(2).unwrap_or(&default_origin);
-    let (source_unit, source_zone) = bin_coordinate(source)?;
-    let (origin_unit, origin_zone) = bin_coordinate(origin)?;
-    let difference_unit = source_unit.max(origin_unit);
-    let localize = (source_zone.is_some() != origin_zone.is_some()).then_some(&ctx.timezone);
-    let source_ticks = bin_ticks(source, difference_unit, localize)?;
-    let origin_ticks = bin_ticks(origin, difference_unit, localize)?;
-    let difference = source_ticks.checked_sub(origin_ticks).ok_or_else(overflow)?;
-
-    let stride_unit = bin_stride_type(&stride.logical_type()).ok_or_else(|| time_err("DATE_BIN requires a duration or day-time interval"))?;
-    let output_unit = if origin.date_days().is_some() { stride_unit } else { origin_unit.max(stride_unit) };
-    let (months, days, nanos) = bin_stride_parts(stride)?;
-    if months > 0 {
-        return Err(Anomaly::from_code(crate::errors::CANNOT_NORMALIZE_INTERVAL_WITH_MONTHS, "Cannot convert the stride's month component to a fixed number of ticks"));
-    }
-    let stride_ticks = (i128::from(days) * 86_400_000_000_000 + nanos) / i128::from(1_000_000_000 / difference_unit.units_per_second());
-    let stride_ticks = i64::try_from(stride_ticks).map_err(|_| overflow())?;
-    let bins = whole_strides(i128::from(difference), i128::from(stride_ticks), "DATE_BIN stride is zero at the comparison precision")?;
-    let bins = i64::try_from(bins).map_err(|_| overflow())?;
-    let months = i64::from(months).checked_mul(bins).ok_or_else(overflow)?;
-    let days = i64::from(days).checked_mul(bins).ok_or_else(overflow)?;
-    let origin_ticks = bin_ticks(origin, output_unit, None)?;
-    let shifted = add_bin_days(origin_ticks, output_unit, origin_zone, months, days)?;
-    let nanos = nanos.checked_mul(i128::from(bins)).ok_or_else(overflow)?;
-    let ticks = nanos.div_euclid(i128::from(1_000_000_000 / output_unit.units_per_second()));
-    let value = i64::try_from(i128::from(shifted) + ticks).map_err(|_| overflow())?;
-    Value::timestamp(value, output_unit, origin_zone.map(str::to_owned))
-}
-
-/// SQL DATE_BIN: the start of the bin that holds the source, at or before it. A day of the stride has 24 hours in every
-/// zone, so the bins have one width.
-fn eval_sql_date_bin(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     if args.iter().any(is_null) { return Ok(Value::Null); }
     let (Some(stride), Some(source)) = (args.first(), args.get(1)) else {
         return Err(time_err("DATE_BIN expects (stride, source[, origin])"));
@@ -523,12 +470,7 @@ fn eval_sql_date_bin(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
         return Err(Anomaly::from_code(crate::errors::CANNOT_NORMALIZE_INTERVAL_WITH_MONTHS, "Cannot convert the stride's month component to a fixed number of ticks"));
     }
     let stride_nanos = i128::from(days) * 86_400_000_000_000 + nanos;
-    if stride_nanos == 0 {
-        return Err(Anomaly::from_code(crate::errors::DIVISION_BY_ZERO, "DATE_BIN stride is zero"));
-    }
-    if stride_nanos < 0 {
-        return Err(Anomaly::from_code(crate::errors::INVALID_ARGUMENT, "DATE_BIN stride must be greater than zero"));
-    }
+    positive_stride(stride_nanos)?;
     let shift = bin_start(source_nanos, compared_origin, stride_nanos) - compared_origin;
     let origin_nanos = i128::from(bin_ticks(origin, origin_unit, None)?) * nanos_per(origin_unit);
     let ticks = (origin_nanos + shift).div_euclid(nanos_per(output_unit));
@@ -546,17 +488,17 @@ fn eval_integer_date_bin(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value
     let (Some(stride), Some(source), Some(origin)) = (integer(stride), integer(source), integer(origin)) else {
         return Err(time_err("Integer DATE_BIN requires integers"));
     };
-    let bin = origin + whole_strides(source - origin, stride, "DATE_BIN stride is zero")? * stride;
+    positive_stride(stride)?;
+    let bin = bin_start(source, origin, stride);
     i64::try_from(bin).map(Value::I64).map_err(|_| overflow())
 }
 
-/// The whole strides between the origin and the source: SQL integer division (verified
-/// `rtdb_value::division::quotient`), truncated toward zero, a zero stride refused as division by zero.
-fn whole_strides(difference: i128, stride: i128, zero_stride: &'static str) -> Result<i128> {
-    division::quotient(difference, stride).map_err(|refusal| match refusal {
-        Refusal::ByZero => Anomaly::from_code(crate::errors::DIVISION_BY_ZERO, zero_stride),
-        Refusal::Overflow => overflow(),
-    })
+fn positive_stride(stride: i128) -> Result<()> {
+    match stride {
+        0 => Err(Anomaly::from_code(crate::errors::DIVISION_BY_ZERO, "DATE_BIN stride is zero")),
+        ..0 => Err(Anomaly::from_code(crate::errors::INVALID_ARGUMENT, "DATE_BIN stride must be greater than zero")),
+        _ => Ok(()),
+    }
 }
 
 fn age_type(args: &[LogicalType]) -> Result<LogicalType> {
@@ -833,24 +775,6 @@ pub fn defs() -> Vec<FunctionDef> {
             ]),
         },
         FunctionDef {
-            id: ScalarId::SqlDateBin,
-            names: Nameable::SyntaxOnly,
-            body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Any, TypePattern::Temporal]),
-                    result: ResultRule::Derived(date_bin_type),
-                    kernel: Kernel::Elementwise(eval_sql_date_bin),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Any, TypePattern::Temporal, TypePattern::Temporal]),
-                    result: ResultRule::Derived(date_bin_type),
-                    kernel: Kernel::Elementwise(eval_sql_date_bin),
-                    volatility: Volatility::Immutable,
-                },
-            ]),
-        },
-        FunctionDef {
             id: ScalarId::Age,
             names: Nameable::named("age"),
             body: Body::Compute(vec![
@@ -927,4 +851,32 @@ pub fn truncation_zone(timezone: &str) -> Result<rtdb_value::zone::ZoneId> {
         rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_TIMEZONE, error.message.unwrap_or_default())
             .with_context("timezone", timezone.into())
     })
+}
+
+/// (Unrun.)
+#[cfg(test)]
+#[test]
+fn a_bin_is_exact_to_the_nanosecond_whatever_the_unit_of_its_source() {
+    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let allocation = rtdb_budget::allocation::AllocationScope::new(&budget).unwrap();
+    let ctx = EvalContext {
+        budget: &budget,
+        allocation: &allocation,
+        cancellation: &crate::NeverCancelled,
+        statement_instant: crate::StatementInstant::pinned(rtdb_value::instant_text::Instant::new(0, 0).unwrap()),
+        timezone: ZoneId::utc(),
+        entropy: None,
+        names: &crate::EmptyCatalogNames,
+        text_scores: None,
+        snapshot_token: None,
+        principal: "test",
+        database: "xtdb",
+        search_path: &[],
+        server_version: "test",
+    };
+    let stride = Value::Duration { value: 1_500, unit: TimeUnit::Nanosecond };
+    for (source, start) in [(10, 9_000), (0, 0), (-1, -1_500)] {
+        let bin = eval_date_bin(&[stride.clone(), Value::instant(source, TimeUnit::Microsecond, "UTC")], &ctx).unwrap();
+        assert_eq!(bin, Value::instant(start, TimeUnit::Nanosecond, "UTC"));
+    }
 }

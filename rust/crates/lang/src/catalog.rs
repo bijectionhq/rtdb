@@ -64,7 +64,7 @@ pub enum ScalarId {
     // Temporal
     CurrentTimestamp, CurrentDate, CurrentTime, CurrentTimezone,
     LocalDate, LocalTime, LocalTimestamp,
-    DateTrunc, DateBin, SqlDateBin, Extract, SqlSecond, SqlEpoch, Age, RangeBins, EpochNanosBe, AtTimeZone,
+    DateTrunc, DateBin, Extract, SqlSecond, SqlEpoch, Age, RangeBins, EpochNanosBe, AtTimeZone,
     // Period
     Period, PeriodLower, PeriodUpper, LowerInf, UpperInf,
     PeriodContains, PeriodEquals, PeriodOverlaps,
@@ -104,7 +104,7 @@ impl ScalarId {
     /// Their immutability keeps a write's claims narrow; no value of theirs holds in another session.
     pub fn compares_in_session_zone(self) -> bool {
         matches!(self, Self::NullEq | Self::DistinctFrom | Self::Compare | Self::CompareNullsFirst | Self::CompareNullsLast
-            | Self::SqlCompare | Self::IdEqAny | Self::Greatest | Self::Least | Self::Nullif | Self::DateBin | Self::SqlDateBin)
+            | Self::SqlCompare | Self::IdEqAny | Self::Greatest | Self::Least | Self::Nullif | Self::DateBin)
     }
 
     pub fn is_bitwise(self) -> bool {
@@ -147,7 +147,7 @@ impl ScalarId {
             S::SqlFormat => "_sql_format", S::SqlStr => "_sql_str",
             S::CurrentTimestamp => "current_timestamp", S::CurrentDate => "current_date", S::CurrentTime => "current_time",
             S::CurrentTimezone => "current_timezone", S::LocalDate => "local_date", S::LocalTime => "local_time", S::LocalTimestamp => "local_timestamp",
-            S::DateTrunc => "date_trunc", S::DateBin => "date_bin", S::SqlDateBin => "_sql_date_bin",
+            S::DateTrunc => "date_trunc", S::DateBin => "date_bin",
             S::Extract => "extract", S::SqlSecond => "_sql_second", S::SqlEpoch => "_sql_epoch", S::Age => "age",
             S::RangeBins => "range_bins", S::EpochNanosBe => "epoch_nanos_be",
             S::AtTimeZone => "at_time_zone",
@@ -578,7 +578,7 @@ impl ComputeDispatch {
         policy.order = match scalar {
             S::Round => ArgumentOrder::FiniteFirst,
             S::Log | S::SqlLog => ArgumentOrder::PresentSecond,
-            S::DateBin | S::SqlDateBin => ArgumentOrder::IntervalOriginSource,
+            S::DateBin => ArgumentOrder::IntervalOriginSource,
             S::Age => ArgumentOrder::DeferNonNullCast,
             _ => ArgumentOrder::Eager,
         };

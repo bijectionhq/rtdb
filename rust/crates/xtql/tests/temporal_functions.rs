@@ -28,7 +28,7 @@ async fn xtql_temporal_functions_share_scalar_units_and_lazy_bin_readers() {
     assert_eq!(project("(date-trunc \"MONTH\" #xt/date \"2024-03-19\")","UTC").await.1,V::DateDay(19783));
     assert_eq!(project("(age #xt/date \"2024-01-01\" #xt/date \"2023-01-01\")","UTC").await.1,V::IntervalMonthDayMicro { months: 12,days: 0,nanoseconds: 0 });
     assert_eq!(project("(cardinality (range-bins #xt/interval \"PT15M\" #xt/zoned-date-time \"2020-01-01T00:13Z\" #xt/zoned-date-time \"2020-01-01T00:38Z\"))","UTC").await.1,V::I32(3));
-    assert_eq!(project("(date-bin 15 -10 0)","UTC").await.1,V::I64(0));
+    assert_eq!(project("(date-bin 15 -10 0)","UTC").await.1,V::I64(-15));
     assert_eq!(project("(current-timezone)","Europe/Paris").await.1,V::Utf8("Europe/Paris".into()));
     assert_eq!(project("(current-timestamp 0)","Europe/Paris").await,(L::Scalar(S::Timestamp { unit: U::Second,timezone: Some("Europe/Paris".into()) }),V::instant(0, U::Second, "Europe/Paris")));
     assert_eq!(project("(localtimestamp 0)","Europe/Paris").await.1,V::timestamp(3600, U::Second, None).unwrap());
