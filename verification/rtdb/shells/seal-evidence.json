@@ -697,6 +697,7 @@
     {
       "paths": ["rust/crates/writer/src/pipeline/seat.rs"],
       "require": {
+        "a reader of the latest head answers from the end that a round named, and by the prefix that it holds then": "(?s)fn open_reader\\(.*?let heard = match \\(read_head, seated\\) \\{\\s+\\(ReadHead::Latest, Some\\(log\\)\\) => Some\\(match log\\.head\\(\\)\\.await \\{\\s+Ok\\(end\\) => EndHeard::At\\(end\\.0\\),\\s+Err\\(rtdb_log::SegmentLogError::Fenced\\) => EndHeard::Replaced,.*?let goal = read_through\\(read_head == ReadHead::Recorded, seated\\.is_some\\(\\), recorded\\.0, heard\\)\\.ok_or_else\\(.*?if reads_on\\(goal, database\\.require_prefix\\(\\)\\?\\.head\\.0\\) \\{\\s+database\\.catch_up\\(Lsn\\(goal_end\\(goal\\)\\)\\)\\.await\\?;\\s+\\}\\s+if !read_stands\\(goal, database\\.require_prefix\\(\\)\\?\\.head\\.0\\) \\{\\s+return Err\\(",
         "the reader preserves the declared writer and segment before deriving the recorded cut": "(?s)fn open_reader\\(.*?Head::Hot \\{ segment: id, writer, genesis \\} => \\{\\s+if writer != genesis\\.writer \\{ return Err\\(rtdb_log::no_writer\\(\\)\\); \\}\\s+let segment = logkeeper_contract::SegmentRef \\{ id, genesis \\};\\s+let \\(root, tail\\) = match read_head \\{\\s+ReadHead::Recorded => walk_recorded\\(&log, store, &segment\\)\\.await\\?,\\s+ReadHead::Latest => walk_for_read\\(&log, store, &segment\\)\\.await\\?,\\s+\\};\\s+let recorded = segment\\.genesis\\.predecessor_end\\(\\);"
       }
     },

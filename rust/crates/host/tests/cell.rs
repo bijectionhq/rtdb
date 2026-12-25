@@ -4817,6 +4817,17 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     assert!(matches!(attached, LifecycleOutcome::Created { database, .. } if database == child));
     assert_eq!(node.session(child).await.unwrap().rows("SELECT v FROM app.fork_docs").await.unwrap(), vec![vec![Some("at cut".into())]]);
 
+    // A fork without a time of the ended parent, while its forks are retained: it is cut at the last version of the parent.
+    let LifecycleReadAnswer::ForkPoint(Some(point)) = node.acts().read(LifecycleRead::ForkPoint { db: parent }).await.unwrap() else {
+        panic!("a sealed parent tells its fork point");
+    };
+    assert_eq!(point.0, end, "the version that the parent ended at");
+    let (whole, _) = node.fork(parent, "whole", Some(point.0), None).await.unwrap();
+    let mut rows = node.session(whole).await.unwrap().rows("SELECT v FROM app.fork_docs").await.unwrap();
+    rows.sort();
+    assert_eq!(rows, vec![vec![Some("after cut".into())], vec![Some("excluded by filter".into())]], "with what followed the older cut");
+    assert_eq!(node.acts().read(LifecycleRead::ForkPoint { db: Db(uuid::Uuid::new_v4()) }).await.unwrap(), LifecycleReadAnswer::ForkPoint(None));
+
     let end_child = Db(uuid::Uuid::new_v4());
     let LifecycleOutcome::Forked { child: prepared_end, birth_bytes: end_birth_bytes, .. } = node.acts().prepare_fork(end_child, PreparedFork {
         purpose: rtdb_history::lineage::ForkPurpose::Branch,

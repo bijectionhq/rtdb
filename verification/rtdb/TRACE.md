@@ -1725,7 +1725,7 @@ The table says what is registered. A run record says what passed.
 | [`seat_recovery`](../verus/seat_recovery/area.json) | 12 | 16 | `rust/crates/writer/src/pipeline/writer/recovery/answers.rs`, `rust/crates/writer/src/pipeline/writer/recovery/failure.rs`, `rust/crates/writer/src/pipeline/writer/recovery/machine.rs` |
 | [`seat_run`](../verus/seat_run/area.json) | 10 | 15 | `rust/crates/cell/src/lifecycle/seats/seat_run.rs` |
 | [`seat_serving`](../verus/seat_serving/area.json) | 8 | 7 | `rust/crates/writer/src/pipeline/seat/serving.rs` |
-| [`seat_tenure`](../verus/seat_tenure/area.json) | 12 | 9 | `rust/crates/writer/src/pipeline/seat/tenure_step.rs` |
+| [`seat_tenure`](../verus/seat_tenure/area.json) | 14 | 11 | `rust/crates/writer/src/pipeline/seat/tenure_step.rs` |
 | [`seat_turn`](../verus/seat_turn/area.json) | 19 | 19 | `rust/crates/log/src/seat/turn.rs` |
 | [`seat_view`](../verus/seat_view/area.json) | 17 | 17 | `rust/crates/writer/src/pipeline/seat/view.rs` |
 | [`secret_run`](../verus/secret_run/area.json) | 3 | 5 | `rust/crates/keys/src/database_secret/secret_run.rs` |

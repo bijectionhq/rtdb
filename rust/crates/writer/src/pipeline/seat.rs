@@ -160,7 +160,7 @@ mod view;
 mod warm_prefix;
 use opening_step::{Reached, clean_wake, passed_over, work};
 use roll_step::{AfterFailure, after_failure};
-use tenure_step::{EndHeard, RollCause, read_stands, read_through, reads_on, roll_starts};
+use tenure_step::{EndHeard, RollCause, goal_end, read_stands, read_through, reads_on, roll_starts};
 use view::Departure;
 use warm_prefix::{Branch, Warm, WonLog, reusable};
 pub(super) use mode::{ServesNow, WriterMode};
@@ -594,7 +594,7 @@ impl SeatLifecycle<'_> {
             }),
             _ => None,
         };
-        let through = read_through(read_head == ReadHead::Recorded, seated.is_some(), recorded.0, heard).map(Lsn).ok_or_else(|| {
+        let goal = read_through(read_head == ReadHead::Recorded, seated.is_some(), recorded.0, heard).ok_or_else(|| {
             Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "The segment was replaced while a reader opened on it; read the head again")
         })?;
         database.hold_birth_erases(opening.root.root())?;
@@ -602,10 +602,10 @@ impl SeatLifecycle<'_> {
         database.install_committed(state, observed).await?;
         database.seat_lifecycle().read_fresh(rtdb_log::FreshProbe::new(log.clone()));
         let (at_recorded, seated) = (read_head == ReadHead::Recorded, database.db_log.seat().is_some());
-        if reads_on(at_recorded, seated, database.require_prefix()?.head.0, through.0) {
-            database.catch_up(through).await?;
+        if reads_on(goal, database.require_prefix()?.head.0) {
+            database.catch_up(Lsn(goal_end(goal))).await?;
         }
-        if !read_stands(at_recorded, database.require_prefix()?.head.0, through.0) {
+        if !read_stands(goal, database.require_prefix()?.head.0) {
             return Err(Anomaly::from_code(crate::errors::RECORDED_CUT, "The read prefix does not match the recorded head cut"));
         }
         if let Some(opening) = &database.seat.opening_root { database.leave_settled_rows(opening.root.root()).await?; }

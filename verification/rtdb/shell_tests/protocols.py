@@ -1184,6 +1184,8 @@ class ProtocolsShellTests(ShellCase):
              "let segment = logkeeper_contract::SegmentRef { id, genesis };\n                let (root, tail) = match read_head {"),
             ("the reader preserves the declared writer and segment before deriving the recorded cut", "let segment = logkeeper_contract::SegmentRef { id, genesis };\n                let (root, tail) = match read_head {",
              "let segment = logkeeper_contract::SegmentRef::new(genesis);\n                let (root, tail) = match read_head {"),
+            ("a reader of the latest head answers from the end that a round named, and by the prefix that it holds then", "Ok(end) => EndHeard::At(end.0),", "Ok(_) => EndHeard::At(recorded.0),"),
+            ("a reader of the latest head answers from the end that a round named, and by the prefix that it holds then", "if !read_stands(goal, database.require_prefix()?.head.0) {", "if !read_stands(goal, goal_end(goal)) {"),
             ("history links the next batch from the certified predecessor and held seal", history, history.replace("Some(before)", "None")),
             ("quarantine requires a head continuing the exact held batch", quarantine, quarantine.replace("Some(held)", "None")),
             ("quarantine checks fresh and retained successors at the selected revision",

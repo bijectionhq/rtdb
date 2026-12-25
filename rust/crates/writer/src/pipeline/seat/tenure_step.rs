@@ -74,47 +74,79 @@ pub(crate) enum EndHeard {
     Replaced,
 }
 
-/// The position through which an opening reader reads its log, or `None` where it must not open. One at a recorded cut, or with
-/// no segment (`seated`), reads through what its head recorded. Any other one reads through the end that a round named: where
-/// the segment was replaced it does not know which records followed its root, and the root is no answer.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        recorded || !seated ==> out == Some(cut),
-        !recorded && seated ==> (out matches Some(through) ==> heard == Some(EndHeard::At(through))),
-        !recorded && seated ==> (heard matches Some(EndHeard::At(end)) ==> out == Some(end)),
-))]
-pub(crate) fn read_through(recorded: bool, seated: bool, cut: u64, heard: Option<EndHeard>) -> Option<u64> {
-    if recorded || !seated {
-        return Some(cut);
-    }
-    match heard {
-        Some(EndHeard::At(end)) => Some(end),
-        Some(EndHeard::Replaced) | None => None,
+/// How far a reader that opens has to read before it may answer. Only [`read_through`] makes one, so nobody else says where the
+/// reading ends: neither the root that it opened from nor the start of its segment.
+#[derive(Clone, Copy)]
+pub(crate) struct ReadGoal {
+    recorded: bool,
+    seated: bool,
+    through: u64,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl ReadGoal {
+        /// The reader answers for the cut that its head recorded, and for nothing later.
+        pub(crate) closed spec fn at_recorded(self) -> bool { self.recorded }
+        /// There is a segment to read on.
+        pub(crate) closed spec fn on_segment(self) -> bool { self.seated }
+        /// The last position that the reader has to hold.
+        pub(crate) closed spec fn end(self) -> u64 { self.through }
     }
 }
 
-/// Whether an opened reader at `head` reads its log on to `through`. One at a recorded cut only ever reads up to it. A prefix
-/// with no segment has no log to read.
+/// How far an opening reader reads its log, or `None` where it must not open. One at a recorded cut, or with no segment (`seated`),
+/// reads through what its head recorded. Any other one reads through the end that a round named: where the segment was replaced
+/// it does not know which records followed its root, and the root is no answer.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out ==> seated && head != through,
-        out && recorded ==> head < through,
-        seated && head < through ==> out,
-        seated && !recorded && head != through ==> out,
+        recorded || !seated ==> out is Some,
+        heard matches Some(EndHeard::At(_)) ==> out is Some,
+        out matches Some(goal) ==> {
+            &&& goal.at_recorded() == recorded
+            &&& goal.on_segment() == seated
+            &&& recorded || !seated ==> goal.end() == cut
+            &&& !recorded && seated ==> heard == Some(EndHeard::At(goal.end()))
+        },
 ))]
-pub(crate) fn reads_on(recorded: bool, seated: bool, head: u64, through: u64) -> bool {
-    seated && (head < through || !recorded && head != through)
+pub(crate) fn read_through(recorded: bool, seated: bool, cut: u64, heard: Option<EndHeard>) -> Option<ReadGoal> {
+    let through = if recorded || !seated {
+        cut
+    } else {
+        match heard {
+            Some(EndHeard::At(end)) => end,
+            Some(EndHeard::Replaced) | None => return None,
+        }
+    };
+    Some(ReadGoal { recorded, seated, through })
+}
+
+/// The position that a reader with this goal reads on to.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == goal.end()))]
+pub(crate) fn goal_end(goal: ReadGoal) -> u64 { goal.through }
+
+/// Whether an opened reader at `head` reads its log on. One at a recorded cut only ever reads up to it. A prefix with no segment
+/// has no log to read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out ==> goal.on_segment() && head != goal.end(),
+        out && goal.at_recorded() ==> head < goal.end(),
+        goal.on_segment() && head < goal.end() ==> out,
+        goal.on_segment() && !goal.at_recorded() && head != goal.end() ==> out,
+))]
+pub(crate) fn reads_on(goal: ReadGoal, head: u64) -> bool {
+    goal.seated && (head < goal.through || !goal.recorded && head != goal.through)
 }
 
 /// Whether a reader that stopped at `head` may answer. One opened at a recorded cut answers at exactly that cut, never below
 /// it and never past it. Any other one holds at least what it was to read.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        recorded ==> out == (head == through),
-        !recorded ==> out == (head >= through),
+        goal.at_recorded() ==> out == (head == goal.end()),
+        !goal.at_recorded() ==> out == (head >= goal.end()),
 ))]
-pub(crate) fn read_stands(recorded: bool, head: u64, through: u64) -> bool {
-    if recorded { head == through } else { head >= through }
+pub(crate) fn read_stands(goal: ReadGoal, head: u64) -> bool {
+    if goal.recorded { head == goal.through } else { head >= goal.through }
 }
 
 /// How far the fence of a move got. `confirmed` says that its end came back and follows the writer, and `seen` that the seat
@@ -141,11 +173,14 @@ mod tests {
 
     #[test]
     fn a_reader_never_takes_its_root_for_the_end_of_a_replaced_segment() {
-        assert_eq!(read_through(false, true, 3, Some(EndHeard::At(9))), Some(9));
-        assert_eq!(read_through(false, true, 3, Some(EndHeard::Replaced)), None);
-        assert_eq!(read_through(false, true, 3, None), None);
-        assert_eq!(read_through(true, true, 3, None), Some(3));
-        assert_eq!(read_through(false, false, 3, None), Some(3));
-        assert!(!read_stands(false, 3, 9) && read_stands(false, 9, 9));
+        let through = |recorded, seated, heard| read_through(recorded, seated, 3, heard).map(goal_end);
+        assert_eq!(through(false, true, Some(EndHeard::At(9))), Some(9), "not where its segment began");
+        assert_eq!(through(false, true, Some(EndHeard::Replaced)), None);
+        assert_eq!(through(false, true, None), None);
+        assert_eq!(through(true, true, None), Some(3));
+        assert_eq!(through(false, false, None), Some(3));
+        let goal = read_through(false, true, 3, Some(EndHeard::At(9))).unwrap();
+        assert!(reads_on(goal, 3) && !read_stands(goal, 3));
+        assert!(!reads_on(goal, 9) && read_stands(goal, 9));
     }
 }
