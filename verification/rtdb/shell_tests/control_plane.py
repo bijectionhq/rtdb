@@ -101,14 +101,24 @@ class ControlPlaneShellTests(ShellCase):
     def test_native_key_birth_selection_mutants(self):
         shell = "authz-receipt-birth"
         for law, original, mutant in (
+            ("a native call that names a key is refused and stopped as one whose key nobody looked up",
+             "matches!(path, native_paths::TRANSACT | native_paths::TX_STATUS)", "matches!(path, native_paths::TRANSACT)"),
+            ("a native call that names a key is refused and stopped as one whose key nobody looked up",
+             "fn unasked(refused: Anomaly) -> WriteEnd { WriteEnd::before(refused, Key::Uncompared) }",
+             "fn unasked(refused: Anomaly) -> WriteEnd { WriteEnd::answered(refused) }"),
+            ("a native call that names a key is refused and stopped as one whose key nobody looked up",
+             "status::refused_write(refused, Key::Uncompared)", "status::refused_write(refused, Key::Absent)"),
             ("a name-only Native Transact binds its key to the named birth before the writer admits it",
-             "            let origin = births.bind(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await\n                .map_err(rtdb_wire::grpc::anomaly)?;\n            let recorded = admitted.recorded(&key, anchor.as_ref(), Some(&transaction));\n            if let Some(receipt) = settle_origin(origin, births.as_ref(), &call.caller.principal, &key, recorded).await\n                .map_err(rtdb_wire::grpc::anomaly)?\n            {",
-             "            let origin = births.bind(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await\n                .map_err(rtdb_wire::grpc::anomaly)?;\n            if let Some(receipt) = Ok(None)\n                .map_err(rtdb_wire::grpc::anomaly)?\n            {"),
+             "births.bind(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await\n                .map_err(unasked)?;",
+             "births.bind(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await\n                .map_err(WriteEnd::answered)?;"),
+            ("a name-only Native Transact binds its key to the named birth before the writer admits it",
+             "            let origin = births.bind(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await\n                .map_err(unasked)?;\n            let recorded = admitted.recorded(&key, anchor.as_ref(), Some(&transaction));\n            if let Some(receipt) = settle_origin(origin, births.as_ref(), &call.caller.principal, &key, recorded).await\n                .map_err(WriteEnd::answered)?\n            {",
+             "            let origin = births.bind(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await\n                .map_err(unasked)?;\n            if let Some(receipt) = Ok(None)\n                .map_err(WriteEnd::answered)?\n            {"),
             ("a name-only TxStatus resolves its key's original birth before reading a receipt",
              "let origin = births.resolve(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await",
              "let origin = Ok::<_, rtdb_value::error::Anomaly>(rtdb_session::key_births::KeyOrigin::Unbound)"),
             ("a Native Transact names an anchor only where the anchor of a key is remembered",
-             "            require_home(anchor.as_ref()).map_err(rtdb_wire::grpc::anomaly)?;\n        }\n        let receipt = admitted.transact(transaction)",
+             "            require_home(anchor.as_ref()).map_err(unasked)?;\n        }\n        let receipt = admitted.transact(transaction)",
              "        }\n        let receipt = admitted.transact(transaction)"),
             ("a key is settled only at the anchor it was bound under", "require_anchor(birth, place)?;", ""),
             ("a SQL client key binds to the named birth before its commit is submitted",
@@ -5808,7 +5818,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_native_transact_keeps_prior_use_after_refusing_a_reply(self):
         self.check_rejected_replacements(
             "scoped-delivery", "native attachment refusal after an ordered receipt keeps prior use indeterminate",
-            "check_attachment().map_err(Anomaly::with_prior_use_unknown)?;", ("check_attachment()?;", ""),
+            "check_attachment().map_err(WriteEnd::behind)?;", ("check_attachment().map_err(WriteEnd::answered)?;", ""),
         )
 
     def test_capability_root_observation_samples_one_validated_snapshot(self):

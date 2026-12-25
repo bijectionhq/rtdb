@@ -446,14 +446,14 @@ class ReadShellTests(ShellCase):
         read = "an anchored receipt read decodes its anchor, then is admitted, then reads through the admitted session"
         for law, original, replacement in (
             (read, "let receipt = admitted.tx_status(key, anchor).await", "let receipt = database.tx_status(key, anchor).await"),
-            (read, "let anchor = transact::status_anchor(&mut request, call.memory())?;\n        let database",
-             "let anchor = transact::status_anchor(&mut request, call.memory())?;\n        let _place = self.host.node().catalog().database(&call.database).map_err(rtdb_wire::grpc::anomaly)?;\n        let database"),
+            (read, "let anchor = transact::status_anchor(&mut request, call.memory()).map_err(unasked_status)?;\n        let database",
+             "let anchor = transact::status_anchor(&mut request, call.memory()).map_err(unasked_status)?;\n        let _place = self.host.node().catalog().database(&call.database).map_err(rtdb_wire::grpc::anomaly)?;\n        let database"),
             ("decoding a receipt anchor reads no database",
              "request.anchor.take().map(|anchor| decode_anchor(anchor, memory)).transpose()",
              "request.anchor.take().map(|anchor| decode_anchor(anchor, memory)).transpose().and_then(resolve_place)"),
             ("an admitted receipt read checks its attachment before and after the read",
-             ".tx_status(&key, anchor.as_ref(), ports.cancellation)\n            .await\n            .map_err(Anomaly::with_prior_use_unknown)?;\n        self.check_still_attached().map_err(Anomaly::with_prior_use_unknown)?;",
-             ".tx_status(&key, anchor.as_ref(), ports.cancellation)\n            .await\n            .map_err(Anomaly::with_prior_use_unknown)?;"),
+             ".tx_status(&key, anchor.as_ref(), ports.cancellation)\n            .await\n            .map_err(WriteEnd::behind)?;\n        self.check_still_attached().map_err(WriteEnd::behind)?;",
+             ".tx_status(&key, anchor.as_ref(), ports.cancellation)\n            .await\n            .map_err(WriteEnd::behind)?;"),
             ("the anchor chooses the shard of an unscoped receipt only; a scoped receipt is never anchored",
              "(Self::Scoped { .. }, Some(_)) => Err(", "(Self::Scoped { writer, scope }, Some(_)) => Ok(writer.tx_status_scoped(key, &scope, cancellation).await?).or(Err("),
             ("an anchored receipt is read at the shard owning the anchor's place in the current lineage",

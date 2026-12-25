@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::{ArrowCell, ColumnReader};
 use rtdb_budget::memory::MemoryBudget;
 use {
-    rtdb_value::{error::Anomaly, id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, coord::Cut as Basis},
+    rtdb_value::{error::{Anomaly, WriteEnd}, id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_tx::valid_time::{ValidTime, ValidTimeBound},
     rtdb_keys::claims::Claim,
     rtdb_tx::transaction_api::{NativeOutcome, NativeReceipt, request::{Anchor, Branch, Cell, CountRange, Declaration, GroupedCount, Guard, HistoryAccess, ClientWrite, Row, RowWrite, Version, When, Window}},
@@ -431,11 +431,12 @@ fn basis(basis: proto::Basis) -> Result<Basis, Status> {
 /// The reply for `receipt`, carrying the write admission committed with its events exactly as the writer recorded it.
 /// The reply names the key as the client sent it, since the ledger holds only its digest.
 /// The receipt is decided, so an error that keeps it from the client leaves the key unsettled.
-pub fn receipt(issued: &ClientKey, receipt: NativeReceipt) -> Result<proto::Receipt, Status> {
+/// The write is decided, so whatever stops its receipt leaves the key open.
+pub fn receipt(issued: &ClientKey, receipt: NativeReceipt) -> Result<proto::Receipt, WriteEnd> {
     use proto::receipt::Outcome;
     let write_admission = receipt.admission.as_ref()
         .map(|admission| rtdb_wire::admission::decode_write_admission(admission.encoded()))
-        .transpose().map_err(untold)?;
+        .transpose().map_err(WriteEnd::behind)?;
     Ok(proto::Receipt {
         write_admission,
         key: issued.as_bytes().to_vec(),
@@ -448,7 +449,7 @@ pub fn receipt(issued: &ClientKey, receipt: NativeReceipt) -> Result<proto::Rece
                     .into_iter()
                     .map(u32::try_from)
                     .collect::<Result<_, _>>()
-                    .map_err(|_| untold(Anomaly::from_code(
+                    .map_err(|_| WriteEnd::behind(Anomaly::from_code(
                         crate::errors::RECEIPT_FRAME, "A failed guard's index does not fit in the wire frame",
                     )))?,
             }),
@@ -465,10 +466,6 @@ pub fn receipt(issued: &ClientKey, receipt: NativeReceipt) -> Result<proto::Rece
             at_micros: deadline.armed.at_micros,
         }).collect(),
     })
-}
-
-fn untold(error: Anomaly) -> Status {
-    rtdb_wire::grpc::anomaly(error.with_prior_use_unknown())
 }
 
 /// The shortest and longest canonical ledger retry identity a transaction may carry.
@@ -541,7 +538,7 @@ mod tests {
             decided(NativeOutcome::Then, Some(damaged)),
             decided(NativeOutcome::Otherwise { failed: vec![usize::MAX] }, None),
         ] {
-            let status = receipt(&issued, undelivered).unwrap_err();
+            let status = rtdb_grpc::status::write_end(receipt(&issued, undelivered).unwrap_err());
             let told = rtdb_wire::grpc::decode_status_anomaly(&status).expect("a typed error");
             assert_eq!(told.effect(), OutcomeEffect::MayHaveApplied, "{}", told.code.name);
         }

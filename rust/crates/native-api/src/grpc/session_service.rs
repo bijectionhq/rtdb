@@ -35,7 +35,7 @@ use rtdb_session::key_births::{require_home, settle_origin};
 use rtdb_database::transaction::native_receipt;
 use rtdb_session::node_runtime::{Database, Node};
 use rtdb_session::{Admitted, NativeWrite, PreparedSql, ReplicaAdmission, ServiceAdmission, SharedPlans, StatementOptions, StatementAdmission};
-use rtdb_value::{ending::WriteState, error::{Anomaly, Code, Result as ValueResult}, logical::LogicalType};
+use rtdb_value::{ending::WriteState, error::{Anomaly, Code, Key, Result as ValueResult, WriteEnd}, logical::LogicalType};
 use rtdb_wire::session::v1::Capabilities;
 use tokio_util::sync::CancellationToken;
 use tonic::{
@@ -240,17 +240,17 @@ impl NativeService {
         self
     }
 
-    pub async fn v1_transact(&self, call: &NativeCall, mut request: proto::TransactRequest) -> Result<proto::Receipt, Status> {
-        let issued = decode_retry_key(request.retry_key.as_ref())?;
+    pub async fn v1_transact(&self, call: &NativeCall, mut request: proto::TransactRequest) -> Result<proto::Receipt, WriteEnd> {
+        let issued = decode_retry_key(request.retry_key.as_ref()).map_err(|status| status::refused_write(status, Key::Absent))?;
         let key = issued.native_ledger_key();
         let client_admission_tag = request.client_admission_tag.take().as_ref()
             .map(rtdb_value::admission::ClientAdmissionTag::try_from).transpose()
-            .map_err(rtdb_wire::grpc::anomaly)?;
+            .map_err(unasked)?;
         let operations = || request.ops.iter().chain(&request.otherwise);
         let erases = |op: &proto::Op| matches!(&op.op, Some(proto::op::Op::Erase(_)));
         let uses_erasure = operations().any(erases);
         if uses_erasure {
-            call.caller.principal.require_erasure(&call.database).map_err(rtdb_wire::grpc::anomaly)?;
+            call.caller.principal.require_erasure(&call.database).map_err(unasked)?;
         }
         let erases_only = uses_erasure && operations().all(erases);
         let right = if erases_only {
@@ -260,8 +260,8 @@ impl NativeService {
         } else {
             Right::Write
         };
-        let database = self.wire_attachment(call, right)?;
-        let admitted = self.admit_attached(call, &database, right)?;
+        let database = self.wire_attachment(call, right).map_err(unasked_status)?;
+        let admitted = self.admit_attached(call, &database, right).map_err(unasked_status)?;
         let request = transact::request(
             request,
             client_admission_tag,
@@ -269,51 +269,53 @@ impl NativeService {
             &|kind, table, name, columns, partition_columns, options| {
                 database.validate_index_spec(kind, table, name, columns, partition_columns, options)
             },
-        )?;
+        ).map_err(unasked_status)?;
         let anchor = request.anchor.clone();
-        let transaction = NativeWrite::from_request(request, call.request_reservation()).map_err(rtdb_wire::grpc::anomaly)?;
+        let transaction = NativeWrite::from_request(request, call.request_reservation()).map_err(unasked)?;
         // Bind-then-admit: the key's original birth is fixed before the writer can admit anything under it.
         if let Some(births) = self.node().key_births() {
             let origin = births.bind(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await
-                .map_err(rtdb_wire::grpc::anomaly)?;
+                .map_err(unasked)?;
             let recorded = admitted.recorded(&key, anchor.as_ref(), Some(&transaction));
             if let Some(receipt) = settle_origin(origin, births.as_ref(), &call.caller.principal, &key, recorded).await
-                .map_err(rtdb_wire::grpc::anomaly)?
+                .map_err(WriteEnd::answered)?
             {
-                admitted.check_still_attached().map_err(|error| rtdb_wire::grpc::anomaly(error.with_prior_use_unknown()))?;
+                admitted.check_still_attached().map_err(WriteEnd::behind)?;
                 return transact::receipt(&issued, native_receipt(receipt));
             }
         } else {
-            require_home(anchor.as_ref()).map_err(rtdb_wire::grpc::anomaly)?;
+            require_home(anchor.as_ref()).map_err(unasked)?;
         }
-        let receipt = admitted.transact(transaction).await.map_err(rtdb_wire::grpc::anomaly)?;
+        let receipt = admitted.transact(transaction).await?;
         transact::receipt(&issued, receipt)
     }
 
+    /// The receipt under a key. No refusal here says whether the key was used: a caller who may not ask hears what one hears
+    /// whose key nobody has looked up yet.
     pub async fn v1_tx_status(
         &self,
         call: &NativeCall,
         mut request: proto::TxStatusRequest,
-    ) -> Result<proto::Receipt, Status> {
-        let issued = decode_retry_key(request.retry_key.as_ref())?;
+    ) -> Result<proto::Receipt, WriteEnd> {
+        let issued = decode_retry_key(request.retry_key.as_ref()).map_err(|status| status::refused_write(status, Key::Absent))?;
         let key = issued.native_ledger_key();
-        let anchor = transact::status_anchor(&mut request, call.memory())?;
-        let database = self.wire_attachment(call, Right::Write)?;
-        let admitted = self.admit_attached(call, &database, Right::Write)?;
+        let anchor = transact::status_anchor(&mut request, call.memory()).map_err(unasked_status)?;
+        let database = self.wire_attachment(call, Right::Write).map_err(unasked_status)?;
+        let admitted = self.admit_attached(call, &database, Right::Write).map_err(unasked_status)?;
         if let Some(births) = self.node().key_births() {
             let origin = births.resolve(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await
-                .map_err(rtdb_wire::grpc::anomaly)?;
+                .map_err(unasked)?;
             let recorded = admitted.recorded(&key, anchor.as_ref(), None);
             if let Some(receipt) = settle_origin(origin, births.as_ref(), &call.caller.principal, &key, recorded).await
-                .map_err(rtdb_wire::grpc::anomaly)?
+                .map_err(WriteEnd::answered)?
             {
-                admitted.check_still_attached().map_err(|error| rtdb_wire::grpc::anomaly(error.with_prior_use_unknown()))?;
+                admitted.check_still_attached().map_err(WriteEnd::behind)?;
                 return transact::receipt(&issued, native_receipt(receipt));
             }
         } else {
-            require_home(anchor.as_ref()).map_err(rtdb_wire::grpc::anomaly)?;
+            require_home(anchor.as_ref()).map_err(unasked)?;
         }
-        let receipt = admitted.tx_status(key, anchor).await.map_err(rtdb_wire::grpc::anomaly)?;
+        let receipt = admitted.tx_status(key, anchor).await?;
         transact::receipt(&issued, receipt)
     }
 
@@ -404,21 +406,25 @@ impl NativeService {
 
     async fn transact(&self, request: Request<proto::TransactRequest>) -> Result<Response<proto::Receipt>, Status> {
         let body = request.get_ref();
-        let call = self.call(&request, body.database.clone(), body.encoded_len())?;
+        let call = self.call(&request, body.database.clone(), body.encoded_len())
+            .map_err(|refused| status::write_end(unasked_status(refused)))?;
         let body = request.into_inner();
         // A cancelled write may already be with the writer, so its key stays unsettled.
+        let cancelled = || WriteEnd::behind(Anomaly::from_code(rtdb_database::errors::REQUEST_CANCELLED, "The rtdb.v1 write was cancelled"));
         call.cancellation.run_until_cancelled(self.v1_transact(&call, body)).await
-            .ok_or_else(|| rtdb_wire::grpc::anomaly(
-                Anomaly::from_code(rtdb_database::errors::REQUEST_CANCELLED, "The rtdb.v1 write was cancelled").with_write(WriteState::MaybeHeld),
-            ))?
-            .map(Response::new)
+            .unwrap_or_else(|| Err(cancelled()))
+            .map(Response::new).map_err(status::write_end)
     }
 
     async fn tx_status(&self, request: Request<proto::TxStatusRequest>) -> Result<Response<proto::Receipt>, Status> {
         let body = request.get_ref();
-        let call = self.call(&request, body.database.clone(), body.encoded_len())?;
+        let call = self.call(&request, body.database.clone(), body.encoded_len())
+            .map_err(|refused| status::write_end(unasked_status(refused)))?;
         let body = request.into_inner();
-        call.run(self.v1_tx_status(&call, body)).await.map(Response::new)
+        let cancelled = || unasked(Anomaly::from_code(rtdb_database::errors::REQUEST_CANCELLED, "The rtdb.v1 call was cancelled"));
+        call.cancellation.run_until_cancelled(self.v1_tx_status(&call, body)).await
+            .unwrap_or_else(|| Err(cancelled()))
+            .map(Response::new).map_err(status::write_end)
     }
 
     async fn capabilities(&self, request: Request<proto::CapabilitiesRequest>) -> Result<Response<Capabilities>, Status> {
@@ -454,13 +460,13 @@ impl AdmittedRoutes for NativeService {
         }
     }
 
-    fn refusal(_path: &str, status: Status) -> Status {
-        status::map_status(status)
+    fn refusal(path: &str, status: Status) -> Status {
+        if names_a_key(path) { status::write_end(unasked_status(status)) } else { status::map_status(status) }
     }
 
-    /// A write may be with the writer when its call is stopped, so its key stays unsettled.
+    /// A write may be with the writer when its call is stopped, so its key stays unsettled, and so does one that was asked for.
     fn write_state(path: &str) -> WriteState {
-        if path == native_paths::TRANSACT { WriteState::MaybeHeld } else { WriteState::Reads }
+        if names_a_key(path) { WriteState::MaybeHeld } else { WriteState::Reads }
     }
 
     /// A change feed and the lookup of a receipt run no statement.
@@ -468,6 +474,15 @@ impl AdmittedRoutes for NativeService {
         matches!(path, native_paths::QUERY | native_paths::TRANSACT).then(|| self.node().default_statement_timeout()).flatten()
     }
 }
+
+/// Whether a call of `path` writes under a retry key, or asks for one.
+fn names_a_key(path: &str) -> bool { matches!(path, native_paths::TRANSACT | native_paths::TX_STATUS) }
+
+/// `refused` before anybody looked up the key of the call, so it says nothing of an earlier call under it.
+fn unasked(refused: Anomaly) -> WriteEnd { WriteEnd::before(refused, Key::Uncompared) }
+
+/// [`unasked`] of a refusal that is a status already.
+fn unasked_status(refused: Status) -> WriteEnd { status::refused_write(refused, Key::Uncompared) }
 
 /// The answer to a path this service does not serve.
 pub(crate) fn unimplemented() -> http::Response<Body> {

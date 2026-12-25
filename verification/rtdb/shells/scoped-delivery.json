@@ -13,7 +13,7 @@
         "rust/crates/session/src/admission.rs"
       ],
       "require": {
-        "native attachment refusal after an ordered receipt keeps prior use indeterminate": "pub async fn transact\\(&self, request: NativeWrite\\) -> Result<NativeReceipt> \\{\\s*let ports = &self\\.ports;\\s*self\\.check_still_attached\\(\\)\\?;[\\s\\S]*?let receipt = self\\.transaction_writer\\(\\)\\.transact\\(request, visibility, ports\\.cancellation\\)\\.await\\?;\\s*confirm_transact_reply\\(receipt, \\|\\| self\\.check_still_attached\\(\\)\\)[\\s\\S]*?fn confirm_transact_reply\\(receipt: NativeReceipt,[^\n]*\\n\\s*check_attachment\\(\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*Ok\\(receipt\\)"
+        "native attachment refusal after an ordered receipt keeps prior use indeterminate": "pub async fn transact\\(&self, request: NativeWrite\\) -> std::result::Result<NativeReceipt, WriteEnd> \\{\\s*let ports = &self\\.ports;\\s*(?://[^\\n]*\\s*)*let request = self\\.admitted_write\\(request\\)\\.map_err\\(\\|error\\| WriteEnd::before\\(error, Key::Uncompared\\)\\)\\?;[\\s\\S]*?let receipt = self\\.transaction_writer\\(\\)\\.transact\\(request, visibility, ports\\.cancellation\\)\\.await\\.map_err\\(WriteEnd::answered\\)\\?;\\s*confirm_transact_reply\\(receipt, \\|\\| self\\.check_still_attached\\(\\)\\)[\\s\\S]*?fn confirm_transact_reply\\(receipt: NativeReceipt,[^\n]*\\n\\s*check_attachment\\(\\)\\.map_err\\(WriteEnd::behind\\)\\?;\\s*Ok\\(receipt\\)"
       }
     },
     {

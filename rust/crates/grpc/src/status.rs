@@ -1,6 +1,6 @@
 //! Status helpers shared by the RTDB gRPC services.
 
-use rtdb_value::{ending::{Stop, StopReason, WriteState}, error::{Anomaly, Kind, OutcomeEffect, UnsupportedKind}};
+use rtdb_value::{ending::{Stop, StopReason, WriteState}, error::{Anomaly, Key, Kind, OutcomeEffect, UnsupportedKind, WriteEnd}};
 use rtdb_wire::grpc::{anomaly, as_status, decode_status_anomaly, detail};
 use tonic::{Code, Status};
 
@@ -90,6 +90,17 @@ pub fn with_write(error: Status, write: WriteState) -> Status {
     let error = map_status(error);
     decode_status_anomaly(&error).map_or(error, |reason| anomaly(reason.with_write(write)))
 }
+
+/// The end of a write call that `status` refused before any write of it, with its key at `key`. It keeps its reason.
+pub fn refused_write(status: Status, key: Key) -> WriteEnd {
+    let status = map_status(status);
+    let reason = decode_status_anomaly(&status)
+        .unwrap_or_else(|| Anomaly::from_code(crate::errors::STATUS_FAULT, status.message().to_owned()));
+    WriteEnd::before(reason, key)
+}
+
+/// The status of a write call that ended without its answer. No other place gives such a call its effect.
+pub fn write_end(end: WriteEnd) -> Status { anomaly(end.into_anomaly()) }
 
 /// `error` as the end of a load whose earlier batches committed, `rows` rows of them.
 pub fn after_committed_rows(error: Status, rows: u64) -> Status {

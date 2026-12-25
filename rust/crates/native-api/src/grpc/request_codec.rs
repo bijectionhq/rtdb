@@ -9,7 +9,7 @@ use bytes::{Buf, Bytes};
 use prost::{Message, Name};
 use rtdb_adapter_api::evidence::retired_wire::check_request_fields;
 use rtdb_grpc::request_body::DecodeMemory;
-use rtdb_value::error::Anomaly;
+use rtdb_value::error::{Anomaly, Key, WriteEnd};
 use rtdb_wire::v1 as proto;
 use tonic::{Status, codec::{Codec, DecodeBuf, Decoder}};
 use tonic_prost::{ProstCodec, ProstEncoder};
@@ -22,11 +22,15 @@ pub(super) trait CheckedRequest: Name + Default + Send + 'static {
 impl CheckedRequest for proto::CapabilitiesRequest {}
 impl CheckedRequest for proto::QueryRequest {}
 impl CheckedRequest for proto::ChangesRequest {}
-impl CheckedRequest for proto::TxStatusRequest {}
-impl CheckedRequest for proto::TransactRequest {
-    /// Another build may have applied the same bytes under the same key, so the refusal leaves the key unsettled.
-    fn refusal(error: Anomaly) -> Anomaly { error.with_prior_use_unknown() }
+impl CheckedRequest for proto::TxStatusRequest {
+    fn refusal(error: Anomaly) -> Anomaly { unasked(error) }
 }
+impl CheckedRequest for proto::TransactRequest {
+    fn refusal(error: Anomaly) -> Anomaly { unasked(error) }
+}
+
+/// Another build may have applied the same bytes under the same key, so the refusal leaves the key unsettled.
+fn unasked(error: Anomaly) -> Anomaly { WriteEnd::before(error, Key::Uncompared).into_anomaly() }
 
 pub(super) struct RequestCodec<W, R>(ProstCodec<W, R>, DecodeMemory);
 
@@ -106,10 +110,10 @@ mod tests {
     }
 
     #[test]
-    fn a_status_request_with_a_retired_key_is_refused() {
+    fn a_status_request_with_a_retired_key_is_refused_and_leaves_the_key_unsettled() {
         let status = proto::TxStatusRequest { database: "orders".into(), ..Default::default() };
         assert_eq!(checked::<proto::TxStatusRequest>(status.encode_to_vec().into(), &DecodeMemory::alone()).unwrap(), status);
-        assert_refused::<proto::TxStatusRequest>(with(&status, |frame| bytes::encode(1, &b"key".to_vec(), frame)), false);
+        assert_refused::<proto::TxStatusRequest>(with(&status, |frame| bytes::encode(1, &b"key".to_vec(), frame)), true);
     }
 
     #[test]

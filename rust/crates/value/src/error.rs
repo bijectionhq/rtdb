@@ -18,6 +18,8 @@ mod key;
 pub use key::Key;
 mod after_apply;
 pub use after_apply::{AfterApply, MayStand, behind_what_stands};
+mod write_end;
+pub use write_end::WriteEnd;
 mod facts;
 mod pool_need;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -681,7 +683,7 @@ impl Anomaly {
     /// This refusal as the end of a request whose key stands at `key`: marked exactly where nobody compared it. It takes no
     /// mark away.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        key is Uncompared ==> out.is_doubted(),
+        key is Uncompared ==> out.is_doubted() && out.leaves_open(),
         !(key is Uncompared) ==> out == self,
         out.kind == self.kind, out.code == self.code, out.message == self.message, out.context == self.context,
     ))]

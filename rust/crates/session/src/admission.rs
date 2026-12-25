@@ -6,7 +6,7 @@ use {
     rtdb_database::read_selector::ReadSelector,
     logkeeper_contract::effects::WallTime,
     rtdb_tx::transaction_api::{NativeReceipt, request},
-    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_value::{error::{Anomaly, Key, Result, WriteEnd}, timestamp::Timestamp},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -345,7 +345,17 @@ impl Admitted<'_> {
         self.check_still_attached()
     }
 
-    pub async fn transact(&self, request: NativeWrite) -> Result<NativeReceipt> {
+    pub async fn transact(&self, request: NativeWrite) -> std::result::Result<NativeReceipt, WriteEnd> {
+        let ports = &self.ports;
+        // Nobody has looked the key up yet, so no refusal here speaks for an earlier send.
+        let request = self.admitted_write(request).map_err(|error| WriteEnd::before(error, Key::Uncompared))?;
+        let visibility = ports.principal.decision_visibility(ports.database.name());
+        let receipt = self.transaction_writer().transact(request, visibility, ports.cancellation).await.map_err(WriteEnd::answered)?;
+        confirm_transact_reply(receipt, || self.check_still_attached())
+    }
+
+    /// `request` with the provenance of the Permit for its rights, while the database is attached.
+    fn admitted_write(&self, request: NativeWrite) -> Result<NativeWrite> {
         let ports = &self.ports;
         self.check_still_attached()?;
         let (needed, permit) = self.authorize_write(&request)?;
@@ -355,10 +365,7 @@ impl Admitted<'_> {
         } else {
             None
         };
-        let request = request.admitted_by(provenance)?;
-        let visibility = ports.principal.decision_visibility(ports.database.name());
-        let receipt = self.transaction_writer().transact(request, visibility, ports.cancellation).await?;
-        confirm_transact_reply(receipt, || self.check_still_attached())
+        request.admitted_by(provenance)
     }
 
     fn authorize_write(&self, request: &NativeWrite) -> Result<(RightSet, DatabaseAdmission)> {
@@ -395,15 +402,15 @@ impl Admitted<'_> {
         &self,
         key: rtdb_value::retry_identity::RetryIdentity,
         anchor: Option<request::Anchor>,
-    ) -> Result<NativeReceipt> {
+    ) -> std::result::Result<NativeReceipt, WriteEnd> {
         let ports = &self.ports;
-        self.check_still_attached()?;
+        self.check_still_attached().map_err(|error| WriteEnd::before(error, Key::Uncompared))?;
         let receipt = self
             .transaction_writer()
             .tx_status(&key, anchor.as_ref(), ports.cancellation)
             .await
-            .map_err(Anomaly::with_prior_use_unknown)?;
-        self.check_still_attached().map_err(Anomaly::with_prior_use_unknown)?;
+            .map_err(WriteEnd::behind)?;
+        self.check_still_attached().map_err(WriteEnd::behind)?;
         Ok(receipt)
     }
 
@@ -441,8 +448,8 @@ pub(crate) fn write_provenance(
     }
 }
 
-fn confirm_transact_reply(receipt: NativeReceipt, check_attachment: impl FnOnce() -> Result<()>) -> Result<NativeReceipt> {
-    check_attachment().map_err(Anomaly::with_prior_use_unknown)?;
+fn confirm_transact_reply(receipt: NativeReceipt, check_attachment: impl FnOnce() -> Result<()>) -> std::result::Result<NativeReceipt, WriteEnd> {
+    check_attachment().map_err(WriteEnd::behind)?;
     Ok(receipt)
 }
 
@@ -464,7 +471,7 @@ fn native_reply_failure_preserves_the_reason_and_leaves_prior_use_unknown() {
         outcome: NativeOutcome::Refused(detached.clone()), replayed: true,
         unreadable_by: None, cancelled_deadlines: Vec::new(), admission: None,
     };
-    let refusal = confirm_transact_reply(receipt(), || Err(detached.clone())).err().unwrap();
+    let refusal = confirm_transact_reply(receipt(), || Err(detached.clone())).err().unwrap().into_anomaly();
     assert_eq!(refusal.kind, detached.kind);
     assert_eq!(refusal.effect(), OutcomeEffect::MayHaveApplied);
     assert_eq!(refusal.retry(), Retry::ResolveFirst);

@@ -11,7 +11,7 @@ use rtdb_database::{
 };
 use rtdb_tx::transact::Receipt;
 use rtdb_value::{
-    error::{Anomaly, Result},
+    error::{Anomaly, Key, Result},
     labels::ReaderScope, timestamp::Timestamp,
 };
 use tokio_util::sync::CancellationToken;
@@ -171,7 +171,7 @@ impl WritePort<'_> {
     pub async fn transact_at_epoch(
         &self, request: OrderedTransaction, epoch: u64, expiry: Timestamp, cancellation: &CancellationToken,
     ) -> Result<Receipt> {
-        self.0.placed.require_writable()?;
+        self.0.placed.require_writable().map_err(|error| error.with_key(Key::Uncompared))?;
         cancellation.run_until_cancelled(self.0.placed.handle().transact_at_epoch(request, epoch, expiry))
             .await.ok_or_else(write_interrupted)?
     }
@@ -260,7 +260,7 @@ impl QueryPort<'_> {
 impl WritePort<'_> {
     pub async fn transact_scoped(&self, request: OrderedTransaction, scope: ServingScope,
                              cancellation: &CancellationToken) -> Result<Receipt> {
-        self.0.placed.require_writable()?;
+        self.0.placed.require_writable().map_err(|error| error.with_key(Key::Uncompared))?;
         cancellation.run_until_cancelled(self.0.placed.handle().transact_scoped(request, scope.labels, scope.receipt_namespace))
             .await.ok_or_else(write_interrupted)?
     }

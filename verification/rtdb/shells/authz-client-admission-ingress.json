@@ -8,7 +8,7 @@
         "rust/crates/native-api/src/grpc/session_service.rs"
       ],
       "require": {
-        "Native validates the tag before obtaining the database": "(?s)async fn v1_transact.*?request\\.client_admission_tag\\.take\\(\\)\\.as_ref\\(\\)\\s*\\.map\\(rtdb_value::admission::ClientAdmissionTag::try_from\\)\\.transpose\\(\\)\\s*\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;.*?self\\.wire_attachment\\("
+        "Native validates the tag before obtaining the database": "(?s)async fn v1_transact.*?request\\.client_admission_tag\\.take\\(\\)\\.as_ref\\(\\)\\s*\\.map\\(rtdb_value::admission::ClientAdmissionTag::try_from\\)\\.transpose\\(\\)\\s*\\.map_err\\(unasked\\)\\?;.*?self\\.wire_attachment\\("
       }
     },
     {

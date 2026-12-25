@@ -17,6 +17,7 @@
         "rust/crates/value/src/calendar.rs",
         "rust/crates/value/src/error.rs",
         "rust/crates/value/src/error/after_apply.rs",
+        "rust/crates/value/src/error/write_end.rs",
         "rust/crates/value/src/lapse.rs",
         "rust/crates/value/src/sql_time.rs",
         "rust/crates/value/src/zone.rs"
@@ -364,6 +365,10 @@
         "rtdb_value::error::same_kind::same_conflict": "rust/crates/value/src/error/same_kind.rs",
         "rtdb_value::error::same_kind::same_kind": "rust/crates/value/src/error/same_kind.rs",
         "rtdb_value::error::same_kind::same_route": "rust/crates/value/src/error/same_kind.rs",
+        "rtdb_value::error::write_end::WriteEnd::answered": "rust/crates/value/src/error/write_end.rs",
+        "rtdb_value::error::write_end::WriteEnd::before": "rust/crates/value/src/error/write_end.rs",
+        "rtdb_value::error::write_end::WriteEnd::behind": "rust/crates/value/src/error/write_end.rs",
+        "rtdb_value::error::write_end::WriteEnd::into_anomaly": "rust/crates/value/src/error/write_end.rs",
         "rtdb_value::exact_sum::coefficients::CoefficientSum::add": "rust/crates/value/src/exact_sum/coefficients.rs",
         "rtdb_value::exact_sum::coefficients::CoefficientSum::narrowed": "rust/crates/value/src/exact_sum/coefficients.rs",
         "rtdb_value::exact_sum::coefficients::CoefficientSum::zero": "rust/crates/value/src/exact_sum/coefficients.rs",
@@ -1618,6 +1623,24 @@
           "file": "rust/crates/value/src/decimal_order.rs",
           "find": "beside_places(whole, part, left_scale - right_scale)",
           "replace": "beside_places(whole, part, 0)"
+        },
+        "write_end_uncompared_key_is_told_as_not_applied": {
+          "function": "rtdb_value::error::write_end::WriteEnd::before",
+          "file": "rust/crates/value/src/error/write_end.rs",
+          "find": "Self(refusal.with_key(key))",
+          "replace": "Self(refusal.with_key(Key::Compared))"
+        },
+        "write_end_failure_behind_a_write_is_told_as_it_is": {
+          "function": "rtdb_value::error::write_end::WriteEnd::behind",
+          "file": "rust/crates/value/src/error/write_end.rs",
+          "find": "Self(MayStand::behind(failed).into_anomaly())",
+          "replace": "Self(failed)"
+        },
+        "write_end_doubt_of_the_writer_is_lost": {
+          "function": "rtdb_value::error::write_end::WriteEnd::answered",
+          "file": "rust/crates/value/src/error/write_end.rs",
+          "find": "Self(answer)",
+          "replace": "Self(Anomaly::from_code(answer.code, answer.message.unwrap_or_default()))"
         },
         "after_apply_answers_another_failure": {
           "function": "rtdb_value::error::after_apply::MayStand::into_anomaly",
