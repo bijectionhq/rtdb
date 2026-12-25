@@ -1,0 +1,240 @@
+{
+  "summary": "Who waits for an activation on a node and whose turn it is: databases take turns, a newcomer stands behind everyone, each slot that comes free gives one turn, a turn belongs to somebody who still waits, and no more activations hold a slot than there are.",
+  "caller_sources": [
+    "rust/crates/cell/src/agent/admission.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::admission_step::turn": "rust/crates/cell/src/residency/admission_step.rs",
+    "proof::admission_step::has_room": "rust/crates/cell/src/residency/admission_step.rs",
+    "proof::admission_step::decide": "rust/crates/cell/src/residency/admission_step.rs",
+    "proof::admission_step::refused_wake": "rust/crates/cell/src/residency/admission_step.rs",
+    "proof::queue_step::Queue::empty": "rust/crates/cell/src/agent/queue_step.rs",
+    "proof::queue_step::Queue::is_anothers_turn": "rust/crates/cell/src/agent/queue_step.rs",
+    "proof::queue_step::Queue::place_of": "rust/crates/cell/src/agent/queue_step.rs",
+    "proof::queue_step::Queue::first_of": "rust/crates/cell/src/agent/queue_step.rs",
+    "proof::queue_step::Queue::turn_of": "rust/crates/cell/src/agent/queue_step.rs",
+    "proof::queue_step::Queue::join": "rust/crates/cell/src/agent/queue_step.rs",
+    "proof::queue_step::Queue::take_out": "rust/crates/cell/src/agent/queue_step.rs",
+    "proof::queue_step::Queue::give_turn": "rust/crates/cell/src/agent/queue_step.rs",
+    "proof::queue_step::Queue::leave": "rust/crates/cell/src/agent/queue_step.rs",
+    "proof::queue_step::Queue::admit": "rust/crates/cell/src/agent/queue_step.rs",
+    "proof::queue_step::Queue::end": "rust/crates/cell/src/agent/queue_step.rs",
+    "proof::laws::each_turn_brings_the_others_nearer": "verification/verus/admission_queue/laws.rs",
+    "proof::laws::a_newcomer_moves_nobody_back": "verification/verus/admission_queue/laws.rs",
+    "proof::laws::no_turn_stays_with_one_that_left": "verification/verus/admission_queue/laws.rs",
+    "proof::laws::no_more_slots_than_there_are": "verification/verus/admission_queue/laws.rs"
+  },
+  "controls": {
+    "two_waiters_get_one_number": {
+      "defect": "Two waiters get the same number, so one of them leaves in place of the other.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "self.next = id + 1;",
+          "replace": "self.next = id;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_database_keeps_the_turns": {
+      "defect": "The database that had its turn is the next one again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "self.turns.remove(0);\n        self.turns.push(database);",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "function": "give_turn",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_turn_stays_with_one_that_left": {
+      "defect": "The turn of a waiter that left goes to nobody.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "if self.is_anothers_turn(Some(id)) || self.granted.is_none() { return None; }\n        self.give_turn()",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "function": "leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_free_slot_takes_the_turn_away": {
+      "defect": "A second slot that comes free takes the turn from the waiter that has it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "if self.granted.is_none() { return self.give_turn(); }\n        if self.owed < usize::MAX { self.owed += 1; }\n        None",
+          "replace": "self.give_turn()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owed_turn_is_lost": {
+      "defect": "A turn that is owed is not given once the one before it is used.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "self.owed -= 1;\n        self.give_turn()",
+          "replace": "self.owed = 0;\n        self.granted = None;\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_admission_counts_no_slot": {
+      "defect": "An admitted activation holds no slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "        self.held += 1;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_database_without_waiters_keeps_its_turn": {
+      "defect": "A database that nobody waits for any more keeps a turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "                self.turns.remove(turn);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "function": "take_out",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_waiter_is_not_found": {
+      "defect": "The search for a waiter leaves out the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "        while at < self.waiting.len() {\n            if self.waiting[at].id == id",
+          "replace": "        while self.waiting.len() > 0 && at < self.waiting.len() - 1 {\n            if self.waiting[at].id == id"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "function": "place_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_waiter_is_no_first_one": {
+      "defect": "The search for the first waiter of a database leaves out the last one that waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "        while at < self.waiting.len() {\n            if self.waiting[at].database == database",
+          "replace": "        while self.waiting.len() > 0 && at < self.waiting.len() - 1 {\n            if self.waiting[at].database == database"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "function": "first_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_turn_of_a_database_is_not_found": {
+      "defect": "The search for the turn of a database leaves out the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "        while at < self.turns.len() {\n            if self.turns[at] == database",
+          "replace": "        while self.turns.len() > 0 && at < self.turns.len() - 1 {\n            if self.turns[at] == database"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "function": "turn_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_turn_of_a_waiter_is_open_to_all": {
+      "defect": "A request that does not wait takes the turn that a waiter has.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "(Some(_), None) => true,",
+          "replace": "(Some(_), None) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "function": "is_anothers_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_node_begins_with_a_slot_taken": {
+      "defect": "A node that has just started counts one activation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "owed: 0, next: 1, held: 0 }",
+          "replace": "owed: 0, next: 1, held: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

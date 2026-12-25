@@ -643,6 +643,15 @@ verification/verus/adapter_submit_judge/laws.rs	-	verus	keep	pass-A	adapter_subm
 verification/verus/adapter_submit_judge/laws.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active
 verification/verus/adapter_submit_judge/proof.rs	-	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active
 verification/verus/adapter_submit_judge/proof.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active
+verification/verus/admission_queue/area.json	-	verus	keep	r-w2-fold	The order in which a node admits the activations that wait (no Lean rule)	design	active
+verification/verus/admission_queue/area.json	admission_queue	verus	keep	r-w2-fold	The order in which a node admits the activations that wait (no Lean rule)	design	active
+verification/verus/admission_queue/laws.rs	-	verus	keep	r-w2-fold	The order in which a node admits the activations that wait (no Lean rule)	design	active
+verification/verus/admission_queue/laws.rs	admission_queue	verus	keep	r-w2-fold	The order in which a node admits the activations that wait (no Lean rule)	design	active
+verification/verus/admission_queue/proof.rs	-	verus	keep	r-w2-fold	The order in which a node admits the activations that wait (no Lean rule)	design	active
+verification/verus/admission_queue/proof.rs	admission_queue	verus	keep	r-w2-fold	The order in which a node admits the activations that wait (no Lean rule)	design	active
+rust/crates/cell/src/agent/admission.rs	admission_queue	verus	keep	r-w2-fold	The order in which a node admits the activations that wait (no Lean rule)	inferred	active
+rust/crates/cell/src/agent/queue_step.rs	admission_queue	verus	keep	r-w2-fold	The order in which a node admits the activations that wait (no Lean rule)	inferred	active
+rust/crates/cell/src/residency/admission_step.rs	admission_queue	verus	keep	r-w2-fold	The order in which a node admits the activations that wait (no Lean rule)	inferred	active
 verification/verus/apply_before_observe/area.json	-	verus	keep	r-w4-temporal	RTDB.Core.Resolve publication_excludes_reentry, checked TransactionRecord handoff and ordered catalog fold (68efada563)	design	active
 verification/verus/apply_before_observe/area.json	apply_before_observe	verus	keep	r-w4-temporal	RTDB.Core.Resolve publication_excludes_reentry, checked TransactionRecord handoff and ordered catalog fold (68efada563)	design	active
 verification/verus/apply_before_observe/link_projection.rs	-	verus	keep	r-w4-temporal	RTDB.Core.Resolve publication_excludes_reentry, checked TransactionRecord handoff and ordered catalog fold (68efada563)	design	active

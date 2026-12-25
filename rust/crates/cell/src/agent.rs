@@ -6,6 +6,7 @@ pub mod key_watch;
 pub mod mover;
 mod pass_step;
 pub mod pool_acts;
+mod queue_step;
 pub mod residency;
 mod wait_step;
 
