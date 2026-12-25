@@ -13190,3 +13190,13 @@ verification/verus/window_rows/area.json	-	verus	keep	r-w4-query	WINDOW-ROWS-1: 
 verification/verus/window_rows/area.json	window_rows	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
 verification/verus/window_rows/proof.rs	-	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
 verification/verus/window_rows/proof.rs	window_rows	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
+rust/crates/fold-core/src/temporal/repr/cell_step.rs	point_cell	verus	keep	r-w2-fold	A read of one point answers from the newest version that holds it, in a slice that no newer version meets	design	active
+rust/crates/fold-core/src/temporal/repr/steps.rs	point_cell	verus	keep	r-w2-fold	A read of one point answers from the newest version that holds it, in a slice that no newer version meets	design	active
+rust/crates/fold-core/src/temporal/repr/point_cell.rs	point_cell	verus	keep	r-w2-fold	A read of one point answers from the newest version that holds it, in a slice that no newer version meets	design	active
+rust/crates/query-scan/src/partition.rs	point_cell	verus	keep	r-w2-fold	A read of one point answers from the newest version that holds it, in a slice that no newer version meets	design	active
+verification/verus/point_cell/area.json	-	verus	keep	r-w2-fold	A read of one point answers from the newest version that holds it, in a slice that no newer version meets	design	active
+verification/verus/point_cell/area.json	point_cell	verus	keep	r-w2-fold	A read of one point answers from the newest version that holds it, in a slice that no newer version meets	design	active
+verification/verus/point_cell/laws.rs	-	verus	keep	r-w2-fold	A read of one point answers from the newest version that holds it, in a slice that no newer version meets	design	active
+verification/verus/point_cell/laws.rs	point_cell	verus	keep	r-w2-fold	A read of one point answers from the newest version that holds it, in a slice that no newer version meets	design	active
+verification/verus/point_cell/proof.rs	-	verus	keep	r-w2-fold	A read of one point answers from the newest version that holds it, in a slice that no newer version meets	design	active
+verification/verus/point_cell/proof.rs	point_cell	verus	keep	r-w2-fold	A read of one point answers from the newest version that holds it, in a slice that no newer version meets	design	active

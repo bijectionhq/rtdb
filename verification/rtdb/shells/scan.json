@@ -64,7 +64,7 @@
     {
       "paths": ["rust/crates/fold-core/src/temporal/repr/point_cell.rs"],
       "require": {
-        "point lookup skips unadmitted erases before testing for a terminal erase": "(?s)let step = admitted\\.classify\\(&header\\)\\?;\\s*let applies = step\\.applies;\\s*admitted\\.advance\\(&header, step\\);\\s*if !applies \\{\\s*return Ok\\(ControlFlow::Continue\\(\\(\\)\\)\\);.*?if header\\.op == EventOp::Erase \\{\\s*return Ok\\(ControlFlow::Break\\(None\\)\\);"
+        "point lookup skips unadmitted erases before testing for a terminal erase": "(?s)let step = admitted\\.classify\\(&header\\)\\?;\\s*let applies = step\\.applies;\\s*admitted\\.advance\\(&header, step\\);\\s*if !applies \\{\\s*return Ok\\(ControlFlow::Continue\\(\\(\\)\\)\\);.*?self\\.cell\\.meet\\(header\\.op,"
       }
     }
   ]

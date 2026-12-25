@@ -1,0 +1,194 @@
+{
+  "summary": "What a read of one point of valid and system time answers from the versions of a row. The newest version that the read sees at the point answers, an erase of the row ends the question, and the slice that is shown meets no newer version.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-core/src/temporal/repr/point_cell.rs",
+    "rust/crates/query-scan/src/partition.rs"
+  ],
+  "required_functions": {
+    "proof::cell_step::Cell::around": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+    "proof::cell_step::Cell::meet": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+    "proof::cell_step::hides_older": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+    "proof::steps::retain_uncovered": "rust/crates/fold-core/src/temporal/repr/steps.rs",
+    "proof::laws::a_shown_slice_meets_no_newer_version": "verification/verus/point_cell/laws.rs",
+    "proof::laws::a_version_that_hides_the_older_ones_answers": "verification/verus/point_cell/laws.rs"
+  },
+  "controls": {
+    "a_cell_begins_at_its_point": {
+      "defect": "The slice around a point starts at the point, so what is shown is too small.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "find": "left: i64::MIN,",
+          "replace": "left: point,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "function": "around",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_version_at_the_cap_answers": {
+      "defect": "A version written at the cap of the read answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "find": "if from >= cap ||",
+          "replace": "if from > cap ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "function": "meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_waits_for_its_time": {
+      "defect": "An erase above the cap lets an older version answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "find": "        if let EventOp::Erase = op { return Met::Ends; }\n        if from >= cap",
+          "replace": "        if from >= cap"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "function": "meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erased_row_shows_nothing": {
+      "defect": "A read takes a row that was erased for one that was deleted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "find": "EventOp::Redacted => Met::Refused,",
+          "replace": "EventOp::Redacted => Met::Ends,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "function": "meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_slice_runs_under_a_newer_version": {
+      "defect": "The slice that is shown reaches under a newer version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "find": "if valid.0 < self.left { self.left } else { valid.0 },",
+          "replace": "valid.0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "function": "meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_newer_version_is_forgotten": {
+      "defect": "A version beside the point does not narrow the slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "find": "        self.right = right;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "function": "meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_version_ends_the_history": {
+      "defect": "A version that began after the asked time hides the older ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "find": "    from <= lower && valid.0 <= asked.0",
+          "replace": "    valid.0 <= asked.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "function": "hides_older",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_cell_reaches_into_the_span": {
+      "defect": "The slice around a point keeps a part of a newer version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
+          "find": "(cell.0.max(span.1), cell.1)",
+          "replace": "(cell.0, cell.1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
+          "function": "retain_uncovered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_asks_about_the_version_itself": {
+      "defect": "The law says that a version shows nothing of itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/point_cell/laws.rs",
+          "find": "implies !contains(newer_valid, at)",
+          "replace": "implies !contains(valid, at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/point_cell/laws.rs",
+          "function": "a_shown_slice_meets_no_newer_version",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_reads_before_the_version": {
+      "defect": "The law reads at a cap that the version does not lie below.",
+      "mutate": [
+        {
+          "file": "verification/verus/point_cell/laws.rs",
+          "find": "cell.meet(op, from, at + 1, valid)",
+          "replace": "cell.meet(op, from, at, valid)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/point_cell/laws.rs",
+          "function": "a_version_that_hides_the_older_ones_answers",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

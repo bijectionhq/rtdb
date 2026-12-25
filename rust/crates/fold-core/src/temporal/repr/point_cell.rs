@@ -1,8 +1,8 @@
 use std::ops::ControlFlow;
 
-use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp};
 
-use super::steps::retain_uncovered;
+use super::cell_step::{Cell, Met, hides_older};
 
 use crate::temporal::{CalculatorState, basis::Basis, validate_basis_cap};
 
@@ -12,19 +12,17 @@ pub struct PointCell {
     clamp_valid_time: bool,
     iid: Option<Iid>,
     admitted: Option<CalculatorState<()>>,
-    left: Timestamp,
-    right: Timestamp,
+    cell: Cell,
 }
 
 impl PointCell {
     pub fn new(bounds: TemporalBounds, clamp_valid_time: bool) -> Option<Self> {
-        (bounds.valid_time.is_point() && bounds.system_time.is_point()).then_some(Self {
+        (bounds.valid_time.is_point() && bounds.system_time.is_point()).then(|| Self {
             bounds,
             clamp_valid_time,
             iid: None,
             admitted: None,
-            left: Timestamp::MIN,
-            right: Timestamp::MAX,
+            cell: Cell::around(bounds.valid_time.lower().0),
         })
     }
 
@@ -52,54 +50,25 @@ impl PointCell {
         }
         if self.iid != Some(header.iid) {
             self.iid = Some(header.iid);
-            self.left = Timestamp::MIN;
-            self.right = Timestamp::MAX;
+            self.cell = Cell::around(self.bounds.valid_time.lower().0);
         }
-        if header.op == EventOp::Erase {
-            return Ok(ControlFlow::Break(None));
+        let valid = (header.valid_time.lower().0, header.valid_time.upper().0);
+        match self.cell.meet(header.op, header.system_from.0, self.bounds.system_time.upper().0, valid) {
+            Met::Next => Ok(ControlFlow::Continue(())),
+            Met::Ends => Ok(ControlFlow::Break(None)),
+            Met::Shown((lower, upper)) => Ok(ControlFlow::Break(Some(TemporalBounds {
+                valid_time: if self.clamp_valid_time { self.bounds.valid_time } else { Interval::from_micros(lower, upper)? },
+                system_time: Interval::new(header.system_from, Timestamp::MAX)?,
+            }))),
+            Met::Refused => Err(Anomaly::from_code(crate::errors::ERASED_ASSERTION, "A selected assertion was erased")),
         }
-        if header.system_from >= self.bounds.system_time.upper() {
-            return Ok(ControlFlow::Continue(()));
-        }
-
-        let point = self.bounds.valid_time.lower();
-        let valid = header.valid_time;
-        if valid.contains(point) {
-            let fragment = match header.op {
-                EventOp::Put => Some(TemporalBounds {
-                    valid_time: if self.clamp_valid_time {
-                        self.bounds.valid_time
-                    } else {
-                        Interval::new(valid.lower().max(self.left), valid.upper().min(self.right))?
-                    },
-                    system_time: Interval::new(header.system_from, Timestamp::MAX)?,
-                }),
-                EventOp::Redacted => {
-                    return Err(Anomaly::from_code(
-                        crate::errors::ERASED_ASSERTION,
-                        "A selected assertion was erased",
-                    ));
-                }
-                EventOp::Delete | EventOp::Erase => None,
-            };
-            return Ok(ControlFlow::Break(fragment));
-        }
-        if !valid.is_empty() {
-            let (left, right) = retain_uncovered(
-                (self.left.0, self.right.0),
-                (valid.lower().0, valid.upper().0),
-                point.0,
-            );
-            self.left = Timestamp(left);
-            self.right = Timestamp(right);
-        }
-        Ok(ControlFlow::Continue(()))
     }
 }
 
+/// Whether no version older than `header` can show anything of the row within `bounds`.
 pub fn covers_history(header: EventHeader, bounds: TemporalBounds) -> bool {
-    header.op == EventOp::Erase
-        || (header.system_from <= bounds.system_time.lower()
-            && header.valid_time.lower() <= bounds.valid_time.lower()
-            && header.valid_time.upper() >= bounds.valid_time.upper())
+    hides_older(
+        header.op, header.system_from.0, (header.valid_time.lower().0, header.valid_time.upper().0),
+        bounds.system_time.lower().0, (bounds.valid_time.lower().0, bounds.valid_time.upper().0),
+    )
 }
