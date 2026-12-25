@@ -50,6 +50,10 @@ pub fn moved_offset(offset: usize, first: usize, before: usize) -> Option<usize>
     before.checked_add(offset - first)
 }
 
+/// What the two tables of [`leg_spans`] take.
+#[cfg(not(verus_keep_ghost))]
+pub const LEG_TABLES: usize = 2 * 128 * std::mem::size_of::<usize>();
+
 /// Where the rows of each leg of a dense union begin and end in that leg, by the tag. Both are 0 for a leg that no row
 /// names. `None` where the rows of a leg do not lie in their order without a gap, and for a negative tag or place.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

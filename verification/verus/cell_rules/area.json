@@ -1,0 +1,176 @@
+{
+  "summary": "The copy of a put column decides over one enum of types: which types it walks into, which two cells may be one, which stored cell is whole, and when a column is handed on as it lies. A union with a row that a null above it hides is always copied, and no two legs have one name. The walk over Arrow's arrays itself is not modelled.",
+  "caller_sources": [
+    "rust/crates/format/src/batch/columns.rs",
+    "rust/crates/format/src/batch/selected.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::cell_rules::walk_of": "rust/crates/format/src/batch/cell_rules.rs",
+    "proof::cell_rules::cells_meet": "rust/crates/format/src/batch/cell_rules.rs",
+    "proof::cell_rules::whole_cell": "rust/crates/format/src/batch/cell_rules.rs",
+    "proof::cell_rules::as_it_lies": "rust/crates/format/src/batch/cell_rules.rs",
+    "proof::cell_rules::one_name": "rust/crates/format/src/batch/cell_rules.rs",
+    "proof::cell_rules::names_apart": "rust/crates/format/src/batch/cell_rules.rs",
+    "proof::laws::two_cells_are_walked_alike": "verification/verus/cell_rules/laws.rs",
+    "proof::laws::a_hidden_union_is_copied": "verification/verus/cell_rules/laws.rs",
+    "proof::laws::walk_down": "verification/verus/cell_rules/laws.rs"
+  },
+  "controls": {
+    "a_sparse_union_is_walked_as_a_leaf": {
+      "defect": "A sparse union counts as a type without columns below it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/cell_rules.rs",
+          "find": "pub fn walk_of(kind: ColumnKind) -> Walk {\n    match kind {\n        ColumnKind::Union { dense: true } => Walk::Union,",
+          "replace": "pub fn walk_of(kind: ColumnKind) -> Walk {\n    match kind {\n        ColumnKind::Union { dense: false } => Walk::Leaf,\n        ColumnKind::Union { dense: true } => Walk::Union,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/cell_rules.rs",
+          "function": "walk_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cells_of_two_leaf_types_meet": {
+      "defect": "Two timestamps with different zones meet.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/cell_rules.rs",
+          "find": "matches!(walk_of(a), Walk::List | Walk::FixedList | Walk::Map | Walk::Struct)",
+          "replace": "matches!(walk_of(a), Walk::Leaf | Walk::List | Walk::FixedList | Walk::Map | Walk::Struct)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/cell_rules.rs",
+          "function": "cells_meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_null_without_a_declaration_is_whole": {
+      "defect": "A column of nulls that may not be null passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/cell_rules.rs",
+          "find": "return if nullable || bottom { Whole::Yes } else { Whole::No }; }",
+          "replace": "return Whole::Yes; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/cell_rules.rs",
+          "function": "whole_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_nulls_of_a_struct_hide_nothing": {
+      "defect": "The nulls of the struct itself are passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/cell_rules.rs",
+          "find": "Walk::Struct | Walk::FixedList => Some(masked || nulls),",
+          "replace": "Walk::Struct | Walk::FixedList => Some(masked),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/cell_rules.rs",
+          "function": "as_it_lies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "names_of_one_length_are_one_name": {
+      "defect": "Two names of one length count as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/cell_rules.rs",
+          "find": "        if a[at] != b[at] { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/cell_rules.rs",
+          "function": "one_name",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "only_the_first_name_is_compared": {
+      "defect": "A name is compared with the first one alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/cell_rules.rs",
+          "find": "        while before < at {\n            if one_name(names[before], names[at]) { return false; }",
+          "replace": "        while before < at {\n            if one_name(names[0], names[at]) { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/cell_rules.rs",
+          "function": "names_apart",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_law_takes_all_types_as_equal": {
+      "defect": "The law claims that two cells of one kind always meet.",
+      "mutate": [
+        {
+          "file": "verification/verus/cell_rules/laws.rs",
+          "find": "out == meet(b, a, equal),",
+          "replace": "out == meet(b, a, true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_rules/laws.rs",
+          "function": "two_cells_are_walked_alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_columns_below_are_not_followed": {
+      "defect": "Only the first column on the way is looked at.",
+      "mutate": [
+        {
+          "file": "verification/verus/cell_rules/laws.rs",
+          "find": "        a_hidden_union_is_copied(now, rest);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_rules/laws.rs",
+          "function": "a_hidden_union_is_copied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_walk_forgets_what_is_hidden": {
+      "defect": "The walk down starts again at each column.",
+      "mutate": [
+        {
+          "file": "verification/verus/cell_rules/laws.rs",
+          "find": "Some(below) => { masked = below; }",
+          "replace": "Some(_) => { masked = false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_rules/laws.rs",
+          "function": "walk_down",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

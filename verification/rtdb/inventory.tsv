@@ -12252,3 +12252,13 @@ verification/verus/part_merge/area.json	-	verus	keep	r-w4-query	The parts of a b
 verification/verus/part_merge/area.json	part_merge	verus	keep	r-w4-query	The parts of a batch give the extremum of one fold, and each path refuses the same totals (part_merge).	design	active
 verification/verus/part_merge/proof.rs	-	verus	keep	r-w4-query	The parts of a batch give the extremum of one fold, and each path refuses the same totals (part_merge).	design	active
 verification/verus/part_merge/proof.rs	part_merge	verus	keep	r-w4-query	The parts of a batch give the extremum of one fold, and each path refuses the same totals (part_merge).	design	active
+rust/crates/columnar/src/column_type.rs	cell_rules	verus	keep	r-w1-core	the copy of a put column never hands on a union with hidden rows, and walks two cells that meet in one way (CELL-RULES-1, 2)	design	active
+rust/crates/format/src/batch/cell_rules.rs	cell_rules	verus	keep	r-w1-core	the copy of a put column never hands on a union with hidden rows, and walks two cells that meet in one way (CELL-RULES-1, 2)	design	active
+rust/crates/format/src/batch/columns.rs	cell_rules	verus	keep	r-w1-core	the copy of a put column never hands on a union with hidden rows, and walks two cells that meet in one way (CELL-RULES-1, 2)	design	active
+rust/crates/format/src/batch/selected.rs	cell_rules	verus	keep	r-w1-core	the copy of a put column never hands on a union with hidden rows, and walks two cells that meet in one way (CELL-RULES-1, 2)	design	active
+verification/verus/cell_rules/area.json	-	verus	keep	r-w1-core	the copy of a put column never hands on a union with hidden rows, and walks two cells that meet in one way (CELL-RULES-1, 2)	design	active
+verification/verus/cell_rules/area.json	cell_rules	verus	keep	r-w1-core	the copy of a put column never hands on a union with hidden rows, and walks two cells that meet in one way (CELL-RULES-1, 2)	design	active
+verification/verus/cell_rules/laws.rs	-	verus	keep	r-w1-core	the copy of a put column never hands on a union with hidden rows, and walks two cells that meet in one way (CELL-RULES-1, 2)	design	active
+verification/verus/cell_rules/laws.rs	cell_rules	verus	keep	r-w1-core	the copy of a put column never hands on a union with hidden rows, and walks two cells that meet in one way (CELL-RULES-1, 2)	design	active
+verification/verus/cell_rules/proof.rs	-	verus	keep	r-w1-core	the copy of a put column never hands on a union with hidden rows, and walks two cells that meet in one way (CELL-RULES-1, 2)	design	active
+verification/verus/cell_rules/proof.rs	cell_rules	verus	keep	r-w1-core	the copy of a put column never hands on a union with hidden rows, and walks two cells that meet in one way (CELL-RULES-1, 2)	design	active

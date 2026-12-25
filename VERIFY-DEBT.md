@@ -9374,3 +9374,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes the tests of `rtdb-query-operators` (`runtime_schema`).
 - **The first twenty drivers of rtdb-log, read again (log, 2026-12-25, by reading).** No fault. What `put_head` decided in place about a roll, an End and its held batch is `ownership::{goes_on, may_end, selects_held}`, and the start of `terminal_segments` is `release_step::newest`. `commit_exact_control` names every kind of control, so a new kind doesn't count as no control. No answer changed.
   Owes six more controls in `seat_ownership`, four in `release_walk`, and the build and tests of `rtdb-log`.
+- **The copy of a put column decides over one enum of types (format, 2026-12-25, by reading).** Owes the new area `cell_rules` with nine controls, and the build and tests of `rtdb-format` (`batch::columns`, `batch::selected`, `batch_ipc::slice`, `cell_rules::tests`). The tables of a dense union are charged now, so a test that counts a budget to the byte may need 2 KiB more.
+  Read, not proved: the walk over Arrow's arrays itself (`select`, `gather`, `same_cell`, `admitted`).

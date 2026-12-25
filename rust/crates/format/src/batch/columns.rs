@@ -8,7 +8,9 @@ use rtdb_columnar::{EXTENSION_NAME_KEY, FundedColumn, copy_event_cells, copy_sel
     estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, event_relayout_bound, from_field, relayout_event_column};
 use rtdb_value::{logical::LogicalType, error::Result, uri::UriParts};
 
-use crate::{event::{EncodedEvent, PutColumn, event_size, invalid}, ipc::{funded::sole_grant, slice_rules::leg_spans}};
+use crate::{event::{EncodedEvent, PutColumn, event_size, invalid}, ipc::{funded::sole_grant, slice_rules::{LEG_TABLES, leg_spans}}};
+use super::cell_rules::{Whole, as_it_lies, walk_of, whole_cell};
+use rtdb_columnar::column_type::ColumnKind;
 
 struct Source<'a> {
     field: &'a Field,
@@ -123,7 +125,7 @@ pub(super) fn gather_column<E: EncodedEvent>(
     let build = || {
         if let ([Some(array)], [source]) = (aligned.as_slice(), sources.as_slice())
             && source.picks.len() == cells.len()
-            && compact_event_layout(array.as_ref(), false)
+            && compact_event_layout(array.as_ref(), false, memory)
         {
             return Ok(Arc::clone(array));
         }
@@ -154,28 +156,29 @@ pub(super) fn gather_column<E: EncodedEvent>(
     Ok(Some(array))
 }
 
-fn compact_event_layout(array: &dyn Array, masked: bool) -> bool {
+/// Whether a copy of the column would write it as it lies.
+fn compact_event_layout(array: &dyn Array, masked: bool, memory: Option<&Arc<MemoryBudget>>) -> bool {
+    let Some(kind) = ColumnKind::of(array.data_type()) else { return false };
+    let Some(below) = as_it_lies(walk_of(kind), masked, array.null_count() != 0) else { return false };
     match array.data_type() {
         DataType::Union(fields, UnionMode::Dense) => {
-            // A final event gather can change the union tags masked by a null parent.
-            if masked { return false; }
+            // Without room for the tables of the legs the column is copied.
+            let _tables = match memory.map(|memory| memory.try_reserve(LEG_TABLES)) { Some(None) => return false, tables => tables };
             let union = array.as_union();
             let Some((starts, ends)) = union.offsets().and_then(|places| leg_spans(union.type_ids(), places)) else { return false };
             starts.iter().all(|&start| start == 0) && fields.iter().all(|(id, _)| {
                 let child = union.child(id);
-                ends.get(id as usize) == Some(&child.len()) && compact_event_layout(child.as_ref(), false)
+                ends.get(id as usize) == Some(&child.len()) && compact_event_layout(child.as_ref(), below, memory)
             })
         }
         DataType::Struct(_) => array.as_struct().columns().iter()
-            .all(|child| compact_event_layout(child.as_ref(), masked || array.null_count() != 0)),
-        DataType::FixedSizeList(..) => compact_event_layout(
-            array.as_fixed_size_list().values().as_ref(), masked || array.null_count() != 0),
-        DataType::List(_) => compact_event_layout(array.as_list::<i32>().values().as_ref(), false),
+            .all(|child| compact_event_layout(child.as_ref(), below, memory)),
+        DataType::FixedSizeList(..) => compact_event_layout(array.as_fixed_size_list().values().as_ref(), below, memory),
+        DataType::List(_) => compact_event_layout(array.as_list::<i32>().values().as_ref(), below, memory),
         DataType::Map(..) => {
             let entries = array.as_map().entries();
-            entries.column(0).logical_null_count() == 0 && compact_event_layout(entries, false)
+            entries.column(0).logical_null_count() == 0 && compact_event_layout(entries, below, memory)
         }
-        DataType::RunEndEncoded(..) => false,
         _ => true,
     }
 }
@@ -195,10 +198,14 @@ fn rows_of(offsets: &[i32], row: usize) -> Option<std::ops::Range<usize>> {
 }
 
 pub(super) fn valid_cell(field: &Field, array: &dyn Array, row: usize, bottom: bool) -> bool {
+    let Some(kind) = ColumnKind::of(field.data_type()) else { return false };
+    match whole_cell(kind, array.is_null(row), field.is_nullable(), bottom) {
+        Whole::Yes => return true,
+        Whole::No => return false,
+        Whole::AsItsValues(_) => {}
+    }
     let extension = field.metadata().get(EXTENSION_NAME_KEY).and_then(|name| rtdb_columnar::ExtensionType::from_name(name));
     match field.data_type() {
-        DataType::Null => field.is_nullable() || bottom,
-        _ if array.is_null(row) => true,
         DataType::Utf8 if extension == Some(rtdb_columnar::ExtensionType::Uri) => UriParts::parse(array.as_string::<i32>().value(row)).is_ok(),
         DataType::Union(fields, UnionMode::Dense) => {
             let union = array.as_union();
@@ -206,7 +213,6 @@ pub(super) fn valid_cell(field: &Field, array: &dyn Array, row: usize, bottom: b
             let Some((_, field)) = fields.iter().find(|(id, _)| *id == tag) else { return false };
             let child = union.child(tag).as_ref();
             let offset = union.value_offset(row);
-            if field.data_type() == &DataType::Null { return field.is_nullable(); }
             child.is_valid(offset) && valid_cell(field, child, offset, false)
         }
         DataType::Struct(fields) => fields.iter().zip(array.as_struct().columns())

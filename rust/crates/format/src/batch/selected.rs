@@ -10,6 +10,8 @@ use rtdb_columnar::{ColumnPresence, EXTENSION_NAME_KEY, FundedBinaryBuilder, Fun
 use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
 use crate::{event::{EncodedEvent, PutColumn, event_size}, ipc::funded::sole_grant};
+use super::cell_rules::{cells_meet, names_apart};
+use rtdb_columnar::column_type::ColumnKind;
 
 #[derive(Clone, Copy)]
 enum Cell<'a> {
@@ -502,9 +504,8 @@ fn select<'a>(field: &'a Field, array: &'a dyn Array, row: usize) -> Cell<'a> {
 fn supported(field: &Field, declared: bool) -> bool {
     match field.data_type() {
         DataType::Struct(fields) => fields.iter().all(|field| supported(field, declared)),
-        DataType::Union(legs, UnionMode::Dense) => legs.iter().enumerate().all(|(position, (_, leg))| {
-            supported(leg, declared) && (!declared || !legs.iter().take(position).any(|(_, earlier)| earlier.name() == leg.name()))
-        }),
+        DataType::Union(legs, UnionMode::Dense) => legs.iter().all(|(_, leg)| supported(leg, declared))
+            && (!declared || names_apart(&legs.iter().map(|(_, leg)| leg.name().as_bytes()).collect::<Vec<_>>())),
         DataType::List(child) | DataType::FixedSizeList(child, _) => {
             field.metadata().get(EXTENSION_NAME_KEY).is_none_or(|extension| {
                 matches!(
@@ -521,12 +522,8 @@ fn supported(field: &Field, declared: bool) -> bool {
 
 fn compatible_kind(source: &Field, target: &Field) -> bool {
     if source.metadata().get(EXTENSION_NAME_KEY) != target.metadata().get(EXTENSION_NAME_KEY) { return false; }
-    match (source.data_type(), target.data_type()) {
-        (DataType::List(_), DataType::List(_)) | (DataType::Struct(_), DataType::Struct(_)) => true,
-        (DataType::Map(_, a), DataType::Map(_, b)) => a == b,
-        (DataType::FixedSizeList(_, a), DataType::FixedSizeList(_, b)) => a == b,
-        (a, b) => a == b,
-    }
+    let (a, b) = (source.data_type(), target.data_type());
+    ColumnKind::of(a).zip(ColumnKind::of(b)).is_some_and(|(kind, other)| cells_meet(kind, other, a == b))
 }
 
 fn same_scalar(source: &Field, target: &Field) -> bool {

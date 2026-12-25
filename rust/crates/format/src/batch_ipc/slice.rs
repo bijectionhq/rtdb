@@ -7,7 +7,7 @@ use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
 use super::IPC_ALIGNMENT;
-use crate::ipc::slice_rules::{cleaned_last_byte, leg_spans, moved_offset};
+use crate::ipc::slice_rules::{LEG_TABLES, cleaned_last_byte, leg_spans, moved_offset};
 use rtdb_columnar::{nested_layout, run_end_within, runs_of_rows};
 
 pub(super) fn prepare(array: &dyn Array, field: &Field, rows: Range<usize>, memory: &Arc<MemoryBudget>)
@@ -104,6 +104,7 @@ fn dense_union(data: &ArrayData, fields: &UnionFields, rows: Range<usize>, build
     let tags = data.buffer::<i8>(0).get(rows.clone())?;
     let offsets = data.buffer::<i32>(1).get(rows.clone())?;
     // Arrow IPC 58.4.1 writes dense union buffers as supplied, including when a list encloses the union (#242).
+    reserve(work, LEG_TABLES)?;
     let (starts, ends) = leg_spans(tags, offsets)?;
     let children = fields.iter().zip(data.child_data()).map(|((tag, _), child)| {
         let tag = usize::try_from(tag).ok()?;
@@ -123,7 +124,7 @@ fn dense_union(data: &ArrayData, fields: &UnionFields, rows: Range<usize>, build
     };
     let id_slots = fields.iter().map(|(tag, _)| tag as usize + 1).max().unwrap_or(1);
     reserve(work, id_slots * size_of::<Option<ArrayRef>>())?;
-    let retained = work.bytes();
+    let retained = work.bytes().checked_sub(LEG_TABLES)?;
     reserve(work, 128 * size_of::<Option<usize>>())?;
     let result = builder.add_buffer(tags_buffer).add_buffer(offsets_buffer).child_data(children).build();
     work.settle_to(retained).ok()?;
