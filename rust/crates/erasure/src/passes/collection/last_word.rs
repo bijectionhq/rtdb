@@ -9,7 +9,7 @@ mod word;
 
 use std::collections::BTreeSet;
 
-use rtdb_erase_ledger::purge_archive::GaveUp;
+use rtdb_erase_ledger::{failed_read::FailedRead, purge_archive::GaveUp};
 use rtdb_log::{DatabaseLog, DeadlineVerdict};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd, LostLog};
 use rtdb_typed::purge::MissingLine;
@@ -57,6 +57,13 @@ fn named(line: &MissingLine) -> Option<Uuid> {
     }
 }
 
+/// Whether no retry of this build reads the record of an erase that failed with `error`: its bytes are damaged, its key is lost, or
+/// it does not decode. The ledger and the progress have a code of their own for the last.
+fn stays_unread(error: &Anomaly) -> bool {
+    is_damaged(error) || FailedRead::of(error) == FailedRead::Lost
+        || error.code.is_one_of(&[rtdb_erase_ledger::errors::ERASE_LEDGER, crate::errors::ERASE_PROGRESS])
+}
+
 impl Reclamation<'_> {
     /// Gives each erase of the ended `issuer` its last word where it has none, and answers whether one still waits, so that the
     /// ledger and the progress have to stay. `read` says that a relative can still read the ledger.
@@ -100,11 +107,15 @@ impl Reclamation<'_> {
         Ok(if records.publish_settled(&committed).await? { None } else { Some(committed) })
     }
 
-    /// A damaged record keeps its erase waiting until the bytes are restored, as it keeps the disposal, and an operator is told.
-    /// The other erases go on. Any other failure ends the pass.
+    /// A record that stays unread keeps its erase waiting until it is restored or a build that knows it runs, as it keeps the
+    /// ledger, and an operator is told. The other erases go on, and so does the sweep of everything else. Any other failure ends
+    /// the pass.
     fn set_aside(&self, issuer: Uuid, error: Anomaly) -> Result<Word> {
-        if !is_damaged(&error) { return Err(error); }
-        if let Some(incident) = damage_told(issuer, &error) { incident.raise(self.storage.incidents()); }
+        if !stays_unread(&error) { return Err(error); }
+        match damage_told(issuer, &error) {
+            Some(incident) => incident.raise(self.storage.incidents()),
+            None => self.storage.raise_unread_record(issuer, &error),
+        }
         Ok(Word::Wait)
     }
 
@@ -227,6 +238,19 @@ mod tests {
         assert!(waits(&[Word::Proved, Word::Wait, Word::Unproven]));
         assert!(!waits(&[Word::Proved, Word::Unproven]));
         assert!(!waits(&[]));
+    }
+
+    #[test]
+    fn a_record_whose_key_is_lost_or_that_does_not_decode_holds_up_its_own_erase_alone() {
+        for code in [
+            rtdb_blob::error::CORRUPT_UNIT, rtdb_blob::error::UNIT_UNREADABLE, rtdb_erase_ledger::errors::ERASE_LEDGER,
+            crate::errors::ERASE_PROGRESS,
+        ] {
+            assert!(stays_unread(&Anomaly::from_code(code.clone(), "read")), "{code:?}");
+        }
+        for code in [rtdb_blob::error::REMOTE, rtdb_blob::error::KEY_HOME_BUSY, rtdb_blob::error::MISSING_OBJECT] {
+            assert!(!stays_unread(&Anomaly::from_code(code.clone(), "read")), "the next pass can read it: {code:?}");
+        }
     }
 
     #[test]

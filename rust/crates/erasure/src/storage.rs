@@ -18,7 +18,7 @@ use rtdb_keys::{KeyService, StorageDomain};
 use rtdb_unit_store::{cache::BufferPool, retirement::ObjectRetirement, unit_store::UnitStore};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_lineage::{lineage, lineage_secrets::KeyHomeLineageSecrets};
-use rtdb_value::{error::Result, lapse::WitnessedLower, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, lapse::WitnessedLower, timestamp::Timestamp};
 use uuid::Uuid;
 
 use crate::{passes::erasure::ErasureIncident, pending_retirements::PendingRetirements};
@@ -242,11 +242,17 @@ impl ErasureStorage {
     /// that this build does not understand. No retry of this build ends either, and the work that asked waits for it.
     pub(crate) fn told_of_ledger<T>(&self, issuer: Uuid, read: Result<T>) -> Result<T> {
         read.inspect_err(|error| {
-            if error.code != rtdb_erase_ledger::errors::ERASE_LEDGER && FailedRead::of(error) != FailedRead::Lost { return; }
-            ErasureIncident::LedgerShort {
-                issuer, code: error.code.name.to_owned(), refusal: error.message.clone().unwrap_or_default(),
-            }.raise(self.incidents());
+            if error.code == rtdb_erase_ledger::errors::ERASE_LEDGER || FailedRead::of(error) == FailedRead::Lost {
+                self.raise_unread_record(issuer, error);
+            }
         })
+    }
+
+    /// Raises [`ErasureIncident::LedgerShort`] for a record of an erase of `issuer` that no retry of this build reads.
+    pub(crate) fn raise_unread_record(&self, issuer: Uuid, error: &Anomaly) {
+        ErasureIncident::LedgerShort {
+            issuer, code: error.code.name.to_owned(), refusal: error.message.clone().unwrap_or_default(),
+        }.raise(self.incidents());
     }
 
     /// Raises [`ErasureIncident::LedgerSilent`] while the loss that a writer of `issuer` stored over a ledger that read as
