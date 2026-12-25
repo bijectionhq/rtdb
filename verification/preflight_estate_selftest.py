@@ -102,6 +102,26 @@ class Rules(unittest.TestCase):
             self.assertEqual(item.line, 3)
             self.assertIn(reason, item.message)
 
+    def test_plan_rules_pair_each_rewrite_with_a_contract_and_a_law(self):
+        table, rules = "verification/rtdb/plan_rules.tsv", "rust/crates/plan/src/rules.rs"
+        area, lean = "verification/verus/shapes/area.json", "verification/rtdb/RTDB/Query/Plan.lean"
+        files = [table, rules, area, lean]
+        self.addCleanup(lambda: [(self.root / file).unlink(missing_ok=True) for file in files])
+        find = lambda: sorted((item.file, item.line, item.message) for item in self.estate.plan_rules([rules, area]))
+        self.write(rules, "impl Rewrite {\n    fn same() -> Self { Self }\n}\npub(crate) fn swap(query: &Q) -> Option<Rewrite> {\n    shapes::swap(query)\n}\n"
+                   "fn merge(query: &Q) -> Option<Rewrite> { None }\nfn order(test: &T) -> usize { 0 }\n")
+        self.write(area, json.dumps({"required_functions": {"proof::shapes::swap": "x.rs", "proof::shapes::merge": "x.rs"}}))
+        self.write(lean, "inductive Rule where\n  | swapped (q : Q) : Rule q\ntheorem merged : True := trivial\n")
+        self.assertEqual([item[:2] for item in find()], [(rules, 4), (rules, 7)])
+        head = "rule\tcontract\tlaw\n"
+        self.write(table, head + "swap\tshapes::swap\tPlan.Rule.swapped\nmerge\topen\tPlan.merged\n")
+        self.assertEqual(find(), [])
+        self.write(table, head + "swap\tshapes::gone\tPlan.Rule.swapped Plan.gone\nmerge\tshapes::merge\tPlan.merged\norder\topen\tPlan.merged\n")
+        self.assertEqual([item[1:] for item in find()], [(2, "no area requires `shapes::gone`"), (2, "there is no law `Plan.gone`"),
+                                                        (3, "`merge` does not call `shapes::merge`"), (4, "`order` is no rule")])
+        self.write(table, head + "swap\tshapes::swap\tPlan.Rule.swapped\n")
+        self.assertEqual(find(), [(rules, 7, f"`merge` has no row in {table}")])
+
 
 if __name__ == "__main__":
     unittest.main()

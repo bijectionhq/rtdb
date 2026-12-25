@@ -15,11 +15,12 @@ use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
 use crate::{apply_push::{self, ApplyKind}, join_push::{self, JoinKind}};
 use crate::plan_shape::{Plans, Shown};
+use crate::one_page::{Page, one_page};
 use crate::selection_step::moves_below;
-use crate::test_places::{Parted, Place, Placed, parted, placed};
+use crate::test_places::{Parted, Place, Placed, parted, placed, stacked};
 use crate::test_stages::one_stage;
 #[cfg(verus_keep_ghost)]
-use crate::{join_push::{condition_kept_of, null_extended, preserved_of}, plan_shape::{Shape, Shaped, all_bind, binds},
+use crate::{join_push::{condition_kept_of, null_extended, preserved_of}, plan_shape::{Shape, Shaped, all_bind, binds, can_fail},
     test_places::{going, going_binds, going_reads, is_bound, over}, test_stages::{Conditions, conjunction, together}};
 
 #[cfg(verus_keep_ghost)]
@@ -170,12 +171,12 @@ pub open spec fn selected_beneath_apply<P: Shaped>(new: P, old: P, applied: P, t
         Shape::Select { test, input: before } => {
             let (input, dependent) = match before.shape() {
                 Shape::Apply { kind: _, input, dependent } => (input, dependent),
-                Shape::Mark { input, dependent } => (input, dependent),
+                Shape::Mark { input, dependent, on: _ } => (input, dependent),
                 _ => (before, before),
             };
             let (new_input, new_dependent) = match applied.shape() {
                 Shape::Apply { kind: _, input, dependent } => (input, dependent),
-                Shape::Mark { input, dependent } => (input, dependent),
+                Shape::Mark { input, dependent, on: _ } => (input, dependent),
                 _ => (applied, applied),
             };
             let all_go = forall|at: int| 0 <= at < tests.len() ==> (#[trigger] tests[at]).0 is Left;
@@ -209,6 +210,214 @@ pub proof fn together_binds<P: Shaped>(plan: P, tests: Seq<P::Test>)
         together_binds(plan, before);
         assert(tests.last() == tests[tests.len() - 1]);
         P::both_reads(together(before), tests.last());
+    }
+}
+
+/// Lean `Rule.selectAll` and `Rule.selectNone`.
+pub open spec fn selected_by_constant<P: Shaped>(new: P, old: P) -> bool {
+    match old.shape() {
+        Shape::Select { test, input } => {
+            ||| P::always(test, true) && new == input
+            ||| P::always(test, false) && new.columns() == input.columns() && new.shape() == (Shape::<P>::Rows { none: true, known: true })
+                && (input.shape() matches Shape::Rows { known, .. } && known)
+        },
+        _ => false,
+    }
+}
+
+/// Lean `Rule.splitSelection` for each test of the stack but the first, over `Rule.restateSelection` of the conjunction with
+/// what follows from it. Those that can fail stay one test, above all others.
+pub open spec fn split_as<P: Shaped>(
+    new: P, old: P, total: Seq<P::Test>, further: Seq<P::Test>, partial: Option<P::Test>, stack: Seq<P::Test>,
+) -> bool {
+    match old.shape() {
+        Shape::Select { test, input } => {
+            let lower = if partial is Some { stack.drop_last() } else { stack };
+            &&& P::steady(test) && P::splits(test, total, partial)
+            &&& forall|at: int| 0 <= at < further.len() ==> P::follows(#[trigger] further[at], total)
+            &&& forall|at: int| 0 <= at < lower.len() ==> P::total(#[trigger] lower[at])
+            &&& lower.to_multiset() == (total + further).to_multiset()
+            &&& partial matches Some(partial) ==> stack.len() > 0 && stack.last() == partial
+            &&& over(new, input, stack)
+        },
+        _ => false,
+    }
+}
+
+/// Lean `Rule.mergeSelections`: the lower test is asked first.
+pub open spec fn merged<P: Shaped>(new: P, old: P) -> bool {
+    match old.shape() {
+        Shape::Select { test, input: lower } => match lower.shape() {
+            Shape::Select { test: first, input } => {
+                &&& P::steady(test) && P::steady(first)
+                &&& new.shape() == (Shape::Select { test: P::Test::then(first, test), input })
+            },
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// Lean `Rule.swapSelections`.
+pub open spec fn swapped<P: Shaped>(new: P, old: P) -> bool {
+    match old.shape() {
+        Shape::Select { test, input: lower } => match lower.shape() {
+            Shape::Select { test: first, input } => {
+                &&& P::steady(test) && P::steady(first) && P::total(test)
+                &&& over(new, input, seq![test, first])
+            },
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// Lean `Rule.selectBelowProject`.
+pub open spec fn selected_below_projection<P: Shaped>(new: P, old: P) -> bool {
+    match old.shape() {
+        Shape::Select { test, input: projection } => match (projection.shape(), new.shape()) {
+            (Shape::Project { input }, Shape::Project { input: selected }) => {
+                &&& P::steady(test) && projection.copies() && new.rest() == projection.rest()
+                &&& match selected.shape() {
+                    Shape::Select { test: below, input: from } => from == input && projection.read_through(test, below),
+                    _ => false,
+                }
+            },
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// Lean `Rule.restrictBelowProject`.
+pub open spec fn restricted_below_projection<P: Shaped>(new: P, old: P) -> bool {
+    match (old.shape(), new.shape()) {
+        (Shape::Select { test, input: projection }, Shape::Select { test: same, input: restricted }) =>
+            match (projection.shape(), restricted.shape()) {
+                (Shape::Project { input }, Shape::Project { input: selected }) => {
+                    &&& same == test && P::steady(test) && projection.copies() && restricted.rest() == projection.rest()
+                    &&& match selected.shape() {
+                        Shape::Select { test: weaker, input: from } =>
+                            from == input && projection.read_weaker(test, weaker) && P::total(weaker),
+                        _ => false,
+                    }
+                },
+                _ => false,
+            },
+        _ => false,
+    }
+}
+
+/// Lean `Rule.selectBelowExpand`.
+pub open spec fn selected_below_expansion<P: Shaped>(new: P, old: P) -> bool {
+    match old.shape() {
+        Shape::Select { test, input: expansion } => match (expansion.shape(), new.shape()) {
+            (Shape::Expand { outer, input }, Shape::Expand { outer: new_outer, input: selected }) => {
+                &&& new_outer == outer && new.rest() == expansion.rest()
+                &&& selected.shape() == (Shape::Select { test, input })
+                &&& P::steady(test) && binds(input, test) && (P::total(test) || outer)
+            },
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// Lean `Rule.sliceBelowProject`.
+pub open spec fn sliced_below_projection<P: Shaped>(new: P, old: P) -> bool {
+    match old.shape() {
+        Shape::Slice { offset, fetch, input: projection } => match (projection.shape(), new.shape()) {
+            (Shape::Project { input }, Shape::Project { input: sliced }) => {
+                &&& projection.copies() && new.rest() == projection.rest()
+                &&& sliced.shape() == (Shape::Slice { offset, fetch, input })
+            },
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// Lean `Rule.fuseSlices`, whose premise is `Semantics.boundsFuse`.
+pub open spec fn sliced_once<P: Shaped>(new: P, old: P) -> bool {
+    match old.shape() {
+        Shape::Slice { offset, fetch, input: page } => match page.shape() {
+            Shape::Page { order, offset: inner, fetch: count, input } => {
+                &&& count is None && !(offset is Some && inner is Some)
+                &&& new.shape() == (Shape::Page { order, offset: if offset is Some { offset } else { inner }, fetch, input })
+            },
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// Lean `Rule.fuseProjects`.
+pub open spec fn projected_once<P: Shaped>(new: P, old: P) -> bool {
+    match old.shape() {
+        Shape::Project { input: lower } => match lower.shape() {
+            Shape::Project { input } => P::composes(new, old, lower) && new.shape() == (Shape::Project { input }),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// Lean `Rule.selectMembership`: the rows whose mark is true, by a test of the row alone, and the mark as a constant.
+pub open spec fn selected_members<P: Shaped>(new: P, old: P) -> bool {
+    match old.shape() {
+        Shape::Select { test, input: marked } => match (marked.shape(), new.shape()) {
+            (Shape::Mark { input, .. }, Shape::Project { input: selected }) => {
+                &&& new.shows_true_mark(marked)
+                &&& match selected.shape() {
+                    Shape::Select { test: member, input: from } => from == input && marked.says_member(test, member) && P::total(member),
+                    _ => false,
+                }
+            },
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// The tests of a scan with one more: one that a test holds already is no new test, one that cannot fail joins one that
+/// cannot fail, and any other one stands behind those that can fail (Lean `Rule.mergeSelections`).
+pub open spec fn scan_gains<P: Shaped>(new: Seq<P::Test>, old: Seq<P::Test>, test: P::Test, joined: Option<int>) -> bool {
+    let grown = match joined {
+        Some(at) => old.update(at, P::Test::both(test, old[at])),
+        None => old.push(test),
+    };
+    &&& joined matches Some(at) ==> 0 <= at < old.len() && P::total(test) && P::total(old[at])
+    &&& new.to_multiset() == grown.to_multiset()
+    &&& can_fail::<P>(new) == can_fail::<P>(grown)
+}
+
+pub open spec fn selected_in_scan<P: Shaped>(new: P, old: P, joined: Option<int>) -> bool {
+    match old.shape() {
+        Shape::Select { test, input: scan } => match scan.shape() {
+            Shape::Scan { tests } => {
+                &&& P::steady(test)
+                &&& {
+                    ||| new == scan && exists|at: int| 0 <= at < tests.len() && P::conjuncts(#[trigger] tests[at]).contains(test)
+                    ||| new.rest() == scan.rest() && match new.shape() {
+                        Shape::Scan { tests: new_tests } => scan_gains::<P>(new_tests, tests, test, joined),
+                        _ => false,
+                    }
+                }
+            },
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// Lean `Rule.restateCondition` of a join, or the same of a mark.
+pub open spec fn condition_restated<P: Shaped>(new: P, old: P) -> bool {
+    match old.shape() {
+        Shape::Join { kind: _, on, left: _, right: _ } =>
+            exists|new_on: Option<P::Test>| P::restated(new_on, on) && new.shape() == #[trigger] old.shape().with_condition(new_on),
+        Shape::Mark { input: _, dependent: _, on } =>
+            exists|new_on: Option<P::Test>| P::restated(new_on, on) && new.shape() == #[trigger] old.shape().with_condition(new_on),
+        _ => false,
     }
 }
 
@@ -469,7 +678,7 @@ pub fn select_beneath_apply<P: Plans>(query: &P) -> Result<Option<P>, P::Failure
     let (input, dependent, of_input, of_dependent, drops) = match applied.shown() {
         Shown::Apply { kind, input, dependent } => (input, dependent, apply_push::selection_moves(kind, true),
             apply_push::selection_moves(kind, false), matches!(kind, ApplyKind::Inner | ApplyKind::Semi | ApplyKind::Anti)),
-        Shown::Mark { input, dependent } => (input, dependent, true, false, false),
+        Shown::Mark { input, dependent, on: _ } => (input, dependent, true, false, false),
         _ => return Ok(None),
     };
     let atoms = P::taken_apart(test);
@@ -579,4 +788,336 @@ pub fn select_beneath_apply<P: Plans>(query: &P) -> Result<Option<P>, P::Failure
     #[cfg(verus_keep_ghost)]
     proof! { assert(selected_beneath_apply(plan, *query, new_applied, dealt)); }
     Ok(Some(plan))
+}
+
+/// A test that every row passes is no test, and one that no row passes leaves nothing of rows that cannot fail.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out matches Some(plan) ==> selected_by_constant(plan, *query)))]
+pub fn select_constant<P: Plans>(query: &P) -> Option<P> {
+    let Shown::Select { test, input } = query.shown() else { return None };
+    match P::constant(test) {
+        Some(true) => Some(input.same()),
+        Some(false) => match input.shown() {
+            Shown::Rows { none, known: true } => Some(if none { input.same() } else { input.no_rows() }),
+            _ => None,
+        },
+        None => None,
+    }
+}
+
+/// A conjunction, with what follows from it, as a stack of selections, the cheapest lowest. Those that can fail stay one
+/// selection above the others: a row for which one of them is false must not fail for another one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Ok(Some(plan)) ==> exists|total: Seq<P::Test>, further: Seq<P::Test>, partial: Option<P::Test>, stack: Seq<P::Test>|
+            #[trigger] split_as(plan, *query, total, further, partial, stack),
+))]
+pub fn split_selection<P: Plans>(query: &P) -> Result<Option<P>, P::Failure> {
+    let Shown::Select { test, input } = query.shown() else { return Ok(None) };
+    if !P::is_steady(test) || P::taken_apart(test).len() < 2 { return Ok(None); }
+    #[cfg(verus_keep_ghost)]
+    proof! { query.a_selection_binds(); }
+    let (mut lower, partial) = input.split(test);
+    // One selection already.
+    if lower.is_empty() { return Ok(None); }
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost total = lower@; }
+    let further = input.consequences(&lower);
+    let mut certain: Vec<P::Test> = Vec::new();
+    let mut waiting = further.into_iter();
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost all = IteratorSpec::remaining(&waiting);
+        let ghost mut count: int = 0;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(all.skip(0) =~= all); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            0 <= count <= all.len(),
+            IteratorSpec::remaining(&waiting) == all.skip(count),
+            all_bind(*input, all),
+            forall|at: int| 0 <= at < all.len() ==> P::follows(#[trigger] all[at], total),
+            all_bind(*input, certain@),
+            forall|at: int| 0 <= at < certain@.len() ==> P::follows(#[trigger] certain@[at], total) && P::total(certain@[at]),
+        ensures
+            count == all.len(),
+        decreases all.len() - count,
+    ))]
+    loop {
+        let Some(one) = waiting.next() else { break };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(all.skip(count)[0] == all[count]);
+            assert(one == all[count]);
+            assert(all.skip(count).skip(1) =~= all.skip(count + 1));
+        }
+        if P::never_fails(&one) { certain.push(one); }
+        #[cfg(verus_keep_ghost)]
+        proof! { count = count + 1; }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost further = certain@;
+        let ghost every = total + further;
+    }
+    lower.append(&mut certain);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(lower@ =~= every); }
+    let mut stack = P::cheapest_first(lower);
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost sorted = stack@; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|at: int| 0 <= at < sorted.len() implies
+            binds(*input, #[trigger] sorted[at]) && P::total(sorted[at]) by {
+            assert(every.contains(sorted[at]));
+            let from = choose|from: int| 0 <= from < every.len() && every[from] == sorted[at];
+            if from < total.len() { assert(every[from] == total[from]); } else { assert(every[from] == further[from - total.len()]); }
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost last = partial; }
+    if let Some(partial) = partial { stack.push(partial); }
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost tests = stack@; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if last is Some { assert(tests.drop_last() =~= sorted); } else { assert(tests =~= sorted); }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|at: int| 0 <= at < tests.len() implies binds(*input, #[trigger] tests[at]) by {
+            if at < sorted.len() { assert(tests[at] == sorted[at]); }
+        }
+    }
+    let plan = stacked(input.same(), stack)?;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(split_as(plan, *query, total, further, last, tests)); }
+    Ok(Some(plan))
+}
+
+/// Two selections as one, which asks the upper test for the rows that pass the lower one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out matches Ok(Some(plan)) ==> merged(plan, *query)))]
+pub fn merge_selections<P: Plans>(query: &P) -> Result<Option<P>, P::Failure> {
+    let Shown::Select { test, input: lower } = query.shown() else { return Ok(None) };
+    let Shown::Select { test: first, input } = lower.shown() else { return Ok(None) };
+    if !P::is_steady(test) || !P::is_steady(first) { return Ok(None); }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        query.a_selection_binds();
+        lower.a_selection_binds();
+        lower.a_selection_keeps_the_columns();
+        P::then_reads(*first, *test);
+    }
+    Ok(Some(input.same().select(P::same_test(first).behind(P::same_test(test)))?))
+}
+
+/// The upper selection below the lower one, where it then runs on rows that the lower one leaves out.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out matches Ok(Some(plan)) ==> swapped(plan, *query)))]
+pub fn swap_selections<P: Plans>(query: &P) -> Result<Option<P>, P::Failure> {
+    let Shown::Select { test, input: lower } = query.shown() else { return Ok(None) };
+    let Shown::Select { test: first, input } = lower.shown() else { return Ok(None) };
+    if !P::is_steady(test) || !P::is_steady(first) || !moves_below(!P::never_fails(test), true) { return Ok(None); }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        query.a_selection_binds();
+        lower.a_selection_binds();
+        lower.a_selection_keeps_the_columns();
+    }
+    let selected = input.same().select(P::same_test(test))?;
+    let plan = selected.select(P::same_test(first))?;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let stack = seq![*test, *first];
+        assert(stack.drop_last() =~= seq![*test]);
+        assert(stack.drop_last().drop_last().len() == 0);
+        reveal_with_fuel(over, 3);
+        assert(over(plan, *input, stack));
+    }
+    Ok(Some(plan))
+}
+
+/// A selection below a projection that copies each column that it reads. No other output may fail for a row that the
+/// selection leaves out.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out matches Ok(Some(plan)) ==> selected_below_projection(plan, *query)))]
+pub fn select_below_projection<P: Plans>(query: &P) -> Result<Option<P>, P::Failure> {
+    let Shown::Select { test, input: projection } = query.shown() else { return Ok(None) };
+    let Shown::Project { input } = projection.shown() else { return Ok(None) };
+    if !P::is_steady(test) || !projection.is_copying() { return Ok(None); }
+    let Some(below) = projection.beneath(test) else { return Ok(None) };
+    let selected = input.same().select(below)?;
+    Ok(Some(projection.over(selected)?))
+}
+
+/// A selection over a projection that shows a backfill, with a weaker one on the stored cells below the projection.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out matches Ok(Some(plan)) ==> restricted_below_projection(plan, *query)))]
+pub fn restrict_below_projection<P: Plans>(query: &P) -> Result<Option<P>, P::Failure> {
+    let Shown::Select { test, input: projection } = query.shown() else { return Ok(None) };
+    let Shown::Project { input } = projection.shown() else { return Ok(None) };
+    if !P::is_steady(test) || !projection.is_copying() { return Ok(None); }
+    let Some(weaker) = projection.weaker_beneath(test) else { return Ok(None) };
+    // It also reads stored cells that the projection does not show.
+    if !P::never_fails(&weaker) { return Ok(None); }
+    #[cfg(verus_keep_ghost)]
+    proof! { query.a_selection_binds(); }
+    let selected = input.same().select(weaker)?;
+    let restricted = projection.over(selected)?;
+    Ok(Some(restricted.select(P::same_test(test))?))
+}
+
+/// A selection on the row that is expanded. Without `outer`, a row whose list has no element is left out.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out matches Ok(Some(plan)) ==> selected_below_expansion(plan, *query)))]
+pub fn select_below_unnest<P: Plans>(query: &P) -> Result<Option<P>, P::Failure> {
+    let Shown::Select { test, input: expansion } = query.shown() else { return Ok(None) };
+    let Shown::Expand { outer, input } = expansion.shown() else { return Ok(None) };
+    if !P::is_steady(test) || !input.alone_reads(test) || !moves_below(!P::never_fails(test), !outer) { return Ok(None); }
+    let selected = input.same().select(P::same_test(test))?;
+    Ok(Some(expansion.over(selected)?))
+}
+
+/// A bound below a projection that copies: a computed output can fail for a row that OFFSET leaves out.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out matches Ok(Some(plan)) ==> sliced_below_projection(plan, *query)))]
+pub fn bound_below_projection<P: Plans>(query: &P) -> Result<Option<P>, P::Failure> {
+    let Shown::Slice { offset, fetch, input: projection } = query.shown() else { return Ok(None) };
+    let Shown::Project { input } = projection.shown() else { return Ok(None) };
+    if !projection.is_copying() { return Ok(None); }
+    let sliced = P::slice(P::same_bound(offset), P::same_bound(fetch), input.same())?;
+    Ok(Some(projection.over(sliced)?))
+}
+
+/// A bound over a bounded sort as one bounded sort.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out matches Ok(Some(plan)) ==> sliced_once(plan, *query)))]
+pub fn fuse_bounds<P: Plans>(query: &P) -> Result<Option<P>, P::Failure> {
+    let Shown::Slice { offset, fetch, input: page } = query.shown() else { return Ok(None) };
+    let Shown::Page { order, offset: inner, fetch: count, input } = page.shown() else { return Ok(None) };
+    let page = Page { input: input.same(), order_by: P::same_order(order), offset: P::same_bound(inner), fetch: P::same_bound(count) };
+    let Some(page) = one_page(P::same_bound(offset), P::same_bound(fetch), page) else { return Ok(None) };
+    Ok(Some(P::page(page.order_by, page.offset, page.fetch, page.input)?))
+}
+
+/// A sort in the form that holds a bound: Lean `Rule.sliceNothing`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Ok(Some(plan)) ==> match query.shape() {
+            Shape::Sort { order, input } => plan.shape() == (Shape::Page { order, offset: None, fetch: None, input }),
+            _ => false,
+        },
+))]
+pub fn sort_with_no_bound<P: Plans>(query: &P) -> Result<Option<P>, P::Failure> {
+    let Shown::Sort { order, input } = query.shown() else { return Ok(None) };
+    Ok(Some(P::page(P::same_order(order), None, None, input.same())?))
+}
+
+/// A bound in the form that holds a sort, which names no key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Ok(Some(plan)) ==> match query.shape() {
+            Shape::Slice { offset, fetch, input } => plan.shape() == (Shape::Page { order: P::no_order(), offset, fetch, input }),
+            _ => false,
+        },
+))]
+pub fn bound_with_no_sort<P: Plans>(query: &P) -> Result<Option<P>, P::Failure> {
+    let Shown::Slice { offset, fetch, input } = query.shown() else { return Ok(None) };
+    Ok(Some(P::page(P::unordered(), P::same_bound(offset), P::same_bound(fetch), input.same())?))
+}
+
+/// A test on one column of a scan, among the tests of the scan.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Ok(Some(plan)) ==> exists|joined: Option<int>| #[trigger] selected_in_scan(plan, *query, joined),
+))]
+pub fn select_in_scan<P: Plans>(query: &P) -> Result<Option<P>, P::Failure> {
+    let Shown::Select { test, input: scan } = query.shown() else { return Ok(None) };
+    let Shown::Scan { tests } = scan.shown() else { return Ok(None) };
+    if !P::is_steady(test) || !P::reads_one(test) { return Ok(None); }
+    let certain = P::never_fails(test);
+    let mut grown: Vec<P::Test> = Vec::new();
+    let mut joined = false;
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost mut place: Option<int> = None; }
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= tests@.len(),
+            grown@.len() == at,
+            certain ==> P::total(*test),
+            joined == (place is Some),
+            place matches Some(place) ==> 0 <= place < at && P::total(*test) && P::total(tests@[place]),
+            forall|k: int| 0 <= k < at ==> #[trigger] grown@[k] ==
+                if place == Some(k) { P::Test::both(*test, tests@[k]) } else { tests@[k] },
+        decreases tests@.len() - at,
+    ))]
+    while at < tests.len() {
+        let one = &tests[at];
+        let alike = P::read_alike(one, test);
+        if alike && P::holds(one, test) {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(P::conjuncts(tests@[at as int]).contains(*test));
+                assert(selected_in_scan(*scan, *query, None));
+            }
+            return Ok(Some(scan.same()));
+        }
+        if !joined && certain && alike && P::never_fails(one) {
+            grown.push(P::same_test(test).beside(P::same_test(one)));
+            joined = true;
+            #[cfg(verus_keep_ghost)]
+            proof! { place = Some(at as int); }
+        } else {
+            grown.push(P::same_test(one));
+        }
+        at += 1;
+    }
+    if !joined { grown.push(P::same_test(test)); }
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost all = match place {
+            Some(place) => tests@.update(place, P::Test::both(*test, tests@[place])),
+            None => tests@.push(*test),
+        };
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(grown@ =~= all); }
+    let plan = scan.with_tests(scan.by_column(grown))?;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(selected_in_scan(plan, *query, place)); }
+    Ok(Some(plan))
+}
+
+/// The condition of a join or of a mark with its stages as conjuncts, so that a join finds its keys.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out matches Ok(Some(plan)) ==> condition_restated(plan, *query)))]
+pub fn condition_by_conjuncts<P: Plans>(query: &P) -> Result<Option<P>, P::Failure> {
+    let on = match query.shown() {
+        Shown::Join { on, .. } => on,
+        Shown::Mark { on, .. } => on,
+        _ => return Ok(None),
+    };
+    let Some(condition) = P::by_conjuncts(on) else { return Ok(None) };
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost restated = condition; }
+    let plan = query.under(condition)?;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(plan.shape() == query.shape().with_condition(restated)); }
+    Ok(Some(plan))
+}
+
+/// A projection that only picks distinct outputs of a projection as one projection.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out matches Ok(Some(plan)) ==> projected_once(plan, *query)))]
+pub fn fuse_projections<P: Plans>(query: &P) -> Result<Option<P>, P::Failure> {
+    let Shown::Project { input: lower } = query.shown() else { return Ok(None) };
+    let Shown::Project { input: _ } = lower.shown() else { return Ok(None) };
+    query.picked_from(lower)
+}
+
+/// A selection on the mark of a short list of constants as a test of the row alone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out matches Ok(Some(plan)) ==> selected_members(plan, *query)))]
+pub fn select_membership<P: Plans>(query: &P) -> Result<Option<P>, P::Failure> {
+    let Shown::Select { test, input: marked } = query.shown() else { return Ok(None) };
+    let Shown::Mark { input, .. } = marked.shown() else { return Ok(None) };
+    if !P::is_steady(test) { return Ok(None); }
+    let Some(member) = marked.member_test(test) else { return Ok(None) };
+    // It is asked for each row, also where the list has none to compare.
+    if !P::never_fails(&member) { return Ok(None); }
+    let selected = input.same().select(member)?;
+    Ok(Some(marked.with_true_mark(selected)?))
 }

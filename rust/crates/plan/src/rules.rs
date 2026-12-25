@@ -14,8 +14,8 @@
 //! only if its query could (`step_faithful`, `steps_faithful`). Each rule here names its Lean law. `without_unused_columns`
 //! is a whole pass, and `RTDB.Query.Columns` has a law for each operator that it meets.
 //! `rule_shapes` holds the rules whose plan is under contract: each takes the query apart, checks the conditions and builds
-//! the shape that its Lean namesake names. `join_order` and `one_page` do so for a run of joins and for a bound. That the
-//! other rules here build the plan of their Lean namesake is by reading and by test.
+//! the shape that its Lean namesake names. `join_order` does so for a run of joins. `verification/rtdb/plan_rules.tsv`
+//! pairs each rule with its contract and its law, and marks as `open` those whose plan is by reading and by test.
 
 mod columns;
 mod decorrelate;
@@ -25,15 +25,12 @@ mod presence;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_value::{error::{Anomaly, Result}, value::Value};
-use crate::{BinaryOp, ColumnId, Expr, JoinKind, NamedExpr, Relation, RelationNode, with_children};
+use crate::{BinaryOp, ColumnId, Expr, JoinKind, NamedExpr, Relation, RelationNode, SortExpr, with_children};
 use crate::backfill::{beneath_backfill, passes_rows};
 use crate::join_order::{Alike, Joins, Part, further_tests, run_of};
-use crate::one_page::{Page, one_page};
 use crate::plan_shape::{Parts, Plans, Selects, Shown};
 use crate::rule_shapes;
-use crate::test_places::stacked;
-use crate::can_fail::{Tests, decides, tested_in_order};
-use crate::selection_step::moves_below;
+use crate::can_fail::{Tests, decides};
 use equalities::{constant_equality, equality_constants, input_equalities};
 pub(crate) use equalities::EqualityClasses;
 pub(crate) use decorrelate::{apply_as_join, mark_as_join, numbers_rows, select_applied_mark, select_beneath_apply, select_mark, selects_applied_mark};
@@ -105,6 +102,22 @@ fn selection(query: &Relation) -> Option<(&Arc<Relation>, &Expr)> {
     }
 }
 
+/// The input and the expressions of a projection, and whether it also gives the input's columns.
+fn projection(relation: &Relation) -> Option<(&Arc<Relation>, &[NamedExpr], bool)> {
+    match relation.node() {
+        RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => Some((input, expressions, false)),
+        RelationNode::Extend { input, expressions } => Some((input, expressions, true)),
+        _ => None,
+    }
+}
+
+/// How dear a test is: the columns that it reads, and its size.
+pub(crate) fn selection_order(predicate: &Expr) -> (usize, usize) {
+    let mut nodes = 0;
+    predicate.visit(&mut |_| nodes += 1);
+    (predicate.referenced_columns().len(), nodes)
+}
+
 fn reads_only(predicate: &Expr, side: &Relation) -> bool {
     let columns = predicate.referenced_columns();
     !columns.is_empty() && columns.iter().all(|id| side.schema().get(*id).is_some())
@@ -112,6 +125,8 @@ fn reads_only(predicate: &Expr, side: &Relation) -> bool {
 
 impl Parts for Arc<Relation> {
     type Test = Expr;
+    type Order = Vec<SortExpr>;
+    type Bound = Expr;
     type Failure = Anomaly;
 }
 
@@ -126,7 +141,17 @@ impl Plans for Arc<Relation> {
             RelationNode::Filter { input, predicate } => Shown::Select { test: predicate, input },
             RelationNode::Join { left, right, kind, condition } => Shown::Join { kind: *kind, on: condition, left, right },
             RelationNode::Apply { input, dependent, kind, .. } => Shown::Apply { kind: *kind, input, dependent },
-            RelationNode::Mark { input, dependent, .. } => Shown::Mark { input, dependent },
+            RelationNode::Mark { input, dependent, condition, .. } => Shown::Mark { input, dependent, on: condition },
+            RelationNode::Project { input, .. } | RelationNode::Rename { input, .. } | RelationNode::Extend { input, .. } =>
+                Shown::Project { input },
+            RelationNode::Unnest { input, outer, .. } => Shown::Expand { outer: *outer, input },
+            RelationNode::Sort { input, order_by } => Shown::Sort { order: order_by, input },
+            RelationNode::Limit { input, offset, fetch } => Shown::Slice { offset, fetch, input },
+            RelationNode::SortLimit { input, order_by, offset, fetch } => Shown::Page { order: order_by, offset, fetch, input },
+            RelationNode::Values { rows } => Shown::Rows {
+                none: rows.is_empty(), known: rows.iter().flatten().all(|cell| matches!(cell, Expr::Literal(_))),
+            },
+            RelationNode::Scan(scan) => Shown::Scan { tests: &scan.predicates },
             _ => Shown::Other,
         }
     }
@@ -168,6 +193,112 @@ impl Plans for Arc<Relation> {
         }
         Ok(Arc::new(Relation::new(self.schema().clone(), node)?))
     }
+
+    fn over(&self, input: Self) -> Result<Self> { with_children(self, |_| Ok(Arc::clone(&input))) }
+
+    fn under(&self, on: Option<Expr>) -> Result<Self> {
+        let mut node = self.node().clone();
+        if let RelationNode::Join { condition, .. } | RelationNode::Mark { condition, .. } = &mut node { *condition = on; }
+        Ok(Arc::new(Relation::new(self.schema().clone(), node)?))
+    }
+
+    fn with_tests(&self, tests: Vec<Expr>) -> Result<Self> {
+        let mut node = self.node().clone();
+        if let RelationNode::Scan(scan) = &mut node { scan.predicates = tests; }
+        Ok(Arc::new(Relation::new(self.schema().clone(), node)?))
+    }
+
+    fn page(order: Vec<SortExpr>, offset: Option<Expr>, fetch: Option<Expr>, input: Self) -> Result<Self> {
+        let schema = input.schema().clone();
+        Ok(Arc::new(Relation::new(schema, RelationNode::SortLimit { input, order_by: order, offset, fetch })?))
+    }
+
+    fn slice(offset: Option<Expr>, fetch: Option<Expr>, input: Self) -> Result<Self> { Ok(Arc::new(input.limit(offset, fetch)?)) }
+
+    fn no_rows(&self) -> Self { Arc::new(Relation::empty(self.schema().clone())) }
+
+    fn same_order(order: &Vec<SortExpr>) -> Vec<SortExpr> { order.clone() }
+
+    fn same_bound(bound: &Option<Expr>) -> Option<Expr> { bound.clone() }
+
+    fn unordered() -> Vec<SortExpr> { Vec::new() }
+
+    fn constant(test: &Expr) -> Option<bool> {
+        match test {
+            Expr::Literal(Value::Bool(passes)) => Some(*passes),
+            Expr::Literal(Value::Null) => Some(false),
+            _ => None,
+        }
+    }
+
+    fn split(&self, test: &Expr) -> (Vec<Expr>, Option<Expr>) {
+        let (partial, total) = Tests::of(test.clone()).split(|conjunct| !decides(conjunct));
+        (total.each().cloned().collect(), partial.condition())
+    }
+
+    fn consequences(&self, from: &Vec<Expr>) -> Vec<Expr> { equality_constants(from, self.schema()) }
+
+    fn cheapest_first(mut tests: Vec<Expr>) -> Vec<Expr> {
+        tests.sort_by_cached_key(selection_order);
+        tests
+    }
+
+    fn by_column(&self, mut tests: Vec<Expr>) -> Vec<Expr> {
+        tests.sort_by_cached_key(|test| if decides(test) {
+            (false, self.schema().fields().iter().position(|field| test.referenced_columns().contains(&field.id)))
+        } else {
+            (true, None)
+        });
+        tests
+    }
+
+    fn reads_one(test: &Expr) -> bool { test.referenced_columns().len() == 1 }
+
+    fn read_alike(test: &Expr, other: &Expr) -> bool { test.referenced_columns() == other.referenced_columns() }
+
+    fn holds(within: &Expr, test: &Expr) -> bool { conjuncts(within.clone()).contains(test) }
+
+    fn is_copying(&self) -> bool { projection(self).is_some_and(|(_, expressions, _)| passes_rows(expressions)) }
+
+    /// Each output that the test reads is a copy of an input column.
+    fn beneath(&self, test: &Expr) -> Option<Expr> {
+        let (input, expressions, keeps_inputs) = projection(self)?;
+        let mut sources = BTreeMap::new();
+        for id in test.referenced_columns() {
+            match expressions.iter().find(|named| named.field.id == id) {
+                Some(NamedExpr { expr: Expr::Column { id: source, data_type }, .. }) => { sources.insert(id, (*source, data_type.clone())); }
+                None if keeps_inputs && input.schema().get(id).is_some() => {}
+                _ => return None,
+            }
+        }
+        Some(replace(test.clone(), &sources))
+    }
+
+    fn weaker_beneath(&self, test: &Expr) -> Option<Expr> { beneath_backfill(test, projection(self)?.1) }
+
+    fn by_conjuncts(on: &Option<Expr>) -> Option<Option<Expr>> {
+        on.clone().map(Tests::of).filter(Tests::in_stages).map(|tests| all_of(tests.into_conjuncts()))
+    }
+
+    fn picked_from(&self, inner: &Self) -> Result<Option<Self>> {
+        let RelationNode::Project { expressions, .. } = self.node() else { return Ok(None) };
+        let Some((input, expressions)) = superseded(expressions, inner) else { return Ok(None) };
+        Ok(Some(Arc::new(Relation::new(self.schema().clone(), RelationNode::Project { input, expressions })?)))
+    }
+
+    /// The id of the row is in a short list of constants: a disjunction of equalities.
+    fn member_test(&self, test: &Expr) -> Option<Expr> {
+        let Expr::Column { id, .. } = test else { return None };
+        let RelationNode::Mark { input, dependent, arguments, condition: None, comparison, output } = self.node() else { return None };
+        if !arguments.is_empty() || *id != output.id { return None; }
+        membership::id_in_mark_disjunction(input, dependent, comparison)
+    }
+
+    fn with_true_mark(&self, selected: Self) -> Result<Self> {
+        let RelationNode::Mark { output, .. } = self.node() else { return Err(broken("A mark lost its column")) };
+        let mark = NamedExpr { field: output.clone(), expr: Expr::Literal(Value::Bool(true)) };
+        Ok(Arc::new(selected.extend(vec![mark])?))
+    }
 }
 
 impl Joins<Expr> for Arc<Relation> {
@@ -199,83 +330,35 @@ pub(crate) fn all_of(conjuncts: impl IntoIterator<Item = Expr>) -> Option<Expr> 
 
 /// `Rule.selectAll`, `Rule.selectNone`: a constant predicate over any input, or over rows that cannot fail.
 pub(crate) fn select_constant(query: &Arc<Relation>) -> Option<Rewrite> {
-    let (input, Expr::Literal(value)) = selection(query)? else { return None };
-    match value {
-        Value::Bool(true) => Some(Rewrite::to(query, Arc::clone(input))),
-        Value::Bool(false) | Value::Null
-            if matches!(input.node(), RelationNode::Values { rows }
-                if rows.iter().flatten().all(|cell| matches!(cell, Expr::Literal(_)))) =>
-            Some(Rewrite::to(query, Arc::new(Relation::empty(input.schema().clone())))),
-        _ => None,
-    }
+    rule_shapes::select_constant(query).map(|plan| Rewrite::to(query, plan))
 }
 
 /// `Rule.restateSelection`, `Rule.splitSelection`: a conjunction, with the equalities to constants that it implies, as a
-/// stack of selections. The conjunct with the least `order` is tested first. Those that can fail stay one selection, above
-/// the others and in the stages of `staged_conjuncts`: a row for which one of them is false must not fail for another one.
-pub(crate) fn split_selection<K: Ord>(query: &Arc<Relation>, mut order: impl FnMut(&Expr) -> K) -> Result<Option<Rewrite>> {
-    let Some((input, predicate @ Expr::Binary { op: BinaryOp::And, .. })) = selection(query) else { return Ok(None) };
-    let (partial, total) = Tests::of(predicate.clone()).split(|conjunct| !decides(conjunct));
-    // One selection already.
-    if total.is_empty() { return Ok(None); }
-    let mut selections: Vec<_> = total.each().cloned().collect();
-    selections.extend(equality_constants(&selections, input.schema()).into_iter().filter(decides));
-    selections.sort_by_cached_key(&mut order);
-    selections.extend(partial.condition());
-    Ok(Some(Rewrite::to(query, stacked(Arc::clone(input), selections)?)))
+/// stack of selections, the least `selection_order` lowest. Those that can fail stay one selection, above the others and in
+/// the stages of `staged_conjuncts`: a row for which one of them is false must not fail for another one.
+pub(crate) fn split_selection(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
+    Ok(rule_shapes::split_selection(query)?.map(|plan| Rewrite::to(query, plan)))
 }
 
 /// `Rule.mergeSelections`.
 pub(crate) fn merge_selections(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
-    let Some((lower, predicate)) = selection(query) else { return Ok(None) };
-    let Some((input, existing)) = selection(lower) else { return Ok(None) };
-    let Some(predicate) = tested_in_order([existing.clone(), predicate.clone()]) else { return Ok(None) };
-    Ok(Some(Rewrite::to(query, Arc::new(Arc::clone(input).filter(predicate)?))))
+    Ok(rule_shapes::merge_selections(query)?.map(|plan| Rewrite::to(query, plan)))
 }
 
 /// `Rule.swapSelections`: the upper predicate then runs on rows that the lower one leaves out.
 pub(crate) fn swap_selections(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
-    let Some((lower, predicate)) = selection(query) else { return Ok(None) };
-    let Some((input, existing)) = selection(lower) else { return Ok(None) };
-    if !moves_below(!decides(predicate), true) { return Ok(None); }
-    Ok(Some(Rewrite::to(query, stacked(Arc::clone(input), vec![predicate.clone(), existing.clone()])?)))
+    Ok(rule_shapes::swap_selections(query)?.map(|plan| Rewrite::to(query, plan)))
 }
 
-/// `Rule.selectBelowProject`: every output that the predicate reads is a copy of an input column. `lower` rewrites the
-/// moved selection.
-pub(crate) fn select_below_projection(query: &Arc<Relation>, lower: impl FnOnce(&Arc<Relation>) -> Result<Rewrite>) -> Result<Option<Rewrite>> {
-    let Some((projection, predicate)) = selection(query) else { return Ok(None) };
-    let (child, expressions, keeps_inputs) = match projection.node() {
-        RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => (input, expressions, false),
-        RelationNode::Extend { input, expressions } => (input, expressions, true),
-        _ => return Ok(None),
-    };
-    // A sibling output can fail even when the predicate reads only copies.
-    if !passes_rows(expressions) { return Ok(None); }
-    let mut sources = BTreeMap::new();
-    for id in predicate.referenced_columns() {
-        match expressions.iter().find(|named| named.field.id == id) {
-            Some(NamedExpr { expr: Expr::Column { id: source, data_type }, .. }) => { sources.insert(id, (*source, data_type.clone())); }
-            None if keeps_inputs && child.schema().get(id).is_some() => {}
-            _ => return Ok(None),
-        }
-    }
-    let selected = Arc::new(Arc::clone(child).filter(replace(predicate.clone(), &sources))?);
-    let selected = lower(&selected)?.of(&selected)?;
-    Ok(Some(Rewrite::to(query, with_children(projection, |_| Ok(Arc::clone(&selected)))?)))
+/// `Rule.selectBelowProject`: every output that the predicate reads is a copy of an input column.
+pub(crate) fn select_below_projection(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
+    Ok(rule_shapes::select_below_projection(query)?.map(|plan| Rewrite::to(query, plan)))
 }
 
 /// `Rule.restrictBelowProject`: the selection stays, and a weaker one on the stored cells runs below the projection that
 /// shows a backfill.
 pub(crate) fn restrict_below_projection(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
-    let Some((projection, predicate)) = selection(query) else { return Ok(None) };
-    let (RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. }
-        | RelationNode::Extend { input, expressions }) = projection.node() else { return Ok(None) };
-    if !passes_rows(expressions) { return Ok(None); }
-    let Some(weaker) = beneath_backfill(predicate, expressions) else { return Ok(None) };
-    let restricted = Arc::new(Arc::clone(input).filter(weaker)?);
-    let projection = with_children(projection, |_| Ok(Arc::clone(&restricted)))?;
-    Ok(Some(Rewrite::to(query, Arc::new(projection.filter(predicate.clone())?))))
+    Ok(rule_shapes::restrict_below_projection(query)?.map(|plan| Rewrite::to(query, plan)))
 }
 
 /// `Rule.selectBelowInner`: a column compared with a constant, and the same constant for each column of either side that
@@ -296,50 +379,20 @@ pub(crate) fn select_into_condition(query: &Arc<Relation>) -> Result<Option<Rewr
     Ok(rule_shapes::select_into_condition(query)?.map(|plan| Rewrite::to(query, plan)))
 }
 
-/// `Rule.selectBelowExpand`: the predicate reads only the row that is expanded. `lower` rewrites the moved selection.
-pub(crate) fn select_below_unnest(query: &Arc<Relation>, lower: impl FnOnce(&Arc<Relation>) -> Result<Rewrite>) -> Result<Option<Rewrite>> {
-    let Some((unnest, predicate)) = selection(query) else { return Ok(None) };
-    let RelationNode::Unnest { input, outer, .. } = unnest.node() else { return Ok(None) };
-    // Without `outer`, a row whose list has no element is left out.
-    if !reads_only(predicate, input) || !moves_below(!decides(predicate), !*outer) { return Ok(None); }
-    let selected = Arc::new(Arc::clone(input).filter(predicate.clone())?);
-    let selected = lower(&selected)?.of(&selected)?;
-    Ok(Some(Rewrite::to(query, with_children(unnest, |_| Ok(Arc::clone(&selected)))?)))
+/// `Rule.selectBelowExpand`: the predicate reads only the row that is expanded.
+pub(crate) fn select_below_unnest(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
+    Ok(rule_shapes::select_below_unnest(query)?.map(|plan| Rewrite::to(query, plan)))
 }
 
 /// `Rule.mergeSelections`, in a scan: a scan holds one predicate for each column, and behind them those that can fail, in
 /// the order that they came in. `tested_in_order` keeps each from the rows that an earlier one leaves out.
 pub(crate) fn select_in_scan(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
-    let Some((input, predicate)) = selection(query) else { return Ok(None) };
-    let RelationNode::Scan(scan) = input.node() else { return Ok(None) };
-    let columns = predicate.referenced_columns();
-    if columns.len() != 1 { return Ok(None); }
-    let mut scan = scan.clone();
-    if scan.predicates.iter().any(|existing| existing.referenced_columns() == columns && conjuncts(existing.clone()).contains(predicate)) {
-        return Ok(Some(Rewrite::to(query, Arc::clone(input))));
-    }
-    let total = decides(predicate);
-    match scan.predicates.iter_mut().find(|existing| total && existing.referenced_columns() == columns && decides(existing)) {
-        Some(existing) => *existing = Expr::binary(BinaryOp::And, predicate.clone(), existing.clone()),
-        None => scan.predicates.push(predicate.clone()),
-    }
-    scan.predicates.sort_by_cached_key(|predicate| if decides(predicate) {
-        (false, scan.columns.iter().position(|field| predicate.referenced_columns().contains(&field.id)))
-    } else {
-        (true, None)
-    });
-    Ok(Some(Rewrite::to(query, Arc::new(Relation::new(input.schema().clone(), RelationNode::Scan(scan))?))))
+    Ok(rule_shapes::select_in_scan(query)?.map(|plan| Rewrite::to(query, plan)))
 }
 
 /// `Rule.selectMembership`: a row whose id is in a short list of constants, as a disjunction of equalities.
 pub(crate) fn select_membership(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
-    let Some((marked, Expr::Column { id, .. })) = selection(query) else { return Ok(None) };
-    let RelationNode::Mark { input, dependent, arguments, condition: None, comparison, output } = marked.node() else { return Ok(None) };
-    if !arguments.is_empty() || *id != output.id { return Ok(None); }
-    let Some(disjunction) = membership::id_in_mark_disjunction(input, dependent, comparison) else { return Ok(None) };
-    let selected = Arc::new(Arc::clone(input).filter(disjunction)?);
-    let mark = NamedExpr { field: output.clone(), expr: Expr::Literal(Value::Bool(true)) };
-    Ok(Some(Rewrite::to(query, Arc::new(selected.extend(vec![mark])?))))
+    Ok(rule_shapes::select_membership(query)?.map(|plan| Rewrite::to(query, plan)))
 }
 
 /// `Rule.restateCondition`, `Rule.conditionIntoLeft`, `Rule.conditionIntoRight`: each conjunct that reads one side runs in
@@ -372,45 +425,28 @@ pub(crate) fn joins_reordered(query: &Arc<Relation>, plan: &Arc<Relation>) -> Re
 
 /// `Rule.fuseProjects`: a projection that only picks distinct columns of a projection is part of it.
 pub(crate) fn fuse_projections(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
-    let RelationNode::Project { input, expressions } = query.node() else { return Ok(None) };
-    let Some((input, expressions)) = superseded(expressions, input) else { return Ok(None) };
-    let node = RelationNode::Project { input, expressions };
-    Ok(Some(Rewrite::to(query, Arc::new(Relation::new(query.schema().clone(), node)?))))
+    Ok(rule_shapes::fuse_projections(query)?.map(|plan| Rewrite::to(query, plan)))
 }
 
-/// The same sort in the form that holds a bound.
+/// `Rule.sliceNothing`: the same sort in the form that holds a bound.
 pub(crate) fn sort_with_no_bound(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
-    let RelationNode::Sort { input, order_by } = query.node() else { return Ok(None) };
-    let node = RelationNode::SortLimit { input: Arc::clone(input), order_by: order_by.clone(), offset: None, fetch: None };
-    Ok(Some(Rewrite::to(query, Arc::new(Relation::new(query.schema().clone(), node)?))))
+    Ok(rule_shapes::sort_with_no_bound(query)?.map(|plan| Rewrite::to(query, plan)))
 }
 
 /// The same bound in the form that holds a sort.
 pub(crate) fn bound_with_no_sort(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
-    let RelationNode::Limit { input, offset, fetch } = query.node() else { return Ok(None) };
-    let node = RelationNode::SortLimit { input: Arc::clone(input), order_by: Vec::new(), offset: offset.clone(), fetch: fetch.clone() };
-    Ok(Some(Rewrite::to(query, Arc::new(Relation::new(query.schema().clone(), node)?))))
+    Ok(rule_shapes::bound_with_no_sort(query)?.map(|plan| Rewrite::to(query, plan)))
 }
 
 /// `Rule.fuseSlices`.
 pub(crate) fn fuse_bounds(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
-    let RelationNode::Limit { input, offset, fetch } = query.node() else { return Ok(None) };
-    let RelationNode::SortLimit { input, order_by, offset: inner, fetch: counted } = input.node() else { return Ok(None) };
-    let page = Page { input: Arc::clone(input), order_by: order_by.clone(), offset: inner.clone(), fetch: counted.clone() };
-    let Some(Page { input, order_by, offset, fetch }) = one_page(offset.clone(), fetch.clone(), page) else { return Ok(None) };
-    let node = RelationNode::SortLimit { input, order_by, offset, fetch };
-    Ok(Some(Rewrite::to(query, Arc::new(Relation::new(query.schema().clone(), node)?))))
+    Ok(rule_shapes::fuse_bounds(query)?.map(|plan| Rewrite::to(query, plan)))
 }
 
 /// `Rule.sliceBelowProject`: a positional BatchProject copies one output per input without running a scalar, and a shown
 /// backfill fails for no row. Even an immutable computation can fail on a row discarded by OFFSET.
 pub(crate) fn bound_below_projection(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
-    let RelationNode::Limit { input: projection, offset, fetch } = query.node() else { return Ok(None) };
-    let (RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. }
-        | RelationNode::Extend { input, expressions }) = projection.node() else { return Ok(None) };
-    if !passes_rows(expressions) { return Ok(None); }
-    let bounded = Arc::new(Arc::clone(input).limit(offset.clone(), fetch.clone())?);
-    Ok(Some(Rewrite::to(query, with_children(projection, |_| Ok(Arc::clone(&bounded)))?)))
+    Ok(rule_shapes::bound_below_projection(query)?.map(|plan| Rewrite::to(query, plan)))
 }
 
 /// `Aggregates.count_reads_presence`: a scan gives only the presence of a column that `COUNT` alone reads.
@@ -435,14 +471,7 @@ pub(crate) fn without_unused_columns(query: &Arc<Relation>) -> Result<Rewrite> {
 /// `Rule.restateCondition`: a condition whose tests stand in stages (`Tests::condition`) as conjuncts, so that a join finds
 /// its keys and each conjunct moves on its own.
 pub(crate) fn condition_by_conjuncts(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
-    let mut node = match query.node() {
-        node @ (RelationNode::Join { .. } | RelationNode::Mark { .. }) => node.clone(),
-        _ => return Ok(None),
-    };
-    let (RelationNode::Join { condition, .. } | RelationNode::Mark { condition, .. }) = &mut node else { return Ok(None) };
-    let Some(tests) = condition.clone().map(Tests::of).filter(Tests::in_stages) else { return Ok(None) };
-    *condition = all_of(tests.into_conjuncts());
-    Ok(Some(Rewrite::to(query, Arc::new(Relation::new(query.schema().clone(), node)?))))
+    Ok(rule_shapes::condition_by_conjuncts(query)?.map(|plan| Rewrite::to(query, plan)))
 }
 
 /// Folds a projection that only selects distinct columns of an inner projection into that inner projection.

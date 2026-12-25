@@ -86,12 +86,6 @@ fn push(query: &Arc<Relation>) -> Result<Rewrite> {
     })
 }
 
-fn selection_order(predicate: &Expr) -> (usize, usize) {
-    let mut nodes = 0;
-    predicate.visit(&mut |_| nodes += 1);
-    (predicate.referenced_columns().len(), nodes)
-}
-
 /// Moves a selection down. Selections over a scan are one conjunction, as the reference merges them. Elsewhere they stay
 /// stacked, so the lower one drops its rows before the upper one evaluates them.
 fn select(query: &Arc<Relation>) -> Result<Rewrite> {
@@ -101,12 +95,12 @@ fn select(query: &Arc<Relation>) -> Result<Rewrite> {
 fn select_at(query: &Arc<Relation>) -> Result<Rewrite> {
     let RelationNode::Filter { input, predicate } = query.node() else { return Ok(Rewrite::same(query)) };
     if let Some(constant) = rules::select_constant(query) { return Ok(constant); }
-    if let Some(split) = rules::split_selection(query, selection_order)? { return split.then(|stack| select_down_to(stack, input)); }
+    if let Some(split) = rules::split_selection(query)? { return split.then(|stack| select_down_to(stack, input)); }
     if predicate.referenced_columns().is_empty() { return over_scan(query); }
     let moved = match input.node() {
         RelationNode::Project { .. } | RelationNode::Rename { .. } | RelationNode::Extend { .. } =>
-            match rules::select_below_projection(query, select)? {
-                Some(moved) => Some(moved),
+            match rules::select_below_projection(query)? {
+                Some(moved) => Some(moved.then(|query| Rewrite::beneath(query, select))?),
                 None => match rules::restrict_below_projection(query)? {
                     Some(restricted) => Some(restricted.then(|query|
                         Rewrite::beneath(query, |projection| Rewrite::beneath(projection, select)))?),
@@ -117,7 +111,7 @@ fn select_at(query: &Arc<Relation>) -> Result<Rewrite> {
             if matches!(existing, Expr::Literal(Value::Bool(false))) { return Ok(Rewrite::same(query)); }
             // A selection that can fail does not keep one that cannot from the operators beneath it.
             let passes = decides(predicate) && !decides(existing);
-            if !passes && selection_order(existing) <= selection_order(predicate) { return over_scan(query); }
+            if !passes && rules::selection_order(existing) <= rules::selection_order(predicate) { return over_scan(query); }
             match rules::swap_selections(query)? {
                 Some(swapped) => Some(swapped.then(|query| Rewrite::beneath(query, select))?.then(over_scan)?),
                 None => return over_scan(query),
@@ -136,7 +130,10 @@ fn select_at(query: &Arc<Relation>) -> Result<Rewrite> {
                 },
             }
         }
-        RelationNode::Unnest { .. } => rules::select_below_unnest(query, select)?,
+        RelationNode::Unnest { .. } => match rules::select_below_unnest(query)? {
+            Some(moved) => Some(moved.then(|query| Rewrite::beneath(query, select))?),
+            None => None,
+        },
         RelationNode::Mark { .. } => match rules::select_membership(query)? {
             Some(selected) => Some(selected.then(|extended| Rewrite::beneath(extended, select))?),
             None => None,

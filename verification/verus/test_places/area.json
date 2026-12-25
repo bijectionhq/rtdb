@@ -1,8 +1,7 @@
 {
   "summary": "Each test of a selection or a condition goes to one place, and a selection stands over the input for each that goes there, in the order in which the tests came. Each reads columns that the input has.",
   "caller_sources": [
-    "rust/crates/plan/src/rule_shapes.rs",
-    "rust/crates/plan/src/rules.rs"
+    "rust/crates/plan/src/rule_shapes.rs"
   ],
   "flags": [
     "--no-external-by-default"

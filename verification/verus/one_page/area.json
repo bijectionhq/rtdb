@@ -1,7 +1,7 @@
 {
   "summary": "A row bound over a bounded sort is one bounded sort of the same input in the same order, with the offset that either of them has and the outer count.",
   "caller_sources": [
-    "rust/crates/plan/src/rules.rs"
+    "rust/crates/plan/src/rule_shapes.rs"
   ],
   "flags": [
     "--no-external-by-default"

@@ -271,6 +271,8 @@ inductive Rule : Logical Row → Logical Row → Prop where
   | fuseSlices (outer inner fetch count : Option Nat)
       (allowed : boundsFuse outer.isSome inner.isSome count.isSome = true) (q : Logical Row) :
       Rule (.slice ((outer.or inner).getD 0) fetch q) (.slice (outer.getD 0) fetch (.slice (inner.getD 0) count q))
+  /-- A slice that skips no row and counts none, over which another slice can be fused. -/
+  | sliceNothing (q : Logical Row) : Rule (.slice 0 none q) q
   /-- A predicate gives way to one that admits the same rows. -/
   | restateSelection (p p' : Row → Truth) (same : ∀ r, admits (p r) = admits (p' r)) (q : Logical Row) :
       Rule (.select p' q) (.select p q)
@@ -451,6 +453,9 @@ theorem rule_refines {new old : Logical Row} (rule : Rule new old) : Refines new
   | fuseSlices outer inner fetch count allowed q =>
     rintro out ⟨x, hx, rfl⟩
     exact ⟨_, ⟨x, hx, rfl⟩, (fused_bounds outer inner fetch count allowed x).symm⟩
+  | sliceNothing q =>
+    rintro out ⟨x, hx, rfl⟩
+    exact hx
   | restateSelection p p' same q =>
     rintro out ⟨x, hx, rfl⟩
     exact ⟨x, hx, List.filter_congr fun r _ => (same r).symm⟩

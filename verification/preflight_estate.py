@@ -5,6 +5,7 @@
     shell        the source holds no text that a required law of `rtdb/shells` matches
     area         a Verus area includes a missing file, or requires a function that its file does not define
     gate         a file with contracts lacks a line that Cargo Verus needs, in a crate that it checks whole
+    plan-rule    a rewrite of a query plan has no row in `plan_rules.tsv`, or its contract or law is not there
     source       a manifest or lock file of the product names Verus, so that every clean machine would clone it
 
 Each rule calls the checker that owns it, so none is stated twice. The rest stays with those checkers:
@@ -21,7 +22,7 @@ import re
 import sys
 import warnings
 
-from preflight import Estate, Finding, census_findings, line_at, reader
+from preflight import Estate, Finding, census_findings, line_at, mask_lean, mask_rust, reader
 
 HERE = Path(__file__).resolve().parent
 LINK = "verification/rtdb/link"
@@ -36,7 +37,7 @@ class Repository(Estate):
         "verification/rtdb/link/areas/*/controls.json", "verification/cases/*.json",
     )
     ghost_reviews = "verification/ghost_cfg.tsv"
-    rules = ("inventory", "fences", "shells", "areas", "gates", "sources", "census")
+    rules = ("inventory", "fences", "shells", "areas", "gates", "sources", "census", "plan_rules")
 
     def census(self, files):
         return census_findings("verification/rtdb", reader(self.root))
@@ -204,3 +205,41 @@ class Repository(Estate):
         from verus_workspace import product_names_verus
         return [Finding(file, line, "source", "names Verus; only the copy that `verus_workspace.py` makes may depend on it")
                 for file, line in product_names_verus(self.root, files)]
+
+    def plan_rules(self, files):
+        """Each rewrite of a query plan stands in one row of `plan_rules.tsv`, beside the function whose contract says which
+        plan it builds and the Lean laws of that plan. `open` in the place of the function says that there is no contract yet."""
+        table, folder, laws = "verification/rtdb/plan_rules.tsv", "rust/crates/plan/src/rules", "verification/rtdb/RTDB/Query/"
+        read = reader(self.root)
+        sources = {file: mask_rust(read(file) or "") for file in files
+                   if file == f"{folder}.rs" or file.startswith(f"{folder}/") and file.endswith(".rs")}
+        rules = {match[1]: (file, line_at(code, match.start())) for file, code in sources.items()
+                 for match in re.finditer(r"^(?:pub(?:\([a-z]+\))? )?fn (\w+)[^{;]*->[^{;]*\bRewrite\b", code, re.M)}
+        text = read(table)
+        if text is None:
+            return [Finding(file, line, "plan-rule", f"`{rule}` has no row, and there is no {table}") for rule, (file, line) in rules.items()]
+        proved = {function.removeprefix("proof::") for file in files if re.fullmatch(r"verification/verus/\w+/area\.json", file)
+                  for function in json.loads(read(file) or "{}").get("required_functions", {})}
+        found, seen = [], set()
+        for line, row in enumerate(text.splitlines()[1:], 2):
+            cells = row.split("\t")
+            if len(cells) != 3 or not all(cells):
+                found.append(Finding(table, line, "plan-rule", "a row names a rule, its contract and its laws"))
+                continue
+            rule, contract, names = cells
+            file = rules[rule][0] if rule in rules else None
+            if file is None or rule in seen:
+                found.append(Finding(table, line, "plan-rule", f"`{rule}` " + ("has two rows" if file else "is no rule"), tuple(sources)))
+            seen.add(rule)
+            if contract != "open":
+                if contract not in proved:
+                    found.append(Finding(table, line, "plan-rule", f"no area requires `{contract}`"))
+                elif file and not re.search(rf"\b{contract.rpartition('::')[2]}\(", re.sub(rf"\bfn {rule}\b", "", sources[file])):
+                    found.append(Finding(table, line, "plan-rule", f"`{rule}` does not call `{contract}`", (file,)))
+            for name in names.split(" "):
+                module, _, last = name.partition(".")
+                lean = f"{laws}{module}.lean"
+                if not re.search(rf"^(?:theorem |def |  \| )(?:\w+\.)*{re.escape(last.rpartition('.')[2])}\b", mask_lean(read(lean) or ""), re.M):
+                    found.append(Finding(table, line, "plan-rule", f"there is no law `{name}`", (lean,), last))
+        return found + [Finding(file, line, "plan-rule", f"`{rule}` has no row in {table}", (table,))
+                        for rule, (file, line) in rules.items() if rule not in seen]

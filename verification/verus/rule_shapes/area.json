@@ -1,5 +1,5 @@
 {
-  "summary": "The plan that a rule builds has the shape of its Lean rule for the query that it was given, and the conditions of that rule hold: a test goes only to a side of a join or of an apply that it alone reads and that is never extended with NULL, and one that can fail meets no new row.",
+  "summary": "The plan that a rule builds has the shape of its Lean rule for the query that it was given, and the conditions of that rule hold: a test goes only to a side of a join or of an apply that it alone reads and that is never extended with NULL, one that can fail meets no new row, and no test, bound or condition is lost.",
   "caller_sources": [
     "rust/crates/plan/src/rules.rs",
     "rust/crates/plan/src/rules/decorrelate.rs"
@@ -15,7 +15,22 @@
     "proof::rule_shapes::select_beneath_apply": "rust/crates/plan/src/rule_shapes.rs",
     "proof::rule_shapes::place_of_conjunct": "rust/crates/plan/src/rule_shapes.rs",
     "proof::rule_shapes::selected": "rust/crates/plan/src/rule_shapes.rs",
-    "proof::rule_shapes::together_binds": "rust/crates/plan/src/rule_shapes.rs"
+    "proof::rule_shapes::together_binds": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::select_constant": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::split_selection": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::merge_selections": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::swap_selections": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::select_below_projection": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::restrict_below_projection": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::select_below_unnest": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::bound_below_projection": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::fuse_bounds": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::sort_with_no_bound": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::bound_with_no_sort": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::select_in_scan": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::condition_by_conjuncts": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::fuse_projections": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::select_membership": "rust/crates/plan/src/rule_shapes.rs"
   },
   "controls": {
     "a_selection_moves_to_the_side_that_is_extended": {
@@ -185,6 +200,210 @@
           "file": "rust/crates/plan/src/rule_shapes.rs",
           "function": "select_beneath_apply",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_false_test_keeps_every_row": {
+      "defect": "WHERE false gives every row.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "            Shown::Rows { none, known: true } => Some(if none { input.same() } else { input.no_rows() }),\n",
+          "replace": "            Shown::Rows { none: _, known: true } => Some(input.same()),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "select_constant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_failing_conjuncts_are_forgotten": {
+      "defect": "Of b <> 0 AND 1 / b > 1 only the first is asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "    if let Some(partial) = partial { stack.push(partial); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "split_selection",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_implied_test_that_can_fail_is_asked_first": {
+      "defect": "A test that follows from the others runs for a row that they leave out, and fails.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "        if P::never_fails(&one) { certain.push(one); }\n",
+          "replace": "        certain.push(one);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "split_selection",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_upper_test_runs_first": {
+      "defect": "1 / b > 1 over a selection b <> 0 is asked before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "P::same_test(first).behind(P::same_test(test))",
+          "replace": "P::same_test(test).behind(P::same_test(first))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "merge_selections",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failing_selection_moves_below_another": {
+      "defect": "1 / b > 1 runs for the row 0 that the lower selection leaves out.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "!P::is_steady(first) || !moves_below(!P::never_fails(test), true) { return Ok(None); }",
+          "replace": "!P::is_steady(first) { return Ok(None); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "swap_selections",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_selection_moves_below_a_computed_output": {
+      "defect": "SELECT 1 / b WHERE b <> 0 divides for a row that the selection leaves out.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "    if !P::is_steady(test) || !projection.is_copying() { return Ok(None); }\n    let Some(below) =",
+          "replace": "    if !P::is_steady(test) { return Ok(None); }\n    let Some(below) ="
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "select_below_projection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_weaker_test_takes_the_place_of_the_test": {
+      "defect": "A row passes whose stored cell is missing and whose backfill the test refuses.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "    Ok(Some(restricted.select(P::same_test(test))?))\n",
+          "replace": "    Ok(Some(restricted))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "restrict_below_projection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failing_selection_moves_below_an_unnest": {
+      "defect": "1 / a > 1 runs for a row whose list is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "!input.alone_reads(test) || !moves_below(!P::never_fails(test), !outer) { return",
+          "replace": "!input.alone_reads(test) { return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "select_below_unnest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_moved_bound_forgets_its_offset": {
+      "defect": "LIMIT 10 OFFSET 5 gives the first rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "P::slice(P::same_bound(offset), P::same_bound(fetch), input.same())",
+          "replace": "P::slice(None, P::same_bound(fetch), input.same())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "bound_below_projection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_fused_bound_forgets_the_keys": {
+      "defect": "ORDER BY a LIMIT 3 gives any three rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "P::page(page.order_by, page.offset, page.fetch, page.input)",
+          "replace": "P::page(P::unordered(), page.offset, page.fetch, page.input)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "fuse_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_joined_test_replaces_the_one_of_the_scan": {
+      "defect": "a > 1 AND a < 5 in a scan asks only the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "grown.push(P::same_test(test).beside(P::same_test(one)));",
+          "replace": "grown.push(P::same_test(test));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "select_in_scan",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_membership_keeps_every_row": {
+      "defect": "WHERE _id IN (1, 2) gives every row.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "    let selected = input.same().select(member)?;\n",
+          "replace": "    let selected = input.same();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "select_membership",
+          "category": "postcondition not satisfied"
         }
       ]
     }

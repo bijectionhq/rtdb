@@ -289,6 +289,7 @@ inductive Step : Fallible Row → Fallible Row → Prop where
       Step (.join .cross on make l r) (.join .inner on make l r)
   | innerIsCross (on : Row → Row → Option Truth) (make : Option Row × Option Row → Row) (l r : Fallible Row) :
       Step (.join .inner on make l r) (.join .cross on make l r)
+  | sliceNothing (q : Fallible Row) : Step (.slice 0 none q) q
   | joinComm (on : Row → Row → Option Truth) (make : Option Row × Option Row → Row) (l r : Fallible Row) :
       Step (.join .inner (fun b a => on a b) (fun x => make (x.2, x.1)) r l) (.join .inner on make l r)
   /-- The other order asks its conditions for pairs that the first one never forms. -/
@@ -481,6 +482,7 @@ theorem step_faithful {new old : Fallible Row} (step : Step new old) : Faithful 
       | some count => exact List.mem_of_mem_drop (List.mem_of_mem_take m)
   | fuseSlices outer inner fetch count allowed q =>
     exact ⟨rule_refines (.fuseSlices outer inner fetch count allowed q.settled), fun h => h⟩
+  | sliceNothing q => exact ⟨rule_refines (.sliceNothing q.settled), fun h => h⟩
   | joinComm on make l r =>
     refine ⟨rule_refines (.joinComm (fun a b => value (on a b)) make l.settled r.settled), ?_⟩
     rintro ((h | h) | ⟨y, x, b, a, hy, hx, mb, ma, e⟩)

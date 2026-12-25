@@ -264,6 +264,8 @@ mod tests {
 
     impl Parts for Asked {
         type Test = Number;
+        type Order = ();
+        type Bound = ();
         type Failure = u32;
     }
 
