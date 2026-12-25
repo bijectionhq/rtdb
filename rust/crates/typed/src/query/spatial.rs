@@ -317,7 +317,7 @@ impl<'a> SpatialProbe<'a> {
     fn score_with_bound(&self, row: &Row, lookahead: Option<f64>) -> ReadResult<Option<Rank>> {
         if !self.query.predicate.matches(row) { return Ok(None); }
         let Some(value) = row.columns.get(self.column) else { return Ok(None) };
-        score_geometry_value(&self.area, &self.full, value, lookahead)
+        score_geometry_value(&self.area, &self.full, value, lookahead).map_err(|refusal| of_row(refusal, row))
     }
 }
 
@@ -362,7 +362,7 @@ impl SpatialRowScorer {
     /// Score one RTDB [`Row`] by reading `self.column` and delegating to [`Self::score_value`].
     pub fn score_row(&self, row: &Row) -> ReadResult<Option<Rank>> {
         let Some(value) = row.columns.get(&self.column) else { return Ok(None) };
-        self.score_value(value)
+        self.score_value(value).map_err(|refusal| of_row(refusal, row))
     }
 }
 
@@ -379,6 +379,14 @@ fn cover_cell_in(cover: &[cells::CellId], full: &[LeafRange]) -> Option<u64> {
         LeafRange { first, last }
     }).collect();
     LeafRange::first_meeting(&cover, full)
+}
+
+/// The refusal of a row's geometry names the row, so that whoever may see it can replace or erase it. A read scores only
+/// rows that its access admits.
+fn of_row(refusal: Anomaly, row: &Row) -> Anomaly {
+    if !refusal.code.is(&crate::errors::STORED_GEOMETRY) { return refusal; }
+    let hex = |bytes: &[u8]| format!("{:x}", bytes::Bytes::copy_from_slice(bytes));
+    refusal.with_context("row-id", hex(&row.id).into()).with_context("row-place", hex(&row.place).into())
 }
 
 fn score_geometry_value(area: &Area, full: &[LeafRange], value: &Value, lookahead: Option<f64>) -> ReadResult<Option<Rank>> {
@@ -809,5 +817,13 @@ mod tests {
             let refused = SpatialRowScorer::new(&area, "shape").unwrap().score_value(&held).unwrap_err();
             assert!(refused.code.is(&crate::errors::STORED_GEOMETRY));
         }
+        let row = Row {
+            id: vec![0x0a, 0xff], place: vec![7], units: Default::default(), valid: crate::model::ValidTime::ALWAYS, expires: None,
+            columns: [("shape".into(), held)].into(),
+        };
+        let scorer = SpatialRowScorer::new(&region(&[SHELL], None), "shape").unwrap();
+        let refused = scorer.score_row(&row).unwrap_err();
+        assert_eq!(refused.context.get("row-id"), Some(&serde_json::json!("0aff")));
+        assert_eq!(refused.context.get("row-place"), Some(&serde_json::json!("07")));
     }
 }
