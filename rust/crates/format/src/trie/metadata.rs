@@ -5,8 +5,8 @@ use {
 
 use super::bloom::Bloom;
 
-use super::reach_step::{Extent, Limits, all_known, may_limit};
-use super::select_step::{Content, PageTests, select};
+use super::reach_step::{Extent, Limits, all_known};
+use super::select_step::{Content, Dated, ScanBounds, select};
 use super::summary_step::{Bounds, BoundsSummary, join_summary};
 #[cfg(test)]
 use super::summary_step::join_position;
@@ -172,7 +172,6 @@ impl TemporalSummary {
         super::reach_step::may_show((self.min_valid_from.0, self.max_valid_to.0), self.min_system_from.0, recency.0,
             (valid.lower().0, valid.upper().0), (system.lower().0, system.upper().0))
     }
-    fn intersects_system_time(self, bounds: TemporalBounds) -> bool { self.min_system_from < bounds.system_time.upper() }
     pub fn may_hold_erase(self) -> bool { self.min_valid_from == Timestamp::MIN && self.max_valid_to == Timestamp::MAX }
     fn extent(self) -> Extent {
         Extent {
@@ -304,39 +303,24 @@ fn select_pages_impl<'a>(
         std::mem::swap(eligible, emitted);
         return;
     }
-    select(&Scan(options), &mut Asked(content_matches), eligible.as_slice(), emitted, dependent);
-}
-
-/// The tests of a scan's pages, by the bounds that each records.
-struct Scan(PruningOptions);
-
-impl PageTests<PageSummary> for Scan {
-    fn may_show(&self, page: &PageSummary) -> bool {
-        page.temporal.is_some_and(|temporal| page.recency.is_none_or(|recency| temporal.may_show(recency, self.0.bounds)))
-    }
-
-    fn bounds(&self, page: &PageSummary) -> (i64, i64, i64) {
-        page.temporal.map_or((i64::MIN, i64::MIN, i64::MAX), |t| (t.min_valid_from.0, t.min_system_from.0, t.max_system_from.0))
-    }
-
-    fn may_matter(&self, page: &PageSummary) -> bool {
-        page.temporal.is_some_and(|temporal| temporal.intersects_system_time(self.0.bounds) || temporal.may_hold_erase())
-    }
-
-    fn starts_in_time(&self, page: &PageSummary) -> bool {
-        page.temporal.is_some_and(|temporal| temporal.intersects_system_time(self.0.bounds))
-    }
-
-    fn may_limit(&self, page: &PageSummary, first: (i64, i64), pages: &[&PageSummary], count: usize) -> bool {
-        let Some(temporal) = page.temporal else { return false; };
-        let options = self.0;
-        let read = Limits {
+    let dated: Vec<Dated<'a, PageSummary>> = eligible.iter().filter_map(|&page| {
+        let temporal = page.temporal?;
+        let recency = page.recency?;
+        Some(Dated { page, extent: temporal.extent(), recency: recency.0 })
+    }).collect();
+    let refs: Vec<&Dated<'a, PageSummary>> = dated.iter().collect();
+    let read = ScanBounds {
+        valid: (options.bounds.valid_time.lower().0, options.bounds.valid_time.upper().0),
+        system: (options.bounds.system_time.lower().0, options.bounds.system_time.upper().0),
+        limits: Limits {
             least: options.bounds.valid_time.lower().min(options.bounds.system_time.lower()).0,
             projects: options.projects_temporal_columns && !options.clamp_valid_time,
-        };
-        may_limit(temporal.extent(), page.recency.map(|recency| recency.0), read, first, pages, count,
-            |of: &PageSummary| of.temporal.map(TemporalSummary::extent))
-    }
+        },
+    };
+    let mut selected = Vec::with_capacity(refs.len());
+    let mut work = Vec::with_capacity(refs.len());
+    select(read, &mut Asked(content_matches), refs.as_slice(), &mut selected, &mut work);
+    emitted.extend(selected.into_iter().map(|dated| dated.page));
 }
 
 /// The caller's content test.

@@ -15,7 +15,6 @@ use crate::{
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod shared;
-use shared::Shared;
 
 /// Explicit per-operation read context replacing the `RETAINED_OWNER`, `READ_LEASE`,
 /// `HELD_VIEW`, `READ_CANCELLATION`, and `IO_CLASS` task-locals (Pass G §3.2).
@@ -128,16 +127,16 @@ pub struct ReadContextSlot {
     state: Arc<Mutex<ReadContextState>>,
 }
 
-/// Two slots are one where they hold the same state.
-impl Shared for ReadContextSlot {
-    fn same(&self, other: &Self) -> bool { self.state.same(&other.state) }
-    fn share(&self) -> Self { Self { state: self.state.share() } }
-}
-
 struct ReadContextState {
     base: ReadContext,
     entries: Vec<(u64, ReadContext)>,
     next_id: u64,
+}
+
+impl ReadContextState {
+    fn current(&self) -> ReadContext {
+        self.entries.iter().fold(self.base.clone(), |current, (_, ctx)| current.merged_with(ctx))
+    }
 }
 
 impl ReadContextSlot {
@@ -146,8 +145,7 @@ impl ReadContextSlot {
     }
 
     pub fn current(&self) -> ReadContext {
-        let state = self.state.lock();
-        state.entries.iter().fold(state.base.clone(), |current, (_, ctx)| current.merged_with(ctx))
+        self.state.lock().current()
     }
 
     /// Adds `ctx` until this guard is dropped, even if other guards are still live.
@@ -180,7 +178,7 @@ impl Drop for ReadContextGuard<'_> {
 #[derive(Clone)]
 pub struct ReadContextSource {
     base: ReadContext,
-    slots: Vec<ReadContextSlot>,
+    slots: Vec<Arc<Mutex<ReadContextState>>>,
 }
 
 impl ReadContextSource {
@@ -189,11 +187,11 @@ impl ReadContextSource {
     }
 
     pub fn dynamic(slot: ReadContextSlot) -> Self {
-        Self { base: ReadContext::foreground(), slots: vec![slot] }
+        Self { base: ReadContext::foreground(), slots: vec![slot.state] }
     }
 
     pub fn current(&self) -> ReadContext {
-        self.slots.iter().fold(self.base.clone(), |ctx, slot| ctx.merged_with(&slot.current()))
+        self.slots.iter().fold(self.base.clone(), |ctx, slot| ctx.merged_with(&slot.lock().current()))
     }
 
     pub fn overlay(&self, other: &Self) -> Self {

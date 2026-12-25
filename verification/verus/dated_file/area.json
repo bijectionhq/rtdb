@@ -230,7 +230,7 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/trie/select_step.rs",
-          "find": "            may_supersede(pages.bounds(page).2, first.1, stale)",
+          "find": "            may_supersede(page.extent.system.1, first.1, stale)",
           "replace": "            false"
         }
       ],

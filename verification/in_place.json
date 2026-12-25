@@ -8383,9 +8383,7 @@
         "rtdb_fold_core::temporal::repr::cell_step::Cell::around": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
         "rtdb_fold_core::temporal::repr::cell_step::Cell::meet": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
         "rtdb_fold_core::temporal::repr::cell_step::hides_older": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
-        "rtdb_fold_core::temporal::repr::steps::join_connected": "rust/crates/fold-core/src/temporal/repr/steps.rs",
         "rtdb_fold_core::temporal::repr::steps::retain_uncovered": "rust/crates/fold-core/src/temporal/repr/steps.rs",
-        "rtdb_fold_core::temporal::repr::steps::separated": "rust/crates/fold-core/src/temporal/repr/steps.rs",
         "rtdb_fold_core::temporal::row_ceiling::RowCeiling::begin": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
         "rtdb_fold_core::temporal::row_ceiling::RowCeiling::cells": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
         "rtdb_fold_core::temporal::row_ceiling::RowCeiling::move_into": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
@@ -8406,7 +8404,230 @@
         "rtdb_fold_core::temporal::time_map::batch_key::decode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
         "rtdb_fold_core::temporal::time_map::batch_key::encode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs"
       },
-      "controls": {}
+      "controls": {
+        "a_batch_key_decodes_to_nothing": {
+          "function": "rtdb_fold_core::temporal::time_map::batch_key::decode",
+          "file": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
+          "find": "    Some(position)\n}",
+          "replace": "    let _ = position;\n    None\n}"
+        },
+        "a_bound_above_the_most_is_taken": {
+          "function": "rtdb_fold_core::erasure::bound_step::within",
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": " && asked <= most }",
+          "replace": " }"
+        },
+        "a_cap_passes_the_cut": {
+          "function": "rtdb_fold_core::temporal::basis_step::limit",
+          "file": "rust/crates/fold-core/src/temporal/basis_step.rs",
+          "find": "Some(cap) => if cap < cut { cap } else { cut },",
+          "replace": "Some(cap) => cap,"
+        },
+        "a_cell_begins_at_its_point": {
+          "function": "rtdb_fold_core::temporal::repr::cell_step::Cell::around",
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "find": "left: i64::MIN,",
+          "replace": "left: point,"
+        },
+        "a_closed_unit_keeps_its_payload": {
+          "function": "rtdb_fold_core::erasure::mask_step::EventMask::of",
+          "file": "rust/crates/fold-core/src/erasure/mask_step.rs",
+          "find": "(EventOp::Put, None) => if closed { EventMask::Redact } else { EventMask::Retain },",
+          "replace": "(EventOp::Put, None) => EventMask::Retain,"
+        },
+        "a_closed_unit_waits_for_its_order": {
+          "function": "rtdb_fold_core::erasure::dependency_step::closes",
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "find": "    held || match entry {\n",
+          "replace": "    match entry {\n"
+        },
+        "a_count_wraps_around": {
+          "function": "rtdb_fold_core::erasure::held_step::Held::subjects",
+          "file": "rust/crates/fold-core/src/erasure/held_step.rs",
+          "find": ".saturating_add(self.generations)\n",
+          "replace": ".wrapping_add(self.generations)\n"
+        },
+        "a_filter_is_taken_for_a_no": {
+          "function": "rtdb_fold_core::erasure::closes_step::closes",
+          "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
+          "find": "else if asks { Closes::Ask }",
+          "replace": "else if asks { Closes::Open }"
+        },
+        "a_foreign_erase_takes_its_own_place": {
+          "function": "rtdb_fold_core::erasure::bind_step::Binding::bind_entry",
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "*ordinal, lies_in(position, through), reflected)",
+          "replace": "*ordinal, true, reflected)"
+        },
+        "a_forgotten_version_is_ignored": {
+          "function": "rtdb_fold_core::forget_rule::forgotten_through",
+          "file": "rust/crates/fold-core/src/forget_rule.rs",
+          "find": "    out\n}\n\n#[cfg(all(test",
+          "replace": "    let _ = out;\n    before\n}\n\n#[cfg(all(test"
+        },
+        "a_kept_cell_reaches_into_the_span": {
+          "function": "rtdb_fold_core::temporal::repr::steps::retain_uncovered",
+          "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
+          "find": "(cell.0.max(span.1), cell.1)",
+          "replace": "(cell.0, cell.1)"
+        },
+        "a_late_version_is_taken": {
+          "function": "rtdb_fold_core::temporal::row_step::meet",
+          "file": "rust/crates/fold-core/src/temporal/row_step.rs",
+          "find": "            if !ordered { return None; }\n",
+          "replace": ""
+        },
+        "a_later_transaction_follows_an_earlier_one": {
+          "function": "rtdb_fold_core::temporal::order_step::follows",
+          "file": "rust/crates/fold-core/src/temporal/order_step.rs",
+          "find": "return event.1 < previous.1;",
+          "replace": "return true;"
+        },
+        "a_ledger_goes_back": {
+          "function": "rtdb_fold_core::erasure::join_step::further",
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "{ coming > held }",
+          "replace": "{ coming < held }"
+        },
+        "a_ledger_that_is_read_is_not_named": {
+          "function": "rtdb_fold_core::erasure::ledger_mark::LedgerMark::entry",
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "                return Some(newest);\n",
+          "replace": "                return None;\n"
+        },
+        "a_merge_passes_over_a_cell": {
+          "function": "rtdb_fold_core::temporal::range_walk::each_range",
+          "file": "rust/crates/fold-core/src/temporal/range_walk.rs",
+          "find": "while cell <= cells.1 {",
+          "replace": "while cell < cells.1 {"
+        },
+        "a_new_ceiling_holds_cells": {
+          "function": "rtdb_fold_core::temporal::row_ceiling::RowCeiling::new",
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "find": "Self { laid: Laid::Nothing,",
+          "replace": "Self { laid: Laid::Cells,"
+        },
+        "a_part_ends_with_the_next_bound": {
+          "function": "rtdb_fold_core::temporal::ceiling_step::cell_in",
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "(lower, upper, ceilings[cell])",
+          "replace": "(lower, upper, bounds[cell])"
+        },
+        "a_redacted_version_counts_as_absent": {
+          "function": "rtdb_fold_core::temporal::shown_step::image_of",
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "find": "EventOp::Redacted => Some(ResolvedImage::Erased),",
+          "replace": "EventOp::Redacted => Some(ResolvedImage::Absent),"
+        },
+        "a_reflected_erase_is_told_as_seen": {
+          "function": "rtdb_fold_core::erasure::mark_step::EraseMark::is_since",
+          "file": "rust/crates/fold-core/src/erasure/mark_step.rs",
+          "find": "\n        self.version > cut || (self.version == cut && self.ordinal == u64::MAX)\n",
+          "replace": "\n        self.version > cut\n"
+        },
+        "a_resolution_reads_as_any_other": {
+          "function": "rtdb_fold_core::erasure::posting_step::under_erase",
+          "file": "rust/crates/fold-core/src/erasure/posting_step.rs",
+          "find": "if resolving && !here { Posting::Found } else { Posting::Hidden }",
+          "replace": "if resolving && !here { Posting::Hidden } else { Posting::Hidden }"
+        },
+        "a_table_ends_the_search": {
+          "function": "rtdb_fold_core::erasure::left_walk::first_left",
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "            return Some(entry);\n        }\n",
+          "replace": "            return Some(entry);\n        }\n        if left.positions.len() > 0 { return None; }\n"
+        },
+        "accept_input_at_one_cut": {
+          "function": "rtdb_fold_core::publish_step::input_available",
+          "file": "rust/crates/fold-core/src/publish_step.rs",
+          "find": "pub fn input_available(live: bool, covers_base: bool) -> bool {\n    live && covers_base",
+          "replace": "pub fn input_available(live: bool, covers_base: bool) -> bool {\n    live || covers_base"
+        },
+        "admit_erase_past_the_head": {
+          "function": "rtdb_fold_core::temporal::event_step::admit",
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
+          "find": "if time > seen || already_erased {",
+          "replace": "if (time > seen && !erase) || already_erased {"
+        },
+        "allow_foreign": {
+          "function": "rtdb_fold_core::ancestry::Ancestor::contains_origin",
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "find": "on_history(own, inherited, position)",
+          "replace": "on_history(true, inherited, position)"
+        },
+        "an_empty_ledger_mark_names_an_issuer": {
+          "function": "rtdb_fold_core::erasure::ledger_mark::LedgerMark::empty",
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "    pub fn empty() -> Self {\n        Self(Vec::new())\n    }",
+          "replace": "    pub fn empty() -> Self {\n        let mut entries = Vec::new();\n        entries.push(([0u8; 16], Some(0)));\n        Self(entries)\n    }"
+        },
+        "bind_table_skips_nonempty_rows": {
+          "function": "rtdb_fold_core::erasure::bind_step::Binding::bind_table",
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "    pub(super) fn bind_table(&self, masks: &mut ErasedIids, rows: &BTreeMap<Iid, RowBoundaries>, found: bool) {\n",
+          "replace": "    pub(super) fn bind_table(&self, masks: &mut ErasedIids, rows: &BTreeMap<Iid, RowBoundaries>, found: bool) {\n        if !rows.is_empty() { return; }\n"
+        },
+        "drop_anchor": {
+          "function": "rtdb_fold_core::temporal::time_map::address::encode",
+          "file": "rust/crates/fold-core/src/temporal/time_map/address.rs",
+          "find": "id.extend_from_slice(&place);",
+          "replace": "let _ = place;"
+        },
+        "marks_are_equal_without_their_ordinal": {
+          "function": "rtdb_fold_core::erasure::mark_step::EraseMark::eq",
+          "file": "rust/crates/fold-core/src/erasure/mark_compare.rs",
+          "find": " && self.ordinal == other.ordinal\n",
+          "replace": "\n"
+        },
+        "newest_forgets_a_recorded_entry": {
+          "function": "rtdb_fold_core::erasure::ledger_mark::LedgerMark::newest",
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "        match self.entry(issuer) {\n            Some(newest) => newest,\n            None => None,\n        }",
+          "replace": "        match self.entry(issuer) {\n            Some(_) => None,\n            None => None,\n        }"
+        },
+        "no_entry_is_asked_about": {
+          "function": "rtdb_fold_core::each_step::each_entry",
+          "file": "rust/crates/fold-core/src/each_step.rs",
+          "find": "    let walk = map.iter();\n",
+          "replace": "    if map.len() > 1 { return Ok(start); }\n    let walk = map.iter();\n"
+        },
+        "offloads_ahead_of_itself": {
+          "function": "rtdb_fold_core::publish_rule::judge_files",
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "if frontier.0 >= plan.at.0 { return Verdict::NotAfterPlan; }\n        if let",
+          "replace": "if frontier.0 > plan.at.0 { return Verdict::NotAfterPlan; }\n        if let"
+        },
+        "partial_cmp_gives_no_order": {
+          "function": "rtdb_fold_core::erasure::mark_step::EraseMark::partial_cmp",
+          "file": "rust/crates/fold-core/src/erasure/mark_compare.rs",
+          "find": "    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { None }"
+        },
+        "pass_hidden_winner_to_evaluation": {
+          "function": "rtdb_fold_core::temporal::label_project::project",
+          "file": "rust/crates/fold-core/src/temporal/label_project.rs",
+          "find": "if can_read {\n        Some(winner)",
+          "replace": "if true {\n        Some(winner)"
+        },
+        "rows_that_were_left_out_count_as_none": {
+          "function": "rtdb_fold_core::erasure::left_step::answered",
+          "file": "rust/crates/fold-core/src/erasure/left_step.rs",
+          "find": "Some(entry) => Err(entry),",
+          "replace": "Some(_) => Ok(held),"
+        },
+        "settle_leaves_noted_version_unsettled": {
+          "function": "rtdb_fold_core::temporal::row_ceiling::RowCeiling::settle",
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "find": "    pub(super) fn settle(&mut self) {\n        if let Laid::Noted(lower, upper, from) = self.laid {",
+          "replace": "    pub(super) fn settle(&mut self) {\n        if matches!(self.laid, Laid::Noted(..)) { return; }\n        if let Laid::Noted(lower, upper, from) = self.laid {"
+        },
+        "the_lineage_keeps_its_old_bound": {
+          "function": "rtdb_fold_core::erasure::closed_bounds::ClosedDependencies::close_any",
+          "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+          "find": "if self.any < below { self.any = below; }",
+          "replace": ""
+        }
+      }
     },
     "rust/crates/format": {
       "areas_only": [
@@ -9620,7 +9841,80 @@
         "rtdb_budget::traffic_lane::lanes::least": "rust/crates/budget/src/traffic_lane/lanes.rs",
         "rtdb_budget::traffic_lane::lanes::part": "rust/crates/budget/src/traffic_lane/lanes.rs"
       },
-      "controls": {}
+      "controls": {
+        "a_burst_takes_the_shares_of_others": {
+          "function": "rtdb_budget::fair::shares::MemoryShares::take",
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "if owed > free || bytes > free - owed { return false; }",
+          "replace": "if bytes > free { return false; }"
+        },
+        "a_database_holds_what_all_hold": {
+          "function": "rtdb_budget::qos::slots::RequestSlots::held",
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "find": "{ tally::held_at(&self.held, &database) }",
+          "replace": "{ self.taken }"
+        },
+        "a_grant_is_counted_for_nothing": {
+          "function": "rtdb_budget::fair::share_step::grant",
+          "file": "rust/crates/budget/src/fair/share_step.rs",
+          "find": "shares.take(database, bytes as u64, limit",
+          "replace": "shares.take(database, 0, limit"
+        },
+        "a_limit_is_above_its_part": {
+          "function": "rtdb_budget::traffic_lane::lanes::Lanes::new",
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "bulk_max: least(bulk_max, others)",
+          "replace": "bulk_max"
+        },
+        "a_new_gate_is_in_use": {
+          "function": "rtdb_budget::traffic_lane::lanes::Lanes::new",
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "interactive: 0, bulk: 0,",
+          "replace": "interactive: 1, bulk: 0,"
+        },
+        "a_new_node_has_no_slots": {
+          "function": "rtdb_budget::qos::slots::RequestSlots::new",
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "find": "taken: 0, all }",
+          "replace": "taken: 0, all: 0 }"
+        },
+        "a_new_pool_holds_a_byte": {
+          "function": "rtdb_budget::fair::shares::MemoryShares::new",
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "used: BTreeMap::new(), taken: 0,",
+          "replace": "used: BTreeMap::new(), taken: 1,"
+        },
+        "a_return_never_reaches_the_pool": {
+          "function": "rtdb_budget::fair::share_step::give_back",
+          "file": "rust/crates/budget/src/fair/share_step.rs",
+          "find": "    shares.give_back(database, bytes as u64);\n",
+          "replace": ""
+        },
+        "a_second_overdraft_starts_beside_the_first": {
+          "function": "rtdb_budget::memory::overdraft::keeps_turn",
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "find": "{ beyond != 0 || waited }",
+          "replace": "{ waited }"
+        },
+        "a_share_can_be_nothing": {
+          "function": "rtdb_budget::fair_share::share",
+          "file": "rust/crates/budget/src/fair_share.rs",
+          "find": "    if part == 0 { 1 } else { part }\n",
+          "replace": "    part\n"
+        },
+        "a_turn_never_ends": {
+          "function": "rtdb_budget::memory::overdraft::keeps_turn",
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "find": "{ beyond != 0 || waited }",
+          "replace": "{ beyond != 0 || waited || true }"
+        },
+        "nobody_is_owed_anything": {
+          "function": "rtdb_budget::fair_share::owed",
+          "file": "rust/crates/budget/src/fair_share.rs",
+          "find": "    owed\n}\n",
+          "replace": "    0\n}\n"
+        }
+      }
     }
   }
 }
