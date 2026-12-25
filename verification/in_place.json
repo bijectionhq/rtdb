@@ -3053,6 +3053,8 @@
         "rtdb_typed::changes::coverage::Coverage::through": "rust/crates/typed/src/changes/coverage.rs",
         "rtdb_typed::changes::coverage::Interval::new": "rust/crates/typed/src/changes/coverage.rs",
         "rtdb_typed::changes::coverage::Interval::page": "rust/crates/typed/src/changes/coverage.rs",
+        "rtdb_typed::changes::cursor_order::complete_through": "rust/crates/typed/src/changes/cursor_order.rs",
+        "rtdb_typed::changes::cursor_order::cursor_order": "rust/crates/typed/src/changes/cursor_order.rs",
         "rtdb_typed::changes::delivery::examined": "rust/crates/typed/src/changes/delivery.rs",
         "rtdb_typed::changes::delivery::expired": "rust/crates/typed/src/changes/delivery.rs",
         "rtdb_typed::changes::delivery::expired_by_version": "rust/crates/typed/src/changes/delivery.rs",

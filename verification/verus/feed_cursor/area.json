@@ -1,0 +1,100 @@
+{
+  "summary": "A cursor of a change feed stands before another one exactly if its reader has fewer events, and a page claims a commit as whole only if the reader has each event of it.",
+  "caller_sources": [
+    "rust/crates/typed/src/changes.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::cursor_order::cursor_order": "rust/crates/typed/src/changes/cursor_order.rs",
+    "proof::cursor_order::complete_through": "rust/crates/typed/src/changes/cursor_order.rs"
+  },
+  "controls": {
+    "a_whole_commit_stands_before_its_events": {
+      "defect": "The cursor after a whole commit stands before a cursor inside it. A reader hears the events of the commit twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/cursor_order.rs",
+          "find": "        (Some(_), None) => Ordering::Less,\n        (None, Some(_)) => Ordering::Greater,",
+          "replace": "        (Some(_), None) => Ordering::Greater,\n        (None, Some(_)) => Ordering::Less,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/cursor_order.rs",
+          "function": "cursor_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_events_of_a_commit_are_one_place": {
+      "defect": "Two cursors inside one commit count as the same. The events between them are never told.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/cursor_order.rs",
+          "find": "if one < other { Ordering::Less }",
+          "replace": "if one < other { Ordering::Equal }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/cursor_order.rs",
+          "function": "cursor_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_commit_stands_before": {
+      "defect": "A cursor in a later commit counts as the earlier one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/cursor_order.rs",
+          "find": "if left.0 > right.0 { return Ordering::Greater; }",
+          "replace": "if left.0 > right.0 { return Ordering::Less; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/cursor_order.rs",
+          "function": "cursor_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_claims_the_commit_that_it_cut": {
+      "defect": "A page that ends inside a commit claims this commit as whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/cursor_order.rs",
+          "find": "Some(through - 1)",
+          "replace": "Some(through)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/cursor_order.rs",
+          "function": "complete_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_claims_less_than_it_has": {
+      "defect": "A page that has its last commit whole claims only the one before.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/cursor_order.rs",
+          "find": "if !partial { Some(through) }",
+          "replace": "if !partial { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/cursor_order.rs",
+          "function": "complete_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

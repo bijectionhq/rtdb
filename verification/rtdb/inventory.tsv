@@ -11593,3 +11593,9 @@ verification/verus/cold_install/laws.rs	-	verus	keep	r-w1-core	Whether an instal
 verification/verus/cold_install/laws.rs	cold_install	verus	keep	r-w1-core	Whether an installed segment is the planned one	design	active
 verification/verus/cold_install/proof.rs	-	verus	keep	r-w1-core	Whether an installed segment is the planned one	design	active
 verification/verus/cold_install/proof.rs	cold_install	verus	keep	r-w1-core	Whether an installed segment is the planned one	design	active
+rust/crates/typed/src/changes/cursor_order.rs	feed_cursor	verus	keep	r-w4-query	FEED-CURSOR-1: cursors are ordered by the events before them, and no page claims an event that it left out	design	active
+rust/crates/typed/src/changes.rs	feed_cursor	verus	keep	r-w4-query	FEED-CURSOR-1: cursors are ordered by the events before them, and no page claims an event that it left out	design	active
+verification/verus/feed_cursor/area.json	-	verus	keep	r-w4-query	FEED-CURSOR-1: cursors are ordered by the events before them, and no page claims an event that it left out	design	active
+verification/verus/feed_cursor/area.json	feed_cursor	verus	keep	r-w4-query	FEED-CURSOR-1: cursors are ordered by the events before them, and no page claims an event that it left out	design	active
+verification/verus/feed_cursor/proof.rs	-	verus	keep	r-w4-query	FEED-CURSOR-1: cursors are ordered by the events before them, and no page claims an event that it left out	design	active
+verification/verus/feed_cursor/proof.rs	feed_cursor	verus	keep	r-w4-query	FEED-CURSOR-1: cursors are ordered by the events before them, and no page claims an event that it left out	design	active

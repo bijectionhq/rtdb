@@ -1048,6 +1048,7 @@ The table says what is registered. A run record says what passed.
 | [`family_end`](../verus/family_end/area.json) | 9 | 10 | `rust/crates/reclaim/src/family_end.rs` |
 | [`family_member`](../verus/family_member/area.json) | 15 | 14 | `rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs` |
 | [`feed_admission`](../verus/feed_admission/area.json) | 6 | 6 | `rust/crates/adapter-server/src/protocol/interests/admission_step.rs` |
+| [`feed_cursor`](../verus/feed_cursor/area.json) | 2 | 5 | `rust/crates/typed/src/changes/cursor_order.rs` |
 | [`feed_delivery`](../verus/feed_delivery/area.json) | 93 | 63 | `rust/crates/database/src/feeds/clear_history.rs`, `rust/crates/database/src/feeds/line_point.rs`, `rust/crates/database/src/feeds/page_end.rs`, `rust/crates/database/src/feeds/page_start.rs`, `rust/crates/database/src/feeds/row_commit.rs`, `rust/crates/fold-persisted/src/history/signed_line.rs`, `rust/crates/typed/src/changes/coverage.rs`, `rust/crates/typed/src/changes/delivery.rs`, `rust/crates/typed/src/changes/replaced.rs`, `rust/crates/typed/src/changes/scoped_number.rs`, `rust/crates/typed/src/changes/told.rs`, `rust/crates/typed/src/changes/writer_cursor.rs`, `rust/crates/value/src/position/key.rs` |
 | [`feed_end`](../verus/feed_end/area.json) | 21 | 21 | `rust/crates/typed/src/changes/erase_marks.rs`, `rust/crates/typed/src/changes/feed_end.rs` |
 | [`feed_following`](../verus/feed_following/area.json) | 4 | 7 | `rust/crates/effects/src/actor/exclusive.rs`, `rust/crates/pool-feed/src/following.rs` |

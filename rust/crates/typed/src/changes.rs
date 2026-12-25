@@ -20,6 +20,8 @@ mod writer_cursor;
 pub use writer_cursor::WriterChangeCursor;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod after_erase;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cursor_order;
 mod prior_slices;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -108,12 +110,8 @@ impl ChangeCursor {
 
 impl Ord for ChangeCursor {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.version().cmp(&other.version()).then_with(|| match (self.ordinal(), other.ordinal()) {
-            (Some(left), Some(right)) => left.cmp(&right),
-            (Some(_), None) => std::cmp::Ordering::Less,
-            (None, Some(_)) => std::cmp::Ordering::Greater,
-            (None, None) => std::cmp::Ordering::Equal,
-        })
+        let at = |cursor: &Self| (cursor.version().0, cursor.ordinal().map(NonZeroU64::get));
+        cursor_order::cursor_order(at(self), at(other))
     }
 }
 
@@ -306,7 +304,7 @@ pub struct RangeCompleteness {
 pub fn range_completeness(
     selection: &Selection, through: Version, partial: bool,
 ) -> impl Iterator<Item = RangeCompleteness> + '_ {
-    let complete = through.0.checked_sub(u64::from(partial)).map(Version);
+    let complete = cursor_order::complete_through(through.0, partial).map(Version);
     selection.places.iter().filter_map(move |place| {
         let complete_through = complete?;
         let (start, end) = rtdb_value::place::place_key_range(place)?;
