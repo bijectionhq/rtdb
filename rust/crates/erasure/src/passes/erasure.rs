@@ -720,6 +720,9 @@ pub enum ErasureIncident {
     /// `object`, which a collection of `database` has to delete, does not decode, or is gone although no removal of it began.
     /// Its replacements are therefore unknown. The object and what leads to it stay, and every other object goes.
     ObjectUnsettled { database: Uuid, object: ObjectKey },
+    /// The store has lost `object`, and a root, a fork or a recovery point of the family of `database` needs it. Its keyring
+    /// stays, so that a copy that is put back opens. Every other object under the keyring still goes.
+    LostObjectNeeded { database: Uuid, object: ObjectKey },
     /// `uploads` files that writers of `database` stored, `object` among them, still wait for a published root a day after
     /// their lease ended. They can be the only copy of commits, so they stay until such a root stands or the database ends.
     UploadUnrooted { database: Uuid, object: ObjectKey, uploads: usize },
@@ -871,6 +874,11 @@ impl ErasureIncident {
                 tracing::error!(metric = IncidentKind::ObjectUnsettled.metric(), %database, %object,
                     "Collection cannot delete an object because its stored bytes do not decode, or because it is gone without a removal. Restore its bytes from a version that the provider keeps");
                 (IncidentKind::ObjectUnsettled, Some(*database))
+            }
+            Self::LostObjectNeeded { database, object } => {
+                tracing::error!(metric = IncidentKind::LostObjectNeeded.metric(), %database, %object,
+                    "The store has lost an object that a root, a fork or a recovery point still needs, so reads of it fail. Its key is kept. Restore its bytes from a version that the provider keeps, or from the recovery history");
+                (IncidentKind::LostObjectNeeded, Some(*database))
             }
             Self::UploadUnrooted { database, object, uploads } => {
                 tracing::error!(metric = IncidentKind::UploadUnrooted.metric(), %database, %object, uploads,

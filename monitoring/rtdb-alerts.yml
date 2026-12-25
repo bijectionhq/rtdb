@@ -326,6 +326,10 @@ groups:
         expr: increase(rtdb_erasure_object_unsettled_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: An object that has to be deleted does not decode, or is gone without a removal, so it and what leads to it stay. The log line names the database and the object
+      - alert: RtdbErasureLostObjectNeeded
+        expr: increase(rtdb_erasure_lost_object_needed_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: The store has lost an object that a root, a fork or a recovery point still needs. Its key is kept, so a restored copy opens. The log line names the database and the object
       - alert: RtdbErasureUploadUnrooted
         # A pass looks at such a file once a day, so the window covers two passes.
         expr: increase(rtdb_erasure_upload_unrooted_total{job="rtdb"}[2d]) > 0

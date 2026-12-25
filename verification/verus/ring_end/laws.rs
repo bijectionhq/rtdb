@@ -1,4 +1,4 @@
-// RING-END-1..3: a keyring is destroyed only when nothing that it opens is needed.
+// RING-END-1..4: a keyring is destroyed only when nothing that it opens is needed.
 //
 // The places are those of one process (`rtdb_blob::ReadSince`). `listed` is the moment at which the list of claims was true of
 // the uploader, and `sampled` the moment of the revision that the inventory read.
@@ -34,5 +34,19 @@ fn a_kept_keyring_names_what_it_waits_for(claims: RingClaims, inventory: ReadSin
         assert(is_reason(kept, claims, inventory, names@));
         assert(kept is Claimed ==> claims.others_stand());
         assert(!ring_ended(claims, inventory, names@));
+    }
+}
+
+/// RING-END-4. The keyring stays for an object that the store lost, while it opens the object and somebody needs it or nobody
+/// could say.
+#[verus_spec(requires at < names@.len(), !(needed is Absent))]
+fn a_lost_object_that_is_needed_keeps_the_keyring(
+    claims: RingClaims, inventory: ReadSince, names: &[NameEvidence], at: usize, needed: Look,
+) {
+    let evidence = NameEvidence::judge(Look::Absent, true, needed);
+    assert(!needs_no_key(evidence));
+    if let Ok(_ended) = RingEnded::decide(claims, inventory, names) {
+        assert(needs_no_key(names@[at as int]));
+        assert(names@[at as int] != evidence);
     }
 }

@@ -3,7 +3,7 @@
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
 use rtdb_keys::{keyrings::{KeyringRegions, key_error}, names::{KeyringId, UnitSeal}};
 use rtdb_log::{Witnessed, deadline::UnreadHead};
-use rtdb_reclaim::{NameEvidence, RingClaims};
+use rtdb_reclaim::{Look, NameEvidence, RingClaims};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::publication::{claims::Claimant, ending::{self, EndMark}};
 use rtdb_value::error::{Anomaly, FaultKind, Kind, Result, UnavailableKind};
@@ -110,7 +110,13 @@ impl CollectionRecords<'_> {
                 continue;
             }
             match self.store.read_object(&name, ObjectRead::Range(0..1)).await {
-                Err(StorageError::MissingObject(_)) => { shown.insert(listed.clone(), NameEvidence::Missing); }
+                Err(StorageError::MissingObject(_)) if !inventory.opens(listed) => {
+                    shown.insert(listed.clone(), NameEvidence::judge(Look::Absent, false, Look::NotKnown));
+                }
+                // The store can lose an object that a relative still reads, and a copy that is put back needs the key.
+                Err(StorageError::MissingObject(_)) => return Err(StorageError::CorruptUnit {
+                    key: object.to_string(), reason: format!("The keyring of this late upload also opens {name}, which nobody claims and the store has lost"),
+                }.into()),
                 Err(StorageError::KeyPunctured { .. }) => { shown.insert(listed.clone(), NameEvidence::GivenUp); }
                 Ok(_) => return Err(StorageError::CorruptUnit {
                     key: object.to_string(), reason: format!("The keyring of this late upload also opens {name}, which nobody claims"),

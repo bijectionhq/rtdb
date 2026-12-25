@@ -264,6 +264,13 @@ impl Fixture {
     }
 }
 
+async fn puncture_retired(owner: &Reclamation<'_>, batch: super::RetirementBatch<'_>)
+    -> rtdb_value::error::Result<std::collections::BTreeSet<rtdb_keys::names::KeyringId>>
+{
+    let mut family = super::Reachability::of(owner, batch.leases.db).await?;
+    owner.puncture_retired(&mut family, batch).await
+}
+
 fn fixture() -> (Fixture, Arc<UnitStore>) {
     let lease = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
     let keyrings = rtdb_keys::memory::memory_keyrings(lease).unwrap();
@@ -567,7 +574,7 @@ async fn an_orphan_stays_stored_until_keyring_retirement_reaches_recovery() {
     let mut retry = super::RetirementBatch::new(DATABASE);
     reclamation.puncture_then_delete(&mut restarted, &mut retry, &object, Some(seal), &scopes, None).await.unwrap();
     witness_from(&cell.world, 1_000_000);
-    reclamation.puncture_retired(retry).await.unwrap();
+    puncture_retired(&reclamation, retry).await.unwrap();
     let after = records.retired_key_leases(DATABASE).await.unwrap();
     assert_eq!(after.entries.len(), 1);
     assert!(after.entries[0].lease_deadline > before.entries[0].lease_deadline);
@@ -593,7 +600,7 @@ async fn an_absent_ring_stays_creatable_while_another_claim_holds_it() {
     assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &missing).await.unwrap().close(&store).await.unwrap());
     let mut batch = RetirementBatch::new(DATABASE);
     batch.orphan(Release::Missing(&claims), &claim_lease_scopes(&claims));
-    assert!(owner.puncture_retired(batch).await.unwrap().is_empty());
+    assert!(puncture_retired(&owner, batch).await.unwrap().is_empty());
     assert_eq!(store.keys().settle(ring).await.unwrap(), KeyringRegions::Absent);
     assert!(records.retired_key_leases(DATABASE).await.unwrap().entries.is_empty());
     assert!(records.claims(DATABASE).await.unwrap().contains_key(&missing));
@@ -601,7 +608,7 @@ async fn an_absent_ring_stays_creatable_while_another_claim_holds_it() {
     records.release_claim_key(active.claim_key()).await.unwrap();
     let mut retry = RetirementBatch::new(DATABASE);
     retry.orphan(Release::Missing(&claims), &claim_lease_scopes(&claims));
-    assert!(owner.puncture_retired(retry).await.unwrap().contains(&ring));
+    assert!(puncture_retired(&owner, retry).await.unwrap().contains(&ring));
     assert_eq!(store.keys().settle(ring).await.unwrap(), KeyringRegions::Retired);
     assert!(records.claims(DATABASE).await.unwrap().is_empty());
 }
@@ -640,7 +647,7 @@ async fn a_missing_upload_waits_for_the_undecided_uploads_of_its_ring_and_replay
     assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &missing).await.unwrap().close(&store).await.unwrap());
     let mut partial = RetirementBatch::new(DATABASE);
     partial.orphan(Release::Missing(&claims), &scopes);
-    let retired = owner.puncture_retired(partial).await.unwrap();
+    let retired = puncture_retired(&owner, partial).await.unwrap();
     assert!(retired.contains(&a));
     assert!(!retired.contains(&b));
     assert_eq!(records.claims(DATABASE).await.unwrap()[&missing].len(), 3);
@@ -655,7 +662,7 @@ async fn a_missing_upload_waits_for_the_undecided_uploads_of_its_ring_and_replay
     witness_from(&cell.world, 1_000_000);
     let mut retry = RetirementBatch::new(DATABASE);
     retry.orphan(Release::Missing(&claims), &scopes);
-    assert!(!owner.puncture_retired(retry).await.unwrap().contains(&b));
+    assert!(!puncture_retired(&owner, retry).await.unwrap().contains(&b));
     assert!(!opens(late).await);
     assert!(second.publish().await.is_err(), "its slow publisher names it no more");
     assert!(store.read_for_recovery(&unit).await.is_ok(), "the keyring still opens what it names");
@@ -702,7 +709,7 @@ async fn failed_refresh_cannot_release_a_pending_claim_or_mark_a_failed_prepare_
     let row = CollectionKey::RetiredKeyLeases { database: DATABASE }.encode().unwrap();
     let (_, tag) = store.get_tagged(&row).await.unwrap().unwrap();
     let _ = store.replace(&row, &tag, Bytes::from_static(b"unreadable")).await.unwrap();
-    assert!(owner.puncture_retired(batch).await.is_err());
+    assert!(puncture_retired(&owner, batch).await.is_err());
     assert!(records.claims(DATABASE).await.unwrap().contains_key(&key));
     let mut retry = RetirementBatch::new(DATABASE);
     assert!(retry.leases.prepare(&owner, &[scope]).await.is_err());
@@ -743,12 +750,12 @@ async fn releasing_a_rooted_claim_covers_an_adopted_unit_on_its_sealing_keyring_
 
     let mut batch = super::RetirementBatch::new(DATABASE);
     batch.ring(seal.ring(), &[super::LeaseScope::Unbounded]);
-    let retired = reclamation.puncture_retired(batch).await.unwrap();
+    let retired = puncture_retired(&reclamation, batch).await.unwrap();
     assert!(collection.retired_key_leases(DATABASE).await.unwrap().entries.is_empty());
     assert!(!retired.contains(&seal.ring()), "the sealing keyring names a stored unit a root reaches");
     let mut batch = super::RetirementBatch::new(DATABASE);
     batch.beaten(Some(seal), &claims);
-    assert!(reclamation.puncture_retired(batch).await.unwrap().contains(&adopter_keys.ring().unwrap()));
+    assert!(puncture_retired(&reclamation, batch).await.unwrap().contains(&adopter_keys.ring().unwrap()));
     assert!(!collection.claims(DATABASE).await.unwrap().contains_key(&unit));
     assert!(store.read_for_recovery(&UnitName::new(unit.clone()).unwrap()).await.is_ok(), "the adopted unit still opens");
 }
@@ -4008,7 +4015,7 @@ mod erase_retirement {
         let gone = owner.puncture_then_delete(&mut family, &mut batch, &object, Some(seal), &scopes, None).await.unwrap();
         assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
         batch.orphan(Release::Deleted(gone, &claims), &scopes);
-        owner.puncture_retired(batch).await.unwrap();
+        puncture_retired(&owner, batch).await.unwrap();
         assert!(!collection.claims(CHILD).await.unwrap().contains_key(&object));
         assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
         assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());

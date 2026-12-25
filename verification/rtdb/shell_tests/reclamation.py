@@ -1618,11 +1618,21 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements(
             "reverse-birth",
             "puncture_retired aborts on unreadable keyring, claim or head evidence before retiring a keyring",
-            ("shown.insert(name.clone(), NameEvidence::Stored);\n                        break;\n                    }\n"
-             "                    Err(error) => return Err(error.into()),"),
-            (("shown.insert(name.clone(), NameEvidence::Stored);\n                        break;\n                    }\n"
-              "                    Err(error) => {},"),),
+            ("StorageError::CorruptUnit { .. }) => Look::Found,\n                    Err(error) => return Err(error.into()),"),
+            (("StorageError::CorruptUnit { .. }) => Look::Found,\n                    Err(_) => Look::Absent,"),),
         )
+        self.check_rejected_replacements(
+            "reverse-birth",
+            "puncture_retired aborts on unreadable keyring, claim or head evidence before retiring a keyring",
+            "{ self.needs_lost(family, db, &object).await? } else { Look::NotKnown }",
+            ("{ Look::Absent } else { Look::NotKnown }", "{ self.needs_lost(family, db, &object).await? } else { Look::Absent }"),
+        )
+        needs_lost = "a lost object keeps its keyring while a root, a fork or a recovery point needs it"
+        for original, replacement in (
+            ("Reader::Found(_) => Look::Found,\n            Reader::Absent(_) => if", "Reader::Found(_) => Look::Absent,\n            Reader::Absent(_) => if"),
+            ("if self.outlives_points(family, db, object).await? { Look::Absent } else { Look::Found }", "Look::Absent"),
+        ):
+            self.check_rejected_replacements("reverse-birth", needs_lost, original, (replacement,))
 
         puncture_delete_match = (
             "match self.storage.units().puncture_object(key, seal).await {\n"

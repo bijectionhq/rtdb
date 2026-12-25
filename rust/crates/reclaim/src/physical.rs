@@ -95,6 +95,7 @@ incidents! {
     AuditFailed, AUDIT_FAILED_TOTAL, "rtdb_erasure_audit_failed_total";
     PostingsHeldLate, POSTINGS_HELD_LATE_TOTAL, "rtdb_erasure_postings_held_late_total";
     ReachedAfterPurge, REACHED_AFTER_PURGE_TOTAL, "rtdb_erasure_reached_after_purge_total";
+    LostObjectNeeded, LOST_OBJECT_NEEDED_TOTAL, "rtdb_erasure_lost_object_needed_total";
 }
 
 pub fn classify_deadline_incident(verdict: DeadlineVerdict) -> Option<IncidentKind> {

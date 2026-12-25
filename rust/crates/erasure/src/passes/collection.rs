@@ -42,7 +42,7 @@ use rtdb_catalog::Successors;
 use rtdb_blob::{Dated, Listing, Observed, ReadSince, Walked, key::ObjectKey};
 use rtdb_blob::error::Error as StorageError;
 use rtdb_unit_store::keyrings::{KeptRing, KeyringRegions, Unnamed};
-use rtdb_reclaim::{NameEvidence, RingClaims, RingKept};
+use rtdb_reclaim::{Look, NameEvidence, RingClaims, RingKept};
 use rtdb_unit_store::{recovery_point::{Reached, Recorded, Shipment}, retirement::{RetirementProbe, RetirementState, Retired}, unit_store::UnitStore};
 use {rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectRef, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
@@ -2531,7 +2531,7 @@ impl Reclamation<'_> {
                 }
             }
         }
-        self.puncture_retired(batch).await?;
+        self.puncture_retired(family, batch).await?;
         if let Some(settlement) = settlement && !left {
             left = !settlement.finish().await?;
         }
@@ -2683,8 +2683,17 @@ impl Reclamation<'_> {
         Ok(kept)
     }
 
+    /// Whether a root, a fork or a recovery point of the family of `db` needs `object`, which the store does not hold. A look that
+    /// fails is an error, so the keyring stays and the next pass asks again.
+    async fn needs_lost(&self, family: &mut Reachability<'_>, db: Uuid, object: &ObjectKey) -> Result<Look> {
+        Ok(match family.erase_reader(db, object).await? {
+            Reader::Found(_) => Look::Found,
+            Reader::Absent(_) => if self.outlives_points(family, db, object).await? { Look::Absent } else { Look::Found },
+        })
+    }
+
     /// The only exit to destructive claim release. A live tag alone cannot keep renewing a lease.
-    async fn puncture_retired(&self, batch: RetirementBatch<'_>) -> Result<BTreeSet<KeyringId>> {
+    async fn puncture_retired(&self, family: &mut Reachability<'_>, batch: RetirementBatch<'_>) -> Result<BTreeSet<KeyringId>> {
         let RetirementBatch { mut leases, rings, releases } = batch;
         let db = leases.db;
         let keys = self.storage.units().keys();
@@ -2749,15 +2758,22 @@ impl Reclamation<'_> {
             }
             let mut shown = BTreeMap::new();
             for name in inventory.names().into_iter().flatten() {
-                match self.storage.store().head_fresh(&ObjectKey::new(name)?).await {
-                    Err(StorageError::MissingObject(_)) => { shown.insert(name.clone(), NameEvidence::Missing); }
+                let object = ObjectKey::new(name)?;
+                let stored = match self.storage.store().head_fresh(&object).await {
+                    Err(StorageError::MissingObject(_)) => Look::Absent,
                     // A damaged object is stored all the same.
-                    Ok(_) | Err(StorageError::InvalidRange { .. } | StorageError::CorruptUnit { .. }) => {
-                        shown.insert(name.clone(), NameEvidence::Stored);
-                        break;
-                    }
+                    Ok(_) | Err(StorageError::InvalidRange { .. } | StorageError::CorruptUnit { .. }) => Look::Found,
                     Err(error) => return Err(error.into()),
+                };
+                // The store can lose an object that a root still names, and a copy of it can be put back.
+                let opens = inventory.opens(name);
+                let needed = if stored == Look::Absent && opens { self.needs_lost(family, db, &object).await? } else { Look::NotKnown };
+                let evidence = NameEvidence::judge(stored, opens, needed);
+                shown.insert(name.clone(), evidence);
+                if evidence == NameEvidence::Needed {
+                    super::erasure::ErasureIncident::LostObjectNeeded { database: db, object }.raise(self.storage.incidents());
                 }
+                if evidence != NameEvidence::Missing { break; }
             }
             match inventory.condemn(RingClaims::read(has_other_claims, claims_answered), &shown) {
                 Ok(condemned) => {
@@ -2766,7 +2782,7 @@ impl Reclamation<'_> {
                     require_regional_collection(ring, KeyringCollection::UploadClaim, keys.settle(ring).await?)?;
                     retired.insert(ring);
                 }
-                Err(KeptRing { kept: RingKept::Stored(_), .. }) => if !late.is_empty() {
+                Err(KeptRing { kept: RingKept::Stored(_) | RingKept::Needed(_), .. }) => if !late.is_empty() {
                     // The keyring stays for the objects that it names. Every claimed upload under it is settled, and the ledger's
                     // units, which make no claim, have keyrings of their own. So nothing reads an ordinal without a name.
                     leases.prepare(self, &scopes).await?;
@@ -3010,7 +3026,7 @@ impl Reclamation<'_> {
             deleted.push(key.clone());
         }
         let count = deleted.len();
-        self.puncture_retired(batch).await?;
+        self.puncture_retired(family, batch).await?;
         let retired = deleted.iter().filter(|key| expired.contains(*key)).collect();
         archive.forget_deleted(&retired).await?;
         if let Some(error) = first_error {
@@ -3875,7 +3891,7 @@ impl Reclamation<'_> {
                 count += 1;
             }
         }
-        self.puncture_retired(batch).await?;
+        self.puncture_retired(family, batch).await?;
         let gone = !kept && collection.read_root_register(db_id).await?.is_none();
         let (condemned, incidents) = self.condemned_kept(family, db_id, reached).await?;
         Ok(Swept { deleted: count, gone, condemned, incidents })

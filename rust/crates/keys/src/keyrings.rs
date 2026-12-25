@@ -1284,7 +1284,14 @@ mod tests {
         let stored = BTreeMap::from([(object.to_string(), NameEvidence::Stored)]);
         assert_eq!(refused(false, &unasked).await, (RingKept::Unread(0), Some(object.to_string())));
         assert_eq!(refused(false, &stored).await, (RingKept::Stored(0), Some(object.to_string())));
+        let needed = BTreeMap::from([(object.to_string(), NameEvidence::Needed)]);
+        assert_eq!(refused(false, &needed).await, (RingKept::Needed(0), Some(object.to_string())));
         assert_eq!(refused(true, &unasked).await, (RingKept::Claimed, None));
+        assert!(keys.inventory(ring).await.unwrap().unwrap().opens(object.as_str()));
+        keys.withdraw(ring, &BTreeSet::from([object.clone()]), Unnamed::Kept).await.unwrap();
+        let punctured = keys.inventory(ring).await.unwrap().unwrap();
+        assert_eq!(punctured.names().unwrap(), [object.to_string()]);
+        assert!(!punctured.opens(object.as_str()), "a punctured object keeps its name");
         assert_eq!(keys.settle(ring).await.unwrap(), KeyringRegions::Live);
     }
 

@@ -1,5 +1,5 @@
 {
-  "summary": "A keyring, which opens every object that was sealed under it, is destroyed only by a permission that one decision makes. No claim of another upload names the keyring, the names were read after the claims had answered, and each named object is missing or given up (RING-END-1). An upload whose claim was gone is among those names (RING-END-2). A keyring that stays says why (RING-END-3). That the list of claims is whole, that an uploader is named before its claim goes, and that the retirement writes only over the revision that was read are premises.",
+  "summary": "A keyring, which opens every object that was sealed under it, is destroyed only by a permission that one decision makes. No claim of another upload names the keyring, the names were read after the claims had answered, and each named object is missing or given up (RING-END-1). An object that the store lost counts as missing only if the keyring opens it no more, or the roots, forks and recovery points were asked and nobody needs it (RING-END-4). An upload whose claim was gone is among those names (RING-END-2). A keyring that stays says why (RING-END-3). That the list of claims is whole, that an uploader is named before its claim goes, and that the retirement writes only over the revision that was read are premises.",
   "flags": [
     "--edition",
     "2024",
@@ -22,7 +22,9 @@
     "proof::ring_end::RingEnded::decide": "rust/crates/reclaim/src/ring_end.rs",
     "proof::laws::an_ended_keyring_has_no_reason_left": "verification/verus/ring_end/laws.rs",
     "proof::laws::an_upload_without_a_claim_is_among_the_names": "verification/verus/ring_end/laws.rs",
-    "proof::laws::a_kept_keyring_names_what_it_waits_for": "verification/verus/ring_end/laws.rs"
+    "proof::laws::a_kept_keyring_names_what_it_waits_for": "verification/verus/ring_end/laws.rs",
+    "proof::ring_end::NameEvidence::judge": "rust/crates/reclaim/src/ring_end.rs",
+    "proof::laws::a_lost_object_that_is_needed_keeps_the_keyring": "verification/verus/ring_end/laws.rs"
   },
   "controls": {
     "a_ring_always_has_another_claim": {
@@ -141,6 +143,74 @@
           "file": "rust/crates/reclaim/src/ring_end.rs",
           "function": "decide",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_object_needs_no_key": {
+      "defect": "An object that is absent in the store needs no key, although somebody still needs the object.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "find": "                Look::Found => Self::Needed,\n",
+          "replace": "                Look::Found => Self::Missing,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nobody_was_asked": {
+      "defect": "An object that is absent in the store needs no key when nobody could say whether it is needed.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "find": "                Look::NotKnown => Self::Unread,\n            },\n",
+          "replace": "                Look::NotKnown => Self::Missing,\n            },\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_silent_store_has_no_object": {
+      "defect": "A store that gave no answer counts as one without the object.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "find": "            Look::NotKnown => Self::Unread,\n            Look::Absent if",
+          "replace": "            Look::NotKnown => Self::Missing,\n            Look::Absent if"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_needed_object_is_no_reason": {
+      "defect": "The keyring goes while somebody needs a lost object that it opens.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "find": "                NameEvidence::Needed => return Err(RingKept::Needed(at)),\n",
+          "replace": "                NameEvidence::Needed => {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "function": "decide",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

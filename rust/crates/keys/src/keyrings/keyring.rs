@@ -50,7 +50,8 @@ fn look(held: &Held<'_>) -> Look {
 
 enum Inventory<'a> {
     Absent,
-    Live { base: keyhome::StoredKey<'a>, names: Vec<String> },
+    /// `open` holds the names whose object the keyring does not record as punctured whole.
+    Live { base: keyhome::StoredKey<'a>, names: Vec<String>, open: BTreeSet<String> },
 }
 
 /// The names of one keyring at one primary revision, and the place at which their reading began.
@@ -85,6 +86,7 @@ impl KeptRing {
                 RingKept::Claimed => "The keyring waits for the claim of another upload".into(),
                 RingKept::NamesReadEarly => "The keyring waits for a list of its names that is read after the claims".into(),
                 RingKept::Stored(_) => format!("The keyring waits for the deletion of {name}"),
+                RingKept::Needed(_) => format!("The keyring waits for the lost object {name}, which is still needed"),
                 RingKept::Unread(_) => format!("The keyring waits for an answer about {name}"),
             },
         }
@@ -99,6 +101,14 @@ impl<'a> RingInventory<'a> {
         }
     }
 
+    /// Whether the keyring can still open a part of the object `name`.
+    pub fn opens(&self, name: &str) -> bool {
+        match &self.inventory {
+            Inventory::Absent => false,
+            Inventory::Live { open, .. } => open.contains(name),
+        }
+    }
+
     /// Asks for every reason to keep the keyring. A name that `shown` does not have counts as unread, so it keeps the keyring.
     pub fn condemn(self, claims: RingClaims, shown: &BTreeMap<String, NameEvidence>) -> std::result::Result<CondemnedRing<'a>, KeptRing> {
         let names = self.names().unwrap_or_default();
@@ -107,7 +117,7 @@ impl<'a> RingInventory<'a> {
             Ok(ended) => Ok(CondemnedRing { condemned: self, _ended: ended }),
             Err(kept) => {
                 let name = match kept {
-                    RingKept::Stored(at) | RingKept::Unread(at) => names.get(at).cloned(),
+                    RingKept::Stored(at) | RingKept::Needed(at) | RingKept::Unread(at) => names.get(at).cloned(),
                     RingKept::Claimed | RingKept::NamesReadEarly => None,
                 };
                 Err(KeptRing { ring: self.ring, kept, name })
@@ -162,8 +172,12 @@ impl super::UnitKeyrings {
             Held::Absent => Inventory::Absent,
             Held::Live(base) => {
                 let keyring = self.keyrings.open(ring.lineage, &name, base.payload()).await.map_err(failed)?;
+                let mut open = BTreeSet::new();
+                for (object, name) in keyring.objects() {
+                    if !keyring.gone_whole(object).map_err(failed)? { open.insert(name.to_owned()); }
+                }
                 let names = keyring.names.into_values().collect();
-                Inventory::Live { base, names }
+                Inventory::Live { base, names, open }
             }
         };
         Ok(Some(RingInventory { owner: self, ring, since, inventory }))
@@ -295,11 +309,16 @@ impl Keyring {
         Ok(())
     }
 
+    /// Whether `object` is punctured as a whole.
+    fn gone_whole(&self, object: u32) -> Result<bool> {
+        let object = Subtree::object(object)?;
+        Ok(self.punctures.iter().any(|gone| gone.contains(object)))
+    }
+
     /// Gives `ordinal` the name, unless another object has it. One that is punctured as a whole takes no name, so no
     /// publication names a unit that opens nowhere. The answer says which, and only [`Bind::Name`] changed anything.
     pub(super) fn bind(&mut self, ordinal: u16, name: &str) -> Result<Bind> {
-        let object = Subtree::object(u32::from(ordinal))?;
-        let gone = self.punctures.iter().any(|gone| gone.contains(object));
+        let gone = self.gone_whole(u32::from(ordinal))?;
         let step = ring_step::bind(self.object_name(u32::from(ordinal)).map(|held| held == name), gone);
         if matches!(step, Bind::Keep | Bind::Name) { self.name_object(u32::from(ordinal), name)?; }
         Ok(step)

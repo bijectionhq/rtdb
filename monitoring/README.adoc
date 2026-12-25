@@ -584,6 +584,11 @@ The error log names the database and the object. Restore its bytes from a versio
 A name under `roots/` is a superseded root of the index of row deadlines. It names no row, so it holds neither an erase nor a disposal, but a change that would write the same root again is refused until its bytes are restored.
 |`RtdbErasureObjectUnsettled`
 
+|`rtdb_erasure_lost_object_needed_total`
+|The store has lost an object that a root, a fork or a recovery point still needs, so reads of it fail. A collection pass found it when it came to end the object's keyring. The keyring stays for it, and every other object under the keyring still goes. A pass that comes to the keyring again counts it again.
+The error log names the database and the object. Restore its bytes from a version that the provider keeps, or from the recovery history: the key that opens them is still there.
+|`RtdbErasureLostObjectNeeded`
+
 |`rtdb_erasure_upload_unrooted_total`
 |A file that a writer uploaded still waits for a published root that covers it, a day after its lease ended. It can be the only copy of commits, so it stays. A pass counts it again about once a day.
 The error log names the database, one file and their number. Open the database, so that it publishes a root: the next pass then deletes the file if no root names it. If an erase waits for the file, the erase opens the database itself. If the database cannot open because its log is lost, declare the loss.
