@@ -46,7 +46,7 @@ The signature has its own domain, `rtdb.cell.v1/database-end/v1`, so no other st
 | head version and position | which End, and the last position |
 | `unreadable_by` | for `DROPPED`: by when the data is unreadable |
 | time of the drop | for `DROPPED`: a lower bound, the drop was admitted at this time or later |
-| ordered | for `DROPPED`: whether somebody ordered it, or RTDB ended a database that no name served |
+| ordered | for `DROPPED`: that RTDB ended a database that no name served, or which order made this End, as a digest (`EndOrder`) |
 | `recorded_at` | when the control process recorded the end, by its own clock; absent until disposal |
 | successor and shared cut | for `LOST` |
 | challenge | the caller's 32 fresh random bytes |
@@ -86,7 +86,7 @@ What it does not stop: whoever may write the registers bucket and is a node of t
 - `rtdb head-look` makes this look, and `rtdb_head_look::look` is the same function for a program that has a client of its own. It reads the one key once with the caller's own credentials, needs no right to list, and decodes and checks the object as a node does. It takes the version and the position of the statement. Exit code 0 means that the database ended exactly there, and every other code means: delete nothing. A missing object, a refused read, a format that it does not know and a restore under way are "unreadable" and never an end.
 - The tool runs the same code as a node, so it does not protect against a mistake in that code. It protects against a leaked key, a node with another state or build, and a wrong record.
 - `rtdb birth-look` reads the same object with the same right and prints the signed birth alone, as the message `rtdb.cell.v1.BirthEvidence`. An operator of the storage domain who does not own a database shows with it whose database an id is. The output names the parent of a fork with its cut and time, the feed key and the statement of the creator, so it is for that operator only.
-- A head tells the kind of its End. It does not tell when a drop was admitted or whether it was ordered.
+- A head tells the kind of its End, and for an ordered drop which order made it. It does not tell when a drop was admitted.
 - Head slots are never deleted today, so the look is possible at any later time. If RTDB ever deletes them, this half ends with them, and the kept record is the only source left.
 
 ### Who may hold the right to read heads
@@ -111,7 +111,7 @@ What one object under `head/` carries:
 | audience digest and creator's statement, in the birth evidence and in birth roots | a digest over the members and ceilings under the salt of the birth record, and 32 bytes of the creator | which databases have the same statement |
 | erases that a root still owes | unsalted digests of the unit ids, with the times of the erase | whether a guessed unit is being erased |
 | selection of a filtered fork | ciphertext and a digest | nothing |
-| annex | floors, deadline roots, the version ceiling, and digests of a control record or of fence lineages | activity |
+| annex | floors, deadline roots, the version ceiling, digests of a control record or of fence lineages, and at the End of an ordered drop the digest of its order | activity, and that somebody ordered the drop |
 | standing in the annex, in the form from before control digests | the principal and the retry key of a suspension, in clear text | who suspended it, if such a head still exists |
 | memo of an End | empty for a drop, otherwise the successor and a digest of the caller | the successor |
 | genesis of the last segment | keepers, zones, and the certificate of the writer's node | the layout of the installation |
@@ -155,6 +155,7 @@ These fields are part of the signed end and under the same signature. Two statem
 | `unreadable_by_micros` | the drop record | `EndedAt`, unless the record is older than that field |
 | end position | the End of the head | `EndedAt`, and the head slot |
 | ordered, or ended by RTDB itself | `DropRecord::holds` | `EndedAt::ordered` |
+| which order | the record that the End selects, and the annex of the head | the same two. `EndedAt` has only that there was one |
 
 - The time of the drop is recorded since the two fields exist. A drop from before them can never tell it: the deadline is that time plus the legal bound that was configured then, and the bound is not recorded. Nobody may subtract today's bound from the deadline.
 - `recorded_at_millis` is not the time of the drop. The control process writes it at disposal, about a day after the deadline.
@@ -329,6 +330,19 @@ So this form must use the first walk, as the scope of an erase does today, and t
 
 Form a. It answers the one open question where it arises, also for an erase that has finished, and it changes no receipt.
 Form b fits only if a caller must hold one document for the whole family.
+
+## Which order made the End
+
+A database can be ordered dropped more than once: an order can fail over a restore or a quarantine, and a later one can stand on another decision about the holds.
+So "it was dropped" does not say that it was dropped on the release that the asker has. The End says it.
+
+- The head shows the order (`EndOrder`, 32 bytes) in the write that ends the database. The register refuses an End that names another order than its record, or none, and it takes no write over an End.
+- An order on a signed release of the legal holds is the digest of that release, of the restore over which it was given, and of the quarantine that the order named. Whoever has the release computes the digest and compares it. A release for one restore never fits a drop over another.
+- Every other order is a digest of its whole record, with the retry key of the caller in it. It fits nothing that anybody could compute without the record.
+- Neither form says whether holds stood, and nobody without the release can tell the two apart.
+- The signed statement names the same digest, before and after the disposal, because the pool reads the End and its record on the head in every case. Both halves have to agree.
+- The kept record of a disposed database (`EndedAt`) says only that somebody ordered the drop.
+- An End of an ordered drop from before this field shows no order. The pool signs nothing for it, because its head contradicts its record.
 
 ## Not built: "was it my order?"
 

@@ -236,6 +236,7 @@ It holds the id, the id of the database it was forked from, a digest of the birt
 Somebody who can read the registers and guesses a member can check the guess against its digest.
 It also says where and when the database ended (`EndedAt`): the version of the head that holds the End, the last position, the drop's `unreadable_by`, and when the control process recorded the end by its own clock.
 For a drop it says when the drop was admitted at the earliest (`dropped_at_micros`, the keepers' witnessed time that `DropRecord.admitted_at_micros` keeps), and whether somebody ordered it or RTDB ended a database that no name served.
+Which order it was, the head shows in its annex (`EndOrder`), from the write that ended the database. The kept record does not repeat it.
 Nobody may calculate that time from the deadline, because the bound that was configured then is not kept.
 A record from before one of these fields stays without it for good, because the birth record that proved the rest is gone.
 A build from before one of them cannot read a record that has it. It refuses the question about that database with an error and never with another end, so an older node answers again only after its upgrade.

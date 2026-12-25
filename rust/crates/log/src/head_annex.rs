@@ -4,7 +4,7 @@ use bytes::Bytes;
 
 use logkeeper_contract::Lsn;
 
-use rtdb_value::coord::Version;
+use rtdb_value::{coord::Version, end_order::EndOrder};
 
 use crate::{WitnessedDeadline, deadline::{RowDeadlineAppend, RowDeadlineRoots}, restorable_floor::RestorableFloor};
 
@@ -50,6 +50,9 @@ pub struct HeadAnnex {
     pub control: Bytes,
     pub(crate) control_digest: Option<ControlDigest>,
     pub(crate) neutral_digest: Option<NeutralDigest>,
+    /// The order that made the End, in the write that ended the database. `None` on a head that lives, and where no drop order
+    /// ended it. An ended head takes no other write, so no later order changes it.
+    pub end_order: Option<EndOrder>,
     /// R60 RV2: no version of the database's line above it was ever granted. Home raises it by compare-and-set, in strides
     /// of [`crate::version_ceiling::VERSION_CEILING_STRIDE`], before any version lease passes it, and a home-loss successor
     /// reads it from the ended head to place its first version above every version the lost home could have granted.
@@ -143,6 +146,7 @@ impl HeadAnnex {
             lineage_stamps,
             control_digest: None,
             neutral_digest: None,
+            end_order: None,
         };
         ((position != 0 || time_micros.is_none()) && value != Self::default()).then_some(value)
     }
@@ -190,8 +194,13 @@ impl HeadAnnex {
     }
 
     /// The annex's bytes. `TooLarge` when the inline control section or the lineage stamps exceed the `u16` their
-    /// lengths are written in: an annex that cannot be read back is never written.
+    /// lengths are written in, and `InvalidBasis` for an order on a head that no drop ended: an annex that cannot be read back
+    /// is never written.
     pub fn encode(&self) -> Result<Bytes, logkeeper_contract::Refusal> {
+        let ended = self.control_digest.is_some_and(|control| control.kind == ControlKind::Terminal);
+        if self.end_order.is_some() && (!ended || self.row_deadlines.slots.is_some()) {
+            return Err(logkeeper_contract::Refusal::InvalidBasis);
+        }
         if let Some(control) = self.control_digest {
             return Ok(bounded::encode(self, control));
         }

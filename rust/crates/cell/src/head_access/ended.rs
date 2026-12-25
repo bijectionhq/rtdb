@@ -1,11 +1,11 @@
 //! The head of a database that may have ended, read through the pool that the head names.
 
 use logkeeper_contract::{EndCause, Head, Refusal, Versioned};
-use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, DropRecord, EndedAt, EndedDatabase, LossRecord, LossStage, NamedRecord};
+use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, DropHolds, DropRecord, EndedAt, EndedDatabase, LossRecord, LossStage, NamedRecord};
 use rtdb_head_look::told_end::{AudienceRead, EndRead, EndStatement, HeadLook, KeptEnd, hears_end, state_end};
 use rtdb_domain::tenant::TenantMember;
 use rtdb_log::{DatabaseLog, head_annex::ControlKind};
-use rtdb_value::error::{Anomaly, Code, Result};
+use rtdb_value::{end_order::DropOrdered, error::{Anomaly, Code, Result}};
 use uuid::Uuid;
 
 use super::{Db, HeadAccess, Pool, keeper_refusal};
@@ -45,25 +45,28 @@ pub struct StatedEnd {
     pub unreadable_by_micros: Option<i64>,
     /// The drop was admitted at this time or later.
     pub dropped_at_micros: Option<i64>,
-    pub ordered: Option<bool>,
+    /// The order that made the End, as the head shows it. `None` where the End is no recorded drop.
+    pub ordered: Option<DropOrdered>,
     /// When the control process recorded the end, by its own clock. `None` until disposal.
     pub recorded_at_millis: Option<i64>,
 }
 
 impl StatedEnd {
-    fn of(pool: &Pool, end: DatabaseEnd, head: &Versioned<Head>, drop: Option<&DropRecord>) -> Self {
-        let EndedAt { head_version, position, unreadable_by_micros, dropped_at_micros, ordered, recorded_at_millis: _ } =
-            EndedAt::of(head.version.0, head.value.recorded().0, drop, 0);
+    fn of(pool: &Pool, end: DatabaseEnd, head: &Versioned<Head>, drop: Option<&SelectedDrop>) -> Self {
+        let EndedAt { head_version, position, unreadable_by_micros, dropped_at_micros, ordered: _, recorded_at_millis: _ } =
+            EndedAt::of(head.version.0, head.value.recorded().0, drop.map(|drop| &drop.record), 0);
+        let ordered = drop.map(|drop| drop.ordered);
         Self { pool: pool.clone(), end, head_version, position, unreadable_by_micros, dropped_at_micros, ordered, recorded_at_millis: None }
     }
 
     /// Whether `kept` tells the same of this end. A fact that an older build did not record is no contradiction.
     fn same_facts(&self, kept: &EndedDatabase) -> bool {
         fn same<T: PartialEq>(kept: Option<T>, read: Option<T>) -> bool { kept.is_none() || kept == read }
+        let ordered = self.ordered.map(|ordered| match ordered { DropOrdered::By(_) => true, DropOrdered::ByNobody => false });
         kept.access.as_ref().is_none_or(|access| access.pool == self.pool) && kept.at.as_ref().is_none_or(|at| {
             at.head_version == self.head_version && at.position == self.position
                 && same(at.unreadable_by_micros, self.unreadable_by_micros)
-                && same(at.dropped_at_micros, self.dropped_at_micros) && same(at.ordered, self.ordered)
+                && same(at.dropped_at_micros, self.dropped_at_micros) && same(at.ordered, ordered)
         })
     }
 }
@@ -253,22 +256,35 @@ impl HeadAccess {
     }
 }
 
-/// The record of the drop that the End of this head selected. `None` for a fork that was discarded, which has none.
-async fn selected_drop(settled: &SettledHead) -> Result<Option<DropRecord>> {
+/// The record of a drop, and the order that both it and the head name.
+struct SelectedDrop {
+    record: DropRecord,
+    ordered: DropOrdered,
+}
+
+/// The drop that the End of this head selected. `None` for a fork that was discarded, which has no record. A head that shows
+/// another order than its record is damaged, and nobody is told an order of it.
+async fn selected_drop(settled: &SettledHead) -> Result<Option<SelectedDrop>> {
     let SettledHead { log, head, .. } = settled;
     let heads = log.scoped_heads.as_ref().ok_or_else(|| keeper_refusal(Refusal::InvalidBasis))?;
     let envelope = heads.read_control_record(&log.db, &head.annex, ControlKind::Terminal).await.map_err(keeper_refusal)?;
-    Ok(match crate::lifecycle::pool_heads::decode_drop_envelope(&log.db, head, &envelope)?.0 {
-        DropEvidence::Named { record, .. } | DropEvidence::Unbound { record } => Some(record),
-        DropEvidence::ForkDiscard { .. } => None,
-    })
+    let record = match crate::lifecycle::pool_heads::decode_drop_envelope(&log.db, head, &envelope)?.0 {
+        DropEvidence::Named { record, .. } | DropEvidence::Unbound { record } => record,
+        DropEvidence::ForkDiscard { .. } => return Ok(None),
+    };
+    let ordered = match (&record.holds, rtdb_log::end_order::shown_order(&head.annex, &envelope).map_err(keeper_refusal)?) {
+        (DropHolds::Ordered(_), Some(order)) => DropOrdered::By(order),
+        (DropHolds::Unbound, None) => DropOrdered::ByNobody,
+        (DropHolds::Ordered(_), None) | (DropHolds::Unbound, Some(_)) => return Err(keeper_refusal(Refusal::Corrupted)),
+    };
+    Ok(Some(SelectedDrop { record, ordered }))
 }
 
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
     use logkeeper_contract::{DbId, HeadVersion, Lsn, RootBasis};
-    use rtdb_cell_records::records::{DropHolds, DropOrigin, EndedAccess, SurvivingCut};
+    use rtdb_cell_records::records::{DropOrigin, EndedAccess, SurvivingCut};
     use rtdb_head_look::told_end::SignedCause;
     use rtdb_database::serving::AttachmentAccess;
 
@@ -293,10 +309,11 @@ mod tests {
     #[test]
     fn a_drop_is_signed_only_where_its_record_tells_the_same_end() {
         let drop = DropRecord { unreadable_by_micros: 50, admitted_at_micros: Some(20), counters: Default::default(), origin: DropOrigin::default(), holds: DropHolds::Unbound };
+        let drop = SelectedDrop { record: drop, ordered: DropOrdered::ByNobody };
         let head = end(EndCause::Terminal { last: None, held: None, memo: Bytes::new() });
         let read = StatedEnd::of(&Pool::new("pool"), DatabaseEnd::Dropped, &head, Some(&drop));
-        assert_eq!((read.head_version, read.position, read.dropped_at_micros, read.ordered), (4, 9, Some(20), Some(false)));
-        let at = EndedAt::of(4, 9, Some(&drop), 80);
+        assert_eq!((read.head_version, read.position, read.dropped_at_micros, read.ordered), (4, 9, Some(20), Some(DropOrdered::ByNobody)));
+        let at = EndedAt::of(4, 9, Some(&drop.record), 80);
         let sign = EndStatement::Sign(SignedCause::Dropped);
         assert_eq!(answer(&read, None, None), sign);
         for agrees in [at, EndedAt { dropped_at_micros: None, ordered: None, ..at }] {

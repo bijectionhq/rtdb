@@ -2371,6 +2371,43 @@ mod tests {
         }
     }
 
+    /// The register reads the order in the record that this crate writes, and by types of its own.
+    #[test]
+    fn the_register_reads_the_order_of_every_drop_that_is_written_here() {
+        use rtdb_cell_records::records::{DropHolds, DropRecord, HoldDecision, HoldStatement};
+        use rtdb_log::end_order::stated_order;
+        use rtdb_value::end_order::EndOrder;
+
+        let db = Db(uuid::Uuid::from_u128(1));
+        let evidence = |restore, decision, scope| DropEvidence::Named {
+            name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(),
+            record: DropRecord {
+                holds: DropHolds::Ordered(HoldStatement { dropped: db, listed: db, restore, decision }), ..Disputed::drop_record(77)
+            },
+            scope,
+        };
+        let forms = |evidence: DropEvidence| [
+            PreparedTerminal::Drop { predecessor: 4, database: db, cut: 3, over_restore: None, evidence: evidence.clone() },
+            PreparedTerminal::HeldDrop { predecessor: 4, held: vec![1], sent: vec![2], evidence: evidence.clone() },
+            PreparedTerminal::HotDrop { predecessor: 4, database: db, cut: 3, held: None, incident: None, evidence },
+        ].map(|record| stated_order(&encode_terminal(&record).unwrap()).unwrap());
+        let released = HoldDecision::Released { statement: [5; 32], fence_version: None };
+        let quarantined = DropScope::Quarantined { version: 3, evidence_digest: [6; 32] };
+
+        let order = EndOrder::on_release(&[5; 32], Some(&[4; 32]), Some(&[6; 32]));
+        assert_eq!(forms(evidence(Some([4; 32]), released, quarantined)), [Some(order); 3]);
+        let unread = forms(evidence(None, HoldDecision::NoInstallation, DropScope::Ordinary));
+        assert!(unread[0].is_some_and(|order| unread == [Some(order); 3]));
+        for decision in [
+            HoldDecision::NoneStands { database: db, position: 7, fence_version: None },
+            HoldDecision::BranchRetired { database: db, position: 7 },
+        ] {
+            let named = forms(evidence(None, decision, DropScope::Ordinary));
+            assert!(named[0].is_some() && named != unread);
+        }
+        assert_eq!(forms(DropEvidence::Unbound { record: Disputed::drop_record(77) }), [None; 3]);
+    }
+
     /// A keeper's id is a random 128-bit number. The record of a Drop and of a declared loss must be read back with one.
     #[test]
     fn a_terminal_record_keeps_keeper_ids_of_128_bits() {

@@ -8,6 +8,7 @@ use rtdb_crypto::cbor::Reader;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::{
+    end_order::{DropOrdered, EndOrder},
     error::{Anomaly, Code, IncorrectKind, Kind, Result},
     timestamp::Timestamp,
 };
@@ -41,8 +42,9 @@ pub enum StatedCause {
         unreadable_by: Option<Timestamp>,
         /// A lower bound: the drop was admitted at this time or later.
         dropped_at: Option<Timestamp>,
-        /// Whether somebody ordered it, or RTDB ended a database that no name served.
-        ordered: Option<bool>,
+        /// The order that made this End, or that nobody ordered it. The head shows the same order, and whoever acts on what the
+        /// order stood on compares the two.
+        ordered: Option<DropOrdered>,
     },
     /// A terminal seal or a split ended it. The databases that its order named carry the data on.
     Ended,
@@ -105,7 +107,11 @@ impl Signable for DatabaseEnd {
             for time in [unreadable_by, dropped_at] {
                 match time { Some(Timestamp(micros)) => out.i64(micros), None => out.null() };
             }
-            match ordered { Some(ordered) => out.bool(ordered), None => out.null() };
+            match ordered {
+                None => { out.null(); }
+                Some(DropOrdered::ByNobody) => { out.bool(false); }
+                Some(DropOrdered::By(order)) => { out.bytes(order.bytes()); }
+            }
             match stated.recorded_at { Some(Timestamp(micros)) => out.i64(micros), None => out.null() };
             match successor { Some(successor) => out.bytes(successor.as_bytes()), None => out.null() };
             match shared {
@@ -131,7 +137,7 @@ impl Signable for DatabaseEnd {
         let (head_version, position) = (input.u64()?, input.u64()?);
         let unreadable_by = or_null(&mut input, time)?;
         let dropped_at = or_null(&mut input, time)?;
-        let ordered = or_null(&mut input, |input| input.bool())?;
+        let ordered = or_null(&mut input, drop_ordered)?;
         let recorded_at = or_null(&mut input, time)?;
         let successor = or_null(&mut input, |input| Uuid::from_slice(input.bytes()?).ok())?;
         let shared = or_null(&mut input, |input| {
@@ -151,6 +157,15 @@ impl Signable for DatabaseEnd {
             cell, pool, database, birth_key_digest, cause, head_version, position, recorded_at, challenge, observed_at,
         } })
     }
+}
+
+fn drop_ordered(input: &mut Reader<'_>) -> Option<DropOrdered> {
+    match input.bool() {
+        Some(false) => return Some(DropOrdered::ByNobody),
+        Some(true) => return None,
+        None => {}
+    }
+    Some(DropOrdered::By(EndOrder::named(input.bytes()?.try_into().ok()?)))
 }
 
 fn time(input: &mut Reader<'_>) -> Option<Timestamp> { input.i64().map(Timestamp) }

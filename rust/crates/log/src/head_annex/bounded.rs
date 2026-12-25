@@ -13,7 +13,9 @@ const RETAINED_SLOTS: u16 = 1 << 7;
 const NEUTRAL: u16 = 1 << 8;
 const CONTROL: u16 = 1 << 9;
 const PENDING_APPEND: u16 = 1 << 10;
-const KNOWN: u16 = (1 << 11) - 1;
+/// Only the End of a drop has it. Such an annex has no open slots, whose room the digest takes.
+const END_ORDER: u16 = 1 << 11;
+const KNOWN: u16 = (1 << 12) - 1;
 const MAX_BYTES: usize = 238;
 const _: () = assert!(TAG.len() + 219 <= MAX_BYTES);
 
@@ -53,15 +55,18 @@ pub(super) fn decode(mut input: &[u8]) -> Option<HeadAnnex> {
     let neutral_digest = optional(&mut input, flags, NEUTRAL)?.map(|digest| NeutralDigest {
         digest, pending_append: flags & PENDING_APPEND != 0,
     });
+    let end_order = optional(&mut input, flags, END_ORDER)?.map(EndOrder::named);
     let [kind] = take(&mut input)?;
-    let control_digest = Some(ControlDigest { kind: control::decode(kind)?, digest: take(&mut input)? });
+    let kind = control::decode(kind)?;
+    let control_digest = Some(ControlDigest { kind, digest: take(&mut input)? });
+    if end_order.is_some() && (kind != ControlKind::Terminal || row_deadlines.slots.is_some()) { return None; }
     if !input.is_empty() || position == 0 && (floor_lsn.is_some() || time_micros.is_some()) {
         return None;
     }
     Some(HeadAnnex {
         floor: RestorableFloor { position, time_micros }, floor_lsn, version_ceiling,
         row_deadlines, collected_before, collection_candidate, retained_deadline_slots,
-        neutral_digest, control_digest,
+        neutral_digest, control_digest, end_order,
         ..HeadAnnex::default()
     })
 }
@@ -91,6 +96,7 @@ pub(super) fn encode(annex: &HeadAnnex, control: ControlDigest) -> Bytes {
         if neutral.pending_append { flags |= PENDING_APPEND; }
         out.extend_from_slice(&neutral.digest);
     }
+    write(&mut out, &mut flags, END_ORDER, annex.end_order.map(|order| *order.bytes()));
     out.push(control.kind.wire());
     out.extend_from_slice(&control.digest);
     let out = [TAG, &flags.to_be_bytes(), out.as_slice()].concat();
@@ -123,5 +129,34 @@ mod tests {
             corrupted[205] = 0xff;
             assert!(HeadAnnex::decode(&corrupted).is_none());
         }
+    }
+
+    #[test]
+    fn only_the_end_of_a_drop_shows_an_order_and_it_takes_the_room_of_the_open_slots() {
+        let ended = HeadAnnex {
+            floor: RestorableFloor { position: 99, time_micros: Some(-3) }, floor_lsn: Some(Lsn(100)),
+            version_ceiling: Some(Version(200)),
+            row_deadlines: RowDeadlineRoots { slots: None, fired: Some([2; 32]) },
+            collected_before: 70, collection_candidate: Some((85, WitnessedDeadline::from_micros(15))),
+            retained_deadline_slots: Some([3; 32]),
+            neutral_digest: Some(NeutralDigest { digest: [4; 32], pending_append: false }),
+            control_digest: Some(ControlDigest { kind: ControlKind::Terminal, digest: [5; 32] }),
+            end_order: Some(EndOrder::named([6; 32])),
+            ..HeadAnnex::default()
+        };
+        let bytes = ended.encode().unwrap();
+        assert_eq!(bytes.len(), MAX_BYTES);
+        assert_eq!(HeadAnnex::decode(&bytes), Some(ended.clone()));
+        let standing = ControlDigest { kind: ControlKind::Standing, digest: [5; 32] };
+        let slots = RowDeadlineRoots { slots: Some([1; 32]), fired: None };
+        for annex in [
+            HeadAnnex { control_digest: Some(standing), ..ended.clone() },
+            HeadAnnex { row_deadlines: slots, ..ended.clone() },
+        ] {
+            assert!(annex.encode().is_err());
+            let written = encode(&annex, annex.control_digest.unwrap());
+            assert_eq!(HeadAnnex::decode(&written), None);
+        }
+        assert!(HeadAnnex { control_digest: None, ..ended }.encode().is_err(), "a head without a selected record");
     }
 }

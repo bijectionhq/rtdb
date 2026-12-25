@@ -831,6 +831,38 @@ async fn a_drop_ends_the_database_over_a_committed_restore_without_its_keepers()
         "the disposal of the ended log finds the restore's segment on record");
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_second_drop_order_never_changes_the_end_that_the_first_one_made() {
+    use crate::end_order::shown_order;
+    use logkeeper_contract::Lsn;
+    use rtdb_value::end_order::EndOrder;
+
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+        .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(85));
+    let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
+    let end = crate::terminal::drop_seal(Lsn(0));
+    let order = |predecessor: logkeeper_contract::HeadVersion, released: u8| Bytes::from(serde_json::json!({
+        "predecessor": predecessor.0,
+        "evidence": { "Named": { "scope": "Ordinary", "record": { "holds": { "ordered": {
+            "restore": null, "decision": { "released": { "statement": [released; 32], "fence_version": null } },
+        } } } } },
+    }).to_string());
+
+    let first = order(cold.version, 1);
+    let ended = log.seal_terminal_at(cold.version, end.clone(), first.clone()).await.unwrap().into_head();
+    assert_eq!(shown_order(&ended.annex, &first), Ok(Some(EndOrder::on_release(&[1; 32], None, None))));
+
+    for version in [cold.version, ended.version] {
+        assert!(log.seal_terminal_at(version, end.clone(), order(version, 2)).await.is_err());
+        assert_eq!(log.head().await.unwrap(), ended);
+    }
+    assert_eq!(shown_order(&ended.annex, &order(cold.version, 2)), Err(Refusal::Corrupted), "the End is not that of the second order");
+}
+
 /// The ending turn names one object. A restore that took a step, was cancelled, or was cancelled and begun again since the
 /// Drop was judged leaves it nothing to end.
 #[tokio::test(start_paused = true)]

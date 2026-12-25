@@ -1531,6 +1531,7 @@ invariant DeclaredLossCoversSuffix {
 -- The conditional register write compares that digest with the predecessor's Move control and keeps its annex, Cold image and feed identity in the authorized destination pool.
 -- When scope refuses an already adopted Move before comparing its version, the caller checks fresh predecessor evidence.
 -- An observation opens any named standing or neutral record by digest and verifies its kind before using it.
+-- The End of an ordered drop also shows its order in the annex, in the room of the open deadline slots, which such an End never has.
 -- The digest-bearing annex preserves the floor, deadline roots and collection coordinates in at most 238 bytes.
 -- Its prefix is 19 bytes, leaving 219 bytes for flags and the simultaneous maximum of all sections.
 -- Pending deadline groups and ordered lineage namespaces are in the immutable neutral record.

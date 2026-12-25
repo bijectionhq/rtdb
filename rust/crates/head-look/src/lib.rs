@@ -15,7 +15,7 @@ pub mod told_end;
 
 use logkeeper::{Objects, RegisterError, locator::head_key};
 use logkeeper_contract::{CellId, DbId, DbRef, DomainId, EndCause, Head, PoolId, PoolName, Refusal, UnbornFenceReceipt, Versioned};
-use rtdb_log::sealed_frame::SealedBirth;
+use rtdb_log::{head_annex::HeadAnnex, sealed_frame::SealedBirth};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 use uuid::Uuid;
 
@@ -74,6 +74,10 @@ pub enum HeadReport {
         position: u64,
         /// Whether the End stands at the version and position that the caller named. `true` where it named none.
         as_named: bool,
+        /// The [`EndOrder`](rtdb_value::end_order::EndOrder) that made the End, in hexadecimal. A signed statement names the
+        /// same one. Absent where no drop order ended the database.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        order: Option<String>,
     },
     Living,
     /// The id was retired before any birth.
@@ -86,7 +90,7 @@ pub enum HeadReport {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReportedKind {
-    /// Dropped, discarded or expired. The head does not say which, nor when, nor whether somebody ordered it.
+    /// Dropped, discarded or expired. The head does not say when. An ordered drop shows which order it was.
     Dropped,
     /// Other databases carry the data on.
     Ended,
@@ -204,6 +208,14 @@ fn read(asked: &AskedHead, bytes: &[u8]) -> std::result::Result<Found, String> {
 }
 
 fn report(found: std::result::Result<Found, String>, named: NamedPlace) -> Looked {
+    // An annex that cannot be read could hide the order, so nothing is told of such a head.
+    let (found, order) = match found {
+        Ok(Found::Settled(head)) => match HeadAnnex::decode(&head.annex) {
+            Some(annex) => (Ok(Found::Settled(head)), annex.end_order),
+            None => (Err("The annex of the head is damaged or has a format that this build does not know".to_owned()), None),
+        },
+        found => (found, None),
+    };
     let (look, at) = match &found {
         Err(_) => (HeadLook::Unread, None),
         Ok(Found::Unborn) => (HeadLook::Unborn, None),
@@ -227,6 +239,7 @@ fn report(found: std::result::Result<Found, String>, named: NamedPlace) -> Looke
             _ => None,
         },
         head_version: at.head_version, position: at.position, as_named,
+        order: order.map(|order| rtdb_value::ordered_hex::hex_bytes(order.bytes())),
     };
     let report = match answer {
         OwnLook::Ended(end) => ended(end, true),
@@ -256,7 +269,7 @@ mod tests {
     fn an_end_is_reported_with_its_kind_and_a_lost_one_with_its_successor() {
         let dropped = report(ended(EndCause::Terminal { last: None, held: None, memo: Bytes::new() }), NamedPlace::default());
         assert_eq!(dropped, Looked { exit_code: 0, report: HeadReport::Ended {
-            kind: ReportedKind::Dropped, successor: None, head_version: 4, position: 9, as_named: true,
+            kind: ReportedKind::Dropped, successor: None, head_version: 4, position: 9, as_named: true, order: None,
         } });
         let heir = Some((asked(8).0.pool, DbId(8)));
         let lost = report(ended(EndCause::Lost { successor: heir }), NamedPlace::default());

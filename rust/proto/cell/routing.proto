@@ -162,7 +162,10 @@ message DatabaseEndReply {
     //    7 last position of the database
     //    8 by when the data of a drop is unreadable
     //    9 a lower bound for the time of a drop
-    //   10 whether somebody ordered the drop
+    //   10 false if nobody ordered the drop, otherwise the order that made
+    //      this End, 32 bytes. The head shows the same bytes. They are a digest
+    //      that tells nothing by itself: whoever has the signed release of legal
+    //      holds that an order stood on computes it from that release
     //   11 when the end was recorded, null before the disposal
     //   12 successor of a lost database, 16 bytes
     //   13 what both share: array of the position and the time of the last

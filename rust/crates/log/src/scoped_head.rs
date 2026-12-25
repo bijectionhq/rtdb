@@ -2236,6 +2236,12 @@ impl ScopedHeadRegisters {
                 if !ownership::selects_held(selected.held.is_some(), recorded.is_some(), same) {
                     return Err(RegisterError::Lost);
                 }
+                let stated = crate::end_order::stated_order(&evidence).map_err(|_| malformed())?;
+                if !ownership::names_its_order(
+                    matches!(&current.head, Head::End { .. }), stated.is_some(), annex.end_order.is_some(), stated == annex.end_order,
+                ) {
+                    return Err(RegisterError::Lost);
+                }
             }
             let born_with = match &next.head {
                 Head::Cold(image) if condition == Condition::Absent =>

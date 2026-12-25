@@ -87,6 +87,10 @@ An earlier node answers `Unauthorized` for it.
 It tells no more than `Cell/Route`, and only to a capability.
 It is no permission to delete: before a system deletes anything because of it, it also reads the End on the head of the database, with credentials of its own.
 `rtdb head-look` makes that look with `s3:GetObject` on one key, and `rtdb_head_look::look` is the same for a program. Only exit code 0 says that the database ended at the version and position that were named.
+An ordered drop names the order that made its End: the statement as 32 bytes in the field that was `true`, and `rtdb head-look` as `order`.
+For an order on a signed release of the legal holds, `EndOrder::on_release` computes the same bytes from the digest of that release, the restore and the quarantine. A second order for the same database never changes them.
+The end of an ordered drop from an earlier build shows no order, and no pool signs a statement about it.
+
 `rtdb birth-look` prints the signed birth from the same key as `rtdb.cell.v1.BirthEvidence` in hexadecimal, and nothing else of the head.
 The output names the parent of a fork with its cut and time, the feed key and the statement of the creator. It is meant for the operator only.
 

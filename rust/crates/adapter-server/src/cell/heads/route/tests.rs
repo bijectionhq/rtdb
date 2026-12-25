@@ -1588,9 +1588,12 @@ fn verified_end(signed: &[u8], db: Uuid, birth_key: &[u8]) -> EndStatedByPool {
 
 #[tokio::test]
 async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradicts_the_head_signs_nothing() {
-    use rtdb_cell_records::records::{DatabaseEnd, DropHolds, DropOrigin, DropRecord, EndedAccess, EndedAt, EndedDatabase};
+    use rtdb_cell_records::records::{
+        DatabaseEnd, DropHolds, DropOrigin, DropRecord, EndedAccess, EndedAt, EndedDatabase, HoldDecision, HoldStatement,
+    };
     use rtdb_database::serving::AttachmentAccess;
     use rtdb_trust::capability::{Coverage, LabelCoverage};
+    use rtdb_value::end_order::{DropOrdered, EndOrder};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
@@ -1602,11 +1605,15 @@ async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradi
     let db = fixture.create("orders", 81).await;
     let log = fixture.logs.of(&pool).await.unwrap().database(db.0);
     let hot = log.seal(log.head().await.unwrap().version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
+    let holds = HoldStatement { dropped: db, listed: db, restore: None, decision: HoldDecision::Released { statement: [3; 32], fence_version: None } };
+    let made_by = EndOrder::on_release(&[3; 32], None, None);
     let record = DropRecord {
-        unreadable_by_micros: 9_000_000, admitted_at_micros: Some(2_000_000), counters: Default::default(), origin: DropOrigin::default(), holds: DropHolds::Unbound,
+        unreadable_by_micros: 9_000_000, admitted_at_micros: Some(2_000_000), counters: Default::default(), origin: DropOrigin::default(),
+        holds: DropHolds::Ordered(holds),
     };
     let order = serde_json::json!({
-        "predecessor": hot.version.0, "database": db, "cut": 0, "over_restore": null, "evidence": { "Unbound": { "record": &record } },
+        "predecessor": hot.version.0, "database": db, "cut": 0, "over_restore": null,
+        "evidence": { "Named": { "name": "orders", "record": &record, "scope": "Ordinary" } },
     });
     log.seal_terminal_at(hot.version, Next::End(Ending::Terminal { expected_end: Lsn(0), memo: Bytes::new() }), Bytes::from(order.to_string())).await.unwrap();
 
@@ -1617,7 +1624,7 @@ async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradi
     let mut expected = EndStatedByPool {
         cell: "cell".into(), pool: "pool".into(), database: db.0,
         birth_key_digest: rtdb_adapter_api::evidence::database_end::birth_key_digest(db.0, db.0.as_bytes()),
-        cause: StatedCause::Dropped { unreadable_by: Some(Timestamp(9_000_000)), dropped_at: Some(Timestamp(2_000_000)), ordered: Some(false) },
+        cause: StatedCause::Dropped { unreadable_by: Some(Timestamp(9_000_000)), dropped_at: Some(Timestamp(2_000_000)), ordered: Some(DropOrdered::By(made_by)) },
         head_version: hot.version.0 + 1, position: 0, recorded_at: None, challenge: [5; 32], observed_at: Timestamp(0),
     };
     let told = async |coverage: Coverage| {
@@ -1630,9 +1637,13 @@ async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradi
     let head = rtdb_head_look::AskedHead::new("cell", pool_id().domain.as_str(), DatabaseId::from(db.0)).unwrap();
     let look = async |head_version: u64| {
         let named = rtdb_head_look::told_end::NamedPlace { head_version: Some(head_version), position: Some(expected.position) };
-        rtdb_head_look::look(fixture.changing.as_ref(), &head, named).await.exit_code
+        rtdb_head_look::look(fixture.changing.as_ref(), &head, named).await
     };
-    assert_eq!((look(expected.head_version).await, look(expected.head_version + 1).await), (0, 12));
+    let found = look(expected.head_version).await;
+    assert_eq!((found.exit_code, look(expected.head_version + 1).await.exit_code), (0, 12));
+    // It shows the order that the pool states.
+    assert!(matches!(&found.report, rtdb_head_look::HeadReport::Ended { order: Some(shown), .. }
+        if *shown == rtdb_value::ordered_hex::hex_bytes(made_by.bytes())), "{:?}", found.report);
     assert_eq!(told(own(db.0.as_bytes())).await, expected);
 
     let unknown = || Err(Reason::Unauthorized(Default::default()));

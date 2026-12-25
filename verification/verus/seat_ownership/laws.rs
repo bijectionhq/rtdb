@@ -4,7 +4,7 @@
 // which seat a head names (`rust/crates/log/src/scoped_head/ownership.rs`). `RTDB.System.Multi.SeatOwnership` composes the same
 // decisions with the register's tenures.
 use crate::absence::{Advertised, ExactNegative, covers, exact_negative};
-use crate::ownership::{HeldTenure, HotHead, Named, SeatName, held_back, sealed_epoch, unsealed};
+use crate::ownership::{HeldTenure, HotHead, Named, SeatName, held_back, names_its_order, sealed_epoch, unsealed};
 use crate::tenure::{Basis, Decision, Permit, SealOver, SealedTenure, Serving, Tenure, authorizes, begins_after, floor};
 use crate::succession::{KeyAct, KeyQuestion, Landing, LossCall, LossRecord, LostHead, MoveRefusal, MoveStep, Stage, adoption, end_route, ends_unplaced, key_act, loss_call, loss_can_land, loss_route, loss_waits_fit, move_refusal, move_step, stand};
 use vstd::prelude::*;
@@ -114,6 +114,24 @@ pub fn evidence_of_another_epoch_serves_nobody(occupied: u64, named: Named)
 pub fn a_quarantined_head_admits_only_its_resolution(ending: bool, recovers: bool) {
     let waits = held_back(true, ending, recovers);
     assert(waits || ending || recovers);
+}
+
+// Whoever acts on what a drop order stood on learns the order from the End alone, so it may show no other one and may not omit it.
+pub fn an_end_names_exactly_the_order_that_made_it(stated: Option<u64>, shown: Option<u64>)
+    requires stated != shown,
+{
+    let same = match (stated, shown) {
+        (Some(stated), Some(shown)) => stated == shown,
+        (None, None) => true,
+        _ => false,
+    };
+    let written = names_its_order(false, stated.is_some(), shown.is_some(), same);
+    assert(!written);
+}
+
+pub fn a_second_order_never_changes_what_an_end_names(stated: bool, shown: bool, same: bool) {
+    let written = names_its_order(true, stated, shown, same);
+    assert(!written);
 }
 
 // An annex edit, birth evidence or the start of a restore leaves the public epoch, seal and head as they were.

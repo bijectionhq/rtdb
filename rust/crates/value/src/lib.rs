@@ -84,6 +84,7 @@ pub mod decimal_text;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod decimal20;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod end_order;
 pub mod ending;
 pub mod epoch_timestamp;
 // Before `epochs`, whose sets of names use the order of `DomainName`. Where nothing in a body names a specification,

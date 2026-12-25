@@ -275,6 +275,14 @@ pub(super) fn selects_held(selected: bool, recorded: bool, same: bool) -> bool {
     selected == recorded && (!selected || same)
 }
 
+/// Whether an End may be written with the order that its head shows. `stated` says that the record it selects carries an order,
+/// `shown` that the head shows one, and `same` that both are equal. So an End names exactly the order that made it, and no second
+/// order changes what a head that `ended` shows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!ended && stated == shown && (stated ==> same))))]
+pub(super) fn names_its_order(ended: bool, stated: bool, shown: bool, same: bool) -> bool {
+    !ended && stated == shown && (!stated || same)
+}
+
 /// The seal by which a destination takes a head that its source fenced for a move.
 #[derive(Clone, Copy)]
 pub(super) struct MoveSeal {

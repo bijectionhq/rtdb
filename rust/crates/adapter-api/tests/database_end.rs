@@ -5,7 +5,7 @@ use rtdb_adapter_api::evidence::{
 };
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
-use rtdb_value::timestamp::Timestamp;
+use rtdb_value::{end_order::{DropOrdered, EndOrder}, timestamp::Timestamp};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -23,6 +23,21 @@ fn id(value: &Value) -> Uuid { Uuid::from_slice(&decode(value)).unwrap() }
 
 fn time(value: &Value) -> Option<Timestamp> { value.as_i64().map(Timestamp) }
 
+fn ordered(value: &Value) -> Option<DropOrdered> {
+    let digest = |name: &str| <[u8; 32]>::try_from(decode(&value[name])).unwrap();
+    let optional = |name: &str| (!value[name].is_null()).then(|| digest(name));
+    match value {
+        Value::Null => None,
+        Value::Bool(false) => Some(DropOrdered::ByNobody),
+        _ => {
+            let (restore, quarantine) = (optional("restore_base64url"), optional("quarantine_base64url"));
+            let order = EndOrder::on_release(&digest("release_base64url"), restore.as_ref(), quarantine.as_ref());
+            assert_eq!(*order.bytes(), digest("order_base64url"));
+            Some(DropOrdered::By(order))
+        }
+    }
+}
+
 fn published() -> (PoolSigner, Vec<Published>) {
     let vectors: Value = serde_json::from_str(include_str!("../testdata/database-end-v1.json")).unwrap();
     let signer = PoolSigner::new(
@@ -34,7 +49,7 @@ fn published() -> (PoolSigner, Vec<Published>) {
         let cause = match vector["cause"].as_str().unwrap() {
             "dropped" => StatedCause::Dropped {
                 unreadable_by: time(&vector["unreadable_by_micros"]), dropped_at: time(&vector["dropped_at_micros"]),
-                ordered: vector["ordered"].as_bool(),
+                ordered: ordered(&vector["ordered"]),
             },
             "ended" => StatedCause::Ended,
             "lost" => StatedCause::Lost {
@@ -103,6 +118,21 @@ fn a_statement_counts_only_for_its_signer_its_database_and_its_request() {
         let mut changed = signed.clone();
         changed[at] ^= 1;
         assert!(!answers(&changed, about, judge), "byte {at} is not covered");
+    }
+}
+
+#[test]
+fn a_statement_reads_back_with_the_very_order_that_it_was_signed_with() {
+    let (signer, statements) = published();
+    let Published { stated, birth_key, signed, .. } = &statements[0];
+    let StatedCause::Dropped { unreadable_by, dropped_at, .. } = stated.cause else { panic!("the first vector is an ordered drop") };
+    let about = AskedDatabase { database: stated.database, birth_key };
+    for other in [DropOrdered::ByNobody, DropOrdered::By(EndOrder::recorded(b"another order"))] {
+        let cause = StatedCause::Dropped { unreadable_by, dropped_at, ordered: Some(other) };
+        let changed = EndStatedByPool { cause, ..stated.clone() };
+        let statement = sign_database_end(changed.clone(), &signer).unwrap();
+        assert_ne!(&statement, signed);
+        assert_eq!(verify_kept_end_statement(&statement, "cell", "pool", &signer.slot(), about).unwrap().stated_then, changed);
     }
 }
 

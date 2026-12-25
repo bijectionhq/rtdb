@@ -16,6 +16,7 @@ mod authority;
 mod clock_envelope;
 pub mod wall_gap;
 pub use authority::AppendAuthority;
+pub mod end_order;
 pub mod ends;
 pub mod errors;
 mod fresh;

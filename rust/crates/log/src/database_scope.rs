@@ -2235,6 +2235,8 @@ impl DatabaseLog {
             )?;
             annex.row_deadline_append = None;
         }
+        // The head shows the order from the same write that ends it.
+        annex.end_order = crate::end_order::stated_order(&evidence)?;
         let control = registers.prepare_control(&self.db, ControlKind::Terminal, evidence)
             .await.map_err(crate::scoped_head::read_error)?;
         let prepared = self.prepare_seal_annex(annex, Some(control)).await?;
