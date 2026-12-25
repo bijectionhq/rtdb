@@ -69,7 +69,7 @@
       ],
       "require": {
         "an address section holds at least one row and a commit's own version": "(?s)fn from_positioned\\([^{}]*\\{\\s*if version\\.0 == 0 \\|\\| rows\\.is_empty\\(\\) \\|\\|.*?pub fn from_local_slots\\([^{}]*\\{\\s*if version\\.0 == 0 \\|\\| slots\\.is_empty\\(\\) \\|\\|",
-        "each route has one original receipt in writer order": "receipts\\.len\\(\\) != rows\\.len\\(\\) \\|\\| !receipts\\.is_sorted_by\\(\\|left, right\\| left < right\\)"
+        "each route has one original receipt in writer order": "receipts\\.len\\(\\) != rows\\.len\\(\\) \\|\\| !climbs\\(&receipts, \\|left, right\\| left < right\\)"
       },
       "forbid": {
         "an address holds no payload": "pub (cells|value|image|payload|document)\\b",

@@ -47,7 +47,7 @@ impl ReactionRetirements {
         !self.retirements.is_empty() && self.retirements.iter().all(|keyed| {
             !keyed.retirement.firing.is_nil() && !keyed.retirement.sources.is_empty()
                 && keyed.retirement.sources.keys().all(|cursor| cursor.receipt().is_some())
-        }) && self.retirements.is_sorted_by(|left, right| left.address < right.address)
+        }) && rtdb_value::rows::climbs(&self.retirements, |left, right| left.address < right.address)
     }
 }
 

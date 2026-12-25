@@ -11,6 +11,7 @@ mod compared;
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_format::event::{DecisionBinding, EventAdmission};
 use named_cut::Place;
+pub(crate) use named_cut::goes_on;
 mod addresses;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

@@ -20,7 +20,7 @@ pub struct TrustRevocations(Arc<[TerminalPrincipalRevocation]>);
 
 impl TrustRevocations {
     pub fn new(rows: Vec<TerminalPrincipalRevocation>) -> Result<Option<Self>> {
-        if !rows.is_sorted_by(|left, right| left.cell() == right.cell() && left.principal() < right.principal()) {
+        if !rtdb_value::rows::climbs(&rows, |left, right| left.cell() == right.cell() && left.principal() < right.principal()) {
             return Err(invalid());
         }
         Ok((!rows.is_empty()).then_some(Self(rows.into())))

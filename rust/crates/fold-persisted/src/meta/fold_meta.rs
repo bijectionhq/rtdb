@@ -18,7 +18,7 @@ use rtdb_history::lineage::fork_pins::PinnedRoot;
 use crate::side_index_stage::SideIndexStage;
 use crate::history::{
     Absence, Addresses, DbHead, DefinitionLine, Definitions, Erasure, Head, HostRegisters, IndexHead, Lineage, Restore,
-    RestoreCoverage, Retention, TableSchema, keeps_group_counts,
+    RestoreCoverage, Retention, TableSchema, goes_on, keeps_group_counts,
 };
 use crate::census::LiveRows;
 use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
@@ -500,7 +500,7 @@ impl DbHead {
     /// The census weights its deltas at the batch's recorded `census_moment`.
     pub fn advance_at(&self, cut: Cut, census_moment: Timestamp) -> Result<Self> {
         self.require_database_id(cut.basis)?;
-        if cut.basis.version() <= self.index.cut.basis.version() || cut.system_time < self.index.cut.system_time {
+        if !goes_on(self.index.cut, cut) {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_ORDER, "The applied transaction cut must advance position and system time"));
         }
         let mut next = self.clone();

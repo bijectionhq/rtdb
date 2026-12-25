@@ -8,6 +8,7 @@
 //! - [`keep`]: the rows of a list that a rule keeps, in place.
 //! - [`matching`]: the rows of an ordered list that match one probe. A join of two lists is this for each row of one of them.
 //! - [`push_under`]: one more row under its key. No other key changes.
+//! - [`climbs`]: whether each row stands before the next one.
 //!
 //! `verification/verus/chosen_rows` mounts this file. Its laws say what a caller holds who chose, joined or grouped a list.
 
@@ -59,6 +60,11 @@ pub open spec fn ascends(stand: Stand, from: int, count: int) -> bool {
 /// The keys have a lawful order under which equal keys are one key, and the map was built under it.
 pub open spec fn stands<K: Ord, V>(map: &BTreeMap<K, V>) -> bool {
     obeys_cmp::<K>() && obeys_cmp_concrete_eq::<K>() && btree_map_inv(map)
+}
+
+/// What a comparison says of the row at `at` and the one before it.
+pub open spec fn compared<T, F: Fn(&T, &T) -> bool>(below: F, rows: Seq<T>, at: int, said: bool) -> bool {
+    call_ensures(below, (&rows[at - 1], &rows[at]), said)
 }
 
 /// The rows under a key.
@@ -299,9 +305,43 @@ pub fn push_under<K: Ord, V>(map: &mut BTreeMap<K, Vec<V>>, key: K, row: V) {
     }
 }
 
+/// Whether `below` holds of each row and the one after it. Under a transitive order each row then stands before every later one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|left: &T, right: &T| #[trigger] call_requires(below, (left, right)),
+    ensures
+        out ==> forall|at: int| 0 < at < rows@.len() ==> #[trigger] compared(below, rows@, at, true),
+        !out ==> exists|at: int| 0 < at < rows@.len() && #[trigger] compared(below, rows@, at, false),
+))]
+#[allow(clippy::arithmetic_side_effects, clippy::indexing_slicing, reason = "Verus proves the sums in range and every index in bounds.")]
+pub fn climbs<T, F: Fn(&T, &T) -> bool>(rows: &[T], below: F) -> bool {
+    let mut at: usize = 1;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at >= 1,
+            forall|left: &T, right: &T| #[trigger] call_requires(below, (left, right)),
+            forall|before: int| 0 < before < at && before < rows@.len() ==> #[trigger] compared(below, rows@, before, true),
+        decreases rows@.len() - at,
+    ))]
+    while at < rows.len() {
+        let said = below(&rows[at - 1], &rows[at]);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(compared(below, rows@, at as int, said)); }
+        if !said { return false; }
+        at += 1;
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rows_climb_where_each_stands_before_the_next() {
+        let below = |left: &u8, right: &u8| left < right;
+        assert!(climbs(&[], below) && climbs(&[4], below) && climbs(&[1, 2, 9], below));
+        assert!(!climbs(&[2, 1], below) && !climbs(&[1, 1], below) && !climbs(&[1, 2, 9, 9], below));
+    }
 
     #[test]
     fn the_first_place_is_found_wherever_it_stands() {

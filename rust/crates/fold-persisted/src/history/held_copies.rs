@@ -6,7 +6,7 @@
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use crate::{meta::Map, proto::erasure_snapshot::{self as wire, held_copies::State}};
-use super::{DbHead, folded_fields::{copies_span, CopiesSpan}, held_copies_step::{HeldCopies, HeldCopiesStep, cut_short, final_later, step}, snapshots::{invalid, SNAPSHOT}};
+use super::{DbHead, folded_fields::{copies_span, CopiesSpan}, held_copies_step::{HeldCopies, HeldCopiesStep, cut_short, final_later, followed, over_below}, snapshots::{invalid, SNAPSHOT}};
 
 /// One preparation of held copies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,13 +38,10 @@ impl HeldCopiesRegister {
     /// Folds the step that the record at `position` makes in the preparation whose copies carry `unit`.
     pub(super) fn step(&mut self, position: u64, unit: [u8; 32], next: HeldCopiesStep) -> Result<()> {
         let before = self.open().copied();
-        if before.is_some_and(|open| open.unit != unit || open.first >= position) { return Err(false_record()); }
-        if before.is_none() && self.0.values().any(|earlier| earlier.unit == unit || earlier.ended.is_none_or(|end| end >= position)) {
-            return Err(false_record());
-        }
-        let state = step(before.map(|open| open.state), next).ok_or_else(false_record)?;
-        let first = before.map_or(position, |open| open.first);
-        self.0.insert(first, HeldPreparation { unit, first, state, ended: (!state.is_open()).then_some(position) });
+        let clear = before.is_some() || self.0.values().all(|earlier| earlier.unit != unit && over_below(earlier.ended, position));
+        let named = before.map(|open| (open.unit == unit, open.first, open.state));
+        let (first, state, ended) = followed(named, clear, position, next).ok_or_else(false_record)?;
+        self.0.insert(first, HeldPreparation { unit, first, state, ended });
         Ok(())
     }
 
@@ -58,9 +55,9 @@ impl HeldCopiesRegister {
 
     /// Drops the ones that ended below the raised floor, where no fork and no read is cut any more.
     pub(super) fn compact(&mut self, floor: Version) {
-        if self.0.values().any(|preparation| preparation.ended.is_some_and(|end| end < floor.0)) {
+        if self.0.values().any(|preparation| over_below(preparation.ended, floor.0)) {
             self.0 = std::mem::take(&mut self.0).into_iter()
-                .filter(|(_, preparation)| preparation.ended.is_none_or(|end| end >= floor.0)).collect();
+                .filter(|(_, preparation)| !over_below(preparation.ended, floor.0)).collect();
         }
     }
 

@@ -14,7 +14,8 @@ use vstd::prelude::*;
 
 /// The relations of two periods that a predicate names, beside `CONTAINS` and `OVERLAPS`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Relation {
     Equals, StrictlyContains, StrictlyOverlaps, Precedes, StrictlyPrecedes, ImmediatelyPrecedes, Succeeds,
     StrictlySucceeds, ImmediatelySucceeds, Lags, StrictlyLags, ImmediatelyLags, Leads, StrictlyLeads,

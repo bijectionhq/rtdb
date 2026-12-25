@@ -14,6 +14,9 @@ mod register;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod restated;
+#[allow(clippy::arithmetic_side_effects, reason = "Verus proves every sum in range.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sums;
 mod timeline;
 
 pub use change::{CountedChange, CountedPut, MeasuredImage};
@@ -49,17 +52,18 @@ impl Totals {
         [self.live_keys, self.logical_key_bytes, self.logical_value_bytes, self.index_bytes]
     }
 
-    fn checked(self, other: Self, combine: fn(u64, u64) -> Option<u64>) -> Result<Self> {
-        let apply = |left, right| combine(left, right).ok_or_else(|| {
+    fn four(self) -> sums::Four { self.values().into() }
+
+    fn of(four: Option<sums::Four>) -> Result<Self> {
+        let (live_keys, logical_key_bytes, logical_value_bytes, index_bytes) = four.ok_or_else(|| {
             Anomaly::from_code(crate::errors::TOTALS_OUT_OF_RANGE, "A census counter is outside the unsigned 64-bit range")
-        });
-        Ok(Self {
-            live_keys: apply(self.live_keys, other.live_keys)?,
-            logical_key_bytes: apply(self.logical_key_bytes, other.logical_key_bytes)?,
-            logical_value_bytes: apply(self.logical_value_bytes, other.logical_value_bytes)?,
-            index_bytes: apply(self.index_bytes, other.index_bytes)?,
-        })
+        })?;
+        Ok(Self { live_keys, logical_key_bytes, logical_value_bytes, index_bytes })
     }
+
+    fn plus(self, other: Self) -> Result<Self> { Self::of(sums::plus(self.four(), other.four())) }
+
+    fn without(self, part: Self) -> Result<Self> { Self::of(sums::without(self.four(), part.four())) }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,7 +116,7 @@ impl GroupTotals {
     fn merge(self, shard: Self) -> Result<Self> {
         let mut moments = self.moments;
         for (moment, shard) in moments.iter_mut().zip(shard.moments) { *moment = moment.add(shard.value()); }
-        Ok(Self { totals: self.totals.checked(shard.totals, u64::checked_add)?, moments })
+        Ok(Self { totals: self.totals.plus(shard.totals)?, moments })
     }
 }
 
@@ -202,8 +206,8 @@ impl Aggregate {
     ) -> Result<()> {
         let group = self.totals.get_mut(bucket).ok_or_else(register_mismatch)?;
         let mut next = group.totals;
-        if let Some(before) = before { next = next.checked(before.size.into(), u64::checked_sub)?; }
-        if let Some(after) = after { next = next.checked(after.size.into(), u64::checked_add)?; }
+        if let Some(before) = before { next = next.without(before.size.into())?; }
+        if let Some(after) = after { next = next.plus(after.size.into())?; }
 
         let delta = i128::from(after.map_or(0, |row| row.counter)) - i128::from(before.map_or(0, |row| row.counter));
         let counters = counter_slots.iter().map(|&slot| {

@@ -59,6 +59,11 @@ pub open spec fn stepped(from: Option<HeldCopies>, step: HeldCopiesStep) -> Opti
     }
 }
 
+/// The copies became final after `cut`, which already holds some of them.
+pub open spec fn turns_final(state: HeldCopies, first: u64, ended: Option<u64>, cut: u64) -> bool {
+    state is Finished && first <= cut && (ended matches Some(end) && end > cut)
+}
+
 pub open spec fn removal(parts: u64, part: u64, more: bool) -> Option<HeldCopies> {
     if part != parts || part == u64::MAX { None }
     else if more { Some(HeldCopies::Removing { parts: (part + 1) as u64 }) }
@@ -113,6 +118,53 @@ fn remove(parts: u64, part: u64, more: bool) -> Option<HeldCopies> {
     else { Some(HeldCopies::Removed) }
 }
 
+/// Where the register keeps a preparation after the record at `position`, with its state and the record that ended it. Nothing
+/// where that record is false.
+///
+/// `open` is the newest preparation while it stands open: whether the record names its unit, its first record and its state.
+/// Without an open one the record begins a preparation, and it may do so only when it is `clear` of every earlier one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some((first, state, ended)) ==> {
+        &&& first <= position
+        &&& ended == if state.stands_open() { None } else { Some(position) }
+        &&& match open {
+            Some((named, began, before)) => named && first == began && began < position && stepped(Some(before), change) == Some(state),
+            None => clear && first == position && stepped(None, change) == Some(state),
+        }
+    },
+    out is None ==> match open {
+        Some((named, began, before)) => !named || position <= began || stepped(Some(before), change) is None,
+        None => !clear || stepped(None, change) is None,
+    },
+))]
+pub fn followed(
+    open: Option<(bool, u64, HeldCopies)>, clear: bool, position: u64, change: HeldCopiesStep,
+) -> Option<(u64, HeldCopies, Option<u64>)> {
+    let (first, state) = match open {
+        Some((named, began, before)) => {
+            if !named || position <= began { return None; }
+            (began, step(Some(before), change))
+        }
+        None => {
+            if !clear { return None; }
+            (position, step(None, change))
+        }
+    };
+    match state {
+        Some(state) => Some((first, state, if state.is_open() { None } else { Some(position) })),
+        None => None,
+    }
+}
+
+/// Whether a preparation is over for every cut at or above `floor`. No read there finds that its copies became final later.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (ended matches Some(end) && end < floor),
+    out ==> forall|state: HeldCopies, first: u64, cut: u64| floor <= cut ==> !#[trigger] turns_final(state, first, ended, cut),
+))]
+pub fn over_below(ended: Option<u64>, floor: u64) -> bool {
+    match ended { Some(end) => end < floor, None => false }
+}
+
 /// The state that a history holds which ends between the first record of a preparation and the head. `closed` says that
 /// the record that ended it is in that history too. Without it the preparation never closes there, whatever came later
 /// in the history it was cut from.
@@ -127,7 +179,7 @@ pub fn cut_short(state: HeldCopies, closed: bool) -> HeldCopies {
 /// record of the preparation and `ended` that of its last. A read at such a cut is not shown its copies, as no reader
 /// was who stood there while they were written.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (state is Finished && first <= cut && (ended matches Some(end) && end > cut)),
+    ensures out == turns_final(state, first, ended, cut),
 ))]
 pub fn final_later(state: HeldCopies, first: u64, ended: Option<u64>, cut: u64) -> bool {
     match (state, ended) {

@@ -10,6 +10,7 @@ use rtdb_value::{error::{Anomaly, Result}, schema::{Framed, Schema, SchemaId}, t
 use crate::proto;
 use grants::{Book, Edit};
 use listed::Refused;
+use standing::Redeemed;
 
 pub(crate) mod grants;
 #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects, reason = "Verus proves every index in bounds and every sum in range.")]
@@ -151,11 +152,12 @@ impl ReservationRegister {
     /// home: the same attempt of the same caller replays its original grant; a different caller of the identity is refused, and
     /// so is the same caller with a different attempt at the same predecessor (one grant per caller and conflict).
     pub fn redemption_state(&self, conflict: rtdb_typed::reservation::ConflictId, principal: [u8; 32]) -> RedemptionState {
-        match self.reservation_redemptions.get(&conflict) {
-            None if self.redeemed_by_another_attempt(conflict, principal) => RedemptionState::Refused,
-            None => RedemptionState::Fresh,
-            Some(receipt) if receipt.principal == Some(principal) => RedemptionState::Replay(*receipt),
-            Some(_) => RedemptionState::Refused,
+        let receipt = self.reservation_redemptions.get(&conflict);
+        let another = receipt.is_none() && self.redeemed_by_another_attempt(conflict, principal);
+        match (standing::redeemed(receipt.map(|receipt| receipt.principal), principal, another), receipt) {
+            (Redeemed::Fresh, _) => RedemptionState::Fresh,
+            (Redeemed::Replay, Some(receipt)) => RedemptionState::Replay(*receipt),
+            (Redeemed::Replay | Redeemed::Refused, _) => RedemptionState::Refused,
         }
     }
 

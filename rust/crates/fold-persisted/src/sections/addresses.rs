@@ -8,6 +8,7 @@ use rtdb_value::{
     coord::Version,
     error::{Anomaly, Result},
     id::{Iid, TableRef},
+    rows::climbs,
     schema::{Schema, SchemaId},
 };
 use rtdb_value::cell::{Cell};
@@ -97,14 +98,14 @@ impl RowAddresses {
     }
 
     fn from_positioned(database: [u8; 16], version: Version, rows: Vec<RowAddress>, receipts: Vec<[u8; 32]>) -> Result<Self> {
-        if version.0 == 0 || rows.is_empty() || receipts.len() != rows.len() || !receipts.is_sorted_by(|left, right| left < right) {
+        if version.0 == 0 || rows.is_empty() || receipts.len() != rows.len() || !climbs(&receipts, |left, right| left < right) {
             return Err(invalid());
         }
         Ok(Self { database, version, events: Events::Routed(Routed { rows, writer_receipts: receipts }), keyed_rows: BTreeMap::new() })
     }
 
     pub fn from_local_slots(database: [u8; 16], version: Version, slots: Vec<RowSlot>) -> Result<Self> {
-        if version.0 == 0 || slots.is_empty() || !slots.is_sorted_by(|left, right| left.writer_receipt < right.writer_receipt) {
+        if version.0 == 0 || slots.is_empty() || !climbs(&slots, |left, right| left.writer_receipt < right.writer_receipt) {
             return Err(invalid());
         }
         Ok(Self { database, version, events: Events::Local(slots), keyed_rows: BTreeMap::new() })

@@ -9,6 +9,11 @@ use rtdb_catalog::ForkCap;
 
 use super::{Definitions, Head, HostRegisters, IndexHead, Lineage, Retention};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod line_start;
+
+use line_start::line_start;
+
 /// The version frontier and line time of the root a child is born on.
 #[derive(Clone, Copy)]
 pub struct BirthRoot {
@@ -142,11 +147,8 @@ impl DbHead {
         let markers = self.index.lineage.inherited_undone.iter().map(|span| Version(span.marker));
         let capped = self.index.lineage.fork_caps().iter().map(|cap| Version(cap.at))
             .chain(inherited).chain(markers).max();
-        match capped {
-            Some(cap) if cap.0 >= first.0 => cap.0.checked_add(1).map(Version).ok_or_else(||
-                Anomaly::from_code(rtdb_history::errors::VERSION_UNMAPPED, "The birth cap has no successor version")),
-            _ => Ok(Version(first.0)),
-        }
+        line_start(first.0, capped.map(|cap| cap.0)).map(Version).ok_or_else(||
+            Anomaly::from_code(rtdb_history::errors::VERSION_UNMAPPED, "The birth cap has no successor version"))
     }
 
     /// This child with `cap` among its fork caps (SHARD-v2 R60 P1 §4): a birth at N > 1 reads every composed file under the cap of its

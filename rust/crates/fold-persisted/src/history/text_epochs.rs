@@ -9,10 +9,15 @@ use rtdb_index::{projection::VersionId, section::SectionKey};
 use rtdb_text_epochs::epochs::{ErasePartition, OwnerPartial, PlaceEpochs, PublishedCorrection, SourceDeltas};
 use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::{Iid, TableRef}, schema::{Schema, SchemaId}, timestamp::Timestamp};
 
-use super::DbHead;
+use super::{DbHead, named_cut::{decided_over, goes_on}};
 #[cfg(test)]
 use super::HistoryCorrection;
 use crate::{proto, schemas::{TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME}, sections::{TextEraseCorrections, TextEraseSources}};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod erase_path;
+
+use erase_path::{ErasePath, erase_path, kept_in_shares};
 
 /// Where a partial an owner holds of a place came from (SHARD-v2 R57 §3.1): the giver's shard and the version of the `Place`
 /// that moved it to this owner. Never the shard alone, so a round trip of the same shards never overwrites one absorption
@@ -433,12 +438,7 @@ impl DbHead {
 
     /// Resolves exact source edits against the ordered predecessor, without opening payload files.
     pub fn prepare_text_erase(&self, cut: TimedCut, sources: TextEraseSources) -> Result<TextEraseCorrections> {
-        if cut.basis.database_id() != self.head().basis.database_id()
-            || cut.basis.version() <= self.head().basis.version()
-            || cut.system_time < self.head().system_time
-        {
-            return Err(invalid());
-        }
+        if !goes_on(self.head(), cut) { return Err(invalid()); }
         let places = sources.iter().map(|(key, edit)| {
             // A shared place's erase subtracts from the partial of the owner of the erased rows' cells (SHARD-v2 R57 §3.1,
             // R51): its evidence is the owner's source transition alone, which the owner's partial folds, and no label
@@ -511,22 +511,25 @@ impl DbHead {
         let (places, mut sources) = evidence.into_transitions();
         let placed = owner.is_some() || self.placed();
         for ((key, place), labels) in places {
-            if self.holds_text_partials(&key, &place)
-                && (placed || self.index.text_epochs.partials_at(&key, &place).next().is_some())
-            {
-                let edit = sources.remove(&(key.clone(), place.clone())).filter(|_| labels.is_empty()).ok_or_else(invalid)?;
+            let edit = sources.remove(&(key.clone(), place.clone()));
+            let in_shares = self.keeps_in_shares(&key, &place, placed);
+            match (erase_path(in_shares, edit.is_some(), !labels.is_empty(), owner), edit) {
                 // A partial is only ever corrected as a shard's: its owner authors the correction owed to the anchor.
-                next.erase_text_partial(&key, &place, cut.basis.version(), &edit, owner.ok_or_else(invalid)?)?;
-                continue;
-            }
-            let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;
-            if let Some(edit) = sources.remove(&(key.clone(), place.clone())) {
-                let epochs = previous.apply_source_erasure(cut, &edit, labels, floor)?;
-                let changed = edit.retired.iter().chain(edit.changes.keys()).map(|version| version.iid).collect::<BTreeSet<_>>();
-                next.install_erased_text_epochs(key, place, epochs, changed);
-            } else {
-                let epochs = previous.apply_erasure(cut, labels, floor)?;
-                next.install_text_epochs(key, place, epochs);
+                (ErasePath::Share { owner }, Some(edit)) => {
+                    next.erase_text_partial(&key, &place, cut.basis.version(), &edit, owner)?;
+                }
+                (ErasePath::Sources, Some(edit)) => {
+                    let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;
+                    let epochs = previous.apply_source_erasure(cut, &edit, labels, floor)?;
+                    let changed = edit.retired.iter().chain(edit.changes.keys()).map(|version| version.iid).collect::<BTreeSet<_>>();
+                    next.install_erased_text_epochs(key, place, epochs, changed);
+                }
+                (ErasePath::Numbers, None) => {
+                    let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;
+                    let epochs = previous.apply_erasure(cut, labels, floor)?;
+                    next.install_text_epochs(key, place, epochs);
+                }
+                _ => return Err(invalid()),
             }
         }
         Ok(next)
@@ -546,29 +549,26 @@ impl DbHead {
         let head = self.head();
         let admitted = self.admitted_schemas().schemas()
             .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID);
-        if !admitted || decision <= head.basis.version()
-            || evidence.cut().basis != rtdb_value::coord::Cut::new(head.basis.database_id(), decision.0)
-            || evidence.cut().system_time != head.system_time
-        {
-            return Err(invalid());
-        }
+        if !admitted || !decided_over(head, decision, evidence.cut()) { return Err(invalid()); }
         let floor = self.floor_version();
         let (places, mut sources) = evidence.into_transitions();
         if places.len() != sources.len() { return Err(invalid()); }
         let mut next = self.clone();
         for ((key, place), labels) in places {
-            let edit = sources.remove(&(key.clone(), place.clone())).ok_or_else(invalid)?;
-            if self.holds_text_partials(&key, &place) {
+            let edit = sources.remove(&(key.clone(), place.clone()));
+            let in_shares = self.keeps_in_shares(&key, &place, true);
+            match (erase_path(in_shares, edit.is_some(), !labels.is_empty(), owner), edit) {
                 // A split place's inherited erase subtracts from the partial of the owner of the erased rows' cells, with no
                 // label partition of the place, and is owed to the anchor like an erase's (SHARD-v2 R57 §3.1, R51).
-                if !labels.is_empty() { return Err(invalid()); }
-                next.erase_text_partial(&key, &place, decision, &edit, owner.ok_or_else(invalid)?)?;
-                continue;
+                (ErasePath::Share { owner }, Some(edit)) => next.erase_text_partial(&key, &place, decision, &edit, owner)?,
+                (ErasePath::Sources, Some(edit)) => {
+                    let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;
+                    let epochs = previous.apply_inherited_source_erasure(head, decision, &edit, labels, floor)?;
+                    let changed = edit.retired.iter().map(|version| version.iid).collect::<BTreeSet<_>>();
+                    next.install_erased_text_epochs(key, place, epochs, changed);
+                }
+                _ => return Err(invalid()),
             }
-            let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;
-            let epochs = previous.apply_inherited_source_erasure(head, decision, &edit, labels, floor)?;
-            let changed = edit.retired.iter().map(|version| version.iid).collect::<BTreeSet<_>>();
-            next.install_erased_text_epochs(key, place, epochs, changed);
         }
         let index = next.index_mut();
         index.text_epochs.retire_unbacked();
@@ -704,6 +704,13 @@ impl DbHead {
     pub fn holds_text_partials(&self, key: &SectionKey, place: &[u8]) -> bool {
         self.text_epochs(key, place).is_some_and(PlaceEpochs::is_history)
             || self.index.text_epochs.partials_at(key, place).next().is_some()
+    }
+
+    /// Whether an erase corrects `place` under `key` in the share of an owner. `placed` says that the database counts its shared
+    /// places so.
+    fn keeps_in_shares(&self, key: &SectionKey, place: &[u8], placed: bool) -> bool {
+        let shares = self.index.text_epochs.partials_at(key, place).next().is_some();
+        kept_in_shares(shares, self.text_epochs(key, place).is_some_and(PlaceEpochs::is_history), placed)
     }
 
     /// [`Self::holds_text_partials`] under any projection of `table` at `place`.

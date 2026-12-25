@@ -1232,10 +1232,10 @@ class TransactionShellTests(ShellCase):
              "if cut != self.head() { return Err(invalid()); }",
              ("", "if cut.basis != self.head().basis { return Err(invalid()); }")),
             ("erase evidence is bound to the applying timed cut and its named place checkpoints",
-             "let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;\n            if let Some(edit) = sources.remove",
-             ("let previous = self.text_epochs(&key, b\"\").ok_or_else(invalid)?;\n            if let Some(edit) = sources.remove",
+             "let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;\n                    let epochs = previous.apply_source_erasure",
+             ("let previous = self.text_epochs(&key, b\"\").ok_or_else(invalid)?;\n                    let epochs = previous.apply_source_erasure",
               "let previous = self.text_epochs(&SectionKey { generation: 0, ..key.clone() }, &place).ok_or_else(invalid)?;\n"
-              "            if let Some(edit) = sources.remove")),
+              "                    let epochs = previous.apply_source_erasure")),
             ("the source directory points only to places that retain this exact row identity",
              "locations.remove(&location);", ("",)),
             ("erase resolves native text sources from declared locality or the exact row identity directory",

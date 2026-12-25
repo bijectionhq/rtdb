@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/history/fork_child.rs"
       ],
       "require": {
-        "a fork child's own line starts above the version of its root and its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 §4)": "pub fn fork_line_start\\(&self, first: Lsn\\) -> Result<Version> \\{\\s+let inherited = self\\.inherited_birth_version\\(\\)\\.max\\(self\\.birth_root_version\\(\\)\\);\\s*(?://[^\\n]*\\n\\s*)*let\\s*markers\\s*=\\s*self\\.index\\.lineage\\.inherited_undone\\.iter\\(\\)\\.map\\(\\|span\\|\\s*Version\\(span\\.marker\\)\\);\\s*let capped = self\\.index\\.lineage\\.fork_caps\\(\\)\\.iter\\(\\)\\.map\\(\\|cap\\| Version\\(cap\\.at\\)\\)\\s*\\.chain\\(inherited\\)\\.chain\\(markers\\)\\.max\\(\\);\\s+match capped \\{\\s+Some\\(cap\\) if cap\\.0 >= first\\.0 => cap\\.0\\.checked_add\\(1\\)\\.map\\(Version\\)\\.ok_or_else\\("
+        "a fork child's own line starts above the version of its root and its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 §4)": "pub fn fork_line_start\\(&self, first: Lsn\\) -> Result<Version> \\{\\s+let inherited = self\\.inherited_birth_version\\(\\)\\.max\\(self\\.birth_root_version\\(\\)\\);\\s*(?://[^\\n]*\\n\\s*)*let\\s*markers\\s*=\\s*self\\.index\\.lineage\\.inherited_undone\\.iter\\(\\)\\.map\\(\\|span\\|\\s*Version\\(span\\.marker\\)\\);\\s*let capped = self\\.index\\.lineage\\.fork_caps\\(\\)\\.iter\\(\\)\\.map\\(\\|cap\\| Version\\(cap\\.at\\)\\)\\s*\\.chain\\(inherited\\)\\.chain\\(markers\\)\\.max\\(\\);\\s+line_start\\(first\\.0, capped\\.map\\(\\|cap\\| cap\\.0\\)\\)\\.map\\(Version\\)\\.ok_or_else\\("
       }
     },
     {

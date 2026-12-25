@@ -88,7 +88,7 @@ impl GroupCount {
 
     /// The count of `steps`, refusing steps out of ascending time order or a zero step.
     pub fn from_steps(steps: Vec<(Timestamp, i64)>) -> Result<Self> {
-        if !steps.is_sorted_by(|left, right| left.0 < right.0) || steps.iter().any(|(_, step)| *step == 0) {
+        if !group_steps::stands(&steps) {
             return Err(Anomaly::from_code(crate::errors::GROUP_COUNT_ROW, "A group count's steps are out of order or zero"));
         }
         Ok(Self(steps))

@@ -271,9 +271,9 @@ fn key_at((table, iid): RowId, depth: usize) -> u8 { census_shape::byte_at(iid.0
 
 /// The rows of each child of a branch at `depth`, by the byte that leads to the child.
 fn cut(rows: Vec<(RowId, Row)>, depth: usize) -> BTreeMap<u8, Vec<(RowId, Row)>> {
-    let mut groups = BTreeMap::<_, Vec<_>>::new();
+    let mut groups = BTreeMap::new();
     for (id, row) in rows {
-        groups.entry(key_at(id, depth)).or_default().push((id, row));
+        rtdb_value::rows::push_under(&mut groups, key_at(id, depth), (id, row));
     }
     groups
 }

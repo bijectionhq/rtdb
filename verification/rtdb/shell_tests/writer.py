@@ -2399,8 +2399,7 @@ class WriterShellTests(ShellCase):
         line = "a fork child's own line starts above the version of its root and its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 §4)"
         replay = "a fork child's replay fixes its line from its birth root's cap (SHARD-v2 R60 P1 §4)"
         for law, original, replacement in (
-            (line, "Some(cap) if cap.0 >= first.0", "Some(cap) if cap.0 > first.0"),
-            (line, "cap.0.checked_add(1)", "Some(cap.0.saturating_add(1))"),
+            (line, "line_start(first.0, capped.map(|cap| cap.0))", "line_start(first.0, None)"),
             (replay, "head.meta.fork_line_start(rtdb_value::coord::Lsn(floor.0))?",
              "Version(floor.0)"),
         ):
@@ -4118,12 +4117,9 @@ class WriterShellTests(ShellCase):
              "    catalog.require_openable()?;\n    match write_candidate(", "    match write_candidate("),
             ("The writer folds its records before it appends them",
              "judged = judged.fold_reservation(record)?;", "let _ = record;"),
-            ("the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)", "if receipt.principal == Some(principal) =>", "if true =>"),
-            ("the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)", "Some(_) => RedemptionState::Refused,", "Some(_) => RedemptionState::Fresh,"),
-            ("the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)", "None => RedemptionState::Fresh,", "None => RedemptionState::Refused,"),
             ("the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)", "Ticket::new(database, self.sequence, lapse)", "Ticket::new(database, 0, lapse)"),
             ("the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)", "attempt: *attempt }, principal: *principal,", "attempt: *attempt }, principal: [0; 32],"),
-            ("the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)", "None if self.redeemed_by_another_attempt(conflict, principal) => RedemptionState::Refused,\n            ", ""),
+            ("the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)", "receipt.is_none() && self.redeemed_by_another_attempt(conflict, principal);", "false;"),
             ("the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)", ".any(|(_, receipt)| receipt.principal == Some(principal))", ".any(|_| false)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))

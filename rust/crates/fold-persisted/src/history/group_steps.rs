@@ -92,6 +92,27 @@ pub proof fn total_settles(steps: Seq<Step>, a: int, b: int)
 
 }
 
+/// Whether a stored row holds a count as [`merge`] writes it: its steps ascend, and each of them changes the count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (ascending(steps@) && forall|i: int| 0 <= i < steps@.len() ==> (#[trigger] steps@[i]).1 != 0),
+))]
+pub(super) fn stands(steps: &[Step]) -> bool {
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= steps@.len(),
+            forall|a: int, b: int| 0 <= a < b < i ==> (#[trigger] steps@[a]).0.0 < (#[trigger] steps@[b]).0.0,
+            forall|a: int| 0 <= a < i ==> (#[trigger] steps@[a]).1 != 0,
+        decreases steps@.len() - i,
+    ))]
+    while i < steps.len() {
+        if steps[i].1 == 0 { return false; }
+        if i > 0 && steps[i].0.0 <= steps[i - 1].0.0 { return false; }
+        i += 1;
+    }
+    true
+}
+
 /// How many rows count at `at`. A total that no count can be is held to the range.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     0 <= total(steps@, at.0 as int) <= u64::MAX ==> out == total(steps@, at.0 as int),
@@ -282,6 +303,12 @@ mod tests {
                     - 2 - 2 * u64::from(at.0 >= 20), "{floor} {at:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_stored_count_ascends_and_holds_no_empty_step() {
+        assert!(stands(&[]) && stands(&steps(&[(1, 2), (2, -1)])));
+        assert!(!stands(&steps(&[(1, 2), (1, 3)])) && !stands(&steps(&[(2, 1), (1, 1)])) && !stands(&steps(&[(1, 0)])));
     }
 
     #[test]
