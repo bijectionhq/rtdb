@@ -18,6 +18,7 @@ use sha2::{Digest as _, Sha256};
 use tonic::Status;
 
 use crate::verbs::submitted::{Ordered, submit_reply};
+use crate::data::publication_step::{Step, asks_at, is_asked};
 use super::{WriteCall, authority_step::Change, change_port::append_as, refusal_of, submit_grant, unsettled_write_reason};
 use crate::protocol::decode::data::database;
 use crate::protocol::{
@@ -158,6 +159,15 @@ fn stage_body(target: &PublicationTarget, part: proto::PublicationPart, wire_byt
     Ok(part)
 }
 
+/// The verb that names a refusal of `step`.
+fn verb_of(step: Step) -> Verb {
+    match step {
+        Step::Stage => Verb::AdmitPublicationPart,
+        Step::Publish => Verb::Publish,
+        Step::Abandon => Verb::Abandon,
+    }
+}
+
 /// The rights of a typed write with these parts. A part carries no erase.
 fn part_rights(part: Option<&Part>) -> RightSet {
     RightSet::of_write(WritePath::Typed, WriteUse { erases: false, writes: true, reads: part.is_some_and(Part::reads_rows) })
@@ -174,16 +184,17 @@ fn publication_terminal(
 
 impl WriteCall {
     async fn publication_binding(
-        &self, verb: Verb, target: &PublicationTarget,
+        &self, step: Step, target: &PublicationTarget,
     ) -> Result<(Change, WriterBinding, PublicationId), Status> {
+        let verb = verb_of(step);
         let pre = |reason| refusal(verb, reason, false);
         let change = self.permit_change().map_err(pre)?;
         if target.database != self.database_id() {
             return Err(rebound_publication(verb, self.database_id()));
         }
-        let scope_epoch = if verb == Verb::Publish { None } else { target.writer_epoch };
-        let binding = self.bind_writer(scope_epoch).await.map_err(pre)?;
-        if verb != Verb::Publish && target.writer_epoch.is_some_and(|epoch| epoch != binding.epoch.0) {
+        let asked = asks_at(step, target.writer_epoch);
+        let binding = self.bind_writer(asked).await.map_err(pre)?;
+        if !is_asked(asked, binding.epoch.0) {
             return Err(pre(Reason::Fenced(proto::refusal::Fenced { fence: None, current: None, raised_at: None, epoch: Some(binding.epoch.0) })));
         }
         let id = PublicationId {
@@ -204,7 +215,7 @@ impl WriteCall {
         fields::require(!key.name.is_empty() && key.name.len() <= rtdb_typed::model::MAX_KEY_BYTES, "The part name is outside its bounds")?;
         let expected = request.expected_part.as_deref().map(digest).transpose()?;
         let body = request.part.ok_or_else(|| invalid_request_status("A stage must contain its part"))?;
-        let (change, writer, id) = self.publication_binding(Verb::AdmitPublicationPart, &target).await?;
+        let (change, writer, id) = self.publication_binding(Step::Stage, &target).await?;
         let lease = request.lease_until_micros.map(|until| StageLease::Requested { until: Timestamp(until) });
         let part = stage_body(&target, body, wire_bytes)?.with_stage_lease(lease);
         let (visibility, _) = self.submit_admission(part_rights(Some(&part)), None)
@@ -242,7 +253,7 @@ impl WriteCall {
         if terminal.as_ref().is_some_and(Part::carries_erasure) {
             return Err(unsupported_status("publication-erase", "A publication cannot carry erasure"));
         }
-        let (change, writer, id) = self.publication_binding(Verb::Publish, target).await?;
+        let (change, writer, id) = self.publication_binding(Step::Publish, target).await?;
         if self.principal.capability().is_some() {
             // Authenticate the grant's pool against the serving writer.
             self.publish_scope(writer.epoch.0).await?;
@@ -313,7 +324,7 @@ impl WriteCall {
 
     pub(in crate::data) async fn abandon_parts(&self, target: PublicationTarget, request: proto::AbandonRequest) -> Result<proto::AbandonReply, Status> {
         let manifest = digest(&request.manifest)?;
-        let (change, writer, id) = self.publication_binding(Verb::Abandon, &target).await?;
+        let (change, writer, id) = self.publication_binding(Step::Abandon, &target).await?;
         let released_bytes = self.attachment().adapter_abandon(
             append_as(&change, &writer, writer.epoch.0), submit_grant(&self.principal),
             id, manifest, &self.cancellation,

@@ -1,0 +1,71 @@
+{
+  "summary": "Which writer a stage, a publish and an abandon are for. A stage and an abandon that name a writer epoch are refused by any other writer, also one that took over during the call. A Publish asks for whichever writer serves, so that a decided one gets its receipt, and the writer compares its epoch when it orders it.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/data/adapter/publication.rs",
+    "rust/crates/adapter-server/src/data/service/publication.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::publication_step::asks_at": "rust/crates/adapter-server/src/data/publication_step.rs",
+    "proof::publication_step::is_asked": "rust/crates/adapter-server/src/data/publication_step.rs",
+    "proof::laws::a_named_writer_alone_stages": "verification/verus/publication_writer/laws.rs",
+    "proof::laws::no_epoch_hides_the_receipt_of_a_publish": "verification/verus/publication_writer/laws.rs"
+  },
+  "controls": {
+    "a_stage_loses_its_epoch": {
+      "defect": "A stage that names a writer is taken by whichever one serves.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "find": "        Step::Publish => None,\n        Step::Stage | Step::Abandon => named,",
+          "replace": "        Step::Publish | Step::Stage => None,\n        Step::Abandon => named,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "function": "asks_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_publish_is_bound_before_its_receipt": {
+      "defect": "A decided Publish is refused by a new writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "find": "        Step::Publish => None,\n        Step::Stage | Step::Abandon => named,",
+          "replace": "        Step::Publish | Step::Stage | Step::Abandon => named,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "function": "asks_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_successor_takes_the_stage": {
+      "defect": "A writer that took over during the call stages the part of its predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "find": "Some(epoch) => epoch == serving,",
+          "replace": "Some(epoch) => epoch <= serving,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "function": "is_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

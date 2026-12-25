@@ -2,4 +2,5 @@
 
 pub mod adapter;
 pub mod service;
+mod publication_step;
 mod writer_step;

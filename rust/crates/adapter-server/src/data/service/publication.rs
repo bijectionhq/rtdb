@@ -1,7 +1,7 @@
 //! Publication-part admission and publication delivery at the data service.
 
 use super::*;
-use crate::data::writer_step::verb_of;
+use crate::data::{publication_step::{Step, asks_at}, writer_step::verb_of};
 use crate::protocol::{decode_client_admission_tag, decode_generation_lease};
 use rtdb_typed::generation_floor::GenerationLease;
 use rtdb_value::admission::ClientAdmissionTag;
@@ -15,7 +15,7 @@ struct PublishCall {
 
 impl DataService {
     async fn publication<R: Message, T, L, P>(
-        &self, verb: WriterVerb, request: UnaryRequest<R>, target: fn(&R) -> &Option<proto::PublicationTarget>,
+        &self, step: Step, request: UnaryRequest<R>, target: fn(&R) -> &Option<proto::PublicationTarget>,
         local: impl FnOnce(WriteCall, PublicationTarget, R, usize) -> L,
         peer: impl FnOnce(DataClient<Channel>, Request<R>) -> P,
     ) -> Result<Response<T>, Status>
@@ -25,12 +25,16 @@ impl DataService {
     {
         let wire_bytes = request.body.encoded_len();
         let deadline = request.controls.deadline;
+        let verb = match step {
+            Step::Stage => WriterVerb::AdmitPublicationPart,
+            Step::Publish => WriterVerb::Publish,
+            Step::Abandon => WriterVerb::Abandon,
+        };
         let target = publication_target(target(&request.body)).map_err(|error| status_before_handoff(verb_of(verb), error))?;
         let route = WriterRoute {
             verb,
             name: target.name.clone(),
-            // The writer compares the receipt of a Publish before it looks at the epoch.
-            epoch: if verb == WriterVerb::Publish { None } else { target.writer_epoch },
+            epoch: asks_at(step, target.writer_epoch),
         };
         self.unary_writer_write(
             request, route,
@@ -46,7 +50,7 @@ impl DataService {
 
     pub(super) async fn admit_publication_part(&self, request: Request<proto::AdmitPublicationPartRequest>) -> Result<Response<proto::AdmitPublicationPartReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Message(32))?;
-        self.publication(WriterVerb::AdmitPublicationPart, request, |body| &body.target,
+        self.publication(Step::Stage, request, |body| &body.target,
             |call, target, body, bytes| async move { call.stage_part(target, body, bytes).await },
             |mut client, request| async move { client.admit_publication_part(request).await },
         ).await
@@ -65,7 +69,7 @@ impl DataService {
 
     pub(super) async fn publish(&self, request: Request<proto::PublishRequest>) -> Result<Response<proto::SubmitReply>, Status> {
         let PublishCall { request, tag, lease } = self.admit_publish(Verb::Publish, request)?;
-        self.publication(WriterVerb::Publish, request, |body| &body.target,
+        self.publication(Step::Publish, request, |body| &body.target,
             move |call, target, body, _| async move { call.publish_parts(target, body, tag, lease).await },
             |mut client, request| async move { client.publish(request).await },
         ).await
@@ -117,7 +121,7 @@ impl DataService {
 
     pub(super) async fn abandon(&self, request: Request<proto::AbandonRequest>) -> Result<Response<proto::AbandonReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Message(32))?;
-        self.publication(WriterVerb::Abandon, request, |body| &body.target,
+        self.publication(Step::Abandon, request, |body| &body.target,
             |call, target, body, _| async move { call.abandon_parts(target, body).await },
             |mut client, request| async move { client.abandon(request).await },
         ).await

@@ -9103,3 +9103,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Not proved: that each declaration reads the state that the one before it left, which is the shell `Candidate::declare` over its own metadata.
 - **A filter asks its reader for one value a column, and a keyset position has a definition (typed, 2026-12-25, by reading).** `filter::meaning::position` replaces a trusted body, and `position::settle` answers for every reading of its steps, so it takes no ghost argument. No behaviour changes.
   Owes the areas `filter_meaning` (three new controls), `keyset_order`, `ordered_selection`, `join_key` and `subject_order`, and the build and tests of `rtdb-typed`.
+- **Which writer a stage, a publish and an abandon are for is decided once (adapter-server, 2026-12-25, by reading).** `data/publication_step.rs` decides it for the route and for the writer, where two copies of the rule stood. The rights of a part stay with `RightSet::of_write` (area `write_rights`).
+  Owes the new Verus area `publication_writer` with three controls, the shell `staged-publication`, and the build and tests of `rtdb-adapter-server`.
