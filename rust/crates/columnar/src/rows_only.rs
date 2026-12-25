@@ -73,12 +73,16 @@ fn clear_copy(column: &dyn Array) -> Result<ArrayRef> {
 /// The rows in front of a slice are not looked at. Each writer cuts them off.
 pub fn holds_only_rows(column: &ArrayData) -> Result<bool> { holds_only(column, None) }
 
-/// [`holds_only_rows`] for each column of a page straight from the decoder of an Arrow file. Nothing may lie outside the rows
-/// either, since every writer cuts it off, and the decoder hands out no slice: each buffer of a column is exactly the part of
+/// [`holds_only_rows`] for each column of a page straight from the decoder of an Arrow file. No byte may lie in front of the
+/// first text or behind the last one, and no item outside the lists, since every writer cuts it off, and the decoder hands out no slice: each buffer of a column is exactly the part of
 /// the file that its descriptor states, or what that part unpacks to, and each child has the rows that its node states.
 ///
 /// A page that was sliced, joined or read by row since then would be refused although its file is clean, so a caller asks
-/// before anything else sees the page. A batch just built from its rows is no slice either. Parquet stores no value of a null, and its pages and those of Flight are not asked here.
+/// before anything else sees the page. A batch just built from its rows is no slice either. Parquet stores no value of a null,
+/// and its pages and those of Flight are not asked here.
+///
+/// Not looked at: the end of a buffer of fixed-width cells behind the last row, and items or children that a fixed-size list, a
+/// struct or a sparse union has beyond its rows. No writer of ours leaves any, so only a foreign file can have them.
 pub fn page_holds_only_rows(page: &RecordBatch) -> Result<bool> {
     for column in page.columns() {
         let column = column.to_data();
