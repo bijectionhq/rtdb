@@ -165,6 +165,9 @@ impl Expr {
                 _ => ScalarId::IntegerSeriesNth,
             };
         }
+        if matches!(id, ScalarId::BitShiftLeft | ScalarId::BitShiftRight) && let [operand, _] = args.as_mut_slice() {
+            *operand = shifted_operand(std::mem::replace(operand, Self::Literal(Value::Null)))?;
+        }
         let arg_types: Vec<LogicalType> = args.iter().map(Self::data_type).collect();
         match catalog.select_scalar(id, &arg_types)? {
             Selected::Compute { dispatch, result_type } => {
@@ -308,9 +311,10 @@ impl Expr {
     /// binder can say where, whether or not a row is NULL.
     pub fn operator(op: BinaryOp, left: Self, right: Self) -> Result<Self> {
         // A long chain of AND or OR would else compute its type once for each link.
-        if arithmetic_of(op).is_some() || bitwise_scalar_id(op).is_some() {
+        if is_catalogued(op) {
             check_operator(&BuiltinTypes::default(), op, &left.data_type(), &right.data_type())?;
         }
+        let left = if matches!(op, BinaryOp::ShiftLeft | BinaryOp::ShiftRight) { shifted_operand(left)? } else { left };
         Ok(Self::binary(op, left, right))
     }
 
@@ -422,21 +426,8 @@ impl Expr {
                 if is_null_only(&l) || is_null_only(&r) { LogicalType::Null }
                 else { boolean_type(l.nullable() || r.nullable()) }
             }
-            Self::Binary { op: B::Concat, left, right } => {
-                let mut results = Vec::new();
-                let right = right.data_type_with(builtins);
-                for left in left.data_type_with(builtins).legs() {
-                    for right in right.legs() {
-                        results.push(match (&left, &right) {
-                            (LogicalType::Null, _) | (_, LogicalType::Null) => LogicalType::Null,
-                            (LogicalType::Scalar(ScalarType::Binary), LogicalType::Scalar(ScalarType::Binary)) => LogicalType::Scalar(ScalarType::Binary),
-                            (LogicalType::List { kind: rtdb_value::logical::ListKind::List, element: left }, LogicalType::List { kind: rtdb_value::logical::ListKind::List, element: right }) => LogicalType::list(left.join(right)),
-                            _ => LogicalType::Scalar(ScalarType::Utf8),
-                        });
-                    }
-                }
-                LogicalType::join_all(&results)
-            }
+            Self::Binary { op: B::Concat, left, right } =>
+                LogicalType::join_all(&concatenated(builtins, &left.data_type_with(builtins), &right.data_type_with(builtins)).0),
             Self::Binary { op, left, right } => {
                 let (left, right) = (left.data_type_with(builtins), right.data_type_with(builtins));
                 let result = arithmetic_type_with(builtins, *op, &left, &right);
@@ -661,7 +652,7 @@ impl Expr {
             }
             if let Self::Binary { op, left, right } = expr {
                 let is_order = matches!(op, BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq);
-                if is_order || bitwise_scalar_id(*op).is_some() || arithmetic_of(*op).is_some() {
+                if is_order || is_catalogued(*op) {
                     let (left, right) = (left.data_type_with(builtins), right.data_type_with(builtins));
                     if is_order {
                         if let Err(error) = rtdb_lang::validate_predicate_comparison_types(&left, &right) {
@@ -828,9 +819,50 @@ fn arithmetic_of(op: BinaryOp) -> Option<Arithmetic> {
     })
 }
 
-/// Refuses a bitwise operator or one of arithmetic that nothing computes for these types.
+/// The operators whose kernel does not take every type.
+fn is_catalogued(op: BinaryOp) -> bool { op == BinaryOp::Concat || arithmetic_of(op).is_some() || bitwise_scalar_id(op).is_some() }
+
+/// The type of `left || right` for each pair of types that the catalogue has a kernel for, and the refusal of another pair.
+fn concatenated(builtins: &BuiltinTypes, left: &LogicalType, right: &LogicalType) -> (Vec<LogicalType>, Option<Anomaly>) {
+    let right_legs = right.legs();
+    let (mut types, mut refused) = (Vec::new(), None);
+    for left in left.legs() {
+        for right in &right_legs {
+            if left == LogicalType::Null || *right == LogicalType::Null {
+                types.push(LogicalType::Null);
+                continue;
+            }
+            match builtins.catalog().select_scalar(ScalarId::Concat, &[left.clone(), right.clone()]) {
+                Ok(Selected::Compute { result_type, .. }) => types.push(result_type),
+                Ok(Selected::Effect { .. }) => {}
+                Err(error) => refused = Some(error),
+            }
+        }
+    }
+    (types, refused)
+}
+
+/// The left operand of a shift in its planned type. A shift counts within the bits of that type, and arithmetic can give a row
+/// a longer integer, which would count within the bits of its own. So such an integer is an overflow here.
+fn shifted_operand(operand: Expr) -> Result<Expr> {
+    if matches!(operand, Expr::Literal(_) | Expr::Parameter { .. } | Expr::Cast { .. }) { return Ok(operand); }
+    let mut legs = operand.data_type().legs().into_iter().filter(|leg| *leg != LogicalType::Null);
+    match (legs.next(), legs.next()) {
+        (Some(ty @ LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32)), None) =>
+            Expr::cast(operand, rtdb_lang::CastTarget::fixed(ty)),
+        _ => Ok(operand),
+    }
+}
+
+/// Refuses `||`, a bitwise operator or one of arithmetic that nothing computes for these types.
 fn check_operator(builtins: &BuiltinTypes, op: BinaryOp, left: &LogicalType, right: &LogicalType) -> Result<()> {
     if let Some(op) = arithmetic_of(op) { return check_arithmetic(op, left, right); }
+    if op == BinaryOp::Concat {
+        return match concatenated(builtins, left, right) {
+            (types, Some(refused)) if types.iter().all(|ty| *ty == LogicalType::Null) => Err(refused),
+            _ => Ok(()),
+        };
+    }
     let Some(id) = bitwise_scalar_id(op) else { return Ok(()); };
     builtins.catalog().select_scalar(id, &[left.clone(), right.clone()]).map(drop)
 }

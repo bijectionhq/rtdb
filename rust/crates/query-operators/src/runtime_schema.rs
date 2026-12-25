@@ -338,7 +338,10 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
             }
             if left_type == left.data_type() && right_type == right.data_type() { return Ok(expr.data_type()); }
             if (left_type == L::Null || right_type == L::Null) && !matches!(op, BinaryOp::And | BinaryOp::Or | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom) { L::Null }
-            else { Expr::binary(*op, typed(left_type), typed(right_type)).data_type() }
+            else {
+                // The type of a parameter can be known here first, so an operator that nothing computes is refused here too.
+                Expr::operator(*op, typed(left_type), typed(right_type))?.data_type()
+            }
         }
         Expr::Call { dispatch, args, return_type } => {
             use rtdb_plan::ScalarId::*;
@@ -366,7 +369,8 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
             let nullable_call = !matches!(id, Patch | Coalesce | Nullif | Period | Set | Str | SqlStr | StringToArray
                 | Format | SqlFormat | FormatType | NilPred | IsNull | TruePred | FalsePred | IsTrue | IsFalse | DistinctFrom
                 | CompareNullsFirst | CompareNullsLast | Boolean | NullEq | StrictEq | BooleanPred | NumberPred
-                | IntegerPred | FloatPred | StringPred | KeywordPred | UuidPred | ListPred | SetPred | MapPred);
+                | IntegerPred | FloatPred | StringPred | KeywordPred | UuidPred | ListPred | SetPred | MapPred)
+                && !rtdb_lang::FunctionCatalog::shared_builtins().skips_null(id);
             if nullable_call && types.contains(&L::Null) { L::Null }
             else if id == Nullif {
                 types.first().ok_or_else(|| invalid(crate::errors::RUNTIME_PLAN, "NULLIF has no arguments"))?.clone().maybe()
@@ -438,6 +442,18 @@ mod parameter_tests {
     fn unknown_parameter_annotations_infer_the_admitted_cell_type() {
         let input = parameter(0, L::Null);
         assert_eq!(parameter_types(&input, &[Value::I64(7)], EmissionMode::Execution), [L::Scalar(ScalarType::I64)]);
+    }
+
+    /// (Unrun.)
+    #[test]
+    fn a_null_parameter_does_not_hide_the_other_arguments_of_greatest() {
+        for id in [rtdb_plan::ScalarId::Greatest, rtdb_plan::ScalarId::Least] {
+            let call = Expr::call(id, vec![Expr::Parameter { index: 0, data_type: L::Nothing }, Expr::Literal(Value::I64(5))]).unwrap();
+            let schema = Schema::new(vec![field(0, call.data_type())]).unwrap();
+            let relation = Arc::new(Relation::new(schema, RelationNode::Values { rows: vec![vec![call]] }).unwrap());
+            let emitted = EmittedRelation::derive(relation, &[L::Null], &MemoryBudget::new(1 << 20)).unwrap();
+            assert_eq!(emitted.schema().fields()[0].data_type, L::Scalar(ScalarType::I64).maybe());
+        }
     }
 
     #[test]

@@ -50,6 +50,28 @@ async fn sql_bitwise_precedence_keeps_one_left_associative_level_below_arithmeti
     assert_eq!(query("SELECT 'a' || 'b' || 'c'",vec![]).await.unwrap(),[vec![V::Utf8("abc".into())]]);
 }
 
+/// (Unrun.)
+#[tokio::test]
+async fn a_shift_takes_its_operand_in_the_planned_type() {
+    // The product is no INTEGER. This row alone would be shifted by 33 places within 64 bits, and its neighbours by one.
+    for sql in ["SELECT (CAST(1073741824 AS INTEGER) * CAST(2 AS INTEGER)) << 33", "SELECT (CAST(1073741824 AS INTEGER) * CAST(2 AS INTEGER)) >> 33"] {
+        assert_eq!(query(sql,vec![]).await.unwrap_err().code.name,"rtdb.lang/overflow-error","{sql}");
+    }
+    assert_eq!(query("SELECT (CAST(3 AS INTEGER) * CAST(2 AS INTEGER)) << 33",vec![]).await.unwrap(),[vec![V::I32(12)]]);
+}
+
+/// (Unrun.)
+#[test]
+fn a_concatenation_without_a_kernel_is_refused_at_binding() {
+    let context = context();
+    for expression in ["'a' || 1","1 || 2","CASE WHEN false THEN 1 END || 'a'","X'00' || 'a'"] {
+        let error = prepare(&format!("SELECT {expression}"),&context.catalog,&PrepareOptions::default()).unwrap_err();
+        assert_eq!(error.code.name,"rtdb.lang/function-type-mismatch","{expression}");
+        assert_eq!(error.context["position"],serde_json::json!(8),"{expression}");
+    }
+    assert!(prepare("SELECT 'a' || NULL, $1 || 'a'",&context.catalog,&PrepareOptions::default()).is_ok());
+}
+
 #[tokio::test]
 async fn runtime_bitwise_type_validation_uses_argument_types_without_input_columns() {
     assert_eq!(query("SELECT $1 & $2,$1 | $2,$1 # $2,$1 << $2,$1 >> $2",vec![V::I16(6),V::I16(1)]).await.unwrap(),
