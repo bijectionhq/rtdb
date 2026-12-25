@@ -1,5 +1,5 @@
 {
-  "summary": "How often one edit creates a register that stays absent while no create is answered, and what the edit may say then. Premises: edit_roots gives each read of the register to CreateDoubt::read before it sends again, and a create lands only where no register is.",
+  "summary": "How often one edit creates a register that stays absent while no create is answered, and what the edit may say then. Premises: edit_roots gives each read of the register to CreateDoubt::read before it sends again, and a create lands only where no register is, and nobody deletes a root register while a create of it can still land.",
   "caller_sources": [
     "rust/crates/reclaim-ledger/src/collection.rs"
   ],

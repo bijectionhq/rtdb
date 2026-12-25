@@ -48,6 +48,7 @@ impl CreateDoubt {
 
     /// Takes a read of the register. `unanswered`: the send before it was a create without an answer.
     /// A create lands only where no register is, so a register that is there ends every one of them.
+    /// Premise: nobody deletes a root register while a create of it can still land.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Decide <==> old(self).after(present, unanswered) < CREATES,
         out is Decide ==> final(self).sends_open() == old(self).after(present, unanswered),

@@ -1,5 +1,5 @@
 {
-  "summary": "When what a directory of a storage root shows may be told to a caller, and which directories a handle remembers as durable. Premises: RootGuard::settle passes the sync of the directory of the answer, every change of a name goes through RootGuard::announce under the exclusive lock of the root, and no operation removes a directory of objects. A read without the lock looks before it compares the count, and a writer stores the count before it changes a name.",
+  "summary": "When what a directory of a storage root shows may be told to a caller, and which directories a handle remembers as durable. Premises: RootGuard::settle passes the sync of the directory of the answer, every change of a name goes through RootGuard::announce under the exclusive lock of the root, and no operation removes a directory of objects. A read without the lock looks before it compares the count, and a writer stores the count before it changes a name. The file system shows the eight bytes of a count, written in one call, as a whole.",
   "caller_sources": [
     "rust/crates/store-fs/src/names.rs"
   ],

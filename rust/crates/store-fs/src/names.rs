@@ -122,6 +122,8 @@ impl RootLock {
 
     /// Whether this handle found `directory` durable and nobody announced a change since. Without the lock a count that is
     /// being written can be read, or none at all: then the answer is no, or the change is one that nobody has seen yet.
+    /// Premise: the file system shows the eight bytes of one write as a whole. A mix of an old and a new count could equal the
+    /// remembered one.
     fn is_durable(&self, directory: &Path) -> bool {
         let names = self.names.lock();
         names.directories.contains(directory)
