@@ -9,7 +9,7 @@ use rtdb_store::register::Tag;
 use rtdb_value::{error::Result, object::PhysicalObjectName};
 use uuid::Uuid;
 
-use super::{DeadlinePages, RowDeadlineIndex, removable_key};
+use super::{DeadlinePages, REMOVABLE, RowDeadlineIndex};
 
 pub(crate) const LIST_PAGE: usize = 1_000;
 /// A round ends its listing once it holds this many objects.
@@ -76,21 +76,18 @@ impl RowDeadlineIndex<'_> {
     /// stored. A root that does not open says of no page whether it is kept, so it stays, and it names no row.
     async fn delete_unkept(&self, object: Stored, tag: Tag, keeps: &(impl Fn(Stored) -> bool + Sync)) -> Result<Option<String>> {
         if keeps(object) { return Ok(None); }
-        let key = match object {
-            Stored::Page(page) => self.pages.page_key(page),
-            Stored::Root(root) => {
-                let key = self.pages.key(PageDigest(root), "roots");
-                let Some((bytes, _)) = self.pages.objects.get_tagged(&key).await? else { return Ok(None) };
-                // A secret that does not answer ends the deletes here, so what fails below is the root itself.
-                let keys = self.pages.subkeys().await?;
-                match keys.open(&self.pages.root_place(), bytes).and_then(|root| RootRef::decode(&root)) {
-                    Ok(root) if keeps(Stored::Page(root.address)) => return Ok(None),
-                    Ok(_) => key,
-                    Err(_) => return Ok(Some(key)),
-                }
+        if let Stored::Root(root) = object {
+            let key = self.pages.key(PageDigest(root), "roots");
+            let Some((bytes, _)) = self.pages.objects.get_tagged(&key).await? else { return Ok(None) };
+            // A secret that does not answer ends the deletes here, so what fails below is the root itself.
+            let keys = self.pages.subkeys().await?;
+            match keys.open(&self.pages.root_place(), bytes).and_then(|root| RootRef::decode(&root)) {
+                Ok(root) if keeps(Stored::Page(root.address)) => return Ok(None),
+                Ok(_) => {}
+                Err(_) => return Ok(Some(key)),
             }
-        };
-        self.pages.objects.delete_tagged(&removable_key(&key)?, &tag).await?;
+        }
+        self.pages.objects.delete_tagged(&REMOVABLE.removable_tag(&tag)?).await?;
         Ok(None)
     }
 }

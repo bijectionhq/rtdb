@@ -2,7 +2,7 @@
 
 use crate::erase_ledger::Entry;
 use rtdb_log::terminal_register::{cas, component, place, read};
-use rtdb_store::register::{Attempts, Exchanged, RegisterStore, unsettled};
+use rtdb_store::register::{Attempts, Exchanged, Expected, RegisterStore, unsettled};
 use rtdb_typed::purge::{PurgeEvidence, StoreSurface, destroyed_log_line};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut},
@@ -280,7 +280,7 @@ impl<'a> PurgeArchive<'a> {
             }
             Publication::Nothing => Ok(None),
             Publication::Write(published, proposed) => {
-                if cas(self.registers, &key, Some(&record.tag), &published).await?.applied().is_some() {
+                if cas(self.registers, Expected::held(&record.tag), &published).await?.applied().is_some() {
                     return Ok(Some(proposed.clone()));
                 }
                 // Another publisher won, or the proposal was withdrawn.

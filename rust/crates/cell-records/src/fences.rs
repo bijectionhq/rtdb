@@ -11,7 +11,7 @@ use std::{collections::BTreeSet, num::NonZeroU64};
 
 use rtdb_blob::ListContinuation;
 use rtdb_store::{removable_family, register::{
-    Attempts, CasOutcome, Cell, Exchanged, Register, RegisterKey, RegisterStore, RemovableRegister, Ruling, Tagged,
+    Attempts, CasOutcome, Cell, Exchanged, Register, RegisterKey, RegisterStore, RemovableRegister, Ruling, Tag, Tagged,
 }};
 use rtdb_typed::fence::{FenceIssuer, FenceLineage, FenceNamespace, FenceRegister, LineageStamp};
 use rtdb_lineage::lineage;
@@ -185,7 +185,7 @@ impl FenceEnrollments {
 
     async fn preceding_directory_entries(
         &self, namespace: FenceNamespace, rebuild: Uuid,
-    ) -> Result<Vec<(RegisterKey, rtdb_blob::Tag)>> {
+    ) -> Result<Vec<Tag>> {
         let prefix = self.store.prefix(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
         let mut walk = rtdb_blob::ListingWalk::begin();
         let mut preceding = Vec::new();
@@ -196,16 +196,16 @@ impl FenceEnrollments {
                 if let Some(held) = self.store.read(&key).await?
                     && !matches!(held.value, HeldEnrollment::Entry { rebuild: Some(active), .. } if active == rebuild)
                 {
-                    preceding.push((key, held.tag));
+                    preceding.push(held.tag);
                 }
             }
         }
         Ok(preceding)
     }
 
-    async fn clear_preceding_directory(&self, preceding: Vec<(RegisterKey, rtdb_blob::Tag)>) -> Result<()> {
-        for (key, tag) in preceding {
-            self.store.delete_tagged(&key, &tag).await?;
+    async fn clear_preceding_directory(&self, preceding: Vec<Tag>) -> Result<()> {
+        for tag in preceding {
+            self.store.delete_tagged(&tag).await?;
         }
         Ok(())
     }
@@ -242,8 +242,8 @@ impl FenceEnrollments {
         let prefix = self.store.prefix(self.cell.as_str(), &[])?;
         let mut scanned = BTreeSet::new();
         loop {
-            let progress = self.cutover.read(&cursor).await.map_err(read_error)?;
-            let continuation = match progress.as_ref().map(|progress| &progress.value) {
+            let progress = self.cutover.observe(&cursor).await.map_err(read_error)?;
+            let continuation = match progress.value() {
                 Some(EnrollmentCutover::Complete) => return Ok(()),
                 Some(EnrollmentCutover::Scanning(next)) => Some(next),
                 Some(EnrollmentCutover::RestartBackfill(_)) | None => None,
@@ -268,7 +268,7 @@ impl FenceEnrollments {
             }
             let next = next.map_or(EnrollmentCutover::Complete, EnrollmentCutover::Scanning);
             let done = matches!(next, EnrollmentCutover::Complete);
-            let advanced = self.cutover.cas(&cursor, progress.as_ref().map(|held| &held.tag), &next).await.map_err(write_error)?;
+            let advanced = self.cutover.replace_observed(&progress, &next).await.map_err(write_error)?;
             if done && matches!(advanced, CasOutcome::Applied(_)) { return Ok(()); }
         }
     }
@@ -423,7 +423,7 @@ impl FenceLineages {
         self.installs.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])
     }
 
-    async fn require_installed_or_unseen(&self, namespace: FenceNamespace) -> Result<Option<rtdb_blob::Tag>> {
+    async fn require_installed_or_unseen(&self, namespace: FenceNamespace) -> Result<Option<Tag>> {
         let key = self.installation_key(namespace)?;
         match self.installs.read(&key).await.map_err(read_error)? {
             Some(Tagged { value: InstallationState::Installed, tag }) => Ok(Some(tag)),
@@ -678,7 +678,7 @@ mod tests {
     /// Loses a register whose family is declared without deletion, as a fault of the provider would.
     async fn lose(store: &RegisterStore, key: &str) {
         let key = rtdb_blob::key::ObjectKey::new(key).unwrap();
-        let current = store.get_tagged(key.as_str()).await.unwrap().unwrap().1;
+        let current = store.space().get_tagged(&key, &rtdb_blob::ReadContext::foreground()).await.unwrap().unwrap().1;
         assert!(store.space().delete_tagged(&key, &current).await.unwrap().is_deleted());
     }
 

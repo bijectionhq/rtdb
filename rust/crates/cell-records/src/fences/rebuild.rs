@@ -3,7 +3,7 @@
 use std::{collections::BTreeSet, num::NonZeroUsize};
 
 use rtdb_blob::{ChildCursor, ChildRequest, ChildTail};
-use rtdb_store::register::{Attempts, CasOutcome, Ruling, Tagged};
+use rtdb_store::register::{Attempts, CasOutcome, Expected, Ruling, Tag, Tagged};
 use rtdb_typed::fence::{FenceNamespace, LineageStamp};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -49,7 +49,7 @@ pub struct FenceRebuildDrain<'a> {
     lineages: &'a FenceLineages,
     namespace: FenceNamespace,
     rebuild: Uuid,
-    tag: rtdb_blob::Tag,
+    tag: Tag,
 }
 
 impl FenceRebuildDrain<'_> {
@@ -131,7 +131,7 @@ impl FenceLineages {
         }
     }
 
-    pub(super) async fn require_available(&self, namespace: FenceNamespace) -> Result<Option<rtdb_blob::Tag>> {
+    pub(super) async fn require_available(&self, namespace: FenceNamespace) -> Result<Option<Tag>> {
         let key = self.rebuilds.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
         match self.rebuilds.read(&key).await.map_err(read_error)? {
             Some(held) if !usable(Some(held.value.mark())) => Err(registers_unavailable()),
@@ -149,12 +149,12 @@ impl FenceLineages {
     }
 
     async fn complete_rebuild(
-        &self, namespace: FenceNamespace, rebuild: Uuid, drain_tag: &rtdb_blob::Tag, stamp: &LineageStamp,
+        &self, namespace: FenceNamespace, rebuild: Uuid, drain_tag: &Tag, stamp: &LineageStamp,
     ) -> Result<()> {
         let key = self.rebuilds.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
         let value = RebuildStatus::Published { rebuild, lineage: HeldFenceLineage::from(stamp) };
         // The tag names this drain. The same rebuild can drain again after another one was published.
-        let refused = match self.rebuilds.cas(&key, Some(drain_tag), &value).await {
+        let refused = match self.rebuilds.cas(Expected::held(drain_tag), &value).await {
             Ok(CasOutcome::Applied(_)) => return Ok(()),
             Ok(CasOutcome::Conflict) => registers_unavailable(),
             Err(error) => write_error(error),
@@ -167,7 +167,7 @@ impl FenceLineages {
         }
     }
 
-    async fn require_rebuild(&self, namespace: FenceNamespace, drain_tag: &rtdb_blob::Tag) -> Result<()> {
+    async fn require_rebuild(&self, namespace: FenceNamespace, drain_tag: &Tag) -> Result<()> {
         let key = self.rebuilds.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
         if self.rebuilds.read(&key).await.map_err(read_error)?.is_some_and(|held| &held.tag == drain_tag) {
             return Ok(());

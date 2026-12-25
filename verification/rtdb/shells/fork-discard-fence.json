@@ -48,7 +48,7 @@
         "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
-        "the discarded fork's edge closes before settling staging": "self\\.close_fork_edge\\(source\\.parent,\\s*child\\)\\.await\\?;\\s*\\}\\s*if observed\\.value\\.has_physical_obligations\\(\\) \\{\\s*(?://[^\\n]*\\s*)*return Ok\\(FireOutcome::NotYet\\);\\s*\\}\\s*stages\\.settle_identified\\(attempt,\\s*&observed\\)\\.await\\?;"
+        "the discarded fork's edge closes before settling staging": "self\\.close_fork_edge\\(source\\.parent,\\s*child\\)\\.await\\?;\\s*\\}\\s*if observed\\.value\\.has_physical_obligations\\(\\) \\{\\s*(?://[^\\n]*\\s*)*return Ok\\(FireOutcome::NotYet\\);\\s*\\}\\s*stages\\.settle_identified\\(&observed\\)\\.await\\?;"
       }
     },
     {

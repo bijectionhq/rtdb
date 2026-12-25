@@ -698,7 +698,7 @@ mod tests {
                 let member = self.node_member(pool, now, 0.0, false);
                 plane
                     .membership()
-                    .install_fixture(pool, None, PoolView::published(1, now, now + 60_000, vec![member]));
+                    .install_fixture(pool, None, PoolView::published(pool, 1, now, now + 60_000, vec![member]));
             }
             (plane, member_agent)
         }
@@ -1356,7 +1356,7 @@ mod tests {
         let load = |version: u64, utilization: f64, draining: bool| {
             let held = plane.membership().pool(&b).unwrap();
             let member = harness.node_member(&b, now, utilization, draining);
-            plane.membership().install_fixture(&b, Some(&*held), PoolView::published(version, now, now + 60_000, vec![member]));
+            plane.membership().install_fixture(&b, Some(&*held), PoolView::published(&b, version, now, now + 60_000, vec![member]));
         };
         load(2, 1.0, false);
         assert_eq!(chosen(only(&[&b]), None, 1).await, None);
@@ -1424,7 +1424,7 @@ mod tests {
         let now = rtdb_cell_records::timing::wall_millis(harness.effects.wall().as_ref());
         let held = plane.membership().pool(&full).unwrap();
         let member = harness.node_member(&full, now, 1.0, false);
-        plane.membership().install_fixture(&full, Some(&*held), PoolView::published(2, now, now + 60_000, vec![member]));
+        plane.membership().install_fixture(&full, Some(&*held), PoolView::published(&full, 2, now, now + 60_000, vec![member]));
 
         let [parent, range, whole, other] = [1, 2, 3, 4].map(|id| Db(Uuid::from_u128(id)));
         let chosen = async |key: &str, child: Db, birth_bytes: Vec<u8>, cover: PoolCeiling| {

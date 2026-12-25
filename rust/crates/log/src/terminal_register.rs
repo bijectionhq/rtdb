@@ -6,9 +6,9 @@
 //! The terminal register port opens that record. After proven disposal it forgets the record and its `terminal-seal/<cell>/<db>`.
 
 use logkeeper_contract::{EndCause, Head};
-use rtdb_blob::{RegisterSpace, Tag};
+use rtdb_blob::RegisterSpace;
 use rtdb_store::register::{
-    CasOutcome, Cell, Db, Pool, RecordPlace, RegisterStore, RemovableRoot, Tagged, WriteDiscipline, check_component, decode_envelope, encode_envelope,
+    CasOutcome, Cell, Db, Expected, Pool, RecordPlace, RegisterStore, RemovableRoot, Tagged, WriteDiscipline, check_component, decode_envelope, encode_envelope,
 };
 use rtdb_value::{coord::TerminalCut, error::{Anomaly, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -42,12 +42,12 @@ pub async fn read_at<T: DeserializeOwned>(store: &RegisterStore, key: &str, form
 /// read-back proves as little as that allows.
 pub fn place(key: &str) -> RecordPlace<'_> { RecordPlace { key, format: FORMAT, discipline: WriteDiscipline::CasThenDelete } }
 
-pub async fn cas<T: Serialize>(store: &RegisterStore, key: &str, observed: Option<&Tag>, value: &T) -> Result<CasOutcome> {
-    cas_at(store, key, observed, value, FORMAT).await
+pub async fn cas<T: Serialize>(store: &RegisterStore, expected: Expected<'_>, value: &T) -> Result<CasOutcome> {
+    cas_at(store, expected, value, FORMAT).await
 }
 
-pub async fn cas_at<T: Serialize>(store: &RegisterStore, key: &str, observed: Option<&Tag>, value: &T, format: u32) -> Result<CasOutcome> {
-    store.cas(key, observed, encode_envelope(format, value)?).await
+pub async fn cas_at<T: Serialize>(store: &RegisterStore, expected: Expected<'_>, value: &T, format: u32) -> Result<CasOutcome> {
+    store.cas(expected, encode_envelope(format, value)?).await
 }
 
 /// Shared records accessed by the cell, writer and fold.

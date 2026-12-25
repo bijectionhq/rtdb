@@ -1,12 +1,11 @@
 //! Passive admission and ranking of Control registrations for the current roster revision.
 
-use rtdb_blob::Tag;
 use logkeeper_contract::effects::WallClock;
-use rtdb_store::register::{Millis, NodeId, Tagged};
+use rtdb_store::register::{Millis, NodeId, Tag, Tagged};
 use rtdb_value::error::Result;
 use uuid::Uuid;
 
-use rtdb_cell_records::records::{ControlRecords, MemberRecord};
+use rtdb_cell_records::records::{ControlRecords, MemberRecord, MemberTag};
 
 use super::Membership;
 
@@ -27,7 +26,7 @@ pub enum ControlQuery<'a> {
 /// Standing observed in the cell's validated roster at one CAS revision.
 #[derive(Clone)]
 pub struct ControlMember {
-    member: Tagged<MemberRecord>,
+    member: Tagged<MemberRecord, MemberTag>,
     roster_revision: Tag,
 }
 

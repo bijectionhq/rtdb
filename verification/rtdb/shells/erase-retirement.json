@@ -210,7 +210,7 @@
         "rust/crates/cell-due/src/due_queue.rs"
       ],
       "require": {
-        "only a new archive claim advances the turn in the generation replacement": "(?s)async fn retime_occurrence\\(.*?entry\\.generation == work\\.generation.*?if matches!\\(attempt, Attempt::Claim \\{ \\.\\. \\}\\) && work\\.marker\\.kind == DueKind::AfterErase && work\\.marker\\.id\\.ends_with\\(\"-a\"\\).*?work\\.marker\\.names_after_erase\\(.*?ReviewArchive \\{ turn \\} = &mut after\\.purpose.*?\\*turn = turn\\.wrapping_add\\(1\\);\\s*body\\.name = Some\\(serde_json::to_string\\(&after\\).*?self\\.replace_occurrence\\(&key, index, work, at, body\\)"
+        "only a new archive claim advances the turn in the generation replacement": "(?s)async fn retime_occurrence\\(.*?entry\\.generation == work\\.generation.*?if matches!\\(attempt, Attempt::Claim \\{ \\.\\. \\}\\) && work\\.marker\\.kind == DueKind::AfterErase && work\\.marker\\.id\\.ends_with\\(\"-a\"\\).*?work\\.marker\\.names_after_erase\\(.*?ReviewArchive \\{ turn \\} = &mut after\\.purpose.*?\\*turn = turn\\.wrapping_add\\(1\\);\\s*body\\.name = Some\\(serde_json::to_string\\(&after\\).*?self\\.replace_occurrence\\(index, work, at, body\\)"
       }
     },
     {

@@ -22,7 +22,7 @@ use parking_lot::{Mutex, RwLock};
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_effects::actor::drive;
 use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
-use rtdb_store::register::{Cell, Millis, NodeId, Pool, RegisterRead, Tagged};
+use rtdb_store::register::{Cell, Millis, NodeId, Pool, RegisterRead, Tag, Tagged};
 use crate::dispatch::DispatchBudget;
 use rtdb_cell_records::records::{
     CensusCoverage, ControlRecords, MEMBERSHIP_VIEW_BUCKETS, MemberAdvert, MemberCensusRequest, MemberChange, MemberRecord, MembershipDelta,
@@ -30,7 +30,6 @@ use rtdb_cell_records::records::{
 };
 use rtdb_cell_records::registers::Registers;
 use rtdb_cell_records::registers::ring_position;
-use rtdb_blob::Tag;
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names};
 use tokio_util::sync::CancellationToken;
@@ -1493,17 +1492,18 @@ impl Membership {
 
 #[cfg(any(test, feature = "test-fixtures"))]
 impl PoolView {
-    /// A view whose summary is `version`, published at `updated_at` and fresh until `refresh_by`, advertising and
+    /// A view of `pool` whose summary is `version`, published at `updated_at` and fresh until `refresh_by`, advertising and
     /// leasing exactly `members`.
     #[allow(clippy::expect_used, reason = "Only simulations and tests link it.")]
-    pub fn published(version: u64, updated_at: Millis, refresh_by: Millis, members: Vec<MemberRecord>) -> Self {
+    pub fn published(pool: &Pool, version: u64, updated_at: Millis, refresh_by: Millis, members: Vec<MemberRecord>) -> Self {
         let adverts = Adverts::of(members.iter().map(MemberRecord::advert));
         let mut leases: Vec<_> = members.iter().map(MemberRecord::lease).collect();
         leases.sort_by(|a, b| a.node.cmp(&b.node));
         let summary = MembershipSummaryRecord {
             version, coverage: CensusCoverage::Enumerated(0), through: 0, checkpoint: 0, log_floor: 0, updated_at_millis: updated_at, refresh_by_millis: refresh_by, leases,
         };
-        Self::new(Tag(format!("summary-{version}")), summary, adverts, RetainedLog { floor: 0, entries: Vec::new() })
+        let key = ControlRecords::membership_summary_key(pool).expect("the pool names a register");
+        Self::new(Tag::told_by_peer(&key, format!("summary-{version}")), summary, adverts, RetainedLog { floor: 0, entries: Vec::new() })
             .expect("a published view at log version 0")
     }
 }
@@ -1513,12 +1513,14 @@ mod tests {
     use rtdb_identity::local::LocalAuthority;
     use rtdb_cell_records::records::MemberRole;
 
+    use rtdb_store::register::Expected;
+
     use super::*;
 
     const HEARTBEAT: Duration = Duration::from_secs(10);
 
     fn view(refresh_by: Millis, members: Vec<MemberRecord>) -> PoolView {
-        PoolView::published(1, 0, refresh_by, members)
+        PoolView::published(&Pool::new("pool"), 1, 0, refresh_by, members)
     }
 
     #[test]
@@ -1691,11 +1693,11 @@ mod tests {
     fn a_view_replaces_the_held_one_only_at_an_equal_or_higher_version() {
         let membership = Membership::default();
         let pool = Pool::new("p");
-        membership.replace(&pool, None, Some(PoolView::published(2, 0, 10, Vec::new())));
+        membership.replace(&pool, None, Some(PoolView::published(&pool, 2, 0, 10, Vec::new())));
         let held = membership.pool(&pool).unwrap();
-        membership.replace(&pool, Some(&held), Some(PoolView::published(1, 0, 10, Vec::new())));
+        membership.replace(&pool, Some(&held), Some(PoolView::published(&pool, 1, 0, 10, Vec::new())));
         assert_eq!(membership.pool(&pool).unwrap().version, 2, "an older view never replaces a newer one");
-        membership.replace(&pool, Some(&held), Some(PoolView::published(3, 0, 10, Vec::new())));
+        membership.replace(&pool, Some(&held), Some(PoolView::published(&pool, 3, 0, 10, Vec::new())));
         assert_eq!(membership.pool(&pool).unwrap().version, 3);
     }
 
@@ -1774,7 +1776,7 @@ mod tests {
     async fn advertise(records: &ControlRecords, pool: &Pool, record: &MemberRecord) {
         let key = records.member_key(pool, &record.node).unwrap();
         let current = records.members().read(&key).await.unwrap().map(|tagged| tagged.tag);
-        records.members().cas(&key, current.as_ref(), record).await.unwrap().applied().unwrap();
+        records.members().cas(Expected::at(&key, current.as_ref()).unwrap(), record).await.unwrap().applied().unwrap();
     }
 
     #[tokio::test]
@@ -2009,7 +2011,7 @@ mod tests {
         assert_eq!(view.by_writer_key([0; 32], now), MemberStatus::Unknown);
         assert!(matches!(membership.placement_capacity(&pool, now), crate::pool_envelope::PlacementCapacity::Available(_)));
 
-        assert!(records.members().delete_tagged(&key, &tag).await.unwrap().is_deleted());
+        assert!(records.members().delete_tagged(&tag).await.unwrap().is_deleted());
         publish(&membership, &registers, &pool, wall.as_ref()).await;
         let view = membership.pool(&pool).unwrap();
         assert_eq!(view.by_node(&unreadable, now), MemberStatus::Absent);
@@ -2018,14 +2020,14 @@ mod tests {
         advertise(&records, &pool, &node_record(unreadable.as_str(), now + 60_000)).await;
         publish(&membership, &registers, &pool, wall.as_ref()).await;
         let original = records.members().read(&key).await.unwrap().unwrap();
-        let tag = records.members().cas(&key, Some(&original.tag), &healthy)
+        let tag = records.members().cas(Expected::held(&original.tag), &healthy)
             .await.unwrap().applied().unwrap();
         publish(&membership, &registers, &pool, wall.as_ref()).await;
         let view = membership.pool(&pool).unwrap();
         assert_eq!(view.by_node(&unreadable, now), MemberStatus::Unknown);
         assert!(view.adverts.get(&unreadable).is_some());
 
-        assert!(records.members().delete_tagged(&key, &tag).await.unwrap().is_deleted());
+        assert!(records.members().delete_tagged(&tag).await.unwrap().is_deleted());
         publish(&membership, &registers, &pool, wall.as_ref()).await;
         let view = membership.pool(&pool).unwrap();
         assert_eq!(view.by_node(&unreadable, now), MemberStatus::Absent);
@@ -2160,7 +2162,7 @@ mod tests {
             .open_with_retirement(&StorageRoot::root()).unwrap();
         let pool = Pool::new("first");
         let records = Registers::new(opened.registers.clone()).control_records();
-        let key = records.membership_summary_key(&pool).unwrap();
+        let key = ControlRecords::membership_summary_key(&pool).unwrap();
         let qualified = opened.registers.qualify(&ObjectKey::new(key.as_str()).unwrap()).unwrap();
         let summary_delay = Duration::from_secs(2);
         let effects = DeterministicEffects::new(Seed(22), FaultPlan::empty().with_call_rule(CallRule {
@@ -2202,7 +2204,7 @@ mod tests {
             .open_with_retirement(&StorageRoot::root()).unwrap();
         let pool = Pool::new("first");
         let records = Registers::new(opened.registers.clone()).control_records();
-        let key = records.membership_summary_key(&pool).unwrap();
+        let key = ControlRecords::membership_summary_key(&pool).unwrap();
         let qualified = opened.registers.qualify(&ObjectKey::new(key.as_str()).unwrap()).unwrap();
         let effects = DeterministicEffects::new(Seed(22), FaultPlan::empty().with_call_rule(CallRule {
             process: None, domain: "blob".into(), operation: Some("get_tagged".into()),

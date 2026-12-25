@@ -3,9 +3,9 @@
 //! A cell has one grant root set, which every pool of the cell admits chains under: its roots are registered once for
 //! the cell and rotate in-band. Each pool has its own signer slot, which only that pool trusts.
 
-use rtdb_blob::{RegisterSpace, Tag};
+use rtdb_blob::RegisterSpace;
 use rtdb_log::terminal_register::Registers;
-use rtdb_store::register::{CasOutcome, Cell, Pool, RegisterStore, Tagged, decode_envelope, encode_envelope};
+use rtdb_store::register::{CasOutcome, Cell, Expected, Pool, RegisterStore, Tag, Tagged, decode_envelope, encode_envelope};
 use crate::records::ControlFamily;
 use rtdb_trust::{
     access::AssignmentRoot,
@@ -234,8 +234,7 @@ impl RootRegisterWrite for CellRegister<'_> {
     async fn publish(&self, successor: Successor<RootSet, Observed>) -> Result<()> {
         let (value, observed) = successor.into_parts();
         match self.grants.registers.objects().cas(
-            &GrantRootRegisters::key(&self.grants.cell)?,
-            Some(&observed.tag),
+            Expected::held(&observed.tag),
             GrantRootRegisters::encode(observed.incarnation, &value)?,
         ).await? {
             CasOutcome::Applied(_) => Ok(()),
@@ -261,8 +260,7 @@ impl SignerRegisterWrite for SignerRegister<'_> {
         let (value, observed) = successor.into_parts();
         let slot = value.ok_or_else(invalid_roots)?;
         match self.grants.registers.objects().cas(
-            &GrantRootRegisters::signer_key(self.pool)?,
-            observed.as_ref(),
+            Expected::at(&GrantRootRegisters::signer_key(self.pool)?, observed.as_ref())?,
             GrantRootRegisters::encode_signer(&slot)?,
         ).await? {
             CasOutcome::Applied(_) => Ok(()),

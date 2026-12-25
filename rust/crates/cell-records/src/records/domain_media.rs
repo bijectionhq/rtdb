@@ -79,7 +79,7 @@ impl ControlRecords {
         match medias.read(&key).await? {
             Some(Tagged { value, .. }) if value == to.media => return Ok(()),
             Some(Tagged { value, tag }) if value == from.media => {
-                let kept = match medias.delete_tagged(&key, &tag).await {
+                let kept = match medias.delete_tagged(&tag).await {
                     Ok(DeleteOutcome::Deleted | DeleteOutcome::Missing) => None,
                     Ok(DeleteOutcome::Conflict) => Some("it changed meanwhile".to_owned()),
                     // The answer may be lost and the record gone all the same, so it is bound again below.
@@ -215,7 +215,7 @@ mod tests {
         let key = records.member_key(&two, &NodeId::new("n1")).unwrap();
         let lapsed = records.members().read(&key).await.unwrap().unwrap().tag;
         let ended = EndEvidence::stated("its host was terminated".into(), "operator".into(), 1).unwrap();
-        records.members().cas(&key, Some(&lapsed), &worker(Some(ended))).await.unwrap().applied().unwrap();
+        records.members().cas(rtdb_store::register::Expected::held(&lapsed), &worker(Some(ended))).await.unwrap().applied().unwrap();
         records.move_domain_media(&from, &to, clock.as_ref()).await.unwrap();
         records.move_domain_media(&from, &to, clock.as_ref()).await.unwrap();
         for pool in [&one, &two] {
@@ -236,7 +236,7 @@ mod tests {
         records.bind_pool_domain(&one, &from).await.unwrap();
         let key = MediaNames::key(&from.domain).unwrap();
         let tag = records.domain_medias().read(&key).await.unwrap().unwrap().tag;
-        records.domain_medias().delete_tagged(&key, &tag).await.unwrap();
+        records.domain_medias().delete_tagged(&tag).await.unwrap();
         for named in [&from, &to] {
             records.confirm_pool_domain(&one, named).await.unwrap_err();
             records.bind_pool_domain(&late, named).await.unwrap_err();

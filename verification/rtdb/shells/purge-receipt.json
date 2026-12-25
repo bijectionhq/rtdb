@@ -29,7 +29,7 @@
       "entry scope must have discharges and required history": "(?s)fn covers[(].*?self[.]recovery_bucket == entry[.]recovery_bucket.*?entry[.]discharged_by",
       "archive reopening checks both optional line and exact mount": "(?s)self[.]recovery_bucket[.]is_some[(][)] != self[.]evidence[.]surfaces.*?StoreSurface::Replica.*?if self[.]recovery_bucket != receipt[.]recovery_bucket",
       "archive expansion preserves overlap for validation": "(?s)fn reopen[(].*?log_census::opened[(]issuer[.]as_u128[(][)], &extras, &members[)].*?evidence[.]databases = databases[.]into_iter[(][)][.]map[(]numbered[)][.]collect[(][)];\\s*self[.]check[(]&receipt, issuer, position[)][?];",
-      "publication validates the prepared winner before CAS": "(?s)match publishing[(]&record[.]value, [|]proposed: &ArchivedPurge[|] [{]\\s*self[.]check_live[(]proposed, issuer, position, entry[)][?];\\s*compact[(]proposed[.]clone[(][)][)]\\s*[}][)][?].*?Publication::Write[(]published, proposed[)] => [{]\\s*if cas[(]self[.]registers, &key, Some[(]&record[.]tag[)], &published[)]"
+      "publication validates the prepared winner before CAS": "(?s)match publishing[(]&record[.]value, [|]proposed: &ArchivedPurge[|] [{]\\s*self[.]check_live[(]proposed, issuer, position, entry[)][?];\\s*compact[(]proposed[.]clone[(][)][)]\\s*[}][)][?].*?Publication::Write[(]published, proposed[)] => [{]\\s*if cas[(]self[.]registers, Expected::held[(]&record[.]tag[)], &published[)]"
     }
   },
   {

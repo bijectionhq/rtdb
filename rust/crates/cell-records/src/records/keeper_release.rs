@@ -93,9 +93,8 @@ impl ControlRecords {
 
     /// Ends the hold that `held` read, once every segment its database left in `pool` is gone from its keepers. The caller
     /// checks that after it read the hold. A hold written since then stands, and answers `false`.
-    pub async fn release_pool_segments(&self, pool: &Pool, held: &HeldPoolSegments) -> Result<bool> {
-        let key = self.pool_segment_hold_key(pool, held.database)?;
-        Ok(self.pool_segment_holds().delete_tagged(&key, &held.tag).await?.is_absent())
+    pub async fn release_pool_segments(&self, held: &HeldPoolSegments) -> Result<bool> {
+        Ok(self.pool_segment_holds().delete_tagged(&held.tag).await?.is_absent())
     }
 
     fn destroyed_keeper_stores(&self) -> Register<DestroyedKeeperStore> {
@@ -147,7 +146,7 @@ mod tests {
             work: rtdb_value::error::PoolWork::Segments, database: Some(*db.0.as_bytes()), next_at_micros: None, draining: false,
         }), crate::errors::POOL_NOT_EMPTY));
         assert!(records.route_pool_retired(&cell, &pool).await.unwrap().is_none());
-        assert!(records.release_pool_segments(&pool, &held).await.unwrap());
+        assert!(records.release_pool_segments(&held).await.unwrap());
         records.retire_route_pool(&cell, &pool).await.unwrap();
     }
 
@@ -159,10 +158,10 @@ mod tests {
         for db in [first, second] { records.hold_pool_segments(&pool, db).await.unwrap(); }
         let key = records.pool_segment_hold_key(&pool, first).unwrap();
         let (_, tag) = records.store.get_tagged(key.as_str()).await.unwrap().unwrap();
-        records.store.replace(key.as_str(), &tag, b"{ no record".as_slice()).await.unwrap().applied().unwrap();
+        records.store.cas(Expected::held(&tag), b"{ no record".as_slice()).await.unwrap().applied().unwrap();
         let held = records.held_pool_segments(&pool).await.unwrap();
         assert_eq!(held.iter().map(HeldPoolSegments::database).collect::<Vec<_>>(), [first, second]);
-        for held in &held { assert!(records.release_pool_segments(&pool, held).await.unwrap()); }
+        for held in &held { assert!(records.release_pool_segments(held).await.unwrap()); }
         assert!(!records.pool_holds_segments(&pool).await.unwrap());
     }
 
@@ -175,10 +174,10 @@ mod tests {
         records.hold_pool_segments(&pool, db).await.unwrap();
         let stopped = records.held_pool_segments(&pool).await.unwrap().pop().unwrap();
         records.hold_pool_segments(&pool, db).await.unwrap();
-        assert!(!records.release_pool_segments(&pool, &stopped).await.unwrap());
+        assert!(!records.release_pool_segments(&stopped).await.unwrap());
         assert_eq!(records.retire_route_pool(&cell, &pool).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
         let held = records.held_pool_segments(&pool).await.unwrap().pop().unwrap();
-        assert!(records.release_pool_segments(&pool, &held).await.unwrap());
+        assert!(records.release_pool_segments(&held).await.unwrap());
         assert!(!records.pool_holds_segments(&pool).await.unwrap());
     }
 

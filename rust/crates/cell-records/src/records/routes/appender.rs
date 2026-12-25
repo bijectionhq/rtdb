@@ -173,7 +173,7 @@ impl AppendTenures {
         let Some(mut bounds) = observed else { return Ok(None) };
         if bounds.value.tenure != Some(self.instance) {
             bounds.value.tenure = Some(self.instance);
-            bounds.tag = journal.cas(&key, Some(&bounds.tag), &bounds.value).await?.applied()
+            bounds.tag = journal.cas(Expected::held(&bounds.tag), &bounds.value).await?.applied()
                 .ok_or_else(|| tenure_moved(pool))?;
         }
         self.records.project_route_page(&self.cell, pool, &bounds.value.page).await?;

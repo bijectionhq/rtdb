@@ -1393,7 +1393,7 @@ impl Node {
             set.entries.push(purpose);
         }
         let record = DueReportRecord { position, set };
-        let _ = reg.cas(&key, existing.as_ref().map(|t| &t.tag), &record).await?;
+        let _ = reg.cas(rtdb_store::register::Expected::at(&key, existing.as_ref().map(|t| &t.tag))?, &record).await?;
         Ok(())
     }
 
@@ -1440,7 +1440,7 @@ impl Node {
                     ),
                     set: remaining.clone(),
                 };
-                let _ = reg.cas(&key, Some(&tagged.tag), &updated).await?;
+                let _ = reg.cas(rtdb_store::register::Expected::held(&tagged.tag), &updated).await?;
                 if !remaining.entries.iter().any(&matches) {
                     settled.push(db);
                 }

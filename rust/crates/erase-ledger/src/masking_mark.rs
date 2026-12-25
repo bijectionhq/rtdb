@@ -1,9 +1,8 @@
 //! Masking marks track acknowledged erase positions per database.
 
-use rtdb_blob::Tag;
 use rtdb_lineage::lineage::{hold_fence::HoldFence, lost_holds::LostHolds};
 use rtdb_log::{ended::LogEnded, lost_end::LostEnd, terminal_register::{cas, component, place, read}};
-use rtdb_store::register::{Attempts, DEFAULT_CAS_BUDGET, Db, Exchanged, RegisterStore, Ruling, Tagged, unsettled};
+use rtdb_store::register::{Attempts, DEFAULT_CAS_BUDGET, Db, Exchanged, Expected, RegisterStore, Ruling, Tag, Tagged, unsettled};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_unit_store::unit_store::UnitStore;
 use uuid::Uuid;
@@ -120,7 +119,8 @@ impl<'a> MaskingMarkRegisters<'a> {
     #[cfg(test)]
     pub(crate) async fn lose(&self, domain: &str, db: Db) -> Result<()> {
         let key = rtdb_blob::key::ObjectKey::new(Self::masking_mark_key(domain, db)?)?;
-        if let Some((_, tag)) = self.store.get_tagged(key.as_str()).await? { self.store.space().delete_tagged(&key, &tag).await?; }
+        let held = self.store.space().get_tagged(&key, &rtdb_blob::ReadContext::foreground()).await?;
+        if let Some((_, tag)) = held { self.store.space().delete_tagged(&key, &tag).await?; }
         Ok(())
     }
 
@@ -161,7 +161,8 @@ impl<'a> MaskingMarkRegisters<'a> {
         if lost.database != db.0 || proved.owes().is_some() { return Err(missing(db)); }
         let entries = proved.erase().map_or(0, |at| lost.listing.number_of(at));
         let register = MarkRegister { erase: proved.erase(), entries, closed: false };
-        Ok(cas(self.store, &Self::masking_mark_key(domain, db)?, lost.observed.as_ref(), &register).await?.applied().is_some())
+        let key = Self::masking_mark_key(domain, db)?;
+        Ok(cas(self.store, Expected::at(&key, lost.observed.as_ref())?, &register).await?.applied().is_some())
     }
 }
 
@@ -272,7 +273,7 @@ mod tests {
         let marks = MaskingMarkRegisters::new(registers.objects());
         let key = MaskingMarkRegisters::masking_mark_key("blue", db).unwrap();
         let old = serde_json::json!({"erase": 7, "publisher_marks": {"inherited": null, "through": {"1": 7}}});
-        assert!(cas(registers.objects(), &key, None, &old).await.unwrap().applied().is_some());
+        assert!(cas(registers.objects(), Expected::at(&key, None).unwrap(), &old).await.unwrap().applied().is_some());
         assert!(marks.masking_mark("blue", db).await.is_err());
         assert!(marks.advance_masking_mark("blue", db, 8, None, 1).await.is_err());
         assert_eq!(read::<serde_json::Value>(registers.objects(), &key).await.unwrap().unwrap().value, old);

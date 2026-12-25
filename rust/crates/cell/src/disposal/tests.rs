@@ -95,7 +95,7 @@ async fn register_disposal_collects_only_unselected_terminal_evidence() {
     let fixture = ScopedTerminalRecord {
         pool: pool.clone(), name: "orders".into(), record: TerminalRecord::Dropped(decision), retain_until: None,
     };
-    assert!(matches!(cas_at(registers.directory().shared().objects(), &terminal_key, None, &fixture, 6).await.unwrap(), rtdb_store::register::CasOutcome::Applied(_)));
+    assert!(matches!(cas_at(registers.directory().shared().objects(), rtdb_store::register::Expected::at(&terminal_key, None).unwrap(), &fixture, 6).await.unwrap(), rtdb_store::register::CasOutcome::Applied(_)));
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
     registers.timers().arm(&marker, "node").await.unwrap();
     let claim = claimed(&registers, &marker, &node).await;

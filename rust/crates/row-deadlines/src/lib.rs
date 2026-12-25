@@ -37,7 +37,7 @@ use logkeeper_contract::HeadVersion;
 use rtdb_typed::{changes::{WriterChangeCursor, lanes::LaneProgress}, submit::reaction::{ReactionAddress, ReactionDebtChange}};
 use rtdb_history::lineage::ForkPurpose;
 use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, KeyNamespace, RowAddress, RowRange, Slot, Slots, armings::{Armings, FoldedRow, FoldedRowDeadline, WrittenArmings}, continued_slots, reconcile_restored_slots, row_prefix, table_prefix};
-use rtdb_store::register::{Db, GrantClass, RegisterFamily, RegisterStore, RemovableKey, WriteDiscipline};
+use rtdb_store::register::{Db, GrantClass, RegisterFamily, RegisterStore, RemovableFamily, RemovableKey, WriteDiscipline};
 use rtdb_store::value_envelope::{decode_value, encode_value};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, index_key::ordered_instant, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde::{Deserialize, Serialize};
@@ -355,7 +355,9 @@ const INDEX_PAGES: RegisterFamily = RegisterFamily::new(
     GrantClass::CellMutable, WriteDiscipline::CreateThenDelete, rtdb_store::register_owner!(persisted "rtdb-cell"), "row-deadline-index", 2,
 );
 
-fn removable_key(key: &str) -> Result<RemovableKey> { rtdb_store::removable_family!(INDEX_PAGES).removable_key(key) }
+const REMOVABLE: RemovableFamily = rtdb_store::removable_family!(INDEX_PAGES);
+
+fn removable_key(key: &str) -> Result<RemovableKey> { REMOVABLE.removable_key(key) }
 
 struct DeadlinePages<'a> {
     objects: &'a RegisterStore,

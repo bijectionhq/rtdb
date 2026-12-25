@@ -11,11 +11,11 @@ use crate::{
             paying, settling, visiting,
         },
     },
-    register::{Attempts, CasOutcome, DEFAULT_CAS_BUDGET, Db, DeleteSendOutcome, DeleteSettlement,
+    register::{Attempts, CasOutcome, DEFAULT_CAS_BUDGET, Db, DeleteSendOutcome, DeleteSettlement, Expected,
         GrantClass, Identified, Millis, RegisterFamily, RegisterKey, RegisterPrefix,
-        RegisterStore, RemovableRegister, Ruling, Tagged, WriteDiscipline, is_outcome_unknown},
+        RegisterStore, RemovableRegister, Ruling, Tag, Tagged, WriteDiscipline, is_outcome_unknown},
 };
-use rtdb_blob::{ForkUploadId, ForkUploadToken, Tag};
+use rtdb_blob::{ForkUploadId, ForkUploadToken};
 use rtdb_value::error::{Anomaly, Result};
 
 const SETTLEMENT_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
@@ -316,7 +316,7 @@ impl ForkStaging {
         if rtdb_effects::buggify!("store::delay_staging_start") {
             rtdb_effects::yield_now().await;
         }
-        let CasOutcome::Applied(_) = self.register.cas(&self.key(prepared.attempt)?, Some(&prepared.tag), &next).await? else {
+        let CasOutcome::Applied(_) = self.register.cas(Expected::held(&prepared.tag), &next).await? else {
             return Err(staging_pending());
         };
         Ok(WritingForkStaging { staging: self.clone(), attempt: prepared.attempt })
@@ -467,10 +467,9 @@ impl ForkStaging {
 
     /// Cancel an unstarted attempt or acknowledge an observed completion after collection,
     /// binding the conditional delete to the exact observed `(tag, write)` identity.
-    pub async fn settle_identified(&self, attempt: Uuid, observed: &Identified<ForkStagingPhase>) -> Result<()> {
+    pub async fn settle_identified(&self, observed: &Identified<ForkStagingPhase>) -> Result<()> {
         if observed.value.has_writers() { return Err(staging_pending()); }
-        let key = self.key(attempt)?;
-        let mut prepared = self.register.prepare_delete(&key, observed)?;
+        let mut prepared = self.register.prepare_delete(observed)?;
         match self.register.send_delete(&mut prepared).await? {
             DeleteSendOutcome::Deleted | DeleteSendOutcome::Absent => Ok(()),
             DeleteSendOutcome::Conflict => Err(staging_pending()),
@@ -480,8 +479,6 @@ impl ForkStaging {
             },
         }
     }
-
-
 }
 
 pub fn staging_pending() -> Anomaly {
@@ -505,9 +502,9 @@ mod tests {
         let attempt = Uuid::from_u128(2);
         let prepared = staging.prepare(attempt, 50).await.unwrap();
         let observed = staging.observe_identified(attempt).await.unwrap().unwrap();
-        staging.settle_identified(attempt, &observed).await.unwrap();
+        staging.settle_identified(&observed).await.unwrap();
         let replacement = staging.prepare(attempt, 50).await.unwrap();
-        assert!(staging.settle_identified(attempt, &observed).await.is_err());
+        assert!(staging.settle_identified(&observed).await.is_err());
         assert!(staging.start(prepared).await.is_err());
         staging.start(replacement).await.unwrap().finish().await.unwrap();
         assert!(!staging.has_writers().await.unwrap());
@@ -521,17 +518,17 @@ mod tests {
         let first = reopen().prepare(attempt, 50).await.unwrap();
         reopen().start(first).await.unwrap().finish().await.unwrap();
         let finished = reopen().observe_identified(attempt).await.unwrap().unwrap();
-        reopen().settle_identified(attempt, &finished).await.unwrap();
+        reopen().settle_identified(&finished).await.unwrap();
         let next = reopen().prepare(attempt, 60).await.unwrap();
         let writer = reopen().start(next).await.unwrap();
-        assert!(reopen().settle_identified(attempt, &finished).await.is_err());
+        assert!(reopen().settle_identified(&finished).await.is_err());
         let current = reopen().observe_identified(attempt).await.unwrap().unwrap();
         assert!(!current.value.is_logically_closed());
-        assert!(reopen().settle_identified(attempt, &current).await.is_err());
+        assert!(reopen().settle_identified(&current).await.is_err());
         writer.finish().await.unwrap();
-        assert!(reopen().settle_identified(attempt, &finished).await.is_err());
+        assert!(reopen().settle_identified(&finished).await.is_err());
         let fresh = reopen().observe_identified(attempt).await.unwrap().unwrap();
-        reopen().settle_identified(attempt, &fresh).await.unwrap();
+        reopen().settle_identified(&fresh).await.unwrap();
     }
 
     #[tokio::test]
@@ -568,7 +565,7 @@ mod tests {
         let Some(observed) = staging.observe_identified(attempt).await.unwrap() else { panic!("missing attempt"); };
         let ForkStagingPhase::Draining { uploads } = &observed.value else { panic!("attempt is still open"); };
         assert_eq!(uploads.values().collect::<Vec<_>>(), vec![&physical(3)]);
-        assert!(staging.settle_identified(attempt, &observed).await.is_err());
+        assert!(staging.settle_identified(&observed).await.is_err());
     }
 
     #[tokio::test]
@@ -625,7 +622,7 @@ mod tests {
         assert!(closed.value.has_physical_obligations());
         assert!(closed.value.has_writers());
         assert_eq!(staging.physical_obligations().await.unwrap(), vec![staging.obligation(attempt, attached.clone()).unwrap()]);
-        assert!(staging.settle_identified(attempt, &closed).await.is_err());
+        assert!(staging.settle_identified(&closed).await.is_err());
 
         // Late writer resolution of the last attached obligation discharges LogicallyClosed -> Finished atomically.
         staging.resolve(attempt, &attached).await.unwrap();
@@ -634,7 +631,7 @@ mod tests {
         assert_eq!(finished.value, ForkStagingPhase::Finished);
         assert!(!staging.has_writers().await.unwrap());
         assert!(staging.physical_obligations().await.unwrap().is_empty());
-        staging.settle_identified(attempt, &finished).await.unwrap();
+        staging.settle_identified(&finished).await.unwrap();
         assert!(staging.observe(attempt).await.unwrap().is_none());
     }
 

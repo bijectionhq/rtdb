@@ -45,7 +45,7 @@ impl Fixture {
     }
 
     /// Enters the process in the roster with a lease of 15 seconds from the time that the wall clock shows.
-    async fn enter(&self) -> rtdb_blob::Tag {
+    async fn enter(&self) -> rtdb_cell_records::records::MemberTag {
         let node = NodeId::new(self.peer.node.to_string());
         let now = wall_millis(self.wall.as_ref());
         let member = MemberRecord {
@@ -57,7 +57,7 @@ impl Fixture {
         self.records.member_standing(&pool, &node).cas(None, &member, now).await.unwrap().applied().unwrap()
     }
 
-    async fn leave(&self, entry: &rtdb_blob::Tag) {
+    async fn leave(&self, entry: &rtdb_cell_records::records::MemberTag) {
         let (pool, node) = (Pool::new(rtdb_identity::CONTROL_POOL), NodeId::new(self.peer.node.to_string()));
         assert!(self.records.member_standing(&pool, &node).withdraw(entry, wall_millis(self.wall.as_ref())).await.unwrap());
     }

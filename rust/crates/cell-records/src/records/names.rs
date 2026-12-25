@@ -8,7 +8,7 @@ use logkeeper_contract::{Head, Versioned};
 use rtdb_effects::plan::drive;
 use rtdb_identity::issuer_records::PoolDomainRecord;
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_store::{removable_family, register::{CasOutcome, Register, RegisterKey, RemovableRegister, Tagged}};
+use rtdb_store::{removable_family, register::{CasOutcome, Expected, Register, RegisterKey, RemovableRegister, Tagged}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -268,10 +268,9 @@ impl ControlRecords {
     pub async fn reserve_create_name(&self, cell: &Cell, pool: &Pool, name: &str, database: Db) -> Result<()> {
         let key = self.route_name_key(cell, name)?;
         for _ in 0..NAME_BIND_BUDGET {
-            let current = self.route_names().read(&key).await?;
-            let held = current.as_ref().map(|current| &current.value);
-            let Some(pending) = self.next_create_name(cell, pool, name, database, held).await? else { return Ok(()) };
-            if self.route_names().cas(&key, current.as_ref().map(|current| &current.tag), &pending).await?.applied().is_some() {
+            let current = self.route_names().observe(&key).await?;
+            let Some(pending) = self.next_create_name(cell, pool, name, database, current.value()).await? else { return Ok(()) };
+            if self.route_names().replace_observed(&current, &pending).await?.applied().is_some() {
                 return Ok(());
             }
         }
@@ -513,7 +512,7 @@ impl ControlRecords {
                         self.next_create_name(cell, pool, name, db, held).await?,
                 };
                 if let Some(next) = next {
-                    self.route_names().cas(key, current.as_ref().map(|current| &current.tag), &next).await?;
+                    self.route_names().cas(Expected::at(key, current.as_ref().map(|current| &current.tag))?, &next).await?;
                 }
                 Told::Sent
             }
@@ -557,14 +556,14 @@ impl ControlRecords {
                         RouteNameBinding::Bound { database: *previous, generation: *previous_generation },
                     None | Some(RouteNameBinding::Vacant { .. } | RouteNameBinding::Bound { .. }) => return Err(move_conflict(name)),
                 };
-                self.route_names().cas(key, current.as_ref().map(|current| &current.tag), &former).await?;
+                self.route_names().cas(Expected::at(key, current.as_ref().map(|current| &current.tag))?, &former).await?;
                 Told::Released
             }
             Act::Bind(current, route) => {
                 let Some(RouteNameBinding::Claiming { generation, .. } | RouteNameBinding::Replacing { generation, .. }) =
                     current.as_ref().map(|current| &current.value) else { return Err(move_conflict(name)) };
                 let bound = RouteNameBinding::Bound { database: db, generation: *generation };
-                let sent = self.route_names().cas(key, current.as_ref().map(|current| &current.tag), &bound).await?;
+                let sent = self.route_names().cas(Expected::at(key, current.as_ref().map(|current| &current.tag))?, &bound).await?;
                 if sent.applied().is_some() { Told::Bound(route) } else { Told::Moved }
             }
         })
@@ -596,10 +595,10 @@ impl ControlRecords {
                 RouteNameBinding::Bound { database: bound, generation } | RouteNameBinding::Claiming { database: bound, generation, .. }
                     if bound == database =>
                 {
-                    self.route_names().cas(&key, Some(&binding.tag), &RouteNameBinding::Vacant { generation }).await?;
+                    self.route_names().cas(Expected::held(&binding.tag), &RouteNameBinding::Vacant { generation }).await?;
                 }
                 RouteNameBinding::Replacing { previous, successor, predecessor: Predecessor::Retained, previous_generation, .. } if successor == database => {
-                    self.route_names().cas(&key, Some(&binding.tag), &RouteNameBinding::Bound { database: previous, generation: previous_generation }).await?;
+                    self.route_names().cas(Expected::held(&binding.tag), &RouteNameBinding::Bound { database: previous, generation: previous_generation }).await?;
                 }
                 _ => {}
             }

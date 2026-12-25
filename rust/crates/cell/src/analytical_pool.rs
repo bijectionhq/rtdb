@@ -448,7 +448,7 @@ mod tests {
                 evidence: None,
             },
         ];
-        let view = PoolView::published(1, now, now + 10_000, members);
+        let view = PoolView::published(&Pool::new("p1"), 1, now, now + 10_000, members);
         let dir = AnalyticalReaderDirectory::new(Pool::new("p1"));
         let snap = dir.sync_from_pool_view(&view, now, "grpc+tls");
 

@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_keys::family_head::recovery::image::AppliedClosure;
 use rtdb_log::terminal_register::{cas, component, read};
-use rtdb_store::{register::{RegisterStore, unsettled}, value_envelope::{decode_value, encode_value}};
+use rtdb_store::{register::{Expected, RegisterStore, unsettled}, value_envelope::{decode_value, encode_value}};
 use rtdb_typed::held_losses::HeldLosses;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::Version, error::{Anomaly, Code, FaultKind, Kind, Result}, timestamp::Timestamp};
@@ -230,7 +230,7 @@ impl<'a> CarriedErases<'a> {
     pub async fn record(&self, issuer: Uuid, erase: &CarriedErase) -> Result<()> {
         erase.check()?;
         let key = self.key(issuer, erase.position)?;
-        if cas(self.registers, &key, None, erase).await?.applied().is_some() { return Ok(()); }
+        if cas(self.registers, Expected::at(&key, None)?, erase).await?.applied().is_some() { return Ok(()); }
         match self.read(issuer, erase.position).await? {
             Some(standing) if standing == *erase => Ok(()),
             Some(_) => Err(malformed("Two images tell different things of one erase")),

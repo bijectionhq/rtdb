@@ -1903,7 +1903,7 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     let key = records.route_bounds_key(&Cell::new("cell"), &Pool::new("pool")).unwrap();
     let bounds = records.route_journal_bounds().read(&key).await.unwrap().unwrap();
     let raised = rtdb_cell_records::records::RouteJournalBounds { floor: rtdb_cell_records::records::RoutePosition(2), ..bounds.value };
-    records.route_journal_bounds().cas(&key, Some(&bounds.tag), &raised).await.unwrap().applied().unwrap();
+    records.route_journal_bounds().cas(rtdb_store::register::Expected::held(&bounds.tag), &raised).await.unwrap().applied().unwrap();
     assert_eq!(
         backend.route_changes(decode_changes(proto::RouteChangesRequest { after: 0, limit: 0, wait_millis: 0, pool: pool.clone() })).await.map(|(page, _)| page),
         Ok(proto::route_changes_reply::Outcome::CursorExpired(proto::RouteCursorExpired { floor: 2, pool: "pool".into() })),
@@ -1956,7 +1956,7 @@ async fn the_pool_envelope_publishes_limits_headroom_and_writer_capacity_from_me
     };
     let records = fixture.registers.control_records();
     let key = records.member_key(&pool, &node.node).unwrap();
-    records.members().cas(&key, None, &node).await.unwrap().applied().unwrap();
+    records.members().create(&key, &node).await.unwrap().applied().unwrap();
     let authority = rtdb_identity::local::LocalAuthority::new(
         Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::logkeeper(),
     ).unwrap();

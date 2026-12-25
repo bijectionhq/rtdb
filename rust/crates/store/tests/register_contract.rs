@@ -1,14 +1,13 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use rtdb_store::register::{CasOutcome, DeleteOutcome, RegisterStore, RemovableRoot};
+use rtdb_store::register::{CasOutcome, DeleteOutcome, Expected, RegisterRead, RegisterStore, RemovableRoot};
 
 #[tokio::test]
 async fn create_and_compare_and_swap_follow_the_observed_tag() {
     let store = RegisterStore::in_memory();
     const HEADS: RemovableRoot = RemovableRoot::new("heads/");
     let key = "heads/one";
-    let removable = HEADS.removable_key(key).unwrap();
     let first = Bytes::from_static(b"v1");
     let second = Bytes::from_static(b"v2");
     let third = Bytes::from_static(b"v3");
@@ -18,16 +17,16 @@ async fn create_and_compare_and_swap_follow_the_observed_tag() {
     assert_eq!(store.create(key, first.clone()).await.unwrap(), CasOutcome::Conflict);
     assert_eq!(store.get_tagged(key).await.unwrap(), Some((first, initial.clone())));
 
-    let current = store.cas(key, Some(&initial), second.clone()).await.unwrap().applied().unwrap();
-    assert_eq!(store.cas(key, Some(&initial), third.clone()).await.unwrap(), CasOutcome::Conflict);
-    assert!(matches!(store.read_tagged(key, &initial).await.unwrap(),
-        rtdb_blob::TaggedObject::Changed(value, tag) if value == second && tag == current));
+    let current = store.cas(Expected::held(&initial), second.clone()).await.unwrap().applied().unwrap();
+    assert_eq!(store.cas(Expected::held(&initial), third.clone()).await.unwrap(), CasOutcome::Conflict);
+    assert!(matches!(store.read_tagged(&initial).await.unwrap(),
+        RegisterRead::Changed(held) if held.value == second && held.tag == current));
 
-    let latest = store.cas(key, Some(&current), third.clone()).await.unwrap().applied().unwrap();
-    assert_eq!(store.delete_tagged(&removable, &current).await.unwrap(), DeleteOutcome::Conflict);
+    let latest = store.cas(Expected::held(&current), third.clone()).await.unwrap().applied().unwrap();
+    assert_eq!(store.delete_tagged(&HEADS.removable_tag(&current).unwrap()).await.unwrap(), DeleteOutcome::Conflict);
     assert_eq!(store.get_tagged(key).await.unwrap(), Some((third, latest.clone())));
-    assert_eq!(store.delete_tagged(&removable, &latest).await.unwrap(), DeleteOutcome::Deleted);
-    assert_eq!(store.delete_tagged(&removable, &latest).await.unwrap(), DeleteOutcome::Missing);
+    assert_eq!(store.delete_tagged(&HEADS.removable_tag(&latest).unwrap()).await.unwrap(), DeleteOutcome::Deleted);
+    assert_eq!(store.delete_tagged(&HEADS.removable_tag(&latest).unwrap()).await.unwrap(), DeleteOutcome::Missing);
     assert_eq!(store.get_tagged(key).await.unwrap(), None);
 }
 
@@ -46,12 +45,12 @@ async fn typed_register_mutations_require_the_declared_discipline_and_family() {
         let register = store.family(RegisterFamily::new(GrantClass::PoolMutable, policy, owner, name, 1));
         let key = register.key("pool", &["row"]).unwrap();
         let tag = register.create(&key, &1u32).await.unwrap().applied().unwrap();
-        let replace = register.cas(&key, Some(&tag), &2).await;
+        let replace = register.cas(Expected::held(&tag), &2).await;
         assert_eq!(replace.is_ok(), can_replace);
         let other = store.family(RegisterFamily::new(
             GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, owner, "other", 1,
         ));
-        assert!(other.cas(&key, None, &3u32).await.is_err());
+        assert!(other.cas(Expected::at(&key, None).unwrap(), &3u32).await.is_err());
     }
 }
 
@@ -302,7 +301,7 @@ impl rtdb_blob::BlobStore for ContentTaggedStore {
 #[tokio::test]
 async fn stale_writes_deletes_and_polls_are_refused_after_aba_and_recreation_on_content_tagged_store() {
     use rtdb_store::{
-        register::{GrantClass, IdentifiedRead, RegisterFamily, RegisterRead, RemovableRegister, WriteDiscipline},
+        register::{GrantClass, IdentifiedRead, RegisterFamily, RemovableRegister, WriteDiscipline},
         value_envelope::encode_value,
     };
 
@@ -320,41 +319,41 @@ async fn stale_writes_deletes_and_polls_are_refused_after_aba_and_recreation_on_
     // A1 -> B -> A2 (value restored to "A").
     let tag_a1 = reg.create(&key, &"A".to_owned()).await.unwrap().applied().unwrap();
     let obs_a1 = reg.read_identified(&key).await.unwrap().unwrap();
-    let tag_b = reg.cas(&key, Some(&tag_a1), &"B".to_owned()).await.unwrap().applied().unwrap();
-    let tag_a2 = reg.cas(&key, Some(&tag_b), &"A".to_owned()).await.unwrap().applied().unwrap();
+    let tag_b = reg.cas(Expected::held(&tag_a1), &"B".to_owned()).await.unwrap().applied().unwrap();
+    let tag_a2 = reg.cas(Expected::held(&tag_b), &"A".to_owned()).await.unwrap().applied().unwrap();
     let obs_a2 = reg.read_identified(&key).await.unwrap().unwrap();
 
     assert_ne!(obs_a1.write, obs_a2.write);
     assert_ne!(tag_a1, tag_a2, "restoring A must mint a distinct S3 content tag");
     assert_eq!(
-        reg.cas(&key, Some(&tag_a1), &"C".to_owned()).await.unwrap(),
+        reg.cas(Expected::held(&tag_a1), &"C".to_owned()).await.unwrap(),
         CasOutcome::Conflict,
         "delayed replace under pre-ABA tag cannot clobber A2",
     );
     assert_eq!(
-        reg.delete_tagged(&key, &tag_a1).await.unwrap(),
+        reg.delete_tagged(&tag_a1).await.unwrap(),
         DeleteOutcome::Conflict,
         "delayed delete under pre-ABA tag cannot remove A2",
     );
     assert!(matches!(
-        reg.read_if_changed(&key, &tag_a1).await.unwrap(),
+        reg.read_if_changed(&tag_a1).await.unwrap(),
         RegisterRead::Changed(tagged) if tagged.value == "A" && tagged.tag == tag_a2,
     ));
     assert!(matches!(
-        reg.read_if_changed_identified(&key, &tag_a1).await.unwrap(),
+        reg.read_if_changed_identified(&tag_a1).await.unwrap(),
         IdentifiedRead::Changed(identified) if identified == obs_a2,
     ));
 
     // Delete A2 and recreate A3 with identical value "A".
-    assert_eq!(reg.delete_tagged(&key, &tag_a2).await.unwrap(), DeleteOutcome::Deleted);
+    assert_eq!(reg.delete_tagged(&tag_a2).await.unwrap(), DeleteOutcome::Deleted);
     let tag_a3 = reg.create(&key, &"A".to_owned()).await.unwrap().applied().unwrap();
     let obs_a3 = reg.read_identified(&key).await.unwrap().unwrap();
     assert_ne!(obs_a2.write, obs_a3.write);
     assert_ne!(tag_a2, tag_a3);
-    assert_eq!(reg.cas(&key, Some(&tag_a2), &"D".to_owned()).await.unwrap(), CasOutcome::Conflict);
-    assert_eq!(reg.delete_tagged(&key, &tag_a2).await.unwrap(), DeleteOutcome::Conflict);
+    assert_eq!(reg.cas(Expected::held(&tag_a2), &"D".to_owned()).await.unwrap(), CasOutcome::Conflict);
+    assert_eq!(reg.delete_tagged(&tag_a2).await.unwrap(), DeleteOutcome::Conflict);
     assert!(matches!(
-        reg.read_if_changed(&key, &tag_a2).await.unwrap(),
+        reg.read_if_changed(&tag_a2).await.unwrap(),
         RegisterRead::Changed(tagged) if tagged.value == "A" && tagged.tag == tag_a3,
     ));
 
@@ -364,11 +363,11 @@ async fn stale_writes_deletes_and_polls_are_refused_after_aba_and_recreation_on_
     let det_b = encode_value(1, &"B").unwrap();
     let det_c = encode_value(1, &"C").unwrap();
     let raw_tag_a1 = store.create(raw_key, det_a.clone()).await.unwrap().applied().unwrap();
-    let raw_tag_b = store.cas(raw_key, Some(&raw_tag_a1), det_b).await.unwrap().applied().unwrap();
-    let raw_tag_a2 = store.cas(raw_key, Some(&raw_tag_b), det_a).await.unwrap().applied().unwrap();
+    let raw_tag_b = store.cas(Expected::held(&raw_tag_a1), det_b).await.unwrap().applied().unwrap();
+    let raw_tag_a2 = store.cas(Expected::held(&raw_tag_b), det_a).await.unwrap().applied().unwrap();
     assert_eq!(raw_tag_a1, raw_tag_a2, "control confirms ContentTaggedStore reproduces S3 ETag aliasing");
-    assert_eq!(store.read_tagged(raw_key, &raw_tag_a1).await.unwrap(), rtdb_blob::TaggedObject::Unchanged);
-    assert!(store.cas(raw_key, Some(&raw_tag_a1), det_c).await.unwrap().applied().is_some());
+    assert_eq!(store.read_tagged(&raw_tag_a1).await.unwrap(), RegisterRead::Unchanged);
+    assert!(store.cas(Expected::held(&raw_tag_a1), det_c).await.unwrap().applied().is_some());
 }
 
 #[tokio::test]
@@ -383,8 +382,8 @@ async fn cancelled_register_sends_keep_doubt_across_replacement_and_refusal() {
     let key = reg.key("pool", &["row"]).unwrap();
     reg.create(&key, &1).await.unwrap().applied().unwrap();
     let original = reg.read_identified(&key).await.unwrap().unwrap();
-    let mut write = reg.prepare_replace(&key, &original, &2).unwrap();
-    let mut delete = reg.prepare_delete(&key, &original).unwrap();
+    let mut write = reg.prepare_replace(&original, &2).unwrap();
+    let mut delete = reg.prepare_delete(&original).unwrap();
     for _ in 0..2 {
         faulty.push_fault(WriteFault::Pending);
         tokio::select! {
@@ -400,7 +399,7 @@ async fn cancelled_register_sends_keep_doubt_across_replacement_and_refusal() {
         }
         assert!(write.in_doubt() && delete.in_doubt());
     }
-    reg.cas(&key, Some(&original.tag), &3).await.unwrap().applied().unwrap();
+    reg.cas(Expected::held(&original.tag), &3).await.unwrap().applied().unwrap();
     assert_eq!(reg.send(&mut write).await.unwrap(), SendOutcome::Unknown);
     assert_eq!(reg.send_delete(&mut delete).await.unwrap(), DeleteSendOutcome::Unknown);
     assert!(matches!(reg.settle_delete(&delete).await.unwrap(), DeleteSettlement::Superseded(_)));
@@ -426,7 +425,7 @@ async fn prepared_write_distinguishes_ambiguous_retry_from_new_mutation_and_hono
     let observed = reg.read_identified(&key).await.unwrap().unwrap();
 
     // Send #1 lands on the store, then returns OUTCOME_UNKNOWN.
-    let mut prepared = reg.prepare_replace(&key, &observed, &20).unwrap();
+    let mut prepared = reg.prepare_replace(&observed, &20).unwrap();
     faulty.push_fault(WriteFault::LandedThenUnknown);
     assert_eq!(reg.send(&mut prepared).await.unwrap(), SendOutcome::Unknown);
     assert!(prepared.in_doubt());
@@ -449,7 +448,7 @@ async fn prepared_write_distinguishes_ambiguous_retry_from_new_mutation_and_hono
 
     // Negative control: preparing a NEW mutation with the same value 20 mints a fresh WriteId and
     // cannot claim Applied against the already-landed first mutation.
-    let rival_prepared = reg.prepare_replace(&key, &observed, &20).unwrap();
+    let rival_prepared = reg.prepare_replace(&observed, &20).unwrap();
     assert_ne!(rival_prepared.write_id(), prepared.write_id());
     assert_eq!(
         reg.settle(&rival_prepared).await.unwrap(),
@@ -458,7 +457,7 @@ async fn prepared_write_distinguishes_ambiguous_retry_from_new_mutation_and_hono
 
     // Dropped unknown send leaves predecessor intact -> settles as Pending, and resending the SAME
     // PreparedWrite applies cleanly.
-    let mut dropped = reg.prepare_replace(&key, &landed, &30).unwrap();
+    let mut dropped = reg.prepare_replace(&landed, &30).unwrap();
     faulty.push_fault(WriteFault::DroppedUnknown);
     assert_eq!(reg.send(&mut dropped).await.unwrap(), SendOutcome::Unknown);
     assert_eq!(
@@ -537,13 +536,13 @@ async fn late_retry_payload_aba_and_delete_recreate_settle_superseded_not_landed
     let aba_key = reg.key("pool-a", &["aba"]).unwrap();
     reg.create(&aba_key, &10).await.unwrap().applied().unwrap();
     let base = reg.read_identified(&aba_key).await.unwrap().unwrap();
-    let mut w1 = reg.prepare_replace(&aba_key, &base, &20).unwrap();
+    let mut w1 = reg.prepare_replace(&base, &20).unwrap();
     faulty.push_fault(WriteFault::DroppedUnknown);
     assert_eq!(reg.send(&mut w1).await.unwrap(), SendOutcome::Unknown);
     assert!(w1.in_doubt());
 
-    let tag_w2 = reg.cas(&aba_key, Some(&base.tag), &99).await.unwrap().applied().unwrap();
-    reg.cas(&aba_key, Some(&tag_w2), &20).await.unwrap().applied().unwrap();
+    let tag_w2 = reg.cas(Expected::held(&base.tag), &99).await.unwrap().applied().unwrap();
+    reg.cas(Expected::held(&tag_w2), &20).await.unwrap().applied().unwrap();
     let observed_w3 = reg.read_identified(&aba_key).await.unwrap().unwrap();
     assert_eq!(observed_w3.value, 20, "control: stored payload matches w1's intended value");
     assert_ne!(observed_w3.write, w1.write_id(), "control: fresh WriteId separates w3 from w1");
@@ -559,7 +558,7 @@ async fn late_retry_payload_aba_and_delete_recreate_settle_superseded_not_landed
     let del_key = reg.key("pool-a", &["del-recreate"]).unwrap();
     reg.create(&del_key, &77).await.unwrap().applied().unwrap();
     let orig = reg.read_identified(&del_key).await.unwrap().unwrap();
-    let mut delete_w = reg.prepare_delete(&del_key, &orig).unwrap();
+    let mut delete_w = reg.prepare_delete(&orig).unwrap();
     faulty.push_fault(WriteFault::LandedThenUnknown);
     assert_eq!(reg.send_delete(&mut delete_w).await.unwrap(), DeleteSendOutcome::Unknown);
     assert!(delete_w.in_doubt());
@@ -597,7 +596,7 @@ async fn late_retry_payload_aba_and_delete_recreate_settle_superseded_not_landed
     let retry_del_key = reg.key("pool-a", &["del-retry"]).unwrap();
     reg.create(&retry_del_key, &88).await.unwrap().applied().unwrap();
     let target = reg.read_identified(&retry_del_key).await.unwrap().unwrap();
-    let mut dropped_del = reg.prepare_delete(&retry_del_key, &target).unwrap();
+    let mut dropped_del = reg.prepare_delete(&target).unwrap();
     faulty.push_fault(WriteFault::DroppedUnknown);
     assert_eq!(reg.send_delete(&mut dropped_del).await.unwrap(), DeleteSendOutcome::Unknown);
     assert_eq!(reg.settle_delete(&dropped_del).await.unwrap(), DeleteSettlement::Pending(target));
@@ -608,8 +607,8 @@ async fn late_retry_payload_aba_and_delete_recreate_settle_superseded_not_landed
     let clean_key = reg.key("pool-a", &["del-clean"]).unwrap();
     reg.create(&clean_key, &1).await.unwrap().applied().unwrap();
     let first = reg.read_identified(&clean_key).await.unwrap().unwrap();
-    let mut stale_del = reg.prepare_delete(&clean_key, &first).unwrap();
-    reg.cas(&clean_key, Some(&first.tag), &2).await.unwrap().applied().unwrap();
+    let mut stale_del = reg.prepare_delete(&first).unwrap();
+    reg.cas(Expected::held(&first.tag), &2).await.unwrap().applied().unwrap();
     assert_eq!(reg.send_delete(&mut stale_del).await.unwrap(), DeleteSendOutcome::Conflict);
     assert!(!stale_del.in_doubt());
 }
@@ -659,7 +658,7 @@ async fn interrupted_readback_during_settle_preserves_outcome_unknown_and_exchan
 
     // Same interrupted read-back protection on settle_delete while in_doubt.
     let current = reg.read_identified(&key).await.unwrap().unwrap();
-    let mut del = reg.prepare_delete(&key, &current).unwrap();
+    let mut del = reg.prepare_delete(&current).unwrap();
     faulty.push_fault(WriteFault::DroppedUnknown);
     assert_eq!(reg.send_delete(&mut del).await.unwrap(), rtdb_store::register::DeleteSendOutcome::Unknown);
     faulty.push_read_fault(rtdb_blob::error::Error::PermissionDenied {
@@ -698,7 +697,7 @@ async fn interrupted_readback_during_settle_preserves_outcome_unknown_and_exchan
     staging.prepare(a1, 50).await.unwrap();
     let obs1 = staging.observe_identified(a1).await.unwrap().unwrap();
     faulty.push_fault(WriteFault::LandedThenUnknown);
-    staging.settle_identified(a1, &obs1).await.unwrap();
+    staging.settle_identified(&obs1).await.unwrap();
     assert!(staging.observe(a1).await.unwrap().is_none());
 
     let a2 = Uuid::from_u128(12);
@@ -709,7 +708,7 @@ async fn interrupted_readback_during_settle_preserves_outcome_unknown_and_exchan
         key: "fork-staging".into(),
         message: "readback denied".into(),
     });
-    let fs_err = staging.settle_identified(a2, &obs2).await.unwrap_err();
+    let fs_err = staging.settle_identified(&obs2).await.unwrap_err();
     assert_eq!(fs_err.code, rtdb_store::errors::OUTCOME_UNKNOWN);
 }
 
@@ -790,7 +789,7 @@ async fn a_send_dropped_anywhere_keeps_the_doubt_of_a_write_that_may_have_landed
         async || {
             let (reg, key) = slow_record().await;
             let original = reg.read_identified(&key).await.unwrap().unwrap();
-            let write = reg.prepare_replace(&key, &original, &2).unwrap();
+            let write = reg.prepare_replace(&original, &2).unwrap();
             (reg, key, tokio::sync::Mutex::new(write))
         },
         async |(reg, _, write)| reg.send(&mut *write.lock().await).await,

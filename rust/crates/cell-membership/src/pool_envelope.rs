@@ -260,7 +260,7 @@ mod tests {
     #[test]
     fn headroom_counts_live_nodes_and_the_free_share_of_those_taking_placement() {
         let now = 1_000;
-        let view = PoolView::published(7, now - 10, now + 500, vec![
+        let view = PoolView::published(&Pool::new("pool"), 7, now - 10, now + 500, vec![
             node("a", now + 100, 0.25, false),
             node("b", now + 100, 1.5, false),
             node("c", now + 100, 0.0, true),
@@ -283,7 +283,7 @@ mod tests {
         let grouping = |submits_per_batch_milli, valid_until_millis| {
             Some(WriterSubmitGrouping { submits_per_batch_milli, valid_until_millis })
         };
-        let view = PoolView::published(7, now - 10, now + 50, vec![
+        let view = PoolView::published(&Pool::new("pool"), 7, now - 10, now + 50, vec![
             measured(node("faster", now + 100, 0.0, false), 600, now + 60, grouping(1_333, now + 20)),
             measured(node("slower", now + 100, 0.0, false), 450, now + 10, grouping(8_000, now + 8)),
             node("idle", now + 100, 0.0, false),
@@ -325,7 +325,7 @@ mod tests {
         };
         let source = PoolEnvelopeSource::new(pool.clone(), limits, membership.clone(), wall);
         let members = vec![node("a", 100, 0.5, false)];
-        membership.replace(&pool, None, Some(PoolView::published(3, 10, 50, members.clone())));
+        membership.replace(&pool, None, Some(PoolView::published(&pool, 3, 10, 50, members.clone())));
         assert_eq!(source.read().unwrap().headroom.summary_version, 3);
 
         micros.store(50_000, Ordering::SeqCst);
@@ -334,7 +334,7 @@ mod tests {
         assert_eq!(source.read(), None);
 
         let previous = membership.pool(&pool).unwrap();
-        membership.replace(&pool, Some(previous.as_ref()), Some(PoolView::published(4, 51, 70, members)));
+        membership.replace(&pool, Some(previous.as_ref()), Some(PoolView::published(&pool, 4, 51, 70, members)));
         assert_eq!(source.read().unwrap().headroom.summary_version, 4);
     }
 
@@ -348,7 +348,7 @@ mod tests {
         assert_eq!(source.read(), None);
 
         let now = rtdb_cell_records::timing::wall_millis(wall.as_ref());
-        membership.replace(&pool, None, Some(PoolView::published(3, now, now + 60_000, vec![node("a", now + 60_000, 0.5, false)])));
+        membership.replace(&pool, None, Some(PoolView::published(&pool, 3, now, now + 60_000, vec![node("a", now + 60_000, 0.5, false)])));
         let envelope = source.read().unwrap();
         assert_eq!(envelope.pool, pool);
         assert_eq!(envelope.limits, limits);

@@ -140,7 +140,7 @@ impl KeeperReleases {
 
     async fn release_hold(&self, held: &HeldPoolSegments) -> Result<()> {
         if self.emptied(held.database()).await? {
-            self.records.release_pool_segments(&self.pool, held).await?;
+            self.records.release_pool_segments(held).await?;
         }
         Ok(())
     }

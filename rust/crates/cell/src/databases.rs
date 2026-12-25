@@ -254,7 +254,7 @@ mod tests {
         let membership = Arc::new(Membership::default());
         let publish = |version, updated, refresh, member| {
             let current = membership.pool(&pool);
-            membership.install_fixture(&pool, current.as_deref(), rtdb_cell_membership::membership::PoolView::published(
+            membership.install_fixture(&pool, current.as_deref(), rtdb_cell_membership::membership::PoolView::published(&pool,
                 version, updated, refresh, vec![advertised(member)],
             ));
         };

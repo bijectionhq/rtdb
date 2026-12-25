@@ -181,7 +181,7 @@ async fn check_first_payload(payload: Payload, scenario: Scenario) {
             staging.drain(attempt, &units).await.unwrap();
             assert_eq!(staging.observe(attempt).await.unwrap().unwrap().value, ForkStagingPhase::Finished);
             let observed = staging.observe_identified(attempt).await.unwrap().unwrap();
-            staging.settle_identified(attempt, &observed).await.unwrap();
+            staging.settle_identified(&observed).await.unwrap();
         }
         provider.release_transfer.notify_one();
     };
@@ -834,7 +834,7 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
     let observed_closed = staging.observe_identified(attempt).await.unwrap().unwrap();
     assert!(observed_closed.value.is_logically_closed());
     assert!(observed_closed.value.has_physical_obligations());
-    assert!(staging.settle_identified(attempt, &observed_closed).await.is_err());
+    assert!(staging.settle_identified(&observed_closed).await.is_err());
 
     // 3. Simulate restart with a fresh ForkStaging handle: state remains LogicallyClosed,
     //    and a repeated drain while key is still absent stays LogicallyClosedPhysicalOwed.
@@ -957,7 +957,7 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
     assert!(resumed.physical_obligations().await.unwrap().is_empty());
     let finished = resumed.observe_identified(attempt).await.unwrap().unwrap();
     assert_eq!(finished.value, ForkStagingPhase::Finished);
-    resumed.settle_identified(attempt, &finished).await.unwrap();
+    resumed.settle_identified(&finished).await.unwrap();
     assert!(resumed.observe(attempt).await.unwrap().is_none());
 }
 

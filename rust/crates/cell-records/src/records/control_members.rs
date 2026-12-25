@@ -12,11 +12,26 @@ struct ControlMembers(
     #[serde(deserialize_with = "decode_control_members")] BTreeMap<NodeId, ControlLease>,
 );
 
+/// The random name of one write of a seat in the control roster. The provider's tag is of the whole roster, which another
+/// seat's renewal changes too, so each write names itself inside its lease.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SeatRegistration(String);
+
+/// What the standing of one member was read or written at.
+///
+/// A member of a data pool has a record of its own, and the tag of that record's write. A control member is a part of the
+/// roster's record, and its [`SeatRegistration`] is no [`Tag`]: the store takes it for no write.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MemberTag {
+    Record(Tag),
+    Seat(SeatRegistration),
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ControlLease {
     #[serde(serialize_with = "encode_registration", deserialize_with = "decode_registration")]
-    registration: Tag,
+    registration: SeatRegistration,
     instance: Uuid,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     revision: Option<String>,
@@ -26,12 +41,12 @@ struct ControlLease {
     expires_at_millis: Millis,
 }
 
-fn encode_registration<S: serde::Serializer>(tag: &Tag, output: S) -> std::result::Result<S::Ok, S::Error> {
-    output.serialize_str(&tag.0)
+fn encode_registration<S: serde::Serializer>(registration: &SeatRegistration, output: S) -> std::result::Result<S::Ok, S::Error> {
+    output.serialize_str(&registration.0)
 }
 
-fn decode_registration<'de, D: serde::Deserializer<'de>>(input: D) -> std::result::Result<Tag, D::Error> {
-    String::deserialize(input).map(Tag)
+fn decode_registration<'de, D: serde::Deserializer<'de>>(input: D) -> std::result::Result<SeatRegistration, D::Error> {
+    String::deserialize(input).map(SeatRegistration)
 }
 
 fn decode_control_members<'de, D: serde::Deserializer<'de>>(
@@ -104,11 +119,11 @@ impl ControlRoster {
         self.members.0.iter().map(|(node, lease)| lease.member(node))
     }
 
-    pub fn live(self, now: Millis) -> impl Iterator<Item = Tagged<MemberRecord>> {
+    pub fn live(self, now: Millis) -> impl Iterator<Item = Tagged<MemberRecord, MemberTag>> {
         self.members.0.into_iter().filter_map(move |(node, lease)| {
             (lease.expires_at_millis > now).then(|| Tagged {
                 value: lease.member(&node),
-                tag: lease.registration,
+                tag: MemberTag::Seat(lease.registration),
             })
         })
     }
@@ -156,9 +171,10 @@ impl MemberStanding<'_> {
     pub async fn read(
         &self,
         wall: &dyn logkeeper_contract::effects::WallClock,
-    ) -> Result<Option<Tagged<MemberRecord>>> {
+    ) -> Result<Option<Tagged<MemberRecord, MemberTag>>> {
         if self.pool.as_str() != CONTROL_POOL {
-            return self.records.read_member(self.pool, self.node).await;
+            let held = self.records.read_member(self.pool, self.node).await?;
+            return Ok(held.map(|held| Tagged { value: held.value, tag: MemberTag::Record(held.tag) }));
         }
         let (register, key) = self.records.control_roster()?;
         let current = register.read(&key).await?;
@@ -166,7 +182,7 @@ impl MemberStanding<'_> {
         Ok(current.and_then(|current| {
             let lease = current.value.0.get(self.node)?;
             (lease.expires_at_millis > now).then(|| Tagged {
-                tag: lease.registration.clone(),
+                tag: MemberTag::Seat(lease.registration.clone()),
                 value: lease.member(self.node),
             })
         }))
@@ -174,10 +190,10 @@ impl MemberStanding<'_> {
 
     pub async fn cas(
         &self,
-        expected: Option<&Tag>,
+        expected: Option<&MemberTag>,
         member: &MemberRecord,
         now: Millis,
-    ) -> Result<CasOutcome> {
+    ) -> Result<CasOutcome<MemberTag>> {
         if member.node != *self.node {
             return Err(Anomaly::from_code(
                 crate::errors::MEMBERSHIP_LOG,
@@ -187,7 +203,16 @@ impl MemberStanding<'_> {
         if self.pool.as_str() != CONTROL_POOL {
             member.role.require_data_advertisement()?;
             let key = self.records.member_key(self.pool, self.node)?;
-            return self.records.members().cas(&key, expected, member).await;
+            let expected = match expected {
+                None => None,
+                Some(MemberTag::Record(tag)) => Some(tag),
+                // No record of a data pool was ever written at a seat.
+                Some(MemberTag::Seat(_)) => return Ok(CasOutcome::Conflict),
+            };
+            return Ok(match self.records.members().cas(Expected::at(&key, expected)?, member).await? {
+                CasOutcome::Applied(tag) => CasOutcome::Applied(MemberTag::Record(tag)),
+                CasOutcome::Conflict => CasOutcome::Conflict,
+            });
         }
         let MemberRole::Control { addr } = &member.role else {
             return Err(Anomaly::from_code(
@@ -196,7 +221,7 @@ impl MemberStanding<'_> {
             ));
         };
         rtdb_net::check_member_endpoint(addr)?;
-        let registration = Tag(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).simple().to_string());
+        let registration = SeatRegistration(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).simple().to_string());
         let lease = ControlLease {
             registration: registration.clone(),
             instance: member.instance,
@@ -209,17 +234,18 @@ impl MemberStanding<'_> {
             .await
             .map(|applied| {
                 if applied {
-                    CasOutcome::Applied(registration)
+                    CasOutcome::Applied(MemberTag::Seat(registration))
                 } else {
                     CasOutcome::Conflict
                 }
             })
     }
 
-    pub async fn withdraw(&self, expected: &Tag, now: Millis) -> Result<bool> {
+    pub async fn withdraw(&self, expected: &MemberTag, now: Millis) -> Result<bool> {
         if self.pool.as_str() != CONTROL_POOL {
+            let MemberTag::Record(tag) = expected else { return Ok(false) };
             let key = self.records.member_key(self.pool, self.node)?;
-            return Ok(self.records.members().delete_tagged(&key, expected).await?.is_absent());
+            return Ok(self.records.members().delete_tagged(tag.at(&key)?).await?.is_absent());
         }
         self.update_control(Some(expected), None, now).await
     }
@@ -264,7 +290,7 @@ impl MemberStanding<'_> {
 
     async fn update_control(
         &self,
-        expected: Option<&Tag>,
+        expected: Option<&MemberTag>,
         next: Option<ControlLease>,
         now: Millis,
     ) -> Result<bool> {
@@ -272,7 +298,7 @@ impl MemberStanding<'_> {
         let outcome = register
             .exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |observed| {
                 let seat = observed.and_then(|roster| roster.0.get(self.node)).map(|lease| HeldSeat {
-                    named: Some(&lease.registration) == expected, expires_at_millis: lease.expires_at_millis,
+                    named: matches!(expected, Some(MemberTag::Seat(named)) if *named == lease.registration), expires_at_millis: lease.expires_at_millis,
                 });
                 seating(seat, expected.is_some(), now).map(|()| {
                     let mut roster = observed.cloned().unwrap_or_default();
@@ -305,7 +331,7 @@ mod tests {
     #[test]
     fn a_duplicate_control_node_refuses_the_whole_register() {
         let lease = ControlLease {
-            registration: Tag("first".into()),
+            registration: SeatRegistration("first".into()),
             instance: Uuid::nil(),
             revision: None,
             addr: "[::1]:7000".into(),
@@ -313,7 +339,7 @@ mod tests {
             expires_at_millis: 100,
         };
         let other = ControlLease {
-            registration: Tag("second".into()),
+            registration: SeatRegistration("second".into()),
             ..lease.clone()
         };
         let lease = serde_json::to_string(&lease).unwrap();

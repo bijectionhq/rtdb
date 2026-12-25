@@ -138,7 +138,7 @@ async fn accepted_without_settlement(
         floor: RoutePosition(1), page: RouteJournalPage::new(entry.clone(), Vec::new()), tenure: None,
     };
     let tag = observed.as_ref().map(|bounds| &bounds.tag);
-    records.route_journal_bounds().cas(&records.route_bounds_key(cell, pool).unwrap(), tag, &bounds)
+    records.route_journal_bounds().cas(Expected::at(&records.route_bounds_key(cell, pool).unwrap(), tag).unwrap(), &bounds)
         .await.unwrap().applied().unwrap();
     (intent, entry)
 }
@@ -152,7 +152,7 @@ pub(super) async fn pending_route_entry(
     let intent = RouteIntent { nonce: Uuid::new_v4(), pool: pool.clone(), write };
     let pending = RouteSlot { state: state.clone(), intent: Some(intent.clone()), departed: Default::default() };
     let tag = slot.as_ref().map(|slot| &slot.tag);
-    records.routes().cas(&key, tag, &pending).await.unwrap().applied().unwrap();
+    records.routes().cas(Expected::at(&key, tag).unwrap(), &pending).await.unwrap().applied().unwrap();
     let entry = intent.entry(database, &state, position).unwrap();
     (intent, entry)
 }
@@ -173,7 +173,7 @@ async fn a_crashed_page_commit_resumes_at_any_entry_and_settles_before_the_next_
         tenure: None,
     };
     let key = records.route_bounds_key(&cell, &pool).unwrap();
-    records.route_journal_bounds().cas(&key, None, &bounds).await.unwrap().applied().unwrap();
+    records.route_journal_bounds().create(&key, &bounds).await.unwrap().applied().unwrap();
     records.settle_route_entry(&cell, &entries[0]).await.unwrap();
 
     let restarted = ControlRecords::on(records.store().clone());
@@ -425,7 +425,7 @@ async fn a_pool_does_not_retire_over_an_armed_timer() {
     let (records, cell) = records();
     let (pool, fork) = (Pool::new("preparation"), db(1));
     let timer = ControlFamily::DueItemState.key(pool.as_str(), &[&fork.to_string()]).unwrap();
-    let armed = records.due_items().cas(&timer, None, &DueItemState::Pending { due_at_micros: 1 }).await.unwrap().applied().unwrap();
+    let armed = records.due_items().create(&timer, &DueItemState::Pending { due_at_micros: 1 }).await.unwrap().applied().unwrap();
     let subject = fork.to_string();
     let queued = ControlFamily::DueTimeIndex.key(pool.as_str(), &["0000", "00000000000000000009", "fork", &subject, "a"]).unwrap();
     let need = |next_at_micros, draining| Some(PoolNeed {
@@ -433,11 +433,11 @@ async fn a_pool_does_not_retire_over_an_armed_timer() {
     });
     let refused = records.retire_route_pool(&cell, &pool).await.unwrap_err();
     assert_eq!((refused.pool_need(), refused.code), (need(None, false), crate::errors::POOL_NOT_EMPTY));
-    records.store().cas(queued.as_str(), None, Vec::new()).await.unwrap().applied().unwrap();
+    records.store().create(queued.as_str(), Vec::new()).await.unwrap().applied().unwrap();
     records.drain_route_pool(&cell, &pool).await.unwrap();
     let refused = records.retire_route_pool(&cell, &pool).await.unwrap_err();
     assert_eq!((refused.pool_need(), refused.code), (need(Some(9_000), true), crate::errors::POOL_NOT_EMPTY));
-    records.due_items().delete_tagged(&timer, &armed).await.unwrap();
+    records.due_items().delete_tagged(&armed).await.unwrap();
     assert_eq!(records.retire_route_pool(&cell, &pool).await.unwrap(), RoutePosition(2));
 }
 
@@ -643,7 +643,7 @@ async fn a_cursor_below_the_retained_floor_is_refused_with_the_floor() {
     let key = records.route_bounds_key(&cell, &pool).unwrap();
     let bounds = records.route_journal_bounds().read(&key).await.unwrap().unwrap();
     let raised = RouteJournalBounds { floor: RoutePosition(3), ..bounds.value };
-    records.route_journal_bounds().cas(&key, Some(&bounds.tag), &raised).await.unwrap().applied().unwrap();
+    records.route_journal_bounds().cas(Expected::held(&bounds.tag), &raised).await.unwrap().applied().unwrap();
     for trimmed in [RoutePosition(1), RoutePosition(2)] {
         let page = records.route_page_key(&cell, &pool, trimmed).unwrap();
         let journal = rtdb_store::removable_family!(ControlFamily::RouteJournal.declaration());
@@ -705,7 +705,7 @@ async fn a_snapshot_followed_by_the_feed_equals_the_route_register() {
 
 async fn damage(records: &ControlRecords, key: &str) {
     let (_, tag) = records.store().get_tagged(key).await.unwrap().unwrap();
-    records.store().replace(key, &tag, b"{ no record".as_slice()).await.unwrap().applied().unwrap();
+    records.store().cas(Expected::held(&tag), b"{ no record".as_slice()).await.unwrap().applied().unwrap();
 }
 
 #[tokio::test]

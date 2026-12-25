@@ -125,7 +125,7 @@ impl ControlRecords {
             let departed = slot.as_ref().map_or_else(Default::default, |slot| slot.value.departed.clone());
             let pending = RouteSlot { state: state.clone(), intent: Some(intent.clone()), departed };
             let tag = slot.as_ref().map(|slot| &slot.tag);
-            if let CasOutcome::Applied(_) = self.routes().cas(&key, tag, &pending).await? {
+            if let CasOutcome::Applied(_) = self.routes().cas(Expected::at(&key, tag)?, &pending).await? {
                 self.commit_route_intent(cell, database, &intent).await?;
             }
         }
@@ -158,16 +158,16 @@ impl ControlRecords {
         let mut pending = stream::iter(intents).map(|(database, nonce)| async move {
             let key = self.route_key(cell, database)?;
             let slot = self.routes().read(&key).await?;
-            Ok::<_, Anomaly>((database, nonce, key, slot))
+            Ok::<_, Anomaly>((database, nonce, slot))
         }).buffered(ROUTE_READS);
-        while let Some((database, nonce, key, slot)) = pending.try_next().await? {
+        while let Some((database, nonce, slot)) = pending.try_next().await? {
             let Some(slot) = slot else { continue };
             let Some(intent) = slot.value.intent.as_ref() else { continue };
             if intent.nonce != nonce || intent.pool != *pool || !confirmed.insert(nonce) {
                 continue;
             }
             if !pool_takes(intent.write.act(&slot.value.state), closed, retired) {
-                self.clear_route_intent(&key, &slot, slot.value.state.clone()).await?;
+                self.clear_route_intent(&slot, slot.value.state.clone()).await?;
                 continue;
             }
             let first = next_position(observed)?.0;

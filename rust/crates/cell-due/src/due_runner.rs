@@ -27,7 +27,7 @@ use futures::{FutureExt, StreamExt, future::{self, BoxFuture}, stream};
 use parking_lot::Mutex;
 use rtdb_effects::actor::drive;
 use logkeeper_contract::effects::{Monotonic, WallClock};
-use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool, RegisterRead};
+use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool, RegisterRead, Tag};
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::{Notify, Semaphore, broadcast, watch};
 use tokio::task::JoinSet;
@@ -645,7 +645,7 @@ struct DirectorDesk<'a> {
     cancellation: &'a CancellationToken,
     director: Arc<tokio::sync::OwnedSemaphorePermit>,
     review_ranges: watch::Sender<RangeRevisions>,
-    range_tag: Mutex<Option<rtdb_blob::Tag>>,
+    range_tag: Mutex<Option<Tag>>,
     /// Cancelled to withdraw the wait for a process slot.
     waiting: Mutex<CancellationToken>,
     /// The stop of each running worker.

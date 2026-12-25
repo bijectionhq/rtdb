@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use crate::{settlement::entry_settles, standing::ReceiptKey};
 use rtdb_history::lineage::AudienceSeed;
 use super::founder_step::{Raise, Rotate, Rotation, continues_history, decided, rotating, went_back};
-use super::{check_receipt_admission, Anomaly, CasOutcome, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Db, Pool, Register, Result, Tagged};
+use super::{check_receipt_admission, Anomaly, CasOutcome, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Db, Expected, Pool, Register, Result, Tagged};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -352,8 +352,7 @@ impl ControlRecords {
         next.trust()?;
         observed.value.revisions.push(next);
         let register = self.founder_trust();
-        let key = register.key(cell.as_str(), &["roots"])?;
-        match register.cas(&key, Some(&observed.tag), &observed.value).await? {
+        match register.cas(Expected::held(&observed.tag), &observed.value).await? {
             CasOutcome::Applied(_) => Ok(revision),
             CasOutcome::Conflict => Err(conflict()),
         }
@@ -464,7 +463,7 @@ impl ControlRecords {
             let mut next = record.value;
             next.authority = SignedFounder::sign(&raised, trust.current()?, control)?;
             next.settled = false;
-            if let CasOutcome::Applied(_) = register.cas(&key, Some(&record.tag), &next).await? {
+            if let CasOutcome::Applied(_) = register.cas(Expected::held(&record.tag), &next).await? {
                 self.settle_founder(cell, founder, control).await?;
                 return Ok(raised);
             }
@@ -518,7 +517,7 @@ impl ControlRecords {
             let Some(record) = register.read(&key).await.map_err(register_error)? else { return Ok(()) };
             if record.value.birth_seed.is_none() { return Ok(()); }
             let next = FounderRegister { birth_seed: None, ..record.value };
-            if let CasOutcome::Applied(_) = register.cas(&key, Some(&record.tag), &next).await? { return Ok(()); }
+            if let CasOutcome::Applied(_) = register.cas(Expected::held(&record.tag), &next).await? { return Ok(()); }
         }
         Err(unavailable("Unable to take the seed off the founder entry"))
     }
@@ -537,7 +536,6 @@ impl ControlRecords {
         now_millis: i64, max_future_skew_millis: i64, control: &NodeIdentity,
     ) -> Result<FounderAuthority> {
         let register = self.founders();
-        let key = register.key(cell.as_str(), &[&db.to_string()])?;
         let mut observed: Option<(FounderAuthority, Pool)> = None;
         for _ in 0..DEFAULT_CAS_BUDGET {
             let record = self.read_founder(cell, db).await?;
@@ -580,7 +578,7 @@ impl ControlRecords {
             next.decisions.retain(|decision| decision.key.issued_at_millis > watermark);
             let installed = FounderDecision { key: receipt.clone(), request, decided_at: current.entry_revision(), outcome };
             next.decisions.push(installed.clone());
-            if let CasOutcome::Applied(_) = register.cas(&key, Some(&record.tag), &next).await? {
+            if let CasOutcome::Applied(_) = register.cas(Expected::held(&record.tag), &next).await? {
                 self.settle_founder(cell, db, control).await?;
                 return installed.open(cell, db, &trust);
             }
@@ -809,7 +807,7 @@ mod tests {
             let mut unsettled = register.read(&raise_key).await.unwrap().unwrap();
             assert!(unsettled.value.settled);
             unsettled.value.settled = false;
-            register.cas(&raise_key, Some(&unsettled.tag), &unsettled.value).await.unwrap().applied().unwrap();
+            register.cas(Expected::held(&unsettled.tag), &unsettled.value).await.unwrap().applied().unwrap();
             let trust = records.require_founder_trust(&cell).await.unwrap();
             let value = FounderAuthority::birth(CellName::try_from("c1".to_owned()).unwrap(), *late.0.as_bytes(), undeclared).unwrap();
             let signed = FounderRegister {

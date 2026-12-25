@@ -97,7 +97,7 @@ pub async fn seal_with_hold(
         retain_until,
     };
     let key = TerminalRegisters::terminal_key(&cell, db).unwrap();
-    assert!(matches!(cas_at(registers.directory().shared().objects(), &key, None, &scoped, 6).await.unwrap(), CasOutcome::Applied(_)));
+    assert!(matches!(cas_at(registers.directory().shared().objects(), rtdb_store::register::Expected::at(&key, None).unwrap(), &scoped, 6).await.unwrap(), CasOutcome::Applied(_)));
     through.0
 }
 

@@ -40,7 +40,7 @@ fn pool_of(node: &NodeId, pool: &Pool, now: i64) -> Arc<Membership> {
         expires_at_millis: until, utilization: 0.0, writer_append_capacity: None, placement_load: None, evidence: None,
     };
     let membership = Arc::new(Membership::default());
-    membership.install_fixture(pool, None, PoolView::published(1, now, until, vec![member]));
+    membership.install_fixture(pool, None, PoolView::published(pool, 1, now, until, vec![member]));
     membership
 }
 

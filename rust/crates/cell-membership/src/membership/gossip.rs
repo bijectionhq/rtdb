@@ -9,8 +9,7 @@ use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_net::{Network, read_stated, timeout};
 use rtdb_identity::{NodeSubject, Trust};
 use rtdb_identity::network_caps::{GossipDial, GossipDialer, GossipServing, GossipTarget};
-use rtdb_blob::Tag;
-use rtdb_store::register::{Pool, Tagged};
+use rtdb_store::register::{Pool, Tag, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
@@ -91,7 +90,7 @@ impl MembershipClient {
         if version.is_empty() {
             return Err(unavailable("Membership tag is missing"));
         }
-        let tag = Tag(version);
+        let tag = Tag::told_by_peer(&ControlRecords::membership_summary_key(pool)?, version);
         let summary = ControlRecords::decode_summary(&read_body(stream, summary).await?)?;
         if summary.refresh_by_millis <= now || current.is_some_and(|view| summary.version <= view.version) {
             return Err(unavailable("Peer membership is stale"));
@@ -126,7 +125,7 @@ pub async fn serve_gossip(membership: &Membership, pool: &Pool, mut channel: Gos
         if held.as_ref().is_some_and(|held| held.summary == view.version) {
             return write_frame(stream, GOSSIP_PROTOCOL_ID, &MembershipReply::Unchanged).await;
         }
-        let version = view.tag.0.clone();
+        let version = view.tag.wire().to_owned();
         let summary = ControlRecords::encode_summary(&view.summary)?;
         let log = match held.and_then(|held| view.log.since(held.through)) {
             Some(deltas) => Some(ControlRecords::encode_deltas(&deltas)?),

@@ -45,9 +45,8 @@ use uuid::Uuid;
 
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_row_deadlines::{EventTimer, TimerId};
-use rtdb_blob::Tag;
-use rtdb_store::{removable_family, register::RemovableKey};
-use rtdb_store::register::{CasOutcome, Db, Pool, RegisterStore, check_component, decode_envelope, encode_envelope};
+use rtdb_store::{removable_family, register::{RemovableFamily, RemovableKey}};
+use rtdb_store::register::{CasOutcome, Db, Expected, Pool, RegisterStore, Tag, check_component, decode_envelope, encode_envelope};
 use rtdb_typed::model::typed_table;
 use rtdb_value::{error::{Anomaly, Kind, Result}, id::TableRef};
 
@@ -190,7 +189,7 @@ pub fn after_error(error: &Anomaly, tries: u32) -> AfterRefusal {
 #[derive(Clone, Debug)]
 pub struct ListedFired {
     pub due: FiredDue,
-    writes: Vec<(String, Tag)>,
+    writes: Vec<Tag>,
 }
 
 impl ListedFired {
@@ -216,7 +215,7 @@ impl FiredDues<'_> {
 
     async fn write(&self, key: &str, due: &FiredDue) -> Result<()> {
         let mut stored: Option<Tag> = None;
-        while self.store.cas(key, stored.as_ref(), encode_envelope(FIRED_FORMAT, due)?).await? == CasOutcome::Conflict {
+        while self.store.cas(Expected::at(key, stored.as_ref())?, encode_envelope(FIRED_FORMAT, due)?).await? == CasOutcome::Conflict {
             stored = self.store.get_tagged(key).await?.map(|(_, tag)| tag);
         }
         Ok(())
@@ -227,7 +226,7 @@ impl FiredDues<'_> {
         let keys = [Some(row_key(pool, &due)?), family_key(pool, &due)?, Some(db_key(pool, due.db, due.timer.id)?)];
         let mut writes = Vec::with_capacity(keys.len());
         for key in keys.into_iter().flatten() {
-            if let Some((_, tag)) = self.store.get_tagged(&key).await? { writes.push((key, tag)); }
+            if let Some((_, tag)) = self.store.get_tagged(&key).await? { writes.push(tag); }
         }
         Ok(ListedFired { due, writes })
     }
@@ -245,8 +244,8 @@ impl FiredDues<'_> {
     ///
     /// The caller lists, and then finds a head that does not name the slot and that no publication in progress will name.
     pub async fn forget_listed(&self, listed: &ListedFired) -> Result<bool> {
-        for (key, tag) in &listed.writes {
-            if !self.store.delete_tagged(&removable_key(key)?, tag).await?.is_absent() { return Ok(false); }
+        for tag in &listed.writes {
+            if !self.store.delete_tagged(&REMOVABLE.removable_tag(tag)?).await?.is_absent() { return Ok(false); }
         }
         Ok(true)
     }
@@ -401,7 +400,7 @@ impl FiredDues<'_> {
                 && decode_envelope::<FiredDue>(FIRED_FORMAT, &bytes)? == *due
             {
                 guard.check().await?;
-                self.store.delete_tagged(&removable_key(&key)?, &tag).await?;
+                self.store.delete_tagged(&REMOVABLE.removable_tag(&tag)?).await?;
             }
         }
         Ok(())
@@ -425,9 +424,9 @@ fn parse_entry(name: &str) -> Option<(Db, TimerId)> {
 
 fn parse_db(name: &str) -> Option<Db> { Uuid::try_parse(name).ok().map(Db).filter(|db| db.to_string() == name) }
 
-fn removable_key(key: &str) -> Result<RemovableKey> {
-    removable_family!(ControlFamily::FiredRowDues.declaration()).removable_key(key)
-}
+const REMOVABLE: RemovableFamily = removable_family!(ControlFamily::FiredRowDues.declaration());
+
+fn removable_key(key: &str) -> Result<RemovableKey> { REMOVABLE.removable_key(key) }
 
 fn row_key(pool: &Pool, due: &FiredDue) -> Result<String> {
     let timer = &due.timer;

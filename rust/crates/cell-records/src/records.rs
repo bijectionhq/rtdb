@@ -27,8 +27,8 @@ use rtdb_store::register::{
     Register, RegisterKey, RegisterPrefix, RegisterStore, RemovableRegister, Ruling, SendOutcome, Tagged, UpdateOutcome,
     WriteSettlement,
 };
-use rtdb_blob::{ChildCursor, ChildRequest, ChildTail, RegisterSpace, Tag};
-use rtdb_store::register::{CasOutcome, RegisterRead};
+use rtdb_blob::{ChildCursor, ChildRequest, ChildTail, RegisterSpace};
+use rtdb_store::register::{CasOutcome, Expected, RegisterRead, Tag};
 use rtdb_value::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -42,7 +42,7 @@ use crate::timing::ReadBefore;
 mod control_family;
 pub use control_family::{ControlFamily, CreateOnlyScope, MembershipHistory};
 mod control_members;
-pub use control_members::{ControlRoster, MemberStanding};
+pub use control_members::{ControlRoster, MemberStanding, MemberTag, SeatRegistration};
 mod admission_floor_step;
 pub(crate) mod bounds_step;
 mod authority_cut;
@@ -871,7 +871,7 @@ async fn unfinished_receipt_act(
         // The order itself gives its receipt back, before anything refers to it.
         Act::Refers(row) => Told::Unreferred(row),
         Act::Stands(row) => Told::Stands(row),
-        Act::Delete(row) => delete_row(receipts, key, &row).await?,
+        Act::Delete(row) => delete_row(receipts, &row).await?,
         // A delete that nobody can ask about can still land.
         Act::Settle(delete) => settle_row(receipts, &delete).await.unwrap_or(Told::Pending),
     })
@@ -879,10 +879,10 @@ async fn unfinished_receipt_act(
 
 /// Deletes exactly the write that was read as `row`.
 async fn delete_row<T: Serialize + serde::de::DeserializeOwned>(
-    register: &RemovableRegister<T>, key: &RegisterKey, row: &Identified<T>,
+    register: &RemovableRegister<T>, row: &Identified<T>,
 ) -> Result<drop_row_run::Told<Identified<T>, PreparedDelete, Anomaly>> {
     use drop_row_run::Told;
-    let mut delete = register.prepare_delete(key, row)?;
+    let mut delete = register.prepare_delete(row)?;
     Ok(match register.send_delete(&mut delete).await? {
         DeleteSendOutcome::Deleted => Told::Deleted,
         DeleteSendOutcome::Absent => Told::Absent,
@@ -983,13 +983,13 @@ impl ControlRecords {
     pub async fn keep_parked_seal(&self, cell: &Cell, db: Db, seal: &ParkedSeal) -> Result<CasOutcome> {
         let key = self.parked_seal_key(cell, db)?;
         let reg = self.parked_seals();
-        let observed = reg.read(&key).await?;
-        let held = observed.as_ref().map(|kept| kept.value.writer_epoch());
-        let same = observed.as_ref().is_some_and(|kept| kept.value == *seal);
-        match (parking(held, same, seal.writer_epoch()), observed) {
-            (Ruling::Keep, Some(kept)) => Ok(CasOutcome::Applied(kept.tag)),
-            (Ruling::Keep, None) | (Ruling::Refuse(NewerPark), _) => Ok(CasOutcome::Conflict),
-            (Ruling::Write(_), observed) => reg.cas(&key, observed.as_ref().map(|kept| &kept.tag), seal).await,
+        let observed = reg.observe(&key).await?;
+        let held = observed.value().map(ParkedSeal::writer_epoch);
+        let same = observed.value().is_some_and(|kept| kept == seal);
+        match parking(held, same, seal.writer_epoch()) {
+            Ruling::Keep => Ok(observed.into_held().map_or(CasOutcome::Conflict, |kept| CasOutcome::Applied(kept.tag))),
+            Ruling::Refuse(NewerPark) => Ok(CasOutcome::Conflict),
+            Ruling::Write(_) => reg.replace_observed(&observed, seal).await,
         }
     }
 
@@ -1153,7 +1153,7 @@ impl ControlRecords {
             if let CasOutcome::Applied(tag) = self.write_named(cell, db, record).await? { return Ok(CasOutcome::Applied(tag)); }
             let Some(stands) = self.named(cell, db).await? else { continue };
             if stands.value == *record || !self.birth_reserved(cell, db).await? { return Ok(CasOutcome::Conflict); }
-            let _ = self.name_bindings().delete_tagged(&self.named_key(cell, db)?, &stands.tag).await?;
+            let _ = self.name_bindings().delete_tagged(&stands.tag).await?;
         }
         Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("Births keep taking the record of {db}'s import; retry")))
     }
@@ -1187,9 +1187,10 @@ impl ControlRecords {
     /// there by now, and nothing was forgotten. Without a `read` no record is touched, also not one that was written since.
     pub async fn forget_named_at(&self, cell: &Cell, db: Db, read: Option<&Tag>) -> Result<bool> {
         if let Some(read) = read {
+            let read = read.at(&self.named_key(cell, db)?)?;
             // The seed goes before the record that a repeat finds it by. A birth that reserved the id since has its own.
             self.forget_birth_seed(cell, db).await?;
-            if self.name_bindings().delete_tagged(&self.named_key(cell, db)?, read).await? == rtdb_blob::DeleteOutcome::Conflict {
+            if self.name_bindings().delete_tagged(read).await? == rtdb_blob::DeleteOutcome::Conflict {
                 return Ok(false);
             }
         }
@@ -1238,12 +1239,12 @@ impl ControlRecords {
             return Err(Anomaly::from_code(crate::errors::NAME_TRANSITION, format!("A name cannot go from {:?} to {record:?}", observed.map(|observed| &observed.value))));
         }
         let key = self.name_key(pool, name)?;
-        self.names().cas(&key, observed.map(|observed| &observed.tag), record).await
+        self.names().cas(Expected::at(&key, observed.map(|observed| &observed.tag))?, record).await
     }
 
     pub async fn forget_name(&self, pool: &Pool, name: &str, observed: &Tagged<NameRecord>) -> Result<bool> {
         let key = self.name_key(pool, name)?;
-        Ok(self.names().delete_tagged(&key, &observed.tag).await?.is_absent())
+        Ok(self.names().delete_tagged(observed.tag.at(&key)?).await?.is_absent())
     }
 
     pub fn census_fence_key(&self, cell: &Cell, db: Db) -> Result<RegisterKey> {
@@ -1294,7 +1295,7 @@ impl ControlRecords {
         ControlFamily::MembershipHistory(MembershipHistory::Checkpoint).key(pool.as_str(), &[&format!("{checkpoint:020}"), &format!("{shard:02}")])
     }
 
-    pub fn membership_summary_key(&self, pool: &Pool) -> Result<RegisterKey> {
+    pub fn membership_summary_key(pool: &Pool) -> Result<RegisterKey> {
         ControlFamily::MembershipSummary.key(pool.as_str(), &["summary"])
     }
 
@@ -1318,9 +1319,9 @@ impl ControlRecords {
 
     /// Reads the pool's membership summary, or reports it unchanged under `known`.
     pub async fn read_membership_summary(&self, pool: &Pool, known: Option<&Tag>) -> Result<RegisterRead<MembershipSummaryRecord>> {
-        let key = self.membership_summary_key(pool)?;
+        let key = Self::membership_summary_key(pool)?;
         match known {
-            Some(tag) => self.membership_summaries().read_if_changed(&key, tag).await,
+            Some(tag) => self.membership_summaries().read_if_changed(tag.at(&key)?).await,
             None => Ok(self.membership_summaries().read(&key).await?.map_or(RegisterRead::Missing, RegisterRead::Changed)),
         }
     }
@@ -1332,8 +1333,8 @@ impl ControlRecords {
         observed: Option<&Tag>,
         summary: &MembershipSummaryRecord,
     ) -> Result<CasOutcome> {
-        let key = self.membership_summary_key(pool)?;
-        self.membership_summaries().cas(&key, observed, summary).await
+        let key = Self::membership_summary_key(pool)?;
+        self.membership_summaries().cas(Expected::at(&key, observed)?, summary).await
     }
 
     /// Creates log entry `delta.version`; `Conflict` means another refresher already wrote that version.

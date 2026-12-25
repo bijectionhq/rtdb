@@ -21,8 +21,8 @@
         "rust/crates/store/src/register.rs"
       ],
       "require": {
-        "the register store deletes only by a key that its family declared removable": "pub async fn delete\\(&self, key: &RemovableKey\\) -> Result<\\(\\)> \\{ self\\.remove\\(&key\\.0\\)\\.await \\}[\\s\\S]*?pub async fn delete_tagged\\(&self, key: &RemovableKey, tag: &Tag\\)[\\s\\S]*?\\n    async fn remove\\(&self, key: &str\\)[\\s\\S]*?\\n    async fn remove_tagged\\(&self, key: &str, tag: &Tag\\)",
-        "a removable key lies in the family that it was made for": "let scope = key_step::scope_end\\(key\\.as_bytes\\(\\), before_scope\\.as_bytes\\(\\), after_scope\\.as_bytes\\(\\)\\)\\s*\\.and_then\\(\\|end\\| key\\.get\\(before_scope\\.len\\(\\)\\.\\.end\\)\\);\\s*if scope\\.is_some_and\\(valid_component\\) \\{ Ok\\(RemovableKey\\(key\\.to_owned\\(\\)\\)\\) \\} else"
+        "the register store deletes only by a key that its family declared removable": "pub async fn delete\\(&self, key: &RemovableKey\\) -> Result<\\(\\)> \\{ self\\.remove\\(&key\\.0\\)\\.await \\}[\\s\\S]*?pub async fn delete_tagged\\(&self, tag: &RemovableTag\\) -> Result<DeleteOutcome> \\{ self\\.remove_tagged\\(&tag\\.0\\)\\.await \\}[\\s\\S]*?\\n    async fn remove\\(&self, key: &str\\)[\\s\\S]*?\\n    async fn remove_tagged\\(&self, tag: &Tag\\)",
+        "a removable key lies in the family that it was made for": "key_step::scope_end\\(key\\.as_bytes\\(\\), before_scope\\.as_bytes\\(\\), after_scope\\.as_bytes\\(\\)\\)\\s*\\.and_then\\(\\|end\\| key\\.get\\(before_scope\\.len\\(\\)\\.\\.end\\)\\)\\.is_some_and\\(valid_component\\)[\\s\\S]*?pub fn removable_key\\(self, key: &str\\) -> Result<RemovableKey> \\{\\s*if self\\.0\\.names\\(key\\) \\{ Ok\\(RemovableKey\\(key\\.to_owned\\(\\)\\)\\) \\} else"
       }
     },
     {
@@ -242,6 +242,19 @@
         "every late root object leaves with the birth root": "async fn withdraw_late_birth\\(&self, database: Uuid, retirement: &ObjectRetirement\\)[\\s\\S]*?\\.list\\(Some\\(&Passthrough::roots\\(database\\)\\?\\)\\)\\.await\\?\\s*\\.into_iter\\(\\)\\.map\\(\\|object\\| object\\.key\\)\\.collect\\(\\);",
         "a late birth root is deleted through the retirement, on a completion read after its probe, and its name is closed though none is listed": "let listed = !late\\.insert\\(birth\\.key\\(\\)\\.clone\\(\\)\\);\\s*for object in &late \\{\\s*let probe = RetirementProbe::begin\\(self\\.store, object\\)\\.await\\?;\\s*let completed = Dated::read\\(self\\.disposal_completed\\(database\\)\\)\\.await\\?;\\s*let unneeded = decide_late_birth\\(database, object, &completed\\)\\.ok_or_else\\(malformed_disposal\\)\\?;\\s*if probe\\.close_after\\(self\\.store, unneeded\\)\\.await\\? \\{\\s*retirement\\.retire\\(self\\.store, object\\)\\.await\\?;\\s*\\} else if listed \\|\\| object != birth\\.key\\(\\) \\{\\s*return Err\\(",
         "a birth is taken back only once completion is prepared and no tombstone is left": "async fn disposal_completed\\(&self, database: Uuid\\) -> Result<bool> \\{\\s*Ok\\(!self\\.is_disposed\\(database\\)\\.await\\?\\s*&& self\\.read_disposal_completion\\(CollectionKey::DisposalReady \\{ database \\}\\)\\.await\\?\\.is_some\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/store/src/register/tag.rs",
+        "rust/crates/cell-membership/src/membership/gossip.rs",
+        "rust/crates/cell-membership/src/membership.rs"
+      ],
+      "forbid": {
+        "a store tag is made of plain text only where a peer told it": "\\btold_by_peer\\("
       }
     }
   ]

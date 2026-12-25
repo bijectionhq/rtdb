@@ -3,7 +3,7 @@
 //!
 //! - Sole writer of its own advertisement, keyed by node id with a sealed [`MemberRole`] taken
 //!   from the process certificate. The control process renews its entry in one conditional roster.
-//! - Writes conditionally on its own last observed [`Tag`] (never `put_over`), so a rank-id
+//! - Writes conditionally on its own last observed [`MemberTag`] (never `put_over`), so a rank-id
 //!   change is an in-place rewrite.
 //! - A foreign tag ends advertisement terminally in [`PresenceState::Displaced`] with an incident,
 //!   stops admitting acts/wakes, leaves placement, parks every held database within a required
@@ -12,7 +12,7 @@
 //!   continues and nothing drains.
 //! - Control settles its record as ended when an operator states that the process ended. That record counts as foreign
 //!   here, so a process that returns after it stops instead of renewing.
-//! - Withdraws its own advertisement by observed `Tag` when stopping or draining.
+//! - Withdraws its own advertisement by observed `MemberTag` when stopping or draining.
 //! - Reads NO pool format floor (T41a).
 
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
@@ -24,13 +24,12 @@ use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_identity::issuer_records::StorageBinding;
 use rtdb_store::register::{Db, NodeId, Pool};
-use rtdb_blob::Tag;
 use rtdb_store::register::CasOutcome;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_cell_records::records::{
-    ControlRecords, DatabaseLoadCounts, MemberPlacementLoad, MemberRecord, MemberRole,
+    ControlRecords, DatabaseLoadCounts, MemberPlacementLoad, MemberRecord, MemberRole, MemberTag,
     ReadPlacementLoad, WriterAppendCapacity, WriterSubmitGrouping,
 };
 
@@ -60,12 +59,12 @@ impl DisplacedDrain for StatelessDrain {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PresenceState {
     Starting,
-    Active { tag: Tag, expires_at_millis: i64 },
-    Lapsed { since_millis: i64, last_tag: Option<Tag> },
+    Active { tag: MemberTag, expires_at_millis: i64 },
+    Lapsed { since_millis: i64, last_tag: Option<MemberTag> },
     Displaced,
 }
 
-impl From<PresenceState> for RenewState<Tag> {
+impl From<PresenceState> for RenewState<MemberTag> {
     fn from(state: PresenceState) -> Self {
         match state {
             PresenceState::Starting => Self::Starting,
@@ -80,8 +79,8 @@ impl From<PresenceState> for RenewState<Tag> {
     }
 }
 
-impl From<RenewState<Tag>> for PresenceState {
-    fn from(state: RenewState<Tag>) -> Self {
+impl From<RenewState<MemberTag>> for PresenceState {
+    fn from(state: RenewState<MemberTag>) -> Self {
         match state {
             RenewState::Starting => Self::Starting,
             RenewState::Active { tag, expires_at_millis } => {
@@ -266,7 +265,7 @@ impl MembershipAgent {
 
     /// Executes one conditional advertisement step against this member’s current standing.
     ///
-    /// - Writes conditional on our own last observed [`Tag`] (or `Absent` on first write / rejoin).
+    /// - Writes conditional on our own last observed [`MemberTag`] (or `Absent` on first write / rejoin).
     /// - On `CasOutcome::Conflict`, reads the key to distinguish a PRESENT foreign writer from an
     ///   ABSENT deleted/expired record:
     ///   - PRESENT foreign record, or our own that an operator settled as ended -> terminal
@@ -610,7 +609,7 @@ mod tests {
         let mut hijacked = current.value.clone();
         hijacked.instance = uuid::Uuid::from_u128(99);
         hijacked.zone = "z-other".into();
-        records.members().cas(&key, Some(&current.tag), &hijacked).await.unwrap();
+        records.members().cas(rtdb_store::register::Expected::held(&current.tag), &hijacked).await.unwrap();
 
         // Next run step sees foreign tag, triggers bounded drain, and exits Displaced.
         let displaced = agent.run(CancellationToken::new()).await.unwrap_err();
@@ -771,7 +770,7 @@ mod tests {
             placement_load: None,
             evidence: None,
         };
-        let view = PoolView::published(1, 100, 5_100, vec![live.clone()]);
+        let view = PoolView::published(&Pool::new("pool"), 1, 100, 5_100, vec![live.clone()]);
         assert_eq!(view.by_writer_key([3; 32], 200), MemberStatus::Live(live.clone()));
         assert_eq!(view.by_node(&NodeId::new("n1"), 200), MemberStatus::Live(live));
         assert_eq!(view.by_writer_key([4; 32], 200), MemberStatus::Absent);
@@ -817,7 +816,7 @@ mod tests {
         // agent still holds its old tag.
         let key = records.member_key(&pool, &node).unwrap();
         let current = records.members().read(&key).await.unwrap().unwrap();
-        assert!(records.members().delete_tagged(&key, &current.tag).await.unwrap().is_deleted());
+        assert!(records.members().delete_tagged(&current.tag).await.unwrap().is_deleted());
         assert!(records.members().read(&key).await.unwrap().is_none());
 
         // Next renewal sees Conflict against an ABSENT record and rejoins via Absent-CAS without

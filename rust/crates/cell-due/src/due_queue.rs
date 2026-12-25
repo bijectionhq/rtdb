@@ -28,10 +28,8 @@ use rtdb_value::{error::{Anomaly, Result}, ordered_hex::parse_simple_uuid};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 
-use rtdb_blob::Tag;
-use rtdb_blob::TaggedObject;
-use rtdb_store::{removable_family, register::RemovableKey};
-use rtdb_store::register::{CasOutcome, Db, Millis, NodeId, Pool, RegisterRead, RegisterStore, Tagged};
+use rtdb_store::{removable_family, register::{RemovableKey, RemovableTag}};
+use rtdb_store::register::{CasOutcome, Db, Expected, Millis, NodeId, Pool, RegisterRead, RegisterStore, Tag, Tagged};
 use rtdb_store::register::{check_component, decode_envelope, encode_envelope};
 use rtdb_row_deadlines::{EventTimer, TimerId};
 
@@ -43,9 +41,9 @@ async fn read_env<T: DeserializeOwned>(store: &RegisterStore, key: &str, format:
 }
 
 async fn cas_env<T: Serialize>(
-    store: &RegisterStore, key: &str, expected: Option<&Tag>, value: &T, format: u32,
+    store: &RegisterStore, expected: Expected<'_>, value: &T, format: u32,
 ) -> Result<CasOutcome> {
-    store.cas(key, expected, encode_envelope(format, value)?).await
+    store.cas(expected, encode_envelope(format, value)?).await
 }
 
 const DUE_FORMAT: u32 = 10;
@@ -549,8 +547,8 @@ fn indexed_at(prefix: &str, key: &str) -> Millis {
 
 fn indexed_kind<'a>(prefix: &str, key: &'a str) -> Option<&'a str> { key.strip_prefix(prefix)?.split('/').nth(1) }
 
-fn removable_subject(key: &str) -> Result<RemovableKey> {
-    removable_family!(ControlFamily::DueItemState.declaration()).removable_key(key)
+fn removable_subject(tag: &Tag) -> Result<RemovableTag> {
+    removable_family!(ControlFamily::DueItemState.declaration()).removable_tag(tag)
 }
 
 fn subject_key(pool: &Pool, id: &str) -> Result<String> {
@@ -841,7 +839,7 @@ impl DueRegisters<'_> {
             (Some(Place::Retry), _, Some(token)) => CollectionPosition::Retry(token),
             _ => CollectionPosition::Start,
         };
-        let _ = cas_env(self.store, &pass.key, pass.tag.as_ref(), &position, COLLECTION_PASS_FORMAT).await?;
+        let _ = cas_env(self.store, Expected::at(&pass.key, pass.tag.as_ref())?, &position, COLLECTION_PASS_FORMAT).await?;
         failure.map_or(Ok(()), Err)
     }
 
@@ -943,7 +941,7 @@ impl DueRegisters<'_> {
                             entry.body.deadline = entry.body.deadline.min(at);
                             entry.body.waits = body.waits;
                         }
-                        if let Some(work) = self.replace_occurrence(&key, index.clone(), &work, at, entry.body).await? {
+                        if let Some(work) = self.replace_occurrence(index.clone(), &work, at, entry.body).await? {
                             return Ok(ArmedTimer { marker: work.marker, generation: work.generation });
                         }
                         continue;
@@ -952,7 +950,7 @@ impl DueRegisters<'_> {
                         if let Some(claim) = entry.body.claim.as_mut() { claim.rearmed = true; }
                         let mut value = index.value.clone();
                         value.insert(armed_item, entry.clone());
-                        if cas_env(self.store, &key, Some(&index.tag), &value, DUE_FORMAT).await?.applied().is_none() {
+                        if cas_env(self.store, Expected::held(&index.tag), &value, DUE_FORMAT).await?.applied().is_none() {
                             continue;
                         }
                     }
@@ -967,7 +965,7 @@ impl DueRegisters<'_> {
             let entry = IndexedMarker { generation: self.next_generation()?, shard, body: body.clone() };
             let (mut index, tag) = observed.map_or_else(|| (MarkerIndex::new(), None), |index| (index.value, Some(index.tag)));
             index.insert(item.clone(), entry.clone());
-            if let CasOutcome::Applied(_) = cas_env(self.store, &key, tag.as_ref(), &index, DUE_FORMAT).await? {
+            if let CasOutcome::Applied(_) = cas_env(self.store, Expected::at(&key, tag.as_ref())?, &index, DUE_FORMAT).await? {
                 let generation = entry.generation;
                 self.enqueue(marker, entry).await?;
                 return Ok(ArmedTimer { marker: marker.clone(), generation });
@@ -1015,7 +1013,7 @@ impl DueRegisters<'_> {
         let item = work.marker.index_key();
         if let Some(index) = read_env::<MarkerIndex>(self.store, &subject, DUE_FORMAT).await?
             && !index.value.get(&item).is_some_and(|entry| entry.generation == work.generation)
-            && cas_env(self.store, &subject, Some(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_none()
+            && cas_env(self.store, Expected::held(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_none()
         {
             return Err(rtdb_log::log_error(logkeeper_contract::Refusal::Busy));
         }
@@ -1047,7 +1045,7 @@ impl DueRegisters<'_> {
             let value = summaries.entry(shard.clone()).or_default();
             if !change(value) { return Ok(false); }
             value.advance()?;
-            if cas_env(self.store, &key, tag.as_ref(), &summaries, SUMMARY_FORMAT).await?.applied().is_some() {
+            if cas_env(self.store, Expected::at(&key, tag.as_ref())?, &summaries, SUMMARY_FORMAT).await?.applied().is_some() {
                 return Ok(true);
             }
         }
@@ -1142,19 +1140,24 @@ impl DueRegisters<'_> {
         let key = bucket_map_key(pool)?;
         let cached = self.maps.lock().get(pool).cloned();
         let read = match &cached {
-            Some(map) => self.store.read_tagged(&key, &map.tag).await?,
-            None => self.store.get_tagged(&key).await?.map_or(TaggedObject::Missing, |(bytes, tag)| TaggedObject::Changed(bytes, tag)),
+            Some(map) => self.store.read_tagged(&map.tag).await?,
+            None => self.first_read(&key).await?,
         };
         match read {
-            TaggedObject::Missing => Ok(None),
-            TaggedObject::Unchanged => Ok(cached),
-            TaggedObject::Changed(bytes, tag) => {
+            RegisterRead::Missing => Ok(None),
+            RegisterRead::Unchanged => Ok(cached),
+            RegisterRead::Changed(Tagged { value: bytes, tag }) => {
                 let value = decode_envelope(BUCKET_MAP_FORMAT, &bytes)?;
                 let updated = Arc::new(Tagged { value, tag });
                 self.maps.lock().insert(pool.clone(), Arc::clone(&updated));
                 Ok(Some(updated))
             }
         }
+    }
+
+    /// The register `key` for a reader that holds no write of it yet.
+    async fn first_read(&self, key: &str) -> Result<RegisterRead<bytes::Bytes>> {
+        Ok(self.store.get_tagged(key).await?.map_or(RegisterRead::Missing, |(value, tag)| RegisterRead::Changed(Tagged { value, tag })))
     }
 
     pub async fn buckets(&self, pool: &Pool) -> Result<Vec<(DueBucket, bool)>> {
@@ -1166,13 +1169,13 @@ impl DueRegisters<'_> {
     pub(crate) async fn range_revisions(&self, pool: &Pool, known: Option<&Tag>) -> Result<RegisterRead<RangeRevisions>> {
         let key = summary_key(pool)?;
         let read = match known {
-            Some(tag) => self.store.read_tagged(&key, tag).await?,
-            None => self.store.get_tagged(&key).await?.map_or(TaggedObject::Missing, |(bytes, tag)| TaggedObject::Changed(bytes, tag)),
+            Some(tag) => self.store.read_tagged(tag.at(&key)?).await?,
+            None => self.first_read(&key).await?,
         };
         match read {
-            TaggedObject::Missing => Ok(RegisterRead::Missing),
-            TaggedObject::Unchanged => Ok(RegisterRead::Unchanged),
-            TaggedObject::Changed(bytes, tag) => {
+            RegisterRead::Missing => Ok(RegisterRead::Missing),
+            RegisterRead::Unchanged => Ok(RegisterRead::Unchanged),
+            RegisterRead::Changed(Tagged { value: bytes, tag }) => {
                 let summaries: Summaries = decode_envelope(SUMMARY_FORMAT, &bytes)?;
                 let value = summaries.into_iter().map(|(shard, value)| (shard, value.revision)).collect();
                 Ok(RegisterRead::Changed(Tagged { value, tag }))
@@ -1255,7 +1258,7 @@ impl DueRegisters<'_> {
             map.generation = map.generation.checked_add(1)
                 .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::SHARD_GENERATION, "Timer shard generations exhausted"))?;
             map.splits.insert(shard.clone(), Split { generation: map.generation, merging: false });
-            if cas_env(self.store, &key, observed.as_ref().map(|map| &map.tag), &map, BUCKET_MAP_FORMAT)
+            if cas_env(self.store, Expected::at(&key, observed.as_ref().map(|map| &map.tag))?, &map, BUCKET_MAP_FORMAT)
                 .await?.applied().is_some()
             {
                 self.notices.topology().notify_one();
@@ -1269,7 +1272,6 @@ impl DueRegisters<'_> {
         let Some(observed) = self.bucket_map(pool).await? else { return Ok(()); };
         let Some(split) = observed.value.splits.get(parent).copied() else { return Ok(()); };
         let mut map = observed.value.clone();
-        let key = bucket_map_key(pool)?;
         let mut tag = observed.tag.clone();
         if !split.merging {
             let summaries = self.summaries(pool).await?;
@@ -1281,14 +1283,14 @@ impl DueRegisters<'_> {
                 }
             }
             map.splits.insert(parent.clone(), Split { merging: true, ..split });
-            let Some(marked) = cas_env(self.store, &key, Some(&tag), &map, BUCKET_MAP_FORMAT).await?.applied() else { return Ok(()); };
+            let Some(marked) = cas_env(self.store, Expected::held(&tag), &map, BUCKET_MAP_FORMAT).await?.applied() else { return Ok(()); };
             tag = marked;
         }
 
         // Writers with an earlier map can still hold the leaf route until both summaries fence that generation.
         if !self.fence_empty_children(pool, &children, split.generation).await? { return Ok(()); }
         map.splits.remove(parent);
-        if cas_env(self.store, &key, Some(&tag), &map, BUCKET_MAP_FORMAT).await?.applied().is_some() {
+        if cas_env(self.store, Expected::held(&tag), &map, BUCKET_MAP_FORMAT).await?.applied().is_some() {
             self.notices.topology().notify_one();
         }
         Ok(())
@@ -1309,7 +1311,7 @@ impl DueRegisters<'_> {
                     changed = true;
                 }
             }
-            if !changed || cas_env(self.store, &key, tag.as_ref(), &summaries, SUMMARY_FORMAT).await?.applied().is_some() {
+            if !changed || cas_env(self.store, Expected::at(&key, tag.as_ref())?, &summaries, SUMMARY_FORMAT).await?.applied().is_some() {
                 return Ok(true);
             }
         }
@@ -1345,7 +1347,6 @@ impl DueRegisters<'_> {
 
     async fn refresh_summary(&self, pool: &Pool, shard: &DueBucket, removed: Millis) -> Result<()> {
         check_component(pool.as_str())?;
-        let key = summary_key(pool)?;
         loop {
             let Some(mut observed) = self.summaries(pool).await? else { break; };
             let Some(summary) = observed.value.get_mut(shard) else { break; };
@@ -1355,7 +1356,7 @@ impl DueRegisters<'_> {
             summary.next_due = next_due;
             summary.advance()?;
             // A concurrent publication can have left an earlier bound, so reread before retrying.
-            if cas_env(self.store, &key, Some(&observed.tag), &observed.value, SUMMARY_FORMAT).await?.applied().is_some() {
+            if cas_env(self.store, Expected::held(&observed.tag), &observed.value, SUMMARY_FORMAT).await?.applied().is_some() {
                 break;
             }
         }
@@ -1379,7 +1380,7 @@ impl DueRegisters<'_> {
             if entry.shard != work.shard { return Ok(Some(entry.clone())); }
             entry.shard = target.clone();
             let entry = entry.clone();
-            if cas_env(self.store, &key, Some(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_some() {
+            if cas_env(self.store, Expected::held(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_some() {
                 return Ok(Some(entry));
             }
         }
@@ -1638,7 +1639,7 @@ impl DueRegisters<'_> {
             let at = brought_back(work.marker.at, now, body.waits.unwrap_or(0), body.deadline);
             body.waits = Some(meant_wait(now, at));
             body.deadline = owed_from(body.deadline, at, work.marker.kind.pays_all_owed());
-            if let Some(back) = self.replace_occurrence(&key, index, work, at, body).await? { return Ok(Some(back)); }
+            if let Some(back) = self.replace_occurrence(index, work, at, body).await? { return Ok(Some(back)); }
         }
     }
 
@@ -1674,13 +1675,13 @@ impl DueRegisters<'_> {
                 body.name = Some(serde_json::to_string(&after).map_err(|_| invalid())?);
             }
             let (deadline, payload) = (body.deadline, body.name.clone());
-            if let Some(successor) = self.replace_occurrence(&key, index, work, at, body).await? {
+            if let Some(successor) = self.replace_occurrence(index, work, at, body).await? {
                 return Ok(Some(Retimed { work: successor, failures, failing_since, failing: failing_for(prior, tries), deadline, payload }));
             }
         }
     }
 
-    async fn replace_occurrence(&self, key: &str, mut index: Tagged<MarkerIndex>, work: &DueWork, at: Millis, body: MarkerBody) -> Result<Option<DueWork>> {
+    async fn replace_occurrence(&self, mut index: Tagged<MarkerIndex>, work: &DueWork, at: Millis, body: MarkerBody) -> Result<Option<DueWork>> {
         let pool = &work.marker.pool;
         let generation = self.next_generation()?;
         let later = work.marker.retimed(at, generation);
@@ -1690,7 +1691,7 @@ impl DueRegisters<'_> {
         if !self.announce(&successor).await? { return Ok(None); }
         index.value.remove(&work.marker.index_key());
         index.value.insert(later.index_key(), IndexedMarker { generation, shard, body });
-        if cas_env(self.store, key, Some(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_some() {
+        if cas_env(self.store, Expected::held(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_some() {
             self.publish(pool, &successor.shard, &successor.key(), later.at).await?;
             self.notices.emit(successor.clone(), true);
             self.remove_invitation(work).await?;
@@ -1816,9 +1817,9 @@ impl DueRegisters<'_> {
             }
             Act::Store((index, work)) => {
                 let stored = if index.value.is_empty() {
-                    self.store.delete_tagged(&removable_subject(key)?, &index.tag).await?.is_absent()
+                    self.store.delete_tagged(&removable_subject(&index.tag)?).await?.is_absent()
                 } else {
-                    cas_env(self.store, key, Some(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_some()
+                    cas_env(self.store, Expected::held(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_some()
                 };
                 if stored { Told::Stored(work) } else { Told::Moved }
             }
@@ -2244,7 +2245,7 @@ mod tests {
         let key = subject_key(&pool, marker.subject()).unwrap();
         let stale = IndexedMarker { generation: uuid::Uuid::from_u128(99), ..old };
         let index = MarkerIndex::from([(marker.index_key(), stale.clone())]);
-        cas_env(timers.store, &key, None, &index, DUE_FORMAT).await.unwrap().applied().unwrap();
+        cas_env(timers.store, Expected::at(&key, None).unwrap(), &index, DUE_FORMAT).await.unwrap().applied().unwrap();
         assert_eq!(timers.enqueue(&marker, stale).await.unwrap(), Some(root.clone()));
         assert!(timers.armed(&marker).await.unwrap());
         assert!(timers.due(&pool, &child, 20, 1).await.unwrap().is_empty());
@@ -2483,7 +2484,7 @@ mod tests {
         assert!(timers.announce(&work).await.unwrap());
         assert!(timers.repair_page(&pool, &work.shard, None, QueueScan::Acquire, &mut String::new()).await.unwrap().work.contains(&work));
         assert!(!timers.current(&work).await.unwrap());
-        assert!(cas_env(timers.store, &subject, Some(&observed.tag), &observed.value, DUE_FORMAT)
+        assert!(cas_env(timers.store, Expected::held(&observed.tag), &observed.value, DUE_FORMAT)
             .await.unwrap().applied().is_none());
         assert!(timers.current(&first).await.unwrap());
         assert!(timers.retime(&first, 0, 40, Attempt::Wait).await.unwrap().is_some());

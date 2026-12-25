@@ -976,7 +976,7 @@ async fn quarantine_keeps_first_incident_and_rejects_same_segment_reopen_or_old_
     let bound = QuarantineBound { through: 3, seal: vec![2] };
     let status = QuarantineStatus::Accepted { bound, successor: [4; 16] };
     let accepted = QuarantineRecord { status: status.clone(), ..current.value.clone() };
-    records.quarantines().cas(&records.quarantine_key(&cell, db1).unwrap(), Some(&current.tag), &accepted).await.unwrap().applied().unwrap();
+    records.quarantines().cas(Expected::held(&current.tag), &accepted).await.unwrap().applied().unwrap();
     records.record_quarantine(&cell, db1, &incident).await.unwrap();
     assert_eq!(records.quarantine(&cell, db1).await.unwrap().unwrap().status, status);
     records.require_clear_quarantine(&cell, db1).await.unwrap();

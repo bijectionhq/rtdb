@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_log::terminal_register::{cas, component, read};
-use rtdb_store::register::{RegisterStore, unsettled};
+use rtdb_store::register::{Expected, RegisterStore, unsettled};
 use rtdb_typed::{held_losses::HeldLosses, purge::MissingLine};
 use rtdb_value::{coord::{DatabaseId, TimedCut}, error::{Anomaly, Code, FaultKind, Kind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
@@ -63,7 +63,7 @@ impl<'a> UnprovenErases<'a> {
     pub async fn record(&self, issuer: Uuid, position: u64, erase: &UnprovenErase) -> Result<()> {
         erase.check(issuer, position)?;
         let key = self.key(issuer, position)?;
-        if cas(self.registers, &key, None, erase).await?.applied().is_some() || self.read(issuer, position).await?.is_some() {
+        if cas(self.registers, Expected::at(&key, None)?, erase).await?.applied().is_some() || self.read(issuer, position).await?.is_some() {
             return Ok(());
         }
         Err(unsettled(&key))

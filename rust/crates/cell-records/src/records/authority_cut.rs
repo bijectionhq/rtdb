@@ -355,7 +355,7 @@ impl ControlRecords {
             return Err(unavailable());
         };
         plan.successor = next;
-        let mut prepared = register.prepare_replace(&key, &current, &CutState::Active { plan, closure })?;
+        let mut prepared = register.prepare_replace(&current, &CutState::Active { plan, closure })?;
         match register.send(&mut prepared).await? {
             super::SendOutcome::Applied(_) => Ok(()),
             _ => Err(unavailable()),

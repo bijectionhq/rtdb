@@ -119,7 +119,7 @@ impl State {
             let Some(after) = walk.asks() else { break };
             let (page, more) = index.pages.objects.scan_page(&prefix, after, LIST_PAGE).await?;
             register::advance(&mut walk, more, &prefix)?;
-            objects.extend(page.into_iter().filter_map(|(key, tag)| Some((index.pages.stored(&key)?, tag)))
+            objects.extend(page.into_iter().filter_map(|tag| Some((index.pages.stored(tag.key())?, tag)))
                 .filter(|(object, _)| !self.names(&named, *object)));
             if objects.len() >= ROUND { break; }
         }

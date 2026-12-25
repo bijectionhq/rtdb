@@ -87,12 +87,13 @@ impl RowDeadlineIndex<'_> {
         while objects.len() < ROUND && let Some(after) = walk.asks() {
             let (page, more) = self.pages.objects.scan_page(&prefix, after, LIST_PAGE).await?;
             register::advance(&mut walk, more, &prefix)?;
-            for (key, tag) in page {
-                match self.pages.stored(&key) {
+            for tag in page {
+                let key = tag.key();
+                match self.pages.stored(key) {
                     Some(object) if named.names(object) => {}
                     Some(object) => objects.push((object, tag)),
                     None if key == secret => {}
-                    None => { unknown.insert(key); }
+                    None => { unknown.insert(key.to_owned()); }
                 }
             }
         }
@@ -270,7 +271,7 @@ impl RowDeadlineIndex<'_> {
             let (page, more) = self.pages.objects.scan_page(&prefix, after, LIST_PAGE).await?;
             register::advance(&mut walk, more, &prefix)?;
             futures::stream::iter(page)
-                .map(|(key, _)| async move { self.pages.objects.delete(&removable_key(&key)?).await })
+                .map(|tag| async move { self.pages.objects.delete(&removable_key(tag.key())?).await })
                 .buffer_unordered(CONCURRENT).try_collect::<()>().await?;
         }
         Ok(())

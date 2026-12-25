@@ -148,7 +148,8 @@ impl ControlRecords {
             return Err(Anomaly::from_code(crate::errors::STANDING_STEP,
                 format!("{db}'s fork disposition is written once and only its own claim completes it")));
         }
-        self.fork_dispositions().cas(&self.fork_disposition_key(pool, db)?, prior.map(|prior| &prior.tag), disposition).await
+        let key = self.fork_disposition_key(pool, db)?;
+        self.fork_dispositions().cas(Expected::at(&key, prior.map(|prior| &prior.tag))?, disposition).await
     }
 
     /// Takes the name of the claimed attach `claimed` of `db`, and only then lets the attach go on: a name that another
@@ -184,7 +185,7 @@ impl ControlRecords {
     /// Ends a claim that cannot go on and answers why. The fork is as it was prepared, and its expiry still finds it.
     async fn withdraw_claim(&self, pool: &Pool, db: Db, claimed: &Tagged<ForkDisposition>, why: Anomaly) -> Result<AttachName> {
         if !why.code.is_one_of(&[crate::errors::POOL_CLOSED, crate::errors::NAME_TAKEN]) { return Err(why); }
-        let ended = self.fork_dispositions().delete_tagged(&self.fork_disposition_key(pool, db)?, &claimed.tag).await?;
+        let ended = self.fork_dispositions().delete_tagged(claimed.tag.at(&self.fork_disposition_key(pool, db)?)?).await?;
         // Whoever took a claim that is missing can have let the attach go on first.
         Ok(if ended.is_deleted() { AttachName::Withdrawn(why) } else { AttachName::Overtaken })
     }
@@ -258,7 +259,7 @@ impl ControlRecords {
         };
         if !super::life_step::kept_long_enough(*seen, now_millis, ENDED_ATTACH_KEPT_MILLIS) { return Ok(()); }
         self.release_fork_placement(cell, db, binding.name.as_deref()).await?;
-        self.fork_dispositions().delete_tagged(&self.fork_disposition_key(pool, db)?, &record.tag).await?;
+        self.fork_dispositions().delete_tagged(&record.tag).await?;
         Ok(())
     }
 }

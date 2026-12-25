@@ -102,7 +102,7 @@ impl ControlRecords {
             }
             self.project_clock(cell, &current.value).await?;
             let ready = ReceiptClock { bounds: current.value.bounds, pending: None };
-            let mut clear = rows.prepare_replace(&key, &current, &ready)?;
+            let mut clear = rows.prepare_replace(&current, &ready)?;
             if let SendOutcome::Applied(tag) = rows.send(&mut clear).await? {
                 return Ok(Identified { value: ready, tag, write: clear.write_id() });
             }
@@ -117,7 +117,8 @@ impl ControlRecords {
     ) -> Result<()> {
         let (rows, key) = self.receipt_clock(cell)?;
         let next = ReceiptClock { bounds: snapshot.value.bounds, pending: Some(publication) };
-        let mut proposal = rows.prepare_replace(&key, snapshot, &next)?;
+        snapshot.tag.at(&key)?;
+        let mut proposal = rows.prepare_replace(snapshot, &next)?;
         if !matches!(rows.send(&mut proposal).await?, SendOutcome::Applied(_)) {
             return Err(busy());
         }
@@ -151,7 +152,11 @@ impl ControlRecords {
         if current.as_ref().is_some_and(|row| row.value.bounds == bounds) {
             return Ok(bounds);
         }
-        let mut proposal = rows.prepare_cas(&key, current.as_ref(), &ReceiptClock { bounds, pending: None })?;
+        let next = ReceiptClock { bounds, pending: None };
+        let mut proposal = match &current {
+            None => rows.prepare_create(&key, &next)?,
+            Some(current) => rows.prepare_replace(current, &next)?,
+        };
         match rows.send(&mut proposal).await? {
             SendOutcome::Applied(_) => Ok(bounds),
             SendOutcome::NotApplied | SendOutcome::Unknown => Err(busy()),
@@ -283,7 +288,7 @@ mod tests {
                 let ready = records.ready_clock(&cell).await.unwrap();
                 let pending = ReceiptClock { bounds: narrow, pending: Some(action.clone()) };
                 let (rows, key) = records.receipt_clock(&cell).unwrap();
-                let mut write = rows.prepare_replace(&key, &ready, &pending).unwrap();
+                let mut write = rows.prepare_replace(&ready, &pending).unwrap();
                 assert!(matches!(rows.send(&mut write).await.unwrap(), SendOutcome::Applied(_)));
                 if projected {
                     records.project_clock(&cell, &pending).await.unwrap();
@@ -330,15 +335,15 @@ mod tests {
         let ready = old.ready_clock(&cell).await.unwrap();
         let (rows, key) = old.receipt_clock(&cell).unwrap();
         let pending = ReceiptClock { bounds: narrow, pending: Some(action) };
-        let mut first = rows.prepare_replace(&key, &ready, &pending).unwrap();
+        let mut first = rows.prepare_replace(&ready, &pending).unwrap();
         assert!(matches!(rows.send(&mut first).await.unwrap(), SendOutcome::Applied(_)));
         let helper = ControlRecords::on(store.clone());
         let seen = rows.read_identified(&key).await.unwrap().unwrap();
         helper.project_clock(&cell, &seen.value).await.unwrap();
-        let mut delayed = rows.prepare_replace(&key, &seen, &ready.value).unwrap();
+        let mut delayed = rows.prepare_replace(&seen, &ready.value).unwrap();
         let successor = ControlRecords::on(store);
         let reopened = successor.ready_clock(&cell).await.unwrap();
-        let mut second = rows.prepare_replace(&key, &reopened, &pending).unwrap();
+        let mut second = rows.prepare_replace(&reopened, &pending).unwrap();
         assert!(matches!(rows.send(&mut second).await.unwrap(), SendOutcome::Applied(_)));
         assert_ne!(first.write_id(), second.write_id());
         assert_eq!(successor.open_cell_policy(&cell, narrow).await.unwrap(), narrow);

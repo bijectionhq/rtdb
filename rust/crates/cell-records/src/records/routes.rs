@@ -2,7 +2,7 @@
 //! An exact durable intent connects that slot to a pool's journal.
 
 use futures::{StreamExt, TryStreamExt, stream};
-use rtdb_store::{removable_family, register::{CasOutcome, Cell, Db, Pool, RegisterKey, RegisterPrefix, Tagged}};
+use rtdb_store::{removable_family, register::{CasOutcome, Cell, Db, Expected, Pool, RegisterKey, RegisterPrefix, Tagged}};
 use rtdb_value::error::{AfterApply, Anomaly, PoolNeed, PoolWork, Result, behind_what_stands};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -640,7 +640,7 @@ impl ControlRecords {
                         let key = self.pool_reference_key(cell, projection.database, reference)?;
                         let _ = self.pool_references().create(&key, &indexed).await?;
                     }
-                    self.clear_route_intent(&key, &slot, projection.state.clone()).await?;
+                    self.clear_route_intent(&slot, projection.state.clone()).await?;
                 }
                 if let Some(reference) = &projection.remove {
                     let key = self.pool_reference_key(cell, projection.database, reference)?;
@@ -651,15 +651,15 @@ impl ControlRecords {
         Ok(())
     }
 
-    async fn clear_route_intent(&self, key: &RegisterKey, slot: &Tagged<RouteSlot>, state: RouteState) -> Result<()> {
+    async fn clear_route_intent(&self, slot: &Tagged<RouteSlot>, state: RouteState) -> Result<()> {
         if state == RouteState::Vacant {
-            let _ = self.routes().delete_tagged(key, &slot.tag).await?;
+            let _ = self.routes().delete_tagged(&slot.tag).await?;
         } else {
             let mut departed = slot.value.departed.clone();
             if let RouteState::Moving { source, admission: Admission::Published { .. }, .. } = &state {
                 departed.insert(source.route.pool.clone());
             }
-            let _ = self.routes().cas(key, Some(&slot.tag), &RouteSlot { state, intent: None, departed }).await?;
+            let _ = self.routes().cas(Expected::held(&slot.tag), &RouteSlot { state, intent: None, departed }).await?;
         }
         Ok(())
     }
@@ -679,8 +679,9 @@ impl ControlRecords {
         }
         let floor = RoutePosition(kept_from(page.tip().0, ROUTE_JOURNAL_RETAINED - 1));
         let next = RouteJournalBounds { floor, page, tenure };
-        let tag = observed.map(|bounds| &bounds.tag);
-        match self.route_journal_bounds().cas(&self.route_bounds_key(cell, pool)?, tag, &next).await? {
+        let key = self.route_bounds_key(cell, pool)?;
+        let expected = Expected::at(&key, observed.map(|bounds| &bounds.tag))?;
+        match self.route_journal_bounds().cas(expected, &next).await? {
             CasOutcome::Conflict => Ok(false),
             CasOutcome::Applied(_) => {
                 // The page stands from here, and the next reader of its tip settles it.
@@ -1040,7 +1041,7 @@ impl ControlRecords {
             let reference = self.pool_reference_key(cell, database, &source.reference())?;
             // Only marker completion removes this token. A later admission has its own token.
             self.pool_references().delete(&reference).await?;
-            self.clear_route_intent(&key, &slot, RouteState::Routed(destination.clone())).await?;
+            self.clear_route_intent(&slot, RouteState::Routed(destination.clone())).await?;
         }
         Ok(())
     }
@@ -1061,7 +1062,7 @@ impl ControlRecords {
         {
             let key_ref = self.pool_reference_key(cell, previous, reference)?;
             self.pool_references().delete(&key_ref).await?;
-            self.clear_route_intent(&key, &slot, RouteState::Vacant).await?;
+            self.clear_route_intent(&slot, RouteState::Vacant).await?;
         }
         Ok(())
     }

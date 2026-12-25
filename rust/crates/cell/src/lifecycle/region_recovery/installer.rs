@@ -11,7 +11,6 @@
 use std::{convert::Infallible, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_blob::Tag;
 use rtdb_cell_records::records::{Cell, ControlFamily, ControlRecords, Db, PoolReference};
 use rtdb_crypto::{PublicKey, Signer};
 use rtdb_effects::plan::drive;
@@ -22,7 +21,7 @@ use rtdb_keys::family_head::recovery::{
     replaced::{CertifiedControl, DestroyedRegion, ReplacedRegion, SignedDestroyedRegion},
 };
 use rtdb_keys::keyrings::LineageKey;
-use rtdb_store::register::{CasOutcome, Register, RegisterKey, RegisterStore, Tagged};
+use rtdb_store::register::{CasOutcome, Expected, Register, RegisterKey, RegisterStore, Tag, Tagged};
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -292,7 +291,7 @@ impl RegionImports {
         if claim.value.standing == ClaimStanding::Vouched { return Ok(Told::Vouched); }
         let key = self.claim_key(intent.replacement)?;
         let vouched = ReplacementClaim { standing: ClaimStanding::Vouched, ..claim.value };
-        if let CasOutcome::Applied(_) = self.claims.cas(&key, Some(&claim.tag), &vouched).await? { return Ok(Told::Vouched); }
+        if let CasOutcome::Applied(_) = self.claims.cas(Expected::held(&claim.tag), &vouched).await? { return Ok(Told::Vouched); }
         match self.claims.read(&key).await?.map(|held| held.value.standing) {
             Some(ClaimStanding::Vouched) => Ok(Told::Vouched),
             Some(ClaimStanding::GivenBack { .. }) => Ok(Told::TakenBack),
@@ -314,7 +313,7 @@ impl RegionImports {
             // Read while the claim stands: the swap below succeeds only if it still did, so the reservation is this import's.
             let reservation = history.reserved(intent.replacement).await?;
             let given = ReplacementClaim { standing: ClaimStanding::GivenBack { reservation }, ..held.value };
-            if let CasOutcome::Applied(_) = self.claims.cas(&key, Some(&held.tag), &given).await? { return Ok(Given::Back); }
+            if let CasOutcome::Applied(_) = self.claims.cas(Expected::held(&held.tag), &given).await? { return Ok(Given::Back); }
         }
         Err(unsettled())
     }
@@ -337,7 +336,7 @@ impl RegionImports {
         }
         if let Some(Tagged { value: ImportRecord::Released(given), tag }) = self.imports.read(&key).await?
             && given.replacement != intent.replacement
-            && let CasOutcome::Applied(tag) = self.imports.cas(&key, Some(&tag), &claimed).await?
+            && let CasOutcome::Applied(tag) = self.imports.cas(Expected::held(&tag), &claimed).await?
         {
             return Ok(Found::Bound(tag));
         }
@@ -362,9 +361,8 @@ impl RegionImports {
     async fn free(&self, record: Tagged<ImportRecord>) -> Result<Option<Tagged<ImportRecord>>> {
         let Tagged { value, tag } = record;
         let ImportRecord::Claimed(intent) = value else { return Err(unsettled()) };
-        let key = self.import_key(&intent.fence.loss.source_cell, intent.source)?;
         let value = ImportRecord::Released(intent);
-        Ok(match self.imports.cas(&key, Some(&tag), &value).await? {
+        Ok(match self.imports.cas(Expected::held(&tag), &value).await? {
             CasOutcome::Applied(tag) => Some(Tagged { value, tag }),
             CasOutcome::Conflict => None,
         })
@@ -374,7 +372,7 @@ impl RegionImports {
     async fn settle(&self, intent: &ImportIntent, observed: &Tag, receipt: InstalledBirth) -> Result<InstalledBirth> {
         let key = self.import_key(&intent.fence.loss.source_cell, intent.source)?;
         let record = ImportRecord::Installed(receipt.clone());
-        let outcome = self.imports.cas(&key, Some(observed), &record).await;
+        let outcome = self.imports.cas(Expected::held(observed.at(&key)?), &record).await;
         if matches!(outcome, Ok(CasOutcome::Applied(_))) {
             return Ok(receipt);
         }

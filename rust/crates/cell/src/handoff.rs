@@ -647,14 +647,14 @@ mod tests {
         *writer_key = other.key().digest();
         for (index, wrong) in [member(&other, addr, expires), wrong_key].into_iter().enumerate() {
             let held = membership.pool(&pool);
-            let view = rtdb_cell_membership::membership::PoolView::published(index as u64 + 1, now, expires, vec![source.clone(), wrong]);
+            let view = rtdb_cell_membership::membership::PoolView::published(&pool, index as u64 + 1, now, expires, vec![source.clone(), wrong]);
             membership.install_fixture(&pool, held.as_deref(), view);
             let error = hook.seal_successor(database, 7, last_writer, &AdmittedSchemas::default()).await.unwrap_err();
             assert_eq!(error.code, rtdb_cell_records::errors::WRITER_MOVING);
             assert!(recorded.0.lock().is_empty());
         }
         let held = membership.pool(&pool);
-        let view = rtdb_cell_membership::membership::PoolView::published(3, now, expires, vec![source, correct]);
+        let view = rtdb_cell_membership::membership::PoolView::published(&pool, 3, now, expires, vec![source, correct]);
         membership.install_fixture(&pool, held.as_deref(), view);
         let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
         let admission = AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap();
@@ -697,7 +697,7 @@ mod tests {
             Request::SealHandoff { db_id, handed: 1, last_writer: source.key().digest() },
             Request::Maintain { db: Db(db_id.uuid()), work: MaintenanceWork::Pass },
         ];
-        membership.install_fixture(&pool, None, rtdb_cell_membership::membership::PoolView::published(1, now, cutoff, vec![good.clone(), wrong]));
+        membership.install_fixture(&pool, None, rtdb_cell_membership::membership::PoolView::published(&pool, 1, now, cutoff, vec![good.clone(), wrong]));
         let wrong = membership.resolve_named_writer(&records, &cell, &pool, &wrong_node, wall.as_ref(), &DispatchBudget::within(network.monotonic(), SEAL_WITHIN)).await.unwrap();
         let correct = membership.published_writer_peer(&cell, &pool, good.writer_key().unwrap(), now).unwrap();
         let dialer = Dialer::new(network.clone(), source.clone(), SEAL_WITHIN, wall).unwrap();

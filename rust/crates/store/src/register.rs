@@ -23,7 +23,7 @@ pub use logkeeper_law::{Attempt, MutationSends, Sent, TaggedSettlement};
 use rtdb_value::{error::{Anomaly, Result}, page::{Page, PageSize}};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub use rtdb_blob::{DeleteOutcome, ListContinuation, ListingWalk, Tag};
+pub use rtdb_blob::{DeleteOutcome, ListContinuation, ListingWalk};
 use rtdb_blob::{
     ChildPage, ChildRequest, CreateOutcome, ReadContext, ReadContextSource, RegisterSpace, ReplaceOutcome, StorageRoot, TaggedObject, error::Error, key::ObjectKey,
     memory::MemoryBlobStore,
@@ -35,11 +35,13 @@ mod answer_step;
 mod exchange;
 mod key_step;
 mod numbered_edit;
+mod tag;
 mod write_discipline;
 use answer_step::{Answer, Proof, Standing, Told, proved, same_record, told};
 pub use exchange::{Attempts, Ruling};
 use exchange::{After, Judged, Landing, Proposal, Rounds, judge};
 pub use key_step::MAX_REGISTER_KEY_BYTES;
+pub use tag::{Expected, Tag};
 pub use write_discipline::WriteDiscipline;
 
 /// Default upper bound on CAS retry attempts before returning [`UpdateOutcome::Contended`].
@@ -156,6 +158,13 @@ impl RegisterFamily {
         built.push('/');
         check_key_bounds(&built)?;
         Ok(RegisterPrefix(built, self))
+    }
+
+    /// Whether `key` stands under this family, in some scope.
+    fn names(self, key: &str) -> bool {
+        let (before_scope, after_scope) = RegisterNamespace::Family(self).path_parts();
+        key_step::scope_end(key.as_bytes(), before_scope.as_bytes(), after_scope.as_bytes())
+            .and_then(|end| key.get(before_scope.len()..end)).is_some_and(valid_component)
     }
 
     fn base(self, scope: &str) -> Result<String> {
@@ -298,14 +307,16 @@ impl<'de> Deserialize<'de> for WriteId {
     }
 }
 
-/// A register value as read, paired with the provider tag a CAS or tagged delete expects.
+/// A register value as read, paired with the tag a CAS or tagged delete expects.
+///
+/// `G` is another kind of tag where a value is no record of its own, but a part of one.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Tagged<T> {
+pub struct Tagged<T, G = Tag> {
     pub value: T,
-    pub tag: Tag,
+    pub tag: G,
 }
 
-/// A register value as read, paired with both its provider tag and its stored [`WriteId`].
+/// A register value as read, paired with both its tag and its stored [`WriteId`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Identified<T> {
     pub value: T,
@@ -327,7 +338,7 @@ impl<T> Identified<T> {
 ///
 /// Only [`Register::observe`] forms one, and [`Register::replace_observed`] writes at its key and tag. A decision made from
 /// [`value`](Self::value) is therefore installed over exactly the value it was made from, or not at all: no caller can join
-/// a value to the tag of another read or the key of another register.
+/// a value to the tag of another read.
 #[derive(Debug)]
 pub struct Observed<T> {
     key: RegisterKey,
@@ -337,6 +348,9 @@ pub struct Observed<T> {
 impl<T> Observed<T> {
     /// The value the register held, or `None` where it held none.
     pub fn value(&self) -> Option<&T> { self.held.as_ref().map(|held| &held.value) }
+
+    /// The value and its tag, once nothing is left to write over them.
+    pub fn into_held(self) -> Option<Tagged<T>> { self.held }
 }
 
 /// Result of a conditional tag-checked read carrying the stored [`WriteId`].
@@ -574,38 +588,20 @@ impl<T> DeleteSettlement<T> {
     }
 }
 
-/// Outcome of a conditional register write: a create on absence or a replace under the observed tag.
+/// Outcome of a conditional register write: a create on absence or a replace under the observed tag. `G` as in [`Tagged`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum CasOutcome {
+pub enum CasOutcome<G = Tag> {
     /// The write landed; the register now holds the written value under this tag.
-    Applied(Tag),
+    Applied(G),
     /// The register was occupied (create) or no longer held the observed tag (replace).
     Conflict,
 }
 
-impl CasOutcome {
-    pub fn applied(self) -> Option<Tag> {
+impl<G> CasOutcome<G> {
+    pub fn applied(self) -> Option<G> {
         match self {
             Self::Applied(tag) => Some(tag),
             Self::Conflict => None,
-        }
-    }
-}
-
-impl From<CreateOutcome> for CasOutcome {
-    fn from(outcome: CreateOutcome) -> Self {
-        match outcome {
-            CreateOutcome::Created(tag) => Self::Applied(tag),
-            CreateOutcome::Occupied => Self::Conflict,
-        }
-    }
-}
-
-impl From<ReplaceOutcome> for CasOutcome {
-    fn from(outcome: ReplaceOutcome) -> Self {
-        match outcome {
-            ReplaceOutcome::Replaced(tag) => Self::Applied(tag),
-            ReplaceOutcome::Conflict => Self::Conflict,
         }
     }
 }
@@ -930,36 +926,52 @@ impl RegisterStore {
     }
 
     pub async fn get_tagged(&self, key: &str) -> Result<Option<(Bytes, Tag)>> {
-        self.space.get_tagged(&register_object_key(key)?, &self.context.current()).await.map_err(read_error)
+        let held = self.space.get_tagged(&register_object_key(key)?, &self.context.current()).await.map_err(read_error)?;
+        Ok(held.map(|(bytes, tag)| (bytes, Tag::answered(key, tag))))
     }
 
-    pub async fn read_tagged(&self, key: &str, known: &Tag) -> Result<TaggedObject> {
+    /// Reads the register of `known` again, unless it still holds that write.
+    pub async fn read_tagged(&self, known: &Tag) -> Result<RegisterRead<Bytes>> {
+        let key = known.key();
         if rtdb_effects::buggify!("store::revalidate_without_conditional_get") {
             return Ok(match self.get_tagged(key).await? {
-                Some((_, tag)) if &tag == known => TaggedObject::Unchanged,
-                Some((bytes, tag)) => TaggedObject::Changed(bytes, tag),
-                None => TaggedObject::Missing,
+                Some((_, tag)) if &tag == known => RegisterRead::Unchanged,
+                Some((value, tag)) => RegisterRead::Changed(Tagged { value, tag }),
+                None => RegisterRead::Missing,
             });
         }
-        self.space.get_if_changed(&register_object_key(key)?, known, &self.context.current()).await.map_err(read_error)
+        let read = self.space.get_if_changed(&register_object_key(key)?, known.object(), &self.context.current()).await;
+        Ok(match read.map_err(read_error)? {
+            TaggedObject::Missing => RegisterRead::Missing,
+            TaggedObject::Unchanged => RegisterRead::Unchanged,
+            TaggedObject::Changed(value, tag) => RegisterRead::Changed(Tagged { value, tag: Tag::answered(key, tag) }),
+        })
     }
 
     /// Creates the register only where the key holds none: a second writer loses even with the same bytes.
     pub async fn create(&self, key: &str, bytes: impl Into<Bytes>) -> Result<CasOutcome> {
-        self.space.create(&register_object_key(key)?, bytes.into()).await.map(CasOutcome::from).map_err(write_error)
+        let created = self.space.create(&register_object_key(key)?, bytes.into()).await.map_err(write_error)?;
+        Ok(match created {
+            CreateOutcome::Created(tag) => CasOutcome::Applied(Tag::answered(key, tag)),
+            CreateOutcome::Occupied => CasOutcome::Conflict,
+        })
     }
 
-    /// Replaces the value the register holds under `tag`.
-    pub async fn replace(&self, key: &str, tag: &Tag, bytes: impl Into<Bytes>) -> Result<CasOutcome> {
-        self.space.replace(&register_object_key(key)?, tag, bytes.into()).await.map(CasOutcome::from).map_err(write_error)
-    }
-
-    /// Creates the register when `observed` is `None`, otherwise replaces the value observed under that tag.
-    pub async fn cas(&self, key: &str, observed: Option<&Tag>, bytes: impl Into<Bytes>) -> Result<CasOutcome> {
-        match observed {
-            None => self.create(key, bytes).await,
-            Some(tag) => self.replace(key, tag, bytes).await,
+    /// Writes where the register still stands as `expected`: a create over nothing, a replace over a held write.
+    pub async fn cas(&self, expected: Expected<'_>, bytes: impl Into<Bytes>) -> Result<CasOutcome> {
+        match expected.standing() {
+            tag::Standing::Absent(key) => self.create(key, bytes).await,
+            tag::Standing::Held(tag) => self.replace(tag, bytes).await,
         }
+    }
+
+    /// Replaces the value the register of `tag` holds under it.
+    async fn replace(&self, tag: &Tag, bytes: impl Into<Bytes>) -> Result<CasOutcome> {
+        let replaced = self.space.replace(&register_object_key(tag.key())?, tag.object(), bytes.into()).await.map_err(write_error)?;
+        Ok(match replaced {
+            ReplaceOutcome::Replaced(next) => CasOutcome::Applied(Tag::answered(tag.key(), next)),
+            ReplaceOutcome::Conflict => CasOutcome::Conflict,
+        })
     }
 
     /// Changes the record at `place` by the rule of `step`, which sees each reading and nothing else.
@@ -1009,7 +1021,7 @@ impl RegisterStore {
         let Offer { precondition, write, bytes } = offer;
         let reply = match &precondition {
             WritePrecondition::Absent => self.create(place.key, bytes).await,
-            WritePrecondition::Matches { tag, .. } => self.replace(place.key, tag, bytes).await,
+            WritePrecondition::Matches { tag, .. } => self.replace(tag, bytes).await,
         };
         if rtdb_effects::buggify!("store::delay_cas_ack") {
             rtdb_effects::yield_now().await;
@@ -1038,22 +1050,21 @@ impl RegisterStore {
     /// delete stands.
     pub async fn delete(&self, key: &RemovableKey) -> Result<()> { self.remove(&key.0).await }
 
-    pub async fn delete_tagged(&self, key: &RemovableKey, tag: &Tag) -> Result<DeleteOutcome> {
-        self.remove_tagged(&key.0, tag).await
-    }
+    /// Removes the write of `tag`, where its register still holds it.
+    pub async fn delete_tagged(&self, tag: &RemovableTag) -> Result<DeleteOutcome> { self.remove_tagged(&tag.0).await }
 
     async fn remove(&self, key: &str) -> Result<()> {
         if let Some((_, tag)) = self.get_tagged(key).await? {
             if rtdb_effects::buggify!("store::race_tagged_delete") {
                 rtdb_effects::yield_now().await;
             }
-            self.remove_tagged(key, &tag).await?;
+            self.remove_tagged(&tag).await?;
         }
         Ok(())
     }
 
-    async fn remove_tagged(&self, key: &str, tag: &Tag) -> Result<DeleteOutcome> {
-        self.space.delete_tagged(&register_object_key(key)?, tag).await.map_err(|error| match error {
+    async fn remove_tagged(&self, tag: &Tag) -> Result<DeleteOutcome> {
+        self.space.delete_tagged(&register_object_key(tag.key())?, tag.object()).await.map_err(|error| match error {
             Error::Unsupported(message) => Anomaly::from_code(crate::errors::DELETE_VERSION, message),
             error => write_error(error),
         })
@@ -1086,11 +1097,10 @@ impl RegisterStore {
         Ok(Page::cut(found, size))
     }
 
-    /// One provider page of the keys under the directory `prefix`, which ends in `/`, each with the tag of its write, and
-    /// where the listing goes on.
+    /// One provider page of the writes under the directory `prefix`, which ends in `/`, and where the listing goes on.
     pub async fn scan_page(
         &self, prefix: &str, continuation: Option<&ListContinuation>, limit: usize,
-    ) -> Result<(Vec<(String, Tag)>, Option<ListContinuation>)> {
+    ) -> Result<(Vec<Tag>, Option<ListContinuation>)> {
         let directory = register_object_key(prefix.trim_end_matches('/'))?;
         let page = self.space.list_page(Some(&directory), continuation, limit, &self.context.current())
             .await.map_err(read_error)?;
@@ -1098,7 +1108,7 @@ impl RegisterStore {
         let entries = page.entries.into_iter().filter(|entry| entry.key.as_str().starts_with(prefix))
             .map(|entry| {
                 register_object_key(entry.key.as_str())?;
-                Ok((entry.key.to_string(), entry.tag))
+                Ok(Tag::answered(entry.key.as_str(), entry.tag))
             }).collect::<Result<Vec<_>>>()?;
         Ok((entries, page.next))
     }
@@ -1158,6 +1168,8 @@ fn check_continuation(previous: Option<&ListContinuation>, next: &ListContinuati
     Ok(())
 }
 
+fn other_family() -> Anomaly { Anomaly::from_code(crate::errors::KEY, "Register belongs to a different family") }
+
 /// Passive typed register handle bound to one [`RegisterFamily`].
 pub struct Register<T> {
     store: RegisterStore,
@@ -1188,9 +1200,19 @@ impl<T> Register<T> {
 
     fn check_family(&self, family: RegisterFamily) -> Result<()> {
         if self.family != family {
-            return Err(Anomaly::from_code(crate::errors::KEY, "Register belongs to a different family"));
+            return Err(other_family());
         }
         Ok(())
+    }
+
+    /// The key of `tag`, which must be one of this family's. A tag names its key and no family.
+    fn key_of(&self, tag: &Tag) -> Result<RegisterKey> {
+        self.check_named(tag.key())?;
+        Ok(RegisterKey(tag.key().to_owned(), self.family))
+    }
+
+    fn check_named(&self, key: &str) -> Result<()> {
+        if self.family.names(key) { Ok(()) } else { Err(other_family()) }
     }
 
     fn place<'a>(&self, key: &'a RegisterKey) -> RecordPlace<'a> {
@@ -1236,7 +1258,7 @@ impl<T> Register<T> {
     ) -> Result<(Vec<RegisterKey>, Option<ListContinuation>)> {
         self.check_family(prefix.1)?;
         let (entries, next) = self.store.scan_page(prefix.as_str(), continuation, limit).await?;
-        Ok((entries.into_iter().map(|(key, _)| RegisterKey(key, self.family)).collect(), next))
+        Ok((entries.into_iter().map(|tag| RegisterKey(tag.key().to_owned(), self.family)).collect(), next))
     }
 }
 
@@ -1255,20 +1277,20 @@ impl<T: DeserializeOwned> Register<T> {
         Ok(Observed { key: key.clone(), held: self.read(key).await? })
     }
 
-    pub async fn read_if_changed_identified(&self, key: &RegisterKey, known: &Tag) -> Result<IdentifiedRead<T>> {
-        self.check_family(key.1)?;
-        match self.store.read_tagged(key.as_str(), known).await? {
-            TaggedObject::Missing => Ok(IdentifiedRead::Missing),
-            TaggedObject::Unchanged => Ok(IdentifiedRead::Unchanged),
-            TaggedObject::Changed(bytes, tag) => {
+    pub async fn read_if_changed_identified(&self, known: &Tag) -> Result<IdentifiedRead<T>> {
+        self.check_named(known.key())?;
+        match self.store.read_tagged(known).await? {
+            RegisterRead::Missing => Ok(IdentifiedRead::Missing),
+            RegisterRead::Unchanged => Ok(IdentifiedRead::Unchanged),
+            RegisterRead::Changed(Tagged { value: bytes, tag }) => {
                 let (value, write) = decode_envelope_with_id(self.family.format, &bytes)?;
                 Ok(IdentifiedRead::Changed(Identified { value, tag, write }))
             }
         }
     }
 
-    pub async fn read_if_changed(&self, key: &RegisterKey, known: &Tag) -> Result<RegisterRead<T>> {
-        Ok(match self.read_if_changed_identified(key, known).await? {
+    pub async fn read_if_changed(&self, known: &Tag) -> Result<RegisterRead<T>> {
+        Ok(match self.read_if_changed_identified(known).await? {
             IdentifiedRead::Missing => RegisterRead::Missing,
             IdentifiedRead::Unchanged => RegisterRead::Unchanged,
             IdentifiedRead::Changed(identified) => RegisterRead::Changed(identified.into_tagged()),
@@ -1306,10 +1328,12 @@ impl RemovableFamily {
     /// `key`, as a listing or a key builder gave it, for [`RegisterStore::delete`]. A key of another family is refused, also
     /// when that family can be deleted too, so what was decided about one kind of record deletes no other.
     pub fn removable_key(self, key: &str) -> Result<RemovableKey> {
-        let (before_scope, after_scope) = RegisterNamespace::Family(self.0).path_parts();
-        let scope = key_step::scope_end(key.as_bytes(), before_scope.as_bytes(), after_scope.as_bytes())
-            .and_then(|end| key.get(before_scope.len()..end));
-        if scope.is_some_and(valid_component) { Ok(RemovableKey(key.to_owned())) } else { Err(invalid_key(key)) }
+        if self.0.names(key) { Ok(RemovableKey(key.to_owned())) } else { Err(invalid_key(key)) }
+    }
+
+    /// `tag`, for [`RegisterStore::delete_tagged`]. A tag of another family's record is refused as its key is.
+    pub fn removable_tag(self, tag: &Tag) -> Result<RemovableTag> {
+        self.removable_key(tag.key()).map(|_| RemovableTag(tag.clone()))
     }
 }
 
@@ -1327,6 +1351,10 @@ impl RemovableFamily {
 /// ```
 #[derive(Debug, PartialEq, Eq)]
 pub struct RemovableKey(String);
+
+/// One write of a register whose family is declared with deletion.
+#[derive(Debug, PartialEq, Eq)]
+pub struct RemovableTag(Tag);
 
 /// A directory of registers from before the families, whose keys no [`RegisterFamily`] builds. Its records can be deleted.
 #[derive(Clone, Copy)]
@@ -1346,6 +1374,10 @@ impl RemovableRoot {
             Some(name) if !name.is_empty() => Ok(RemovableKey(key.to_owned())),
             _ => Err(invalid_key(key)),
         }
+    }
+
+    pub fn removable_tag(self, tag: &Tag) -> Result<RemovableTag> {
+        self.removable_key(tag.key()).map(|_| RemovableTag(tag.clone()))
     }
 }
 
@@ -1395,16 +1427,16 @@ impl<T> RemovableRegister<T> {
         self.store.remove(key.as_str()).await
     }
 
-    pub async fn delete_tagged(&self, key: &RegisterKey, tag: &Tag) -> Result<DeleteOutcome> {
-        self.check_family(key.1)?;
-        self.store.remove_tagged(key.as_str(), tag).await
+    /// Removes the write of `tag`, where its register still holds it.
+    pub async fn delete_tagged(&self, tag: &Tag) -> Result<DeleteOutcome> {
+        self.check_named(tag.key())?;
+        self.store.remove_tagged(tag).await
     }
 
     /// Prepares one conditional tagged delete targeting `observed`'s exact `(tag, write)`.
-    pub fn prepare_delete(&self, key: &RegisterKey, observed: &Identified<T>) -> Result<PreparedDelete> {
-        self.check_family(key.1)?;
+    pub fn prepare_delete(&self, observed: &Identified<T>) -> Result<PreparedDelete> {
         Ok(PreparedDelete {
-            key: key.clone(),
+            key: self.key_of(&observed.tag)?,
             target_tag: observed.tag.clone(),
             target_write: observed.write,
             sends: MutationSends::default(),
@@ -1422,7 +1454,7 @@ impl<T> RemovableRegister<T> {
         self.check_family(prepared.key.1)?;
         let doubt = prepared.sends.in_doubt();
         let pending = prepared.sends.begin();
-        let answer = removed(self.store.remove_tagged(prepared.key.as_str(), &prepared.target_tag).await);
+        let answer = removed(self.store.remove_tagged(&prepared.target_tag).await);
         let _ = pending.finish(sent(&answer));
         match told(answer, doubt) {
             Told::Done(outcome) => Ok(outcome),
@@ -1465,32 +1497,19 @@ impl<T: Serialize> Register<T> {
 
     /// Prepares one conditional replacement over `observed` with a fresh [`WriteId`] distinct from
     /// `observed.write`.
-    pub fn prepare_replace(&self, key: &RegisterKey, observed: &Identified<T>, value: &T) -> Result<PreparedWrite<T>> {
-        self.check_family(key.1)?;
+    pub fn prepare_replace(&self, observed: &Identified<T>, value: &T) -> Result<PreparedWrite<T>> {
+        let key = self.key_of(&observed.tag)?;
         self.require_replace()?;
         let write = WriteId::after(observed.write);
         let bytes = Bytes::from(encode_envelope_with_id(self.family.format, write, value)?);
         Ok(PreparedWrite {
-            key: key.clone(),
+            key,
             precondition: observed.as_precondition(),
             write,
             bytes,
             sends: MutationSends::default(),
             _value: PhantomData,
         })
-    }
-
-    /// Prepares a create when `observed` is `None`, or a conditional replace when `Some`.
-    pub fn prepare_cas(
-        &self,
-        key: &RegisterKey,
-        observed: Option<&Identified<T>>,
-        value: &T,
-    ) -> Result<PreparedWrite<T>> {
-        match observed {
-            None => self.prepare_create(key, value),
-            Some(current) => self.prepare_replace(key, current, value),
-        }
     }
 
     /// Sends one conditional write attempt for `prepared`.
@@ -1509,7 +1528,7 @@ impl<T: Serialize> Register<T> {
         let reply = match &prepared.precondition {
             WritePrecondition::Absent => self.store.create(prepared.key.as_str(), prepared.bytes.clone()).await,
             WritePrecondition::Matches { tag, .. } => {
-                self.store.replace(prepared.key.as_str(), tag, prepared.bytes.clone()).await
+                self.store.replace(tag, prepared.bytes.clone()).await
             }
         };
         if rtdb_effects::buggify!("store::delay_cas_ack") {
@@ -1531,19 +1550,18 @@ impl<T: Serialize> Register<T> {
         self.store.create(key.as_str(), encode_envelope(self.family.format, value)?).await
     }
 
-    /// Writes `value` conditionally on `observed` with a fresh [`WriteId`]: a create when `None`, a
-    /// replace under the tag when `Some`.
-    pub async fn cas(&self, key: &RegisterKey, observed: Option<&Tag>, value: &T) -> Result<CasOutcome> {
-        self.check_family(key.1)?;
-        if observed.is_some() {
+    /// Writes `value` with a fresh [`WriteId`] where the register still stands as `expected`.
+    pub async fn cas(&self, expected: Expected<'_>, value: &T) -> Result<CasOutcome> {
+        self.check_named(expected.key())?;
+        if matches!(expected.standing(), tag::Standing::Held(_)) {
             self.require_replace()?;
         }
-        self.store.cas(key.as_str(), observed, encode_envelope(self.family.format, value)?).await
+        self.store.cas(expected, encode_envelope(self.family.format, value)?).await
     }
 
     /// Writes `value` over exactly what `observed` read: a create where it read nothing, a replace under its tag otherwise.
     pub async fn replace_observed(&self, observed: &Observed<T>, value: &T) -> Result<CasOutcome> {
-        self.cas(&observed.key, observed.held.as_ref().map(|held| &held.tag), value).await
+        self.cas(Expected::at(&observed.key, observed.held.as_ref().map(|held| &held.tag))?, value).await
     }
 }
 
@@ -1614,7 +1632,7 @@ mod tests {
         let first = register.observe(&key).await.unwrap();
         assert_eq!(first.value(), Some(&1));
         assert!(matches!(register.replace_observed(&first, &2).await.unwrap(), CasOutcome::Applied(_)));
-        assert!(matches!(register.cas(&key, Some(&register.read(&key).await.unwrap().unwrap().tag), &1).await.unwrap(), CasOutcome::Applied(_)));
+        assert!(matches!(register.cas(Expected::held(&register.read(&key).await.unwrap().unwrap().tag), &1).await.unwrap(), CasOutcome::Applied(_)));
         assert_eq!(register.replace_observed(&first, &3).await.unwrap(), CasOutcome::Conflict, "an equal value written later is another object");
     }
 
@@ -1686,6 +1704,7 @@ mod tests {
     #[test]
     fn prepared_write_and_delete_settlement_delegate_to_logkeeper_law_and_preserve_payloads() {
         let store = RegisterStore::in_memory();
+        let at = |key: &RegisterKey, tag: &str| Tag::answered(key.as_str(), rtdb_blob::Tag(format!("\"{tag}\"")));
         let create_only_family = RegisterFamily::new(
             GrantClass::PoolCreateOnly,
             WriteDiscipline::CreateOnly,
@@ -1697,10 +1716,10 @@ mod tests {
         let co_key = co_reg.key("pool-a", &["k"]).unwrap();
         let prepared_co = co_reg.prepare_create(&co_key, &Counter { n: 2 }).unwrap();
 
-        let ours = Identified { value: Counter { n: 2 }, tag: Tag("\"ours\"".into()), write: prepared_co.write_id() };
+        let ours = Identified { value: Counter { n: 2 }, tag: at(&co_key, "ours"), write: prepared_co.write_id() };
         let other = Identified {
             value: Counter { n: 2 },
-            tag: Tag("\"other\"".into()),
+            tag: at(&co_key, "other"),
             write: WriteId::from_uuid(uuid::Uuid::from_u128(9)).unwrap(),
         };
 
@@ -1723,14 +1742,14 @@ mod tests {
         let cas_key = cas_reg.key("pool-a", &["d"]).unwrap();
         let prev = Identified {
             value: Counter { n: 1 },
-            tag: Tag("\"prev\"".into()),
+            tag: at(&cas_key, "prev"),
             write: WriteId::from_uuid(uuid::Uuid::from_u128(1)).unwrap(),
         };
-        let prepared_replace = cas_reg.prepare_replace(&cas_key, &prev, &Counter { n: 2 }).unwrap();
+        let prepared_replace = cas_reg.prepare_replace(&prev, &Counter { n: 2 }).unwrap();
         // Equal payload under a distinct WriteId must settle Unknown/Superseded, never Applied.
         let rival_same_payload = Identified {
             value: Counter { n: 2 },
-            tag: Tag("\"rival\"".into()),
+            tag: at(&cas_key, "rival"),
             write: WriteId::from_uuid(uuid::Uuid::from_u128(3)).unwrap(),
         };
         let superseded = prepared_replace.settle_observed(Some(rival_same_payload.clone()));
@@ -1740,7 +1759,7 @@ mod tests {
 
         // PreparedDelete keys on exact (tag, write), so a recreated object with a fresh WriteId
         // (even under an aliased tag) settles Superseded, never Pending/Resend.
-        let delete = cas_reg.prepare_delete(&cas_key, &prev).unwrap();
+        let delete = cas_reg.prepare_delete(&prev).unwrap();
         assert_eq!(delete.settle_observed(Some(prev.clone())), DeleteSettlement::Pending(prev.clone()));
         assert_eq!(delete.settle_observed::<Counter>(None), DeleteSettlement::Absent);
         let aliased_recreate = Identified { value: Counter { n: 1 }, tag: prev.tag.clone(), write: other.write };
@@ -1761,6 +1780,7 @@ mod tests {
         let scopeless = key.as_str().replace("/p/", "//");
         for foreign in [longer.as_str(), neighbour.as_str(), scopeless.as_str(), "rtdb/pool/p/a", ""] {
             assert!(family.removable_key(foreign).is_err(), "{foreign}");
+            assert!(family.removable_tag(&Tag::answered(foreign, rtdb_blob::Tag("1".into()))).is_err(), "{foreign}");
         }
         const OLD: RemovableRoot = RemovableRoot::new("old/");
         assert!(OLD.removable_key("old/c/1").is_ok());
@@ -1790,9 +1810,9 @@ mod tests {
             other => panic!("expected applied, got {other:?}"),
         };
 
-        assert_eq!(reg.delete_tagged(&key, &tag1).await.unwrap(), DeleteOutcome::Conflict, "stale tag refuses delete");
-        assert_eq!(reg.delete_tagged(&key, &tag2).await.unwrap(), DeleteOutcome::Deleted);
-        assert_eq!(reg.delete_tagged(&key, &tag2).await.unwrap(), DeleteOutcome::Missing);
+        assert_eq!(reg.delete_tagged(&tag1).await.unwrap(), DeleteOutcome::Conflict, "stale tag refuses delete");
+        assert_eq!(reg.delete_tagged(&tag2).await.unwrap(), DeleteOutcome::Deleted);
+        assert_eq!(reg.delete_tagged(&tag2).await.unwrap(), DeleteOutcome::Missing);
         assert_eq!(reg.read(&key).await.unwrap(), None);
     }
 
@@ -1804,17 +1824,17 @@ mod tests {
             panic!("an absent register is created");
         };
         assert_eq!(store.create(key, &b"a"[..]).await.unwrap(), CasOutcome::Conflict, "a create loses even with the same bytes");
-        let CasOutcome::Applied(second) = store.cas(key, Some(&first), &b"b"[..]).await.unwrap() else {
+        let CasOutcome::Applied(second) = store.cas(Expected::held(&first), &b"b"[..]).await.unwrap() else {
             panic!("a swap under the observed tag lands");
         };
-        assert_eq!(store.cas(key, Some(&first), &b"c"[..]).await.unwrap(), CasOutcome::Conflict);
-        assert_eq!(store.read_tagged(key, &second).await.unwrap(), TaggedObject::Unchanged);
-        assert!(matches!(store.read_tagged(key, &first).await.unwrap(), TaggedObject::Changed(bytes, tag) if bytes == b"b"[..] && tag == second));
-        assert_eq!(store.remove_tagged(key, &first).await.unwrap(), DeleteOutcome::Conflict, "a stale tag removes nothing");
-        assert_eq!(store.remove_tagged(key, &second).await.unwrap(), DeleteOutcome::Deleted);
-        assert_eq!(store.remove_tagged(key, &second).await.unwrap(), DeleteOutcome::Missing);
+        assert_eq!(store.cas(Expected::held(&first), &b"c"[..]).await.unwrap(), CasOutcome::Conflict);
+        assert_eq!(store.read_tagged(&second).await.unwrap(), RegisterRead::Unchanged);
+        assert!(matches!(store.read_tagged(&first).await.unwrap(), RegisterRead::Changed(held) if held.value == b"b"[..] && held.tag == second));
+        assert_eq!(store.remove_tagged(&first).await.unwrap(), DeleteOutcome::Conflict, "a stale tag removes nothing");
+        assert_eq!(store.remove_tagged(&second).await.unwrap(), DeleteOutcome::Deleted);
+        assert_eq!(store.remove_tagged(&second).await.unwrap(), DeleteOutcome::Missing);
         assert_eq!(store.get_tagged(key).await.unwrap(), None);
-        assert_eq!(store.read_tagged(key, &second).await.unwrap(), TaggedObject::Missing);
+        assert_eq!(store.read_tagged(&second).await.unwrap(), RegisterRead::Missing);
     }
 
     #[tokio::test]
@@ -1853,11 +1873,11 @@ mod tests {
         impl BlobStore for ShortPages {
             fn namespace(&self) -> &NamespaceId { self.0.namespace() }
             async fn create(&self, key: &ObjectKey, bytes: Bytes) -> BlobResult<CreateOutcome> { self.0.create(key, bytes).await }
-            async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> BlobResult<ReplaceOutcome> { self.0.replace(key, tag, bytes).await }
-            async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> BlobResult<DeleteOutcome> { self.0.delete_tagged(key, tag).await }
+            async fn replace(&self, key: &ObjectKey, tag: &rtdb_blob::Tag, bytes: Bytes) -> BlobResult<ReplaceOutcome> { self.0.replace(key, tag, bytes).await }
+            async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_blob::Tag) -> BlobResult<DeleteOutcome> { self.0.delete_tagged(key, tag).await }
             async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> BlobResult<Bytes> { self.0.read(key, range, ctx).await }
             async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<BlobMeta> { self.0.head(key, ctx).await }
-            async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<Option<(Bytes, Tag)>> { self.0.get_tagged(key, ctx).await }
+            async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<Option<(Bytes, rtdb_blob::Tag)>> { self.0.get_tagged(key, ctx).await }
             async fn list_page(&self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, _: usize, ctx: &ReadContext) -> BlobResult<ListPage> {
                 self.0.list_page(prefix, continuation, 1, ctx).await
             }
@@ -1903,8 +1923,8 @@ mod tests {
 
         // Mutate under a stale tag directly so a single-attempt CAS conflicts cleanly.
         let observed = reg.read(&key).await.unwrap().unwrap();
-        reg.cas(&key, Some(&observed.tag), &Counter { n: 2 }).await.unwrap();
-        assert_eq!(reg.cas(&key, Some(&observed.tag), &Counter { n: 3 }).await.unwrap(), CasOutcome::Conflict);
+        reg.cas(Expected::held(&observed.tag), &Counter { n: 2 }).await.unwrap();
+        assert_eq!(reg.cas(Expected::held(&observed.tag), &Counter { n: 3 }).await.unwrap(), CasOutcome::Conflict);
 
         let outcome = reg
             .exchange(&key, Attempts::UpTo(2), |cur| {

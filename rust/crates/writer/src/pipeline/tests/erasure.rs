@@ -3,7 +3,7 @@ use super::*;
 /// Loses the masking mark at `key`, as a fault of the provider would. No code can delete one through the register store.
 async fn lose_mark(store: &rtdb_store::register::RegisterStore, key: &str) {
     let key = rtdb_blob::key::ObjectKey::new(key).unwrap();
-    let current = store.get_tagged(key.as_str()).await.unwrap().unwrap().1;
+    let current = store.space().get_tagged(&key, &rtdb_blob::ReadContext::foreground()).await.unwrap().unwrap().1;
     assert!(store.space().delete_tagged(&key, &current).await.unwrap().is_deleted());
 }
 

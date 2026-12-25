@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use rtdb_effects::actor::drive;
-use rtdb_store::register::{Register, Tagged};
+use rtdb_store::register::{Expected, Register, Tagged};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
@@ -371,7 +371,7 @@ impl ControlPlane {
                     work: previous.as_ref().and_then(|record| record.value.work.clone()),
                 };
                 let tag = previous.as_ref().map(|record| &record.tag);
-                let Some(tag) = tenures.cas(&key, tag, &value).await?.applied() else { return Ok(()) };
+                let Some(tag) = tenures.cas(Expected::at(&key, tag)?, &value).await?.applied() else { return Ok(()) };
                 Tagged { tag, value }
             }
         };
@@ -384,7 +384,7 @@ impl ControlPlane {
                 };
                 let Some(work) = available else { return Ok(()) };
                 let value = ClassTenure { holder: self.instance, work: Some(work.clone()) };
-                let Some(tag) = tenures.cas(&key, Some(&held.tag), &value).await?.applied() else { return Ok(()) };
+                let Some(tag) = tenures.cas(Expected::held(&held.tag), &value).await?.applied() else { return Ok(()) };
                 Tagged { tag, value: work }
             }
         };
@@ -407,7 +407,7 @@ impl ControlPlane {
                 None
             }
         };
-        tenures.cas(&key, Some(&work.tag), &ClassTenure { holder: self.instance, work: next }).await?;
+        tenures.cas(Expected::held(&work.tag), &ClassTenure { holder: self.instance, work: next }).await?;
         Ok(())
     }
 

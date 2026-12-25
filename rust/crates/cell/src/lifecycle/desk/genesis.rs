@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use rtdb_database::attached::TenantAccess;
 use rtdb_format::census::CensusRegister;
-use rtdb_store::register::{CasOutcome, Cell, Db, Pool, Tagged};
+use rtdb_store::register::{CasOutcome, Cell, Db, Expected, Pool, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_domain::names::PoolName;
 use rtdb_domain::tenant::{AccountIncarnation, TenantSelectors};
@@ -220,7 +220,7 @@ impl LifecycleDesk {
         }
         let completed = GenesisRecord { database: database.clone(), created: true };
         // A CAS loss can only be another replica's completion of the same declaration.
-        let _ = register.cas(&key, Some(&current.tag), &completed).await?;
+        let _ = register.cas(Expected::held(&current.tag), &completed).await?;
         Ok(())
     }
 }

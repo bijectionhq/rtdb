@@ -32,7 +32,7 @@ use rtdb_cell_due::due_store::DueStore;
 use rtdb_fold_persisted::{meta::{DEFAULT_HISTORY_WINDOW}, durable_roots::ForkCut};
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_log::restorable_floor::RestorableFloor;
-use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalRecord, TerminalRegisters, cas_at};
+use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalRecord, cas_at};
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
 use fixtures::{hosted_cell::HostedCell, sealed::{CellLogs, cut_views, register_database, sealed_changes_reader, seal_with_hold}};
 use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, TableDef, TableName, Value}};
@@ -668,8 +668,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     let sealed = registers.directory().shared().terminals().terminal(&cell_id, db).await.unwrap().unwrap();
     let TerminalRecord::Sealed(decision) = sealed.value.record else { panic!("expected a sealed fixture"); };
     let dropped = ScopedTerminalRecord { record: TerminalRecord::Dropped(decision), ..sealed.value };
-    let key = TerminalRegisters::terminal_key(&cell_id, db).unwrap();
-    assert!(matches!(cas_at(registers.directory().shared().objects(), &key, Some(&sealed.tag), &dropped, 6).await.unwrap(), CasOutcome::Applied(_)));
+    assert!(matches!(cas_at(registers.directory().shared().objects(), rtdb_store::register::Expected::held(&sealed.tag), &dropped, 6).await.unwrap(), CasOutcome::Applied(_)));
     let after_drop = sealed_changes(&authorized, sealed_request(db, floor_pos, None, 1)).await.unwrap();
     assert_exact_seal(&after_drop, receipt_put);
     assert_eq!(events(&after_drop), [(receipt_put, b"receipt".to_vec(), "put")]);

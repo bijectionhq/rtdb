@@ -1195,7 +1195,7 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
             route_generation: RouteGeneration::FIRST,
         };
         assert_indeterminate_expiry(&desk.admit(&caller, &key, 3_003, conflicting_request).await.unwrap_err());
-        assert!(records.receipts().delete_tagged(&receipt_register, &stored.tag).await.unwrap().is_deleted());
+        assert!(records.receipts().delete_tagged(&stored.tag).await.unwrap().is_deleted());
         assert_indeterminate_expiry(&desk.admit(&caller, &key, 3_004, request).await.unwrap_err());
         assert_eq!(desk.move_named(&caller, name, destination.clone(), 3_005, &DispatchBudget::standard(&rtdb_effects::system::monotonic())).await.unwrap(),
             (destination.clone(), RouteGeneration(2)));

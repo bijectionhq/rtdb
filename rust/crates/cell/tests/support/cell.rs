@@ -1038,7 +1038,7 @@ pub async fn expire(registers: &DueStore, pool: &Pool, name: &str) {
     let key = records.member_key(pool, &NodeId::new(name)).expect("key");
     let mut member = records.members().read(&key).await.expect("read").expect("an advertised member");
     member.value.expires_at_millis = 0;
-    records.members().cas(&key, Some(&member.tag), &member.value).await.expect("expire").applied().expect("one writer");
+    records.members().cas(rtdb_store::register::Expected::held(&member.tag), &member.value).await.expect("expire").applied().expect("one writer");
 }
 
 pub fn wall_millis() -> i64 {

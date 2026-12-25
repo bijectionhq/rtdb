@@ -839,7 +839,7 @@ impl PoolDueWork for NodePoolDueWork {
             // The timer can fire early. Until its deadline has passed for the keepers, the attempt can still start.
             let time = KeeperTime::new(&self.log.database(child.0)).witness().await?;
             if time.lower().0.div_euclid(1_000) <= deadline { return Ok(FireOutcome::NotYet); }
-            stages.settle_identified(attempt, &observed).await?;
+            stages.settle_identified(&observed).await?;
             return Ok(FireOutcome::Done);
         }
         if observed.value.deadline().is_some() {
@@ -883,7 +883,7 @@ impl PoolDueWork for NodePoolDueWork {
             // child cannot starve other due children and stays rediscoverable across restarts.
             return Ok(FireOutcome::NotYet);
         }
-        stages.settle_identified(attempt, &observed).await?;
+        stages.settle_identified(&observed).await?;
         Ok(FireOutcome::Done)
     }
 }

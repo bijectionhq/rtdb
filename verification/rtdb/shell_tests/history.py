@@ -87,7 +87,7 @@ class HistoryShellTests(ShellCase):
              "pub async fn delete(&self, key: &RemovableKey) -> Result<()> { self.remove(&key.0).await }",
              "pub async fn delete(&self, key: &str) -> Result<()> { self.remove(key).await }"),
             ("a removable key lies in the family that it was made for",
-             "if scope.is_some_and(valid_component) {", "if key.starts_with(before_scope.as_str()) {"),
+             "if self.0.names(key) { Ok(RemovableKey(key.to_owned())) }", "if key.starts_with(\"rtdb/\") { Ok(RemovableKey(key.to_owned())) }"),
             ("the unit store asks the declaration of a record at both register deletions",
              "        crate::collection_kind::require_removable(family, key)?;\n        self.inner", "        self.inner"),
             ("the unit store asks the declaration of a record at both register deletions",
@@ -128,6 +128,7 @@ class HistoryShellTests(ShellCase):
             ("a record is deleted by the listed modules", "self.store.delete(key)"),
             ("a log segment is dropped by the listed modules", "log.drop_segment(id)"),
             ("the deadline index is trimmed and swept by the listed modules", "index.delete_all(ended)"),
+            ("a store tag is made of plain text only where a peer told it", "Tag::told_by_peer(key, text)"),
         ):
             self.check_forbidden_replacements(shell, law, head, (f"    fn unlisted() {{ {call}; }}\n" + head,))
 

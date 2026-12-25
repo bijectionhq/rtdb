@@ -255,7 +255,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
         schemas: Default::default(),
         draining: false,
     };
-    let tag = records.members().cas(&member_key, Some(&tag), &record).await.unwrap().applied().unwrap();
+    let tag = records.members().cas(rtdb_store::register::Expected::held(&tag), &record).await.unwrap().applied().unwrap();
     assert!(admit(&peer).await.unwrap());
     let other_pool = Certified { scope: PoolAddress::new("c", "pool-b").unwrap(), ..peer.clone() };
     assert!(!admit(&other_pool).await.unwrap());
@@ -266,7 +266,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
 
     let MemberRole::Node { client, .. } = &mut record.role else { unreachable!() };
     *client = Some("[::ffff:10.0.0.7]:6432".into());
-    let tag = records.members().cas(&member_key, Some(&tag), &record).await.unwrap().applied().unwrap();
+    let tag = records.members().cas(rtdb_store::register::Expected::held(&tag), &record).await.unwrap().applied().unwrap();
     assert_eq!(
         admit(&peer).await.unwrap_err().code,
         rtdb_net::errors::MEMBER_IPV4,
@@ -281,7 +281,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     let MemberRole::Node { client, .. } = &mut record.role else { unreachable!() };
     *client = None;
     record.expires_at_millis = wall_millis() - 1;
-    records.members().cas(&member_key, Some(&tag), &record).await.unwrap().applied().unwrap();
+    records.members().cas(rtdb_store::register::Expected::held(&tag), &record).await.unwrap().applied().unwrap();
     assert!(!admit(&peer).await.unwrap());
 
     let observed = records.name(&pool, "orders").await.unwrap().unwrap();

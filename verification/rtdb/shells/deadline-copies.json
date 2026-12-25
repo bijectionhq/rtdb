@@ -28,8 +28,8 @@
       ],
       "require": {
         "the database's own key is recorded before the keys the table names": "self\\.write\\(\\&db_key\\(pool,\\s+due\\.db,\\s+due\\.timer\\.id\\)\\?,\\s+due\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*if\\s+let\\s+Some\\(key\\)\\s+=\\s+family_key\\(pool,\\s+due\\)\\?\\s+\\{",
-        "every record writes its keys also where they stand": "while\\s+self\\.store\\.cas\\(key,\\s+stored\\.as_ref\\(\\),\\s+encode_envelope\\(FIRED_FORMAT,\\s+due\\)\\?\\)\\.await\\?\\s+==\\s+CasOutcome::Conflict\\s+\\{",
-        "a fired entry is forgotten only at the writes it was listed at": "for\\s+\\(key,\\s+tag\\)\\s+in\\s+\\&listed\\.writes\\s+\\{\\s+(?://[^\\n]*\\s+)*if\\s+!self\\.store\\.delete_tagged\\(\\&removable_key\\(key\\)\\?,\\s+tag\\)\\.await\\?\\.is_absent\\(\\)\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}"
+        "every record writes its keys also where they stand": "while\\s+self\\.store\\.cas\\(Expected::at\\(key,\\s+stored\\.as_ref\\(\\)\\)\\?,\\s+encode_envelope\\(FIRED_FORMAT,\\s+due\\)\\?\\)\\.await\\?\\s+==\\s+CasOutcome::Conflict\\s+\\{",
+        "a fired entry is forgotten only at the writes it was listed at": "for\\s+tag\\s+in\\s+\\&listed\\.writes\\s+\\{\\s+(?://[^\\n]*\\s+)*if\\s+!self\\.store\\.delete_tagged\\(\\&REMOVABLE\\.removable_tag\\(tag\\)\\?\\)\\.await\\?\\.is_absent\\(\\)\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}"
       }
     },
     {
@@ -231,7 +231,7 @@
     "rust/crates/cell-due/src/fired_dues.rs"
    ],
    "require": {
-    "a finisher removes only the write it read before it checked the move": "if let Some\\(\\(bytes, tag\\)\\) = self\\.store\\.get_tagged\\(&key\\)\\.await\\?[^{]*\\{\\s*guard\\.check\\(\\)\\.await\\?;\\s*self\\.store\\.delete_tagged\\(&removable_key\\(&key\\)\\?, &tag\\)\\.await\\?;"
+    "a finisher removes only the write it read before it checked the move": "if let Some\\(\\(bytes, tag\\)\\) = self\\.store\\.get_tagged\\(&key\\)\\.await\\?[^{]*\\{\\s*guard\\.check\\(\\)\\.await\\?;\\s*self\\.store\\.delete_tagged\\(&REMOVABLE\\.removable_tag\\(&tag\\)\\?\\)\\.await\\?;"
    }
   },
   {

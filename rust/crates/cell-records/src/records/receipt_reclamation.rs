@@ -457,7 +457,13 @@ impl ControlRecords {
     ) -> Result<Option<Identified<PoolBacklogCursor>>> {
         let key = Self::pool_backlog_cursor_key(cell)?;
         let register = self.pool_backlog_cursors();
-        let mut prepared = register.prepare_cas(&key, observed, next)?;
+        let mut prepared = match observed {
+            None => register.prepare_create(&key, next)?,
+            Some(observed) => {
+                observed.tag.at(&key)?;
+                register.prepare_replace(observed, next)?
+            }
+        };
         match register.send(&mut prepared).await? {
             SendOutcome::Applied(tag) => Ok(Some(Identified {
                 value: next.clone(), tag, write: prepared.write_id(),
@@ -521,7 +527,10 @@ impl ControlRecords {
                 swept_watermark_millis: next_swept,
                 policy_floor: next_policy,
             };
-            let mut prepared = sweeps.prepare_cas(&key, current.as_ref(), &next_row)?;
+            let mut prepared = match &current {
+                None => sweeps.prepare_create(&key, &next_row)?,
+                Some(current) => sweeps.prepare_replace(current, &next_row)?,
+            };
             if !leader.ranked(authority).await? {
                 return Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Pool receipt leadership changed"));
             }
@@ -693,7 +702,8 @@ impl ControlRecords {
         };
         let sweeps = self.pool_receipt_sweeps();
         let observed_lease = lease.as_identified();
-        let mut prepared = sweeps.prepare_replace(&sweep_key, &observed_lease, &next_row)?;
+        observed_lease.tag.at(&sweep_key)?;
+        let mut prepared = sweeps.prepare_replace(&observed_lease, &next_row)?;
         match sweeps.send(&mut prepared).await? {
             SendOutcome::Applied(_) => Ok(receipt_page(tally, next_cursor_out, more, false)),
             SendOutcome::NotApplied => Ok(receipt_page(tally, next_cursor_out, true, true)),
@@ -738,7 +748,7 @@ impl ControlRecords {
                     Some(_) | None => Told::Fenced,
                 }
             }
-            Act::Delete(row) => super::delete_row(&receipts, key, &row).await?,
+            Act::Delete(row) => super::delete_row(&receipts, &row).await?,
             Act::Settle(delete) => super::settle_row(&receipts, &delete).await?,
         })
     }

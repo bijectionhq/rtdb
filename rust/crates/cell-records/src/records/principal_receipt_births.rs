@@ -468,7 +468,7 @@ impl ControlRecords {
                 swept_through_micros: next_swept_through,
                 policy_floor: next_policy,
             };
-            let mut prepared = floors.prepare_cas(&key, current.as_ref(), &next_row)?;
+            let mut prepared = floors.prepare_replace(floor, &next_row)?;
             if !leader.ranked(authority).await? {
                 return Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Receipt birth leadership changed"));
             }
@@ -623,7 +623,8 @@ impl ControlRecords {
         };
         let floors = self.receipt_birth_floors();
         let observed_lease = lease.as_identified();
-        let mut prepared = floors.prepare_replace(&floor_key, &observed_lease, &next_row)?;
+        observed_lease.tag.at(&floor_key)?;
+        let mut prepared = floors.prepare_replace(&observed_lease, &next_row)?;
         match floors.send(&mut prepared).await? {
             SendOutcome::Applied(_) => Ok(birth_page(tally, more, false)),
             SendOutcome::NotApplied => Ok(birth_page(tally, true, true)),
@@ -662,7 +663,7 @@ impl ControlRecords {
                 let row_deadline = row.value.issued_key.horizon();
                 if !self.floor_matches_lease(cell, lease, row_deadline).await? { Told::Fenced } else { Told::Stands(row) }
             }
-            Act::Delete(row) => super::delete_row(&register, key, &row).await?,
+            Act::Delete(row) => super::delete_row(&register, &row).await?,
             Act::Settle(delete) => super::settle_row(&register, &delete).await?,
         })
     }

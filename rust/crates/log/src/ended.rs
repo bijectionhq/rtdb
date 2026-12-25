@@ -216,7 +216,7 @@ mod tests {
 
     use bytes::Bytes;
     use logkeeper_contract::DbId;
-    use rtdb_store::register::CasOutcome;
+    use rtdb_store::register::{CasOutcome, Expected};
     use rtdb_value::coord::TerminalCut;
     use crate::terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, cas_at};
 
@@ -298,12 +298,12 @@ mod tests {
         let sealed = ScopedTerminalRecord {
             pool: rtdb_store::register::Pool::new("p"), name: "orders".into(), record: TerminalRecord::Sealed(decision()), retain_until: None,
         };
-        let CasOutcome::Applied(tag) = cas_at(registers.objects(), &key, None, &sealed, 6).await.unwrap() else {
+        let CasOutcome::Applied(tag) = cas_at(registers.objects(), Expected::at(&key, None).unwrap(), &sealed, 6).await.unwrap() else {
             panic!("the terminal record fixture must be vacant");
         };
         assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap_err().code.name, NOT_ENDED, "sealed, never dropped");
         let dropped = ScopedTerminalRecord { record: TerminalRecord::Dropped(decision()), ..sealed };
-        assert!(matches!(cas_at(registers.objects(), &key, Some(&tag), &dropped, 6).await.unwrap(), CasOutcome::Applied(_)));
+        assert!(matches!(cas_at(registers.objects(), Expected::held(&tag), &dropped, 6).await.unwrap(), CasOutcome::Applied(_)));
         let dropped = registers.terminals().terminal_dropped(&cell, Db(db)).await.unwrap().unwrap();
         assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap().end(), Lsn(3));
         assert_eq!(LogEnded::checked(db, EndWitness::Terminal { head: &head, dropped: &dropped }).unwrap().end(), Lsn(3));
