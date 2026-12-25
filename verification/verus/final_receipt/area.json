@@ -1,0 +1,111 @@
+{
+  "summary": "No database of a family publishes a root over a file with a row of an erase once the receipt of that erase is out. The receipt waits for one finished review of each database. A review that passed leaves no such file that a root can still name, and each later step keeps that: a cut takes its content at or past the newest published root, and a compaction reads clean files. That a claim names the version of its content, that content past the resolution has no such row, that a writer without its epoch publishes no root, and what an audit read, stays with the callers.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure/images.rs",
+    "rust/crates/erasure/src/settlement/member_log.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::upload_claim::proves": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+    "proof::retained::Retained::of": "rust/crates/erasure/src/passes/erasure/retained.rs",
+    "proof::roots::NoOlderUploads::of": "rust/crates/erase-ledger/src/settled/roots.rs",
+    "proof::laws::a_review_that_passes_leaves_no_row": "verification/verus/final_receipt/laws.rs",
+    "proof::laws::a_file_from_the_log_keeps_it": "verification/verus/final_receipt/laws.rs",
+    "proof::laws::a_file_from_other_files_keeps_it": "verification/verus/final_receipt/laws.rs",
+    "proof::laws::a_root_after_the_review_is_clean": "verification/verus/final_receipt/laws.rs",
+    "proof::laws::a_published_root_and_an_audit_keep_it": "verification/verus/final_receipt/laws.rs",
+    "proof::laws::an_open_upload_can_be_rooted_without_a_review": "verification/verus/final_receipt/laws.rs"
+  },
+  "controls": {
+    "a_review_passes_over_an_unmasked_upload": {
+      "defect": "Content that was taken before the erase counts as clean, so the receipt is out while a root can still name the file.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+          "find": "        _ => out == (named(holder) matches Some(version) && version >= reflected_at),\n",
+          "replace": "        _ => out == (named(holder) is Some),\n"
+        },
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+          "find": "        Some(version) => version >= reflected_at,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/final_receipt/laws.rs",
+          "function": "a_review_that_passes_leaves_no_row",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_owed_root_is_not_asked": {
+      "defect": "The review passes although no audit judged a root that is owed.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "!writing && !open && forall|i: int| 0 <= i < judged@.len() ==> #[trigger] judged@[i],",
+          "replace": "!writing && !open,"
+        },
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "            if !judged[read] { return None; }\n",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "                forall|i: int| 0 <= i < read ==> #[trigger] judged@[i],\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/final_receipt/laws.rs",
+          "function": "a_review_that_passes_leaves_no_row",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_open_upload_does_not_hold_the_review": {
+      "defect": "The review passes over an upload that can still hold a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "!writing && !open && forall",
+          "replace": "!writing && forall"
+        },
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "if writing || open { return None; }",
+          "replace": "if writing { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/final_receipt/laws.rs",
+          "function": "a_review_that_passes_leaves_no_row",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_writer_cuts_below_the_newest_root": {
+      "defect": "A writer takes content from before the newest published root, so a row that the erase took comes back.",
+      "mutate": [
+        {
+          "file": "verification/verus/final_receipt/laws.rs",
+          "find": "        sound(w),\n        w.floor <= version,\n        w.resolved <= version ==> !dirty,\n",
+          "replace": "        sound(w),\n        w.resolved <= version ==> !dirty,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/final_receipt/laws.rs",
+          "function": "a_file_from_the_log_keeps_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

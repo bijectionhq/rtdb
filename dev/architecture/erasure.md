@@ -649,7 +649,7 @@ A successor that opens the database drops the pending root of the writer before 
 A pass therefore names as judged (`RootsJudged`) only the roots that each reading of its audit opened, or that a published root at or above them replaced (`AuditedRoots`, verified `joins::audit_judged`), and never the list its plan read.
 A receipt asks the pending roots of the reading that its claims passed by as well as those of a later one, and for the first it takes only what was judged before that reading.
 The settled disposal of the database ends its debt, and for the issuer itself `Collector::discharge_issuer` records that disposal.
-An erase that already has its receipt is not told, because that receipt found every upload that could lack its mask settled.
+An erase that already has its receipt is not told, because that receipt found every upload that could lack its mask settled. A root that a database publishes later names no row of the erase (Verus area `final_receipt`).
 The law is `RTDB.Erase.PendingRoot`, with a control for each question and for each way in which the files arrive, and `RTDB.Erase.DroppedRoot` for a takeover between two readings.
 A publication the opened root already holds owes nothing, so most failovers run no job for this.
 
