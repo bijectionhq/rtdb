@@ -1787,7 +1787,8 @@ async fn a_retired_object_lost_without_a_removal_keeps_its_record_open() {
     cell.raw.remove(&lost).await;
 
     let none = std::collections::BTreeMap::new();
-    let walked = retirement_successors(&store, &store, vec![lost.clone(), present.clone()], &none).await.unwrap();
+    let unsealed = std::collections::BTreeMap::new();
+    let walked = retirement_successors(&store, &store, vec![lost.clone(), present.clone()], &none, &unsealed).await.unwrap();
     assert!(walked.is_gapped());
     assert_eq!(walked.seen().objects, vec![lost.clone(), present.clone()]);
     assert_eq!(walked.seen().unfollowed, vec![lost.clone()]);
@@ -1808,8 +1809,34 @@ async fn a_retired_object_lost_without_a_removal_keeps_its_record_open() {
     ClaimName { database: CHILD, claimant: Claimant::LogTail { position: 1, projected: rtdb_value::coord::Version(0) }, ring: None, object: unsent.clone() }
         .publish(&store).await.unwrap();
     let claims = collection.claims(CHILD).await.unwrap();
-    assert!(!retirement_successors(&store, &store, vec![unsent.clone()], &claims).await.unwrap().is_gapped());
-    assert!(retirement_successors(&store, &store, vec![unsent], &none).await.unwrap().is_gapped());
+    assert!(!retirement_successors(&store, &store, vec![unsent.clone()], &claims, &unsealed).await.unwrap().is_gapped());
+    assert!(retirement_successors(&store, &store, vec![unsent], &none, &unsealed).await.unwrap().is_gapped());
+}
+
+/// The catalog records what a file is sealed under, so the file loses its key also where the store lost its bytes.
+#[tokio::test]
+async fn a_lost_file_whose_record_has_its_seal_loses_its_key_and_ends_its_record() {
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let collection = CollectionRecords::new(&store);
+    let lost = ObjectKey::new(format!("~objects/{}/lost", CHILD.simple())).unwrap();
+    cell.publish_unit(CHILD, CHILD, &lost, Bytes::from_static(b"bytes")).await;
+    let seal = store.seal_of(&lost).await.unwrap();
+    let opens = async || match store.keys().primary_keyring(&lost, seal).await {
+        Ok(keyring) => keyring.lost_pages(1).is_empty(),
+        Err(rtdb_blob::error::Error::UnitKeyMissing { .. }) => false,
+        Err(error) => panic!("{error}"),
+    };
+    cell.raw.remove(&lost).await;
+    assert!(opens().await, "a copy of the lost bytes still opens");
+
+    let record = Retirement::from_keys(1, [0; 32], [lost.clone()], []).unwrap().sealed_by([(lost.clone(), seal)]);
+    collection.write_retirement(CHILD, &record).await.unwrap();
+    let collected = cell.reclamation(DATABASE).collect_db(&cell.observer(CHILD)).await.unwrap();
+    assert_eq!(collected.pending, 0);
+    assert!(!opens().await);
+    assert_eq!(store.retirement_state(&lost).await.unwrap(), RetirementState::Settled);
+    assert!(collection.retirements(CHILD).await.unwrap().is_empty());
 }
 
 #[tokio::test]

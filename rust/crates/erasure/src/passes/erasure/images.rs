@@ -565,7 +565,9 @@ impl Collector {
             superseded.extend(record.retired_keys());
         }
         for key in ended.iter().flat_map(|record| record.retired_keys()) {
-            if holds_rows(&key)? && self.stores(&key).await? { return Ok(Err(ImagesHeld::Retired)); }
+            if holds_rows(&key)? && (self.stores(&key).await? || !self.removal_settled(&key).await?) {
+                return Ok(Err(ImagesHeld::Retired));
+            }
         }
 
         let mut names = BTreeSet::new();
@@ -713,7 +715,18 @@ impl Collector {
         Ok(seen)
     }
 
-    /// Whether `key` is a sealed unit whose publication keyring is confirmed retired in both regions (or already gone).
+    /// Whether the collection removed `key`. An ended database loses the key of an object before the object, so then no copy of
+    /// it opens. An object that only the store lost still has its key, and a copy in an old version of the bucket would open.
+    async fn removal_settled(&self, key: &ObjectKey) -> Result<bool> {
+        match self.storage.store().retirement_state(key).await {
+            Ok(state) => Ok(state == rtdb_unit_store::retirement::RetirementState::Settled),
+            // Nobody ever closed the name.
+            Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Whether `key` is a sealed unit whose publication keyring is confirmed retired in both regions, or that was removed.
     /// Fails closed (`Ok(false)`) for unsealed, corrupt, absent-keyring, live-keyring, or behind-recovery objects.
     async fn retired_sealed_object(&self, key: &ObjectKey) -> Result<bool> {
         if !rtdb_unit_store::unit_name::is_unit(key) {
@@ -721,7 +734,7 @@ impl Collector {
         }
         let seal = match self.storage.units().seal_of(key).await {
             Ok(seal) => seal,
-            Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(true),
+            Err(rtdb_blob::error::Error::MissingObject(_)) => return self.removal_settled(key).await,
             Err(rtdb_blob::error::Error::InvalidRange { .. } | rtdb_blob::error::Error::CorruptUnit { .. }) => return Ok(false),
             Err(error) => return Err(error.into()),
         };

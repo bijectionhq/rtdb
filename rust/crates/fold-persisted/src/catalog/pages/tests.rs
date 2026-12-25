@@ -1180,6 +1180,24 @@ async fn a_compaction_root_retires_its_inputs_and_the_pages_it_rewrote_and_adds_
     assert_eq!(second.changes_to(&second).await.unwrap(), CatalogChanges::default(), "an unchanged image retires nothing");
 }
 
+/// The store can lose a retired file, and then only the catalog says which key has to go.
+#[tokio::test]
+async fn a_retired_file_keeps_the_seal_that_its_descriptor_records() {
+    let store = rtdb_unit_store::memory::writer();
+    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(0)));
+    let seal = rtdb_keys::names::UnitSeal { lineage: rtdb_keys::names::LineageId([1; 16]), keyring: [2; 16], object: 3 };
+    let mut sealed = l0(100);
+    if let Some(data) = sealed.data.as_mut() { data.sealed = rtdb_catalog::sealed_under(Some((seal, 1))); }
+    let flushed = Publication { table_oid: oid(&table()), base: Lsn(1), inputs: vec![], tail: Some((Version(0), Version(1))),
+        outputs: vec![output(100)], absorbs_erase: None, horizon: None };
+    let first = empty.step(Version(2), &CatalogEvent::Publish(rtdb_catalog::PublishRecord::fixture(&flushed, vec![sealed]).unwrap())).unwrap();
+    let compaction = Publication { table_oid: oid(&table()), base: Lsn(2), inputs: vec![output(100).name], tail: None,
+        outputs: vec![output(102)], absorbs_erase: None, horizon: None };
+    let second = first.step(Version(3), &CatalogEvent::Publish(rtdb_catalog::PublishRecord::fixture(&compaction, vec![l0(102)]).unwrap())).unwrap();
+    assert_eq!(first.changes_to(&second).await.unwrap().retired_seals, [(output(100).name, seal)].into());
+    assert!(second.changes_to(&second).await.unwrap().retired_seals.is_empty());
+}
+
 #[test]
 fn removed_refuses_a_live_name_and_leaves_the_catalog_unchanged() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();

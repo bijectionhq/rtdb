@@ -421,11 +421,12 @@ pub(crate) async fn successor_objects(
 }
 
 /// `keys` and every patch and replacement they lead to, as the key home's primary records them, for a settlement that
-/// ends once none of them is stored. `claims` are the uploads of the database that ends.
+/// ends once none of them is stored. `claims` are the uploads of the database that ends, and `seals` what its records say that
+/// the objects are sealed under, for one that the store lost.
 pub(crate) async fn retirement_successors(
-    store: &UnitStore, units: &UnitStore, keys: Vec<ObjectKey>, claims: &Claims,
+    store: &UnitStore, units: &UnitStore, keys: Vec<ObjectKey>, claims: &Claims, seals: &BTreeMap<ObjectKey, UnitSeal>,
 ) -> Result<Walked<Replaced, Anomaly>> {
-    follow_successors(store, units, keys, SuccessorWalk::Disposal(claims)).await
+    follow_successors(store, units, keys, SuccessorWalk::Disposal { claims, seals }).await
 }
 
 type Claims = BTreeMap<ObjectKey, Vec<Claim>>;
@@ -450,29 +451,37 @@ pub(crate) enum SuccessorWalk<'a> {
     Reach,
     /// What still has to go. An object that collection removed leaves none, because collection closes an original only
     /// once no replacement of it waits. A damaged object leaves a gap, so it holds only the objects that lead to it.
-    Disposal(&'a Claims),
+    Disposal { claims: &'a Claims, seals: &'a BTreeMap<ObjectKey, UnitSeal> },
 }
 
 impl SuccessorWalk<'_> {
     /// Whether nothing is owed behind `key`, which is gone. Only the permanent record of its removal says so, or the
     /// claim of an upload that may never have arrived: no root named that object, so no erase replaced it.
     async fn accounts_for(self, store: &UnitStore, key: &ObjectKey) -> Result<bool> {
-        let Self::Disposal(claims) = self else { return Ok(false) };
+        let Self::Disposal { claims, .. } = self else { return Ok(false) };
         Ok(claims.contains_key(key) || removal_began(store, key).await?)
     }
 
+    /// What a record says that `key` is sealed under. The keyring names what replaced `key`, also where its bytes are lost.
+    fn recorded_seal(self, key: &ObjectKey) -> Option<UnitSeal> {
+        match self {
+            Self::Disposal { seals, .. } => seals.get(key).copied(),
+            Self::Reach => None,
+        }
+    }
+
     /// Whether the walk goes on past an object that is stored and does not decode.
-    fn passes_damage(self) -> bool { matches!(self, Self::Disposal(_)) }
+    fn passes_damage(self) -> bool { matches!(self, Self::Disposal { .. }) }
 
     /// Whether nothing is owed behind `key`, whose bytes or key are gone. An upload claim says nothing here: the
     /// keyring of another object names `key`, so it did arrive.
     async fn removed(self, store: &UnitStore, key: &ObjectKey) -> Result<bool> {
-        Ok(matches!(self, Self::Disposal(_)) && removal_began(store, key).await?)
+        Ok(matches!(self, Self::Disposal { .. }) && removal_began(store, key).await?)
     }
 }
 
 /// Whether collection closed `key` for its removal. The answer never changes back.
-async fn removal_began(store: &UnitStore, key: &ObjectKey) -> Result<bool> {
+pub(crate) async fn removal_began(store: &UnitStore, key: &ObjectKey) -> Result<bool> {
     Ok(matches!(store.retirement_state(key).await?, RetirementState::Owed | RetirementState::Settled))
 }
 
@@ -491,14 +500,17 @@ async fn follow_successors(
     let mut pending = keys;
     while let Some(key) = pending.pop() {
         if !rtdb_unit_store::unit_name::is_unit(&key) { continue; }
-        let header = match units.header_of(&key).await {
-            Ok(header) => header,
+        let (seal, pages) = match units.header_of(&key).await {
+            Ok(header) => (header.seal, header.page_count()),
             Err(missing @ rtdb_blob::error::Error::MissingObject(_)) => {
-                if !scope.accounts_for(store, &key).await? {
+                if scope.accounts_for(store, &key).await? { continue; }
+                let Some(seal) = scope.recorded_seal(&key) else {
                     gap.get_or_insert(missing.into());
                     unfollowed.push(key);
-                }
-                continue;
+                    continue;
+                };
+                // Only the lost header knew how many pages it has, so each page that an object can have is asked.
+                (seal, 1 << rtdb_keys::keyrings::PAGE_BITS)
             }
             Err(damaged @ (rtdb_blob::error::Error::CorruptUnit { .. } | rtdb_blob::error::Error::InvalidRange { .. })) if scope.passes_damage() => {
                 gap.get_or_insert(damaged.into());
@@ -507,7 +519,7 @@ async fn follow_successors(
             }
             Err(error) => return Err(error.into()),
         };
-        let keyring = match units.keys().primary_keyring(&key, header.seal).await {
+        let keyring = match units.keys().primary_keyring(&key, seal).await {
             Err(missing @ rtdb_blob::error::Error::UnitKeyMissing { .. }) => {
                 if !scope.removed(store, &key).await? {
                     gap.get_or_insert(missing.into());
@@ -517,7 +529,7 @@ async fn follow_successors(
             }
             result => result?,
         };
-        for (_, successor) in keyring.object_successors(header.page_count()) {
+        for (_, successor) in keyring.object_successors(pages) {
             let patch = ObjectKey::new(successor.patch.clone())?;
             links.push((key.clone(), patch.clone()));
             if !seen.insert(patch.clone()) { continue; }

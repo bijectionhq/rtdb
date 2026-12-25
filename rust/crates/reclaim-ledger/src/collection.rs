@@ -511,7 +511,8 @@ pub struct Retirement {
     pub root: [u8; 32],
     pub retired: BTreeSet<RetiredObject>,
     pub added: BTreeSet<RetiredObject>,
-    /// Seals captured before deletion, retained across concurrent extensions and retries.
+    /// The seals of retired files as the superseded catalog records them, and seals captured before deletion. Retained across
+    /// concurrent extensions and retries.
     seals: BTreeSet<(ObjectKey, UnitSeal)>,
     /// Exact ordinary candidates and sealed successors already committed to erase.
     reserved: BTreeSet<ObjectKey>,
@@ -622,6 +623,17 @@ impl Retirement {
         let retired = retired.into_iter().map(RetiredObject::from_key).collect::<Result<BTreeSet<_>>>()?;
         Ok(Self::new(at, root, retired, added))
     }
+
+    /// Records what the retired ones of `seals` are sealed under. A stored object says so itself, but the store can lose it,
+    /// and its key has to go all the same.
+    pub fn sealed_by(mut self, seals: impl IntoIterator<Item = (ObjectKey, UnitSeal)>) -> Self {
+        let retired: BTreeSet<&ObjectKey> = self.retired.iter().map(RetiredObject::key).collect();
+        self.seals.extend(seals.into_iter().filter(|(key, _)| retired.contains(key) && rtdb_unit_store::unit_name::is_unit(key)));
+        self
+    }
+
+    /// The seal of each object that the record knows one of.
+    pub fn recorded_seals(&self) -> BTreeMap<ObjectKey, UnitSeal> { self.seals.iter().cloned().collect() }
 
     pub fn is_empty(&self) -> bool {
         self.retired.is_empty() && self.added.is_empty()
@@ -4365,7 +4377,10 @@ mod tests {
         let dropped = ObjectKey::new("~objects/ab/0000000000000002").unwrap();
         let retirement = Retirement::from_keys(7, [9; 32], [readmitted.clone(), dropped.clone()], [readmitted.clone()]).unwrap();
         assert_eq!(retirement.retired_keys(), vec![dropped]);
-        assert_eq!(retirement.added_keys(), vec![readmitted]);
+        assert_eq!(retirement.added_keys(), vec![readmitted.clone()]);
+        let seal = UnitSeal { lineage: LineageId([1; 16]), keyring: [2; 16], object: 3 };
+        let sealed = retirement.sealed_by([(readmitted, seal), (ObjectKey::new("~objects/ab/0000000000000002").unwrap(), seal)]);
+        assert_eq!(sealed.recorded_seals().into_keys().collect::<Vec<_>>(), sealed.retired_keys(), "only a retired object loses its key");
     }
 
     #[tokio::test]

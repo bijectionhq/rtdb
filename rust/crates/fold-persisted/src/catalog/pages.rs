@@ -171,6 +171,8 @@ pub async fn write_census_snapshot(
 pub struct CatalogChanges {
     pub retired_pages: BTreeSet<ObjectKey>,
     pub retired_objects: BTreeSet<ObjectName>,
+    /// The seal of each retired object that the earlier image records as sealed.
+    pub retired_seals: BTreeMap<ObjectName, rtdb_keys::names::UnitSeal>,
     pub added_pages: BTreeSet<ObjectKey>,
     pub added_objects: BTreeSet<ObjectName>,
 }
@@ -633,6 +635,10 @@ impl BoundedCatalog {
                     DiffItem::Remove(name, _) => { changes.retired_objects.insert(*name); }
                     DiffItem::Update { .. } => {}
                 }
+            }
+            if let Some(was) = &was_body {
+                let seals = was.retired_seals(is_body.as_deref(), &changes.retired_objects);
+                changes.retired_seals.extend(seals);
             }
         }
         Ok(changes)

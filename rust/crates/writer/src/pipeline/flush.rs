@@ -243,7 +243,7 @@ impl RootImage {
         let changes = rtdb_fold_persisted::catalog::retirement::root_changes(
             since, &self.catalog, previous, &self.root, self.catalog.names(), store,
         ).await?;
-        Retirement::from_keys(through, self.root.digest, changes.retired, changes.added)
+        Ok(Retirement::from_keys(through, self.root.digest, changes.retired, changes.added)?.sealed_by(changes.seals))
     }
 
     /// `meta` is the fold metadata at the cut `covered` was decided for. Both must be of one database: a root of another

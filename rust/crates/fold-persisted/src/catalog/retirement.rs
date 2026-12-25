@@ -3,10 +3,10 @@
 //! The writer records the difference before publishing the root.
 //! Collection deletes a retired page or file once no retained root, pin or lease reaches it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_blob::key::ObjectKey;
-use rtdb_keys::lineage::ObjectNameKey;
+use rtdb_keys::{lineage::ObjectNameKey, names::UnitSeal};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{error::Result, object::{ObjectName, ObjectRef, published_object_key}};
 
@@ -18,6 +18,8 @@ use crate::history::StagingPageReader;
 pub struct RootChanges {
     pub retired: BTreeSet<ObjectKey>,
     pub added: BTreeSet<ObjectKey>,
+    /// What the superseded root records that the retired files are sealed under. Its own pages record no seal.
+    pub seals: BTreeMap<ObjectKey, UnitSeal>,
 }
 
 fn published(names: BTreeSet<ObjectName>) -> Result<BTreeSet<ObjectKey>> {
@@ -30,6 +32,9 @@ async fn image_changes(since: &BoundedCatalog, next: &BoundedCatalog, store: &Un
     let changes = since.changes_to(next).await?;
     into.retired.extend(changes.retired_pages);
     into.retired.extend(published(changes.retired_objects)?);
+    for (name, seal) in changes.retired_seals {
+        into.seals.insert(ObjectKey::new(published_object_key(name)?)?, seal);
+    }
     into.added.extend(changes.added_pages);
     into.added.extend(published(changes.added_objects)?);
     let (old, new) = (since.staging_image()?, next.staging_image()?);

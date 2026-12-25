@@ -1114,11 +1114,12 @@ impl<'a> Reachability<'a> {
             }).await?;
         }
         if answered.len() < wanted.len() {
-            let mut owed: Vec<ObjectKey> = collection.retirements(owner).await?.iter()
-                .flat_map(|(_, record)| record.retired_keys()).collect();
+            let records = collection.retirements(owner).await?;
+            let mut owed: Vec<ObjectKey> = records.iter().flat_map(|(_, record)| record.retired_keys()).collect();
+            let seals = records.iter().flat_map(|(_, record)| record.recorded_seals()).collect();
             if let Some(record) = collection.final_retirement(owner).await? { owed.extend(record.retired_keys()); }
             let claims = collection.claims(owner).await?;
-            let walked = super::erasure::retirement_successors(store, storage.units(), owed, &claims).await?;
+            let walked = super::erasure::retirement_successors(store, storage.units(), owed, &claims, &seals).await?;
             // An object behind a gap stays unanswered.
             answered.extend(walked.seen().objects.iter().filter(|key| wanted.contains(key)).cloned());
         }
@@ -2292,13 +2293,19 @@ impl Reclamation<'_> {
             }
             let recorded = record.retired_keys();
             let added: BTreeSet<ObjectKey> = record.added_keys().into_iter().collect();
-            let walked = super::erasure::retirement_successors(store, self.storage.units(), recorded.clone(), &claims).await?;
+            let walked = super::erasure::retirement_successors(
+                store, self.storage.units(), recorded.clone(), &claims, &record.recorded_seals(),
+            ).await?;
             let objects = &walked.seen().objects;
             self.report_unsettled(db, &walked.seen().unfollowed);
             let Some(settlement) = collection.prepare_settlement(&record_key, &record, self.seals_of(objects).await?).await? else {
                 collected.pending += 1;
                 continue;
             };
+            if self.lost_since(walked.seen(), settlement.seals(), &claims).await? {
+                collected.pending += 1;
+                continue;
+            }
             let record_database = rtdb_reclaim_ledger::collection::CollectionKey::parse(&record_key, db)?.database();
             let seals = settlement.seals().to_vec();
             let retiring = Retiring::of(db, record_database, Some(settlement), recorded, seals, walked, &added, LossRemains::Free)?;
@@ -2329,9 +2336,10 @@ impl Reclamation<'_> {
         if recorded.is_empty() {
             return Ok(Collected { pending: usize::from(held), ..Collected::default() });
         }
-        let walked = super::erasure::retirement_successors(store, self.storage.units(), recorded.clone(), &claims).await?;
+        let walked = super::erasure::retirement_successors(store, self.storage.units(), recorded.clone(), &claims, &BTreeMap::new()).await?;
         self.report_unsettled(db, &walked.seen().unfollowed);
         let seals = self.seals_of(&walked.seen().objects).await?;
+        if self.lost_since(walked.seen(), &seals, &claims).await? { return Ok(Collected { pending: 1, ..Collected::default() }); }
         let retiring = Retiring::of(db, record.database, None, recorded, seals, walked, &BTreeSet::new(), remains)?;
         let settled = self.settle_retired_objects(family, db, vec![retiring], &claims).await?;
         Ok(Collected {
@@ -2549,7 +2557,9 @@ impl Reclamation<'_> {
                         left = true;
                         continue;
                     }
-                    let gone = self.puncture_then_delete(family, &mut batch, &key, self.seal_of(&key).await?, &[lease_scope], None).await?;
+                    let gone = self.puncture_then_delete(
+                        family, &mut batch, &key, self.seal_of(&key).await?.or(seals_by_key.get(&key).copied()), &[lease_scope], None,
+                    ).await?;
                     if let Some(claims_of_key) = claims.get(&key) {
                         batch.orphan(Release::Deleted(gone, claims_of_key), &[lease_scope]);
                     }
@@ -2618,6 +2628,20 @@ impl Reclamation<'_> {
             owner.db == claim.database && owner.claimant == claim.claimant && owner.ring == claim.ring && owner.object == claim.object
         })).filter_map(|owner| owner.ring).collect();
         Ok(DiscardedRings { others, answered })
+    }
+
+    /// Whether a unit that the walk found in the store is in none of `seals`, which were read after it. The store lost it in
+    /// between. Its removal would leave its key, so nothing goes, and the walk of the next pass says what it can of it.
+    async fn lost_since(
+        &self, walked: &super::erasure::Replaced, seals: &[(ObjectKey, UnitSeal)], claims: &BTreeMap<ObjectKey, Vec<Claim>>,
+    ) -> Result<bool> {
+        let sealed: BTreeSet<&ObjectKey> = seals.iter().map(|(key, _)| key).collect();
+        for key in &walked.objects {
+            if !rtdb_unit_store::unit_name::is_unit(key) || sealed.contains(key) || claims.contains_key(key)
+                || walked.unfollowed.contains(key) { continue; }
+            if !super::erasure::removal_began(self.storage.store().as_ref(), key).await? { return Ok(true); }
+        }
+        Ok(false)
     }
 
     /// The seals of those of `keys` stored and sealed under a keyring, for a caller that knows the damaged ones already.
@@ -3458,7 +3482,8 @@ impl Reclamation<'_> {
             recorded_keys.extend(final_record.retired_keys());
         }
         let claims = collection.claims(db_id).await?;
-        let walked = super::erasure::retirement_successors(store, self.storage.units(), recorded_keys, &claims).await?;
+        let seals = records.iter().flat_map(|(_, record)| record.recorded_seals()).collect();
+        let walked = super::erasure::retirement_successors(store, self.storage.units(), recorded_keys, &claims, &seals).await?;
         if !names_all(db_id, &walked) { return Ok(false); }
         for key in walked.seen().objects.iter().cloned() {
             // The claim of a sealed upload answers for its late bytes. A late root would open while its name is open.

@@ -170,7 +170,8 @@
         "rust/crates/fold-persisted/src/catalog/retirement.rs"
       ],
       "require": {
-        "checkpoint retirement compares the old and new staging graphs": "into\\.retired\\.extend\\(old\\.difference\\(&new\\)\\.cloned\\(\\)\\);\\s*into\\.added\\.extend\\(new\\.difference\\(&old\\)\\.cloned\\(\\)\\);"
+        "checkpoint retirement compares the old and new staging graphs": "into\\.retired\\.extend\\(old\\.difference\\(&new\\)\\.cloned\\(\\)\\);\\s*into\\.added\\.extend\\(new\\.difference\\(&old\\)\\.cloned\\(\\)\\);",
+        "the change of a root carries the seal of each retired file": "for\\s+\\(name,\\s+seal\\)\\s+in\\s+changes\\.retired_seals\\s+\\{\\s+into\\.seals\\.insert\\(ObjectKey::new\\(published_object_key\\(name\\)\\?\\)\\?,\\s+seal\\);\\s+\\}"
       }
     },
     {

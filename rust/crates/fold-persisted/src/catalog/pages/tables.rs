@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
 use imbl::OrdMap;
@@ -9,7 +9,8 @@ use super::{
     BoundedCatalog, BoundedCatalogDecision, CatalogRefusal, LeafPage, PageCache, PageRef, RootImage, TableCat, TablePage,
     PageStore, TableTries, corrupt, encode, encode_table, kept_page::kept_or_named,
 };
-use rtdb_catalog::TableCatalog;
+use rtdb_catalog::{TableCatalog, publish::LiveFile};
+use rtdb_keys::names::UnitSeal;
 use crate::catalog::decision::PageAllocation;
 
 /// The lifetimes of taken files that a table holds before a root forgets any. A small table is left alone, or each root of a
@@ -54,42 +55,61 @@ pub(super) struct TableBody {
     pub(super) leaves: OrdMap<Vec<u8>, PageRef>,
 }
 
+/// Hands `changed` each live file that `old` and `new` do not share, as the one has it and as the other does.
+fn changed_files(old: &TableCat, new: &TableCat, mut changed: impl FnMut(Option<&LiveFile>, Option<&LiveFile>)) {
+    use imbl::ordmap::DiffItem;
+    let absent = OrdMap::new();
+    for leaf in old.leaves.by_prefix().diff(new.leaves.by_prefix()) {
+        let (from, to) = match leaf {
+            DiffItem::Add(_, leaf) => (&absent, &leaf.live),
+            DiffItem::Remove(_, leaf) => (&leaf.live, &absent),
+            DiffItem::Update { old: (_, before), new: (_, after) } => (&before.live, &after.live),
+        };
+        for change in from.diff(to) {
+            match change {
+                DiffItem::Add(_, file) => changed(None, Some(file)),
+                DiffItem::Remove(_, file) => changed(Some(file), None),
+                DiffItem::Update { old: (_, before), new: (_, after) } => changed(Some(before), Some(after)),
+            }
+        }
+    }
+}
+
 impl TableBody {
+    /// The seals that this body's files record of those of `retired` that `next` names no more. A stored object says its seal
+    /// itself, but the store can lose it.
+    pub(super) fn retired_seals(&self, next: Option<&Self>, retired: &BTreeSet<ObjectName>) -> BTreeMap<ObjectName, UnitSeal> {
+        let empty = TableCat::default();
+        let mut seals = BTreeMap::new();
+        changed_files(&self.cat, next.map_or(&empty, |body| &body.cat), |removed, _| {
+            for object in removed.into_iter().flat_map(|file| file.descriptor().objects()) {
+                let name = object.name.clone().and_then(|name| ObjectName::try_from(name).ok()).filter(|name| retired.contains(name));
+                let seal = object.sealed.as_ref().and_then(|sealed| sealed.seal());
+                if let (Some(name), Some(seal)) = (name, seal) { seals.insert(name, seal); }
+            }
+        });
+        seals
+    }
+
     /// Share the previous index and visit only changed live entries, including backfills.
     #[allow(clippy::expect_used, reason = "The index counts every object name of each live descriptor, and only a descriptor of the previous body is removed.")]
     pub(super) fn indexed(
         cat: TableCat, leaves: OrdMap<Vec<u8>, PageRef>, previous: Option<&Self>,
     ) -> Self {
-        use imbl::ordmap::DiffItem;
         let mut objects = previous.map(|body| body.objects.clone()).unwrap_or_default();
         let empty = TableCat::default();
-        let old = previous.map_or(&empty, |body| &body.cat).leaves.by_prefix();
-        let new = cat.leaves.by_prefix();
-        let absent = OrdMap::new();
-        for leaf in old.diff(new) {
-            let (from, to) = match leaf {
-                DiffItem::Add(_, leaf) => (&absent, &leaf.live),
-                DiffItem::Remove(_, leaf) => (&leaf.live, &absent),
-                DiffItem::Update { old: (_, before), new: (_, after) } => (&before.live, &after.live),
-            };
-            for change in from.diff(to) {
-                let (removed, added) = match change {
-                    DiffItem::Add(_, file) => (None, Some(file)),
-                    DiffItem::Remove(_, file) => (Some(file), None),
-                    DiffItem::Update { old: (_, before), new: (_, after) } => (Some(before), Some(after)),
-                };
-                if let Some(file) = removed {
-                    for name in file.descriptor().object_names() {
-                        let count = objects.get_mut(&name).expect("a live descriptor was indexed");
-                        *count -= 1;
-                        if *count == 0 { objects.remove(&name); }
-                    }
-                }
-                if let Some(file) = added {
-                    for name in file.descriptor().object_names() { *objects.entry(name).or_default() += 1; }
+        changed_files(previous.map_or(&empty, |body| &body.cat), &cat, |removed, added| {
+            if let Some(file) = removed {
+                for name in file.descriptor().object_names() {
+                    let count = objects.get_mut(&name).expect("a live descriptor was indexed");
+                    *count -= 1;
+                    if *count == 0 { objects.remove(&name); }
                 }
             }
-        }
+            if let Some(file) = added {
+                for name in file.descriptor().object_names() { *objects.entry(name).or_default() += 1; }
+            }
+        });
         Self { counts: LeafCounts::of(&cat), cat, objects, leaves }
     }
 }
