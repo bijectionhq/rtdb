@@ -159,7 +159,9 @@ impl std::fmt::Display for UnreadWait {
                 }
                 write!(f, "Everything that is left of the lost database is kept, no decision about it can be recorded, and erases \
                     that its log may contain are not proven complete. Passes go on once the End and the control record that it names \
-                    can be read again. If they are lost, nothing in RTDB ends this wait, and a person must decide about the database.")
+                    can be read again: put their exact bytes back, from a version of the bucket or a copy. Without such a copy nothing \
+                    ends this wait, also no order, and the last segment of the lost log, its key and its files stay for good. The \
+                    successor serves all the same.")
             }
             Self::Uploads { object, claims } => write!(f, "{claims} uploads of the ended database are not settled, {object} among them. \
                         An upload settles once the lease of its writer and the leases of its keys have ended, which takes up to about \

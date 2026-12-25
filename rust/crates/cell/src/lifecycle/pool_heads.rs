@@ -816,11 +816,17 @@ impl PoolHeads {
         {
             return Err(self.order_precedes_commits(db, committed.writer_epoch));
         }
+        // Nothing reads or suspends a head that a restore hides. So only a refusal tells the suspension that an order over it names.
+        let over_restore = || hidden.map_or_else(String::new, |_| format!(
+            ". While the restore hides the head, nobody can suspend it or read its suspension. The order names writer epoch {}, and the fence \
+             in the hold decision is {}", suspended.unwrap_or(committed.writer_epoch),
+            fence.map_or_else(|| "null".to_owned(), |fence| fence.0.to_string()),
+        ));
         if record.origin.scope_epoch.is_some_and(|named| !drop_writer_step(named, committed.writer_epoch, suspended, barred)) {
             return Err(rtdb_writer::errors::writer_epoch_stale(
                 &self.log(db).db, suspended.unwrap_or(committed.writer_epoch),
                 format!("The drop of {db} names a writer epoch that is not frozen, or that has moved. Suspend the database, look at \
-                    its legal holds again and order the drop with the suspended epoch"),
+                    its legal holds again and order the drop with the suspended epoch{}", over_restore()),
             ));
         }
         if record.holds.fence_told().is_some_and(|told| {
@@ -829,7 +835,7 @@ impl PoolHeads {
             return Err(rtdb_writer::errors::writer_epoch_stale(
                 &self.log(db).db, suspended.unwrap_or(committed.writer_epoch),
                 format!("The hold decision for the drop of {db} was not taken over the suspension that stands. Read its legal \
-                    holds now, and carry the version of the suspension's fence in the decision"),
+                    holds now, and carry the version of the suspension's fence in the decision{}", over_restore()),
             ));
         }
         record.holds.require_restore(db, hidden)
@@ -2342,6 +2348,8 @@ mod tests {
             let stale = heads.drop_under_restore(db, base.version(), order(epoch + 7), ledgers, None, None).await.unwrap_err();
             assert_eq!(stale.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
             assert_eq!(stale.context["writer-epoch"], epoch);
+            assert!(stale.message.is_some_and(|text| text.contains(&format!("names writer epoch {epoch}, and the fence"))),
+                "nothing else tells the suspension under a restore");
 
             // A decision over the base alone is not enough: a hold that was lifted above the restore's cut stands again after it.
             for named in [None, Some([8; 32])] {

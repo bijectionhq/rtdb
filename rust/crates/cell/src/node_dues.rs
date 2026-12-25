@@ -40,6 +40,16 @@ use rtdb_cell_records::standing::{Service, Standing, SuspensionId, TerminalDecis
 mod segment_fence;
 use segment_fence::{ConfirmedSegmentFence, certified_predecessor};
 
+/// What an operator does about a restore that [`rtdb_writer::errors::RESTORE_EVIDENCE`] holds.
+const RESTORE_EVIDENCE_ADVICE: &str = ". The receipt, the record and the head of the restore do not fit together, or an erase ledger \
+    answers too little. Bring the ledgers back, or put the exact bytes of the changed object back. A Drop is refused while the receipt \
+    can be read, so the data stays. Keep its head, its objects and the disks of its keepers";
+
+/// What an operator can do about the failure of a restore's due, where that is known.
+fn restore_advice(error: &Anomaly) -> &'static str {
+    if error.code == rtdb_writer::errors::RESTORE_EVIDENCE { RESTORE_EVIDENCE_ADVICE } else { "" }
+}
+
 /// Failures of the due of a restore, counted from [`RESTORE_UNFINISHED_AFTER`] on. The restore hides the head, so its
 /// database does not open. The due comes again within a minute or so, and each failure counts once.
 pub const RESTORE_UNFINISHED_TOTAL: &str = "rtdb_restore_unfinished_total";
@@ -1271,7 +1281,7 @@ impl DueExecutor for NodeDueExecutor {
             let waited = rtdb_cell_records::timing::wall_millis(self.wall.as_ref()).saturating_sub(due_since);
             if waited >= RESTORE_UNFINISHED_AFTER {
                 // The detail is logged, so it names the error by its code alone.
-                let detail = format!("A restore is unfinished {} minutes after its due, and its database does not open: {}", waited / 60_000, error.code.name);
+                let detail = format!("A restore is unfinished {0} minutes after its due, and its database does not open: {2}{1}", waited / 60_000, restore_advice(error), error.code.name);
                 self.incidents.record(rtdb_observe::Incident::new(
                     RESTORE_UNFINISHED_TOTAL, rtdb_log::errors::REFUSED_BUSY.name, detail,
                 ).with_database(db.to_string()));
