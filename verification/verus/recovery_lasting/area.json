@@ -1,0 +1,213 @@
+{
+  "summary": "A writer that can not finish its recovery is finished by a later attempt or told to an operator for as long as it lasts.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer/recovery.rs"
+  ],
+  "required_functions": {
+    "proof::lasting::passes": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+    "proof::lasting::after": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+    "proof::laws::a_refusal_for_good_is_told_at_once": "verification/verus/recovery_lasting/laws.rs",
+    "proof::laws::a_lasting_recovery_is_told": "verification/verus/recovery_lasting/laws.rs",
+    "proof::laws::a_failed_attempt_restarts_nothing": "verification/verus/recovery_lasting/laws.rs",
+    "proof::laws::damage_does_not_pass": "verification/verus/recovery_lasting/laws.rs"
+  },
+  "controls": {
+    "damage_passes": {
+      "defect": "A record that does not verify counts as a refusal that passes, so nobody hears of it for a minute.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "        _ => false,\n    }\n}\n\n/// What follows",
+          "replace": "        _ => true,\n    }\n}\n\n/// What follows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "function": "passes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moved_head_never_passes": {
+      "defect": "A head that another step replaced is told as a refusal for good.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "    if moved { return true; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "function": "passes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_attempt_starts_anew": {
+      "defect": "Each failed attempt restarts the time, so a recovery that always fails is never told.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "if failing.epoch == epoch { failing } else {",
+          "replace": "if false { failing } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_writer_inherits_the_time": {
+      "defect": "A fresh writer is told of for the failures of the one before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "if failing.epoch == epoch { failing } else {",
+          "replace": "if true { failing } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_for_good_waits": {
+      "defect": "A refusal that no attempt changes waits like one that passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "let due = !passes || (failing.since",
+          "replace": "let due = (failing.since"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "told_once_and_never_again": {
+      "defect": "An operator hears of a recovery that goes on failing once, and never again.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "Some(told) => told <= at && at - told < TOLD_AGAIN_AFTER,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_never_tell_for_good": {
+      "defect": "Code and contract let a refusal for good wait for the bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "bool { !passes || at - since >= PASSES_WITHIN }",
+          "replace": "bool { at - since >= PASSES_WITHIN }"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "let due = !passes || (failing.since",
+          "replace": "let due = (failing.since"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/recovery_lasting/laws.rs",
+          "function": "a_refusal_for_good_is_told_at_once",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "code_and_contract_never_tell_what_may_pass": {
+      "defect": "Code and contract never tell of a refusal that may pass, however long it lasts.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "bool { !passes || at - since >= PASSES_WITHIN }",
+          "replace": "bool { !passes }"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "let due = !passes || (failing.since <= at && at - failing.since >= PASSES_WITHIN);",
+          "replace": "let due = !passes;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/recovery_lasting/laws.rs",
+          "function": "a_lasting_recovery_is_told",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "code_and_contract_restart_the_time": {
+      "defect": "Code and contract count from the last attempt instead of the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "held->Some_0.epoch == epoch { held->Some_0.since }",
+          "replace": "held->Some_0.epoch == epoch { at }"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "    let known = match failing.told {",
+          "replace": "    failing.since = at;\n    let known = match failing.told {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/recovery_lasting/laws.rs",
+          "function": "a_failed_attempt_restarts_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "code_and_contract_wait_for_damage": {
+      "defect": "Code and contract say that a fault passes by itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "    ||| kind is Busy\n",
+          "replace": "    ||| kind is Busy\n    ||| kind is Fault\n"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "        Kind::Busy(_) | Kind::Unavailable(_)",
+          "replace": "        Kind::Fault(_) | Kind::Busy(_) | Kind::Unavailable(_)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/recovery_lasting/laws.rs",
+          "function": "damage_does_not_pass",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

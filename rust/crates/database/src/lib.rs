@@ -116,6 +116,8 @@ struct Followed {
 pub enum AttachmentHealth {
     /// This node writes the database under `writer_epoch`, with `unflushed_bytes` not yet in a flushed root.
     Writing { writer_epoch: u64, unflushed_bytes: u64 },
+    /// This node holds the writer, which can not finish its recovery and takes no write. `refused` says what stops it.
+    WritesStopped { refused: Anomaly },
     /// This node only reads the database.
     Following,
     /// The database refuses to catch up again.
@@ -241,6 +243,7 @@ impl DatabaseHandle {
     pub fn status(&self) -> AttachmentHealth {
         let status = self.writes.status();
         if let Some(failure) = status.failure { return AttachmentHealth::Failed(failure); }
+        if let Some(refused) = status.recovery_refused { return AttachmentHealth::WritesStopped { refused }; }
         match status.role {
             Role::Writer(epoch) => AttachmentHealth::Writing {
                 writer_epoch: epoch.0, unflushed_bytes: status.unflushed_bytes,

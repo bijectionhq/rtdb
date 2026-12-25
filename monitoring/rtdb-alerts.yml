@@ -251,6 +251,11 @@ groups:
         expr: increase(rtdb_open_refused_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: No writer opens a database, or its loss cannot be declared, or its root gives no fork. Do not reset or drop the database, do not declare a loss because of it, and leave the disks of its keepers as they are. The log line names the database, the reason, the refused record if there is one, and what to do
+      - alert: RtdbRecoveryRefused
+        # Counted once a minute while it lasts.
+        expr: increase(rtdb_recovery_refused_total{job="rtdb"}[5m]) > 0
+        annotations:
+          summary: The writer of a database can not finish its recovery, so the database takes no write until it does. What was acknowledged stays committed. Do not reset or drop the database, do not declare a loss because of it, and leave its objects and the disks of its keepers as they are. The log line names the database, the code of the refusal, whether it can pass by itself, and what to do
       - alert: RtdbRecoveryShipStalled
         expr: increase(rtdb_recovery_ship_stalled_total{job="rtdb"}[15m]) > 0
         annotations:

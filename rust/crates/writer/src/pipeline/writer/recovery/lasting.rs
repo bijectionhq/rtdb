@@ -1,0 +1,151 @@
+//! When a recovery that does not finish is told to an operator.
+//!
+//! A writer that can't finish its recovery keeps its seat and takes no write, so nothing but this tells of it. A refusal that
+//! no later attempt changes is told at once, and one that may pass once it has lasted. Both are told again while they last.
+//! `verification/verus/recovery_lasting` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+use rtdb_value::error::{ConflictKind, Kind, NotFoundKind};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// How long refusals that may pass go on before they are told, in nanoseconds. A recovery takes seconds, and the writer
+/// tries again at least every two.
+pub(super) const PASSES_WITHIN: u64 = 60_000_000_000;
+
+/// How long a recovery that goes on failing stays untold after it was told, in nanoseconds.
+pub(super) const TOLD_AGAIN_AFTER: u64 = 60_000_000_000;
+
+/// The recovery of the writer at `epoch`, which has failed since `since`. All times are of one clock.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) struct Failing {
+    pub(super) epoch: u64,
+    pub(super) since: u64,
+    /// When an operator was told last.
+    pub(super) told: Option<u64>,
+}
+
+/// How an attempt to recover ended.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Attempt {
+    /// The writer serves again, or it gave its seat up. The next open is told for itself.
+    Over,
+    /// The writer at `epoch` still recovers. `passes` says that a later attempt may succeed by itself.
+    Refused { epoch: u64, passes: bool },
+}
+
+/// What the writer keeps after an attempt, and whether an operator is told now.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) struct After {
+    pub(super) failing: Option<Failing>,
+    pub(super) tell: bool,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Something else moves, is busy or does not answer, and a later attempt may find it changed.
+pub(super) open spec fn may_change(kind: Kind) -> bool {
+    ||| kind is Busy
+    ||| kind is Unavailable
+    ||| kind is Interrupted
+    ||| kind is Route
+    ||| kind matches Kind::NotFound(absent) && absent is NoHead
+    ||| kind matches Kind::Conflict(conflict) && (conflict is HeadMoved || conflict is Fenced || conflict is WriterEpochStale
+            || conflict is StandingState || conflict is Suspended || conflict is Quarantined)
+}
+
+/// Since when the writer at `epoch` has failed to recover, if it fails at `at`.
+pub(super) open spec fn failing_since(held: Option<Failing>, epoch: u64, at: u64) -> u64 {
+    if held is Some && held->Some_0.epoch == epoch { held->Some_0.since } else { at }
+}
+
+/// When an operator was last told of the writer at `epoch`.
+pub(super) open spec fn last_told(held: Option<Failing>, epoch: u64) -> Option<u64> {
+    if held is Some && held->Some_0.epoch == epoch { held->Some_0.told } else { None }
+}
+
+pub(super) open spec fn is_due(since: u64, passes: bool, at: u64) -> bool { !passes || at - since >= PASSES_WITHIN }
+
+/// An operator was told, and not long ago.
+pub(super) open spec fn is_known(told: Option<u64>, at: u64) -> bool { told matches Some(told) && told <= at && at - told < TOLD_AGAIN_AFTER }
+
+}
+
+/// Whether a later attempt may succeed although nobody acts. `moved` says that the refusal names a head or a segment that
+/// another step has replaced since.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (moved || may_change(*kind))))]
+pub(super) fn passes(kind: &Kind, moved: bool) -> bool {
+    if moved { return true; }
+    match kind {
+        Kind::Busy(_) | Kind::Unavailable(_) | Kind::Interrupted(_) | Kind::Route(_) | Kind::NotFound(NotFoundKind::NoHead) => true,
+        Kind::Conflict(
+            ConflictKind::HeadMoved | ConflictKind::Fenced | ConflictKind::WriterEpochStale | ConflictKind::StandingState
+            | ConflictKind::Suspended | ConflictKind::Quarantined,
+        ) => true,
+        _ => false,
+    }
+}
+
+/// What follows from an attempt that ended at `at`, after `held`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    attempt is Over ==> out.failing is None && !out.tell,
+    attempt matches Attempt::Refused { epoch, passes } ==> {
+        &&& out.tell == (is_due(failing_since(held, epoch, at), passes, at) && !is_known(last_told(held, epoch), at))
+        &&& out.failing == Some(Failing {
+                epoch, since: failing_since(held, epoch, at), told: if out.tell { Some(at) } else { last_told(held, epoch) },
+            })
+    },
+))]
+pub(super) fn after(held: Option<Failing>, attempt: Attempt, at: u64) -> After {
+    let (epoch, passes) = match attempt {
+        Attempt::Over => return After { failing: None, tell: false },
+        Attempt::Refused { epoch, passes } => (epoch, passes),
+    };
+    let mut failing = match held {
+        Some(failing) => if failing.epoch == epoch { failing } else { Failing { epoch, since: at, told: None } },
+        None => Failing { epoch, since: at, told: None },
+    };
+    let known = match failing.told {
+        Some(told) => told <= at && at - told < TOLD_AGAIN_AFTER,
+        None => false,
+    };
+    let due = !passes || (failing.since <= at && at - failing.since >= PASSES_WITHIN);
+    let tell = due && !known;
+    if tell { failing.told = Some(at); }
+    After { failing: Some(failing), tell }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_value::error::{FaultKind, UnavailableKind};
+
+    #[test]
+    fn a_recovery_that_lasts_is_told_and_told_again() {
+        let refused = |passes| Attempt::Refused { epoch: 4, passes };
+        let first = after(None, refused(false), 10);
+        assert!(first.tell, "no attempt changes that refusal");
+        assert!(!after(first.failing, refused(false), 10 + TOLD_AGAIN_AFTER - 1).tell);
+        assert!(after(first.failing, refused(false), 10 + TOLD_AGAIN_AFTER).tell);
+
+        let first = after(None, refused(true), 10);
+        assert!(!first.tell);
+        assert!(!after(first.failing, refused(true), 10 + PASSES_WITHIN - 1).tell);
+        let lasted = after(first.failing, refused(true), 10 + PASSES_WITHIN);
+        assert!(lasted.tell);
+        assert_eq!(after(lasted.failing, Attempt::Over, 20 + PASSES_WITHIN), After { failing: None, tell: false });
+        assert!(!after(lasted.failing, Attempt::Refused { epoch: 5, passes: true }, 20 + PASSES_WITHIN).tell, "another writer");
+    }
+
+    #[test]
+    fn damaged_evidence_does_not_pass() {
+        assert!(!passes(&Kind::Fault(FaultKind::Internal), false));
+        assert!(passes(&Kind::Fault(FaultKind::Internal), true));
+        assert!(passes(&Kind::Unavailable(UnavailableKind::LogUnavailable), false));
+    }
+}

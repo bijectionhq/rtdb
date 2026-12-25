@@ -1320,6 +1320,13 @@ A refusal that passes by itself, such as a moving head, a busy node or keepers w
 Do not reset or drop the database because of it.
 A fork that is refused with `rtdb.fold/install-refused` counts as well, filtered or not, because its root contradicts itself and no repeat helps. The log line names the parent.
 
+=== A writer that cannot finish its recovery is reported
+
+A writer that failed after a commit recovers before it takes the next write. If the recovery was refused again and again, for example because a committed record did not verify, the writer kept the database, every write failed, and only a warning in the log said so.
+`rtdb_recovery_refused_total` counts it now, and the new alert `RtdbRecoveryRefused` tells an operator: at once for a refusal that does not pass by itself, after a minute for any other, and again each minute.
+The log line names the database and the code of the refusal, and says what to do. Do not reset or drop the database, and do not declare a loss.
+The health of the attached database says `WritesStopped` with the refusal.
+
 === A database that cannot open because of a gap in its log is reported
 
 A database whose log misses a segment refuses every request with `rtdb/genesis-missing`, and only its clients saw that.

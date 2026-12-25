@@ -2,6 +2,7 @@
 
 mod cursor;
 mod failure;
+mod lasting;
 mod machine;
 pub(in crate::pipeline) use cursor::Serving;
 
@@ -11,6 +12,7 @@ use super::*;
 use super::super::quarantine::WriterEquivocation;
 use super::super::seat::RecoveryCause;
 use failure::{AttemptFailureKind, LocalResetContext, RecoveryDispositionKind, RefusalKind};
+use lasting::{Attempt, Failing};
 use rtdb_value::outcome::OutcomeEffect;
 use machine::{RollOutcome, SeatRecoveryMachine, SeatRecoveryStep, StandFlags, StepOutcome};
 
@@ -64,6 +66,69 @@ pub(in crate::pipeline) async fn claim_head(
 pub(super) fn ends_writer(error: &SegmentLogError) -> bool {
     matches!(error, SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope
         | SegmentLogError::StorageDenied { .. } | SegmentLogError::Ended { .. })
+}
+
+/// Passive: how long the writer has failed to recover, and what stopped it last.
+#[derive(Default)]
+pub(in crate::pipeline) struct RecoveryWatch {
+    /// The start of the clock that `failing` counts on.
+    origin: Option<logkeeper_contract::effects::Tick>,
+    failing: Option<Failing>,
+    refused: Option<Anomaly>,
+}
+
+impl RecoveryWatch {
+    /// The last refusal of a recovery that an operator was told of. `None` once the writer serves again.
+    pub(in crate::pipeline) fn told(&self) -> Option<&Anomaly> {
+        self.failing.and_then(|failing| failing.told).and(self.refused.as_ref())
+    }
+}
+
+/// The refusal names a head or a segment that another step has replaced since.
+fn moved(refused: &Anomaly) -> bool {
+    refused.code.is_one_of(&[
+        rtdb_log::errors::LOG_CONFLICT, rtdb_log::errors::REFUSED_CONFLICT, rtdb_log::errors::REFUSED_FORBIDDEN,
+        rtdb_log::errors::REFUSED_NOT_FOUND,
+    ])
+}
+
+impl WriterCore {
+    /// Judges an attempt to recover, and tells an operator of a writer that goes on failing ([`lasting`]).
+    fn note_recovery(&mut self, recovered: &Result<()>) {
+        let now = self.monotonic().now();
+        let origin = *self.recovery_watch.origin.get_or_insert(now);
+        let at = u64::try_from(now.saturating_duration_since(origin).as_nanos()).unwrap_or(u64::MAX);
+        let epoch = self.seat.phase.recovery_cause().and(self.seat.phase.writer()).map(|writer| writer.writer_epoch.epoch.0);
+        let attempt = match (epoch, recovered) {
+            (Some(epoch), Err(refused)) => Attempt::Refused { epoch, passes: lasting::passes(&refused.kind, moved(refused)) },
+            _ => Attempt::Over,
+        };
+        let after = lasting::after(self.recovery_watch.failing, attempt, at);
+        self.recovery_watch.failing = after.failing;
+        self.recovery_watch.refused = recovered.as_ref().err().cloned();
+        if after.tell && let (Err(refused), Some(failing)) = (recovered, after.failing) {
+            self.tell_recovery(refused, at.saturating_sub(failing.since));
+        }
+    }
+
+    /// The code of the refusal goes into the line, and not its text, which can quote a row.
+    fn tell_recovery(&self, refused: &Anomaly, lasted_ns: u64) {
+        let advice = if lasting::passes(&refused.kind, moved(refused)) {
+            "It tries again every two seconds. Look at the keepers, the object store and the key home, and at the load of the node"
+        } else {
+            "It tries again, but this refusal does not pass by itself. Keep the head of the database, its objects and the disks of \
+                its keepers as they are, and contact the developers with this line"
+        };
+        self.options.incidents.record(rtdb_observe::Incident::new(
+            crate::incidents::RECOVERY_REFUSED_TOTAL, crate::errors::RECOVERY_REFUSED.name,
+            format!("{}. The writer of this database can not finish its recovery, for {} seconds now, and the database takes no \
+                write until it does. What was acknowledged stays committed, and the callers of the last writes were told that their \
+                outcome is unknown. Do not reset or drop the database, and do not declare a loss. {advice}",
+                refused.code.name, lasted_ns / 1_000_000_000),
+        ).with_database(self.options.database.to_string()));
+        tracing::warn!(metric = crate::incidents::RECOVERY_REFUSED_TOTAL, database = %self.options.database, code = %refused.code.name,
+            "The writer can not finish its recovery");
+    }
 }
 
 impl AttemptFailureKind {
@@ -217,7 +282,9 @@ impl Writes<'_> {
         if !self.database.seat.phase.recovering() {
             return Ok(());
         }
-        self.recover_prefix().await?;
+        let recovered = self.recover_prefix().await;
+        self.database.note_recovery(&recovered);
+        recovered?;
         Box::pin(self.database.flush_writer().cut_owed_boundary(true)).await
     }
 
@@ -877,6 +944,32 @@ mod tests {
 
         let after = db.apply_transaction(&put(3, 3, "after")).await.unwrap();
         assert_eq!(after.basis.position(), seed_pos + 2);
+    }
+
+    #[tokio::test]
+    async fn a_recovery_that_is_refused_for_good_is_told_and_shown_until_it_finishes() {
+        use crate::pipeline::tests::put;
+        use crate::test_support::{Cell, DATABASE};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut db = cell.writer(DATABASE, 1).await;
+        db.apply_transaction(&put(1, 1, "seed")).await.unwrap();
+        let told = db.writes().begin_write_recovery(AttemptError::Unresolved(
+            Anomaly::from_code(rtdb_log::errors::CUT_EVIDENCE, "a frame that does not verify")));
+        assert_eq!(told.effect(), OutcomeEffect::MayHaveApplied, "the caller of a durable group hears that its outcome is unknown");
+
+        let refused = Err(Anomaly::from_code(rtdb_log::errors::CUT_EVIDENCE, "a frame that does not verify"));
+        for _ in 0..2 { db.note_recovery(&refused); }
+        let incidents = cell.incidents.take();
+        let [incident] = incidents.as_slice() else { panic!("one incident, not one for each attempt: {incidents:?}") };
+        assert_eq!((incident.kind, incident.database.clone()), (crate::incidents::RECOVERY_REFUSED_TOTAL, Some(DATABASE.to_string())));
+        assert!(incident.detail.starts_with(rtdb_log::errors::CUT_EVIDENCE.name));
+        assert!(!incident.detail.contains("does not verify"), "the text of a refusal stays out");
+        assert_eq!(db.recovery_watch.told().unwrap().code, rtdb_log::errors::CUT_EVIDENCE);
+
+        db.writes().recover_writer().await.unwrap();
+        assert!(db.recovery_watch.told().is_none());
     }
 
     #[tokio::test]

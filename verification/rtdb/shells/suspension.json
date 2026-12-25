@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/writer/src/pipeline/writer/recovery.rs"
+      ],
+      "require": {
+        "a recovery that goes on failing is judged at each attempt, and told where the verified step says so": "let recovered = self\\.recover_prefix\\(\\)\\.await;\\s*self\\.database\\.note_recovery\\(&recovered\\);\\s*recovered\\?;",
+        "what stops a recovery is told by its code, over the writer that still recovers": "fn note_recovery\\([\\s\\S]*?self\\.seat\\.phase\\.recovery_cause\\(\\)\\.and\\(self\\.seat\\.phase\\.writer\\(\\)\\)[\\s\\S]*?\\(Some\\(epoch\\), Err\\(refused\\)\\) => Attempt::Refused \\{ epoch, passes: lasting::passes\\(&refused\\.kind, moved\\(refused\\)\\) \\},\\s*_ => Attempt::Over,[\\s\\S]*?let after = lasting::after\\(self\\.recovery_watch\\.failing, attempt, at\\);\\s*self\\.recovery_watch\\.failing = after\\.failing;[\\s\\S]*?if after\\.tell && let [^\\n]*\\{\\s*self\\.tell_recovery\\("
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {

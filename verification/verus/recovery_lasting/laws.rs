@@ -1,0 +1,42 @@
+//! A writer that can't finish its recovery is told of for as long as that lasts.
+
+use crate::{error::Kind, lasting::*};
+use vstd::prelude::*;
+
+verus! {
+
+/// A refusal that no attempt changes is known to an operator from its first attempt on, whatever was held before.
+fn a_refusal_for_good_is_told_at_once(held: Option<Failing>, epoch: u64, at: u64)
+{
+    let ended = after(held, Attempt::Refused { epoch, passes: false }, at);
+    assert(ended.failing matches Some(failing) && is_known(failing.told, at));
+}
+
+/// A writer that failed at `first` and still fails a bound later is known, whatever its refusals were and however often it
+/// tried between. So it is either finished by a later pass or told as an incident.
+fn a_lasting_recovery_is_told(held: Failing, first: u64, at: u64, passes: bool)
+    requires
+        held.since <= first,
+        first <= at,
+        at - first >= PASSES_WITHIN,
+{
+    let ended = after(Some(held), Attempt::Refused { epoch: held.epoch, passes }, at);
+    assert(ended.failing matches Some(failing) && is_known(failing.told, at));
+}
+
+/// An attempt that fails never moves the time since which the writer fails, and never forgets that it was told.
+fn a_failed_attempt_restarts_nothing(held: Failing, at: u64, passes: bool)
+{
+    let ended = after(Some(held), Attempt::Refused { epoch: held.epoch, passes }, at);
+    assert(ended.failing matches Some(failing) && failing.since == held.since && failing.epoch == held.epoch);
+    assert(!ended.tell ==> ended.failing matches Some(failing) && failing.told == held.told);
+}
+
+/// A record that is damaged, malformed or not supported does not pass by itself.
+fn damage_does_not_pass(kind: &Kind)
+{
+    let waits = passes(kind, false);
+    assert(*kind is Fault || *kind is Incorrect || *kind is Unsupported || *kind is Forbidden ==> !waits);
+}
+
+}

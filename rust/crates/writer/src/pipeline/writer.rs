@@ -707,6 +707,8 @@ pub struct WriterStatus {
     seated_epoch: Option<u64>,
     seat: Option<rtdb_log::segment_log::SeatedLog>,
     pub failure: Option<Anomaly>,
+    /// What stops the recovery of the writer, once an operator was told of it. The database takes no write until it is `None`.
+    pub recovery_refused: Option<Anomaly>,
     pub retained_log_bytes: u64,
     pub unflushed_bytes: u64,
     pub needs_reseal: bool,
@@ -728,6 +730,7 @@ impl WriterStatus {
             seated_epoch: database.db_log.seat().map(|seat| seat.epoch.0),
             seat: database.db_log.seat().cloned(),
             failure: database.require_locally_clear().err(),
+            recovery_refused: database.recovery_watch.told().cloned(),
             retained_log_bytes: database.retained_log_bytes().unwrap_or_default(),
             unflushed_bytes: database.write_view().unflushed_bytes(),
             needs_reseal: seat.needs_reseal(),
@@ -744,6 +747,7 @@ impl WriterStatus {
         self.role = Role::Follower;
         self.seated_epoch = None;
         self.seat = None;
+        self.recovery_refused = None;
         self.needs_reseal = false;
         self.roll_due = None;
         self.row_expiry_due = None;
@@ -1709,7 +1713,7 @@ mod router_pass;
 mod submitted;
 #[cfg(test)]
 mod future_size_tests;
-pub(super) use recovery::{Serving, claim_head, opened_from};
+pub(super) use recovery::{RecoveryWatch, Serving, claim_head, opened_from};
 pub(super) use append::{AppendFailed, Appended, Authority, Prepared, Sending, Sent};
 pub(crate) use submitted::Append;
 
