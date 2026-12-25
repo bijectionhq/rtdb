@@ -1,0 +1,89 @@
+{
+  "summary": "Whether a fence closes the private segment of a restore over its one packet (closes), whether a seal is that packet (is_the_packet), and whether a root may be parked at the end that was compared (ends_there). So a restored head is parked where its record, its packet and its fence all end (a_restored_park_ends_at_its_record).",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/parked_root.rs"
+  ],
+  "required_functions": {
+    "proof::closing::is_the_packet": "rust/crates/log/src/parked_root/closing.rs",
+    "proof::closing::closes": "rust/crates/log/src/parked_root/closing.rs",
+    "proof::closing::ends_there": "rust/crates/log/src/parked_root/closing.rs",
+    "proof::laws::a_restored_park_ends_at_its_record": "verification/verus/compared_end/laws.rs"
+  },
+  "controls": {
+    "a_later_packet_is_taken": {
+      "defect": "The packet of another record counts as the restore's.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/parked_root/closing.rs",
+          "find": "pub(super) fn is_the_packet(packet: Packet, place: Place) -> bool {\n    packet.previous_last == place.previous && packet.last == place.at && packet.fenced_chain",
+          "replace": "pub(super) fn is_the_packet(packet: Packet, place: Place) -> bool {\n    packet.previous_last == place.previous && packet.fenced_chain"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/parked_root/closing.rs",
+          "function": "is_the_packet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_fence_of_another_segment_closes": {
+      "defect": "A fence of another segment closes the restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/parked_root/closing.rs",
+          "find": "!fence.rooted && fence.own_segment && fence.through == place.at && is_the_packet",
+          "replace": "!fence.rooted && fence.through == place.at && is_the_packet"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/parked_root/closing.rs",
+          "function": "closes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_ends_anywhere": {
+      "defect": "A root is parked at an end where it was not cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/parked_root/closing.rs",
+          "find": "-> bool { cut == end }",
+          "replace": "-> bool { cut <= end }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/parked_root/closing.rs",
+          "function": "ends_there",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_cut_is_not_compared": {
+      "defect": "A restore is parked on a root that was cut elsewhere.",
+      "mutate": [
+        {
+          "file": "verification/verus/compared_end/laws.rs",
+          "find": "closes(fence, packet, place) && ends_there(cut, place.at)",
+          "replace": "closes(fence, packet, place)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/compared_end/laws.rs",
+          "function": "a_restored_park_ends_at_its_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

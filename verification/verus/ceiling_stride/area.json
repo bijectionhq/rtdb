@@ -1,0 +1,71 @@
+{
+  "summary": "How far the version ceiling of a head rises, and when it stands high enough. It rises to the least multiple of 2^32 at or above the version asked for, or to the end of the line (over). A ceiling in force is the answer only if it reaches the one asked for (reaches). So a raise never lowers the ceiling and always covers the lease (a_raise_covers_the_lease_and_lowers_nothing).",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/version_ceiling.rs"
+  ],
+  "required_functions": {
+    "proof::stride::over": "rust/crates/log/src/version_ceiling/stride.rs",
+    "proof::stride::reaches": "rust/crates/log/src/version_ceiling/stride.rs",
+    "proof::laws::a_raise_covers_the_lease_and_lowers_nothing": "verification/verus/ceiling_stride/laws.rs"
+  },
+  "controls": {
+    "a_multiple_rises_a_whole_stride": {
+      "defect": "A version on a stride raises the ceiling by one stride more.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/version_ceiling/stride.rs",
+          "find": "    if past == 0 { return through; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/version_ceiling/stride.rs",
+          "function": "over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lower_ceiling_is_enough": {
+      "defect": "A ceiling below the one asked for is answered.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/version_ceiling/stride.rs",
+          "find": "if asked <= ceiling { Some(ceiling) } else { None }",
+          "replace": "Some(ceiling)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/version_ceiling/stride.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_raise_ignores_what_stands": {
+      "defect": "A raise writes its own ceiling over a higher one.",
+      "mutate": [
+        {
+          "file": "verification/verus/ceiling_stride/laws.rs",
+          "find": "        Some(ceiling) => ceiling,\n",
+          "replace": "        Some(_) => asked,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ceiling_stride/laws.rs",
+          "function": "a_raise_covers_the_lease_and_lowers_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

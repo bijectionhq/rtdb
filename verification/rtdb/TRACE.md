@@ -892,6 +892,7 @@ The table says what is registered. A run record says what passed.
 | [`catalog_grain`](../verus/catalog_grain/area.json) | 6 | 4 | `rust/crates/format/src/catalog_time/grain.rs` |
 | [`catalog_publish`](../verus/catalog_publish/area.json) | 17 | 10 | `rust/crates/fold-core/src/publish_step.rs` |
 | [`cbor_items`](../verus/cbor_items/area.json) | 49 | 39 | `rust/crates/crypto/src/cbor.rs` |
+| [`ceiling_stride`](../verus/ceiling_stride/area.json) | 3 | 3 | `rust/crates/log/src/version_ceiling/stride.rs` |
 | [`cell_call_access`](../verus/cell_call_access/area.json) | 21 | 17 | `rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs`, `rust/crates/adapter-server/src/cell/service/call_step.rs` |
 | [`cell_ranges`](../verus/cell_ranges/area.json) | 7 | 7 | `rust/crates/columnar/src/cell_ranges.rs` |
 | [`cell_rounds`](../verus/cell_rounds/area.json) | 3 | 5 | `rust/crates/cell-membership/src/membership/rounds.rs`, `rust/crates/effects/src/actor/contract.rs` |
@@ -921,6 +922,7 @@ The table says what is registered. A run record says what passed.
 | [`compaction_heap`](../verus/compaction_heap/area.json) | 17 | 7 | `rust/crates/maintenance/src/merge/row_heap.rs` |
 | [`compaction_step`](../verus/compaction_step/area.json) | 100 | 87 | `rust/crates/catalog/src/account.rs`, `rust/crates/catalog/src/rebuild_account.rs`, `rust/crates/fold-core/src/erasure/mask_step.rs`, `rust/crates/fold-persisted/src/catalog/pages/floor_step.rs`, `rust/crates/fold-persisted/src/catalog/pages/publication_step.rs`, `rust/crates/maintenance/src/compact/decision_step.rs`, `rust/crates/maintenance/src/compact/fate_step.rs`, `rust/crates/maintenance/src/compact/horizon_step.rs`, `rust/crates/maintenance/src/compact/kept_date.rs`, `rust/crates/maintenance/src/compact/row_fate.rs`, `rust/crates/maintenance/src/compact/same_time_step.rs`, `rust/crates/maintenance/src/merge/dealt.rs` |
 | [`compare_relation`](../verus/compare_relation/area.json) | 1 | 1 | `rust/crates/typed/src/seek/term.rs` |
+| [`compared_end`](../verus/compared_end/area.json) | 4 | 4 | `rust/crates/log/src/parked_root/closing.rs` |
 | [`configured_grant`](../verus/configured_grant/area.json) | 7 | 6 | `rust/crates/auth/src/policy_step.rs`, `rust/crates/trust/src/rights/grant_step.rs`, `rust/crates/trust/src/rights/set.rs`, `rust/crates/value/src/text_lookup.rs` |
 | [`confirmed_prefix`](../verus/confirmed_prefix/area.json) | 4 | 3 | `rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs` |
 | [`contributor_page`](../verus/contributor_page/area.json) | 36 | 57 | `rust/crates/typed/src/count_contributors/cursor.rs`, `rust/crates/typed/src/count_contributors/frame.rs`, `rust/crates/typed/src/expiry.rs`, `rust/crates/typed/src/liveness.rs`, `rust/crates/typed/src/primary_order.rs`, `rust/crates/value/src/lex.rs` |

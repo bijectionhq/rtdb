@@ -17,6 +17,10 @@ use rtdb_value::error::Result;
 use crate::database_scope::{DatabaseLog, fenced_end};
 use crate::segment_log::ImageEnd;
 
+mod closing;
+
+use closing::{Fence, Packet, Place};
+
 /// The end of a segment and the keeper chain there, as a fence certificate that holds a quorum of signed replies gives
 /// them ([`fenced_end`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,7 +71,8 @@ impl DatabaseLog {
         &self, segment: &SegmentRef, previous: Lsn, at: Lsn, chain: Digest32,
     ) -> ReadResult<Option<(ComparedEnd, BatchSeal)>> {
         let seal = self.segments.seal_holding(segment, at).await?;
-        if seal.previous_last != previous || seal.last != at || seal.chain != chain { return Ok(None); }
+        let packet = Packet { previous_last: seal.previous_last.0, last: seal.last.0, fenced_chain: seal.chain == chain };
+        if !closing::is_the_packet(packet, Place { previous: previous.0, at: at.0 }) { return Ok(None); }
         Ok(Some((ComparedEnd { through: at, chain }, seal)))
     }
 }
@@ -90,10 +95,12 @@ impl KeptEnd {
     ) -> Option<Self> {
         let CheckpointEvidence::Sealed { genesis, tip: Some(seal), .. } = &fence.evidence else { return None };
         let seal = *seal;
-        let closes = !fence.has_root() && *genesis == segment.genesis.header() && fence.through == at
-            && seal.previous_last == previous && seal.last == at && seal.chain == fence.chain
-            && evident(&fence);
-        closes.then_some(Self { end: ComparedEnd { through: at, chain: seal.chain }, seal, fence })
+        let closing = Fence {
+            rooted: fence.has_root(), own_segment: *genesis == segment.genesis.header(), through: fence.through.0,
+        };
+        let packet = Packet { previous_last: seal.previous_last.0, last: seal.last.0, fenced_chain: seal.chain == fence.chain };
+        let closes = closing::closes(closing, packet, Place { previous: previous.0, at: at.0 });
+        (closes && evident(&fence)).then_some(Self { end: ComparedEnd { through: at, chain: seal.chain }, seal, fence })
     }
 
     pub fn end(&self) -> ComparedEnd { self.end }
@@ -150,7 +157,7 @@ pub struct ParkedRoot {
 impl ParkedRoot {
     /// `None` when `root`, exact at `through`, was cut at another position than `end`.
     pub fn cut(root: Bytes, through: Lsn, last_masking: Lsn, end: ComparedEnd) -> Option<Self> {
-        (through == end.through).then_some(Self { root, last_masking, end })
+        closing::ends_there(through.0, end.through.0).then_some(Self { root, last_masking, end })
     }
 
     pub(crate) fn through(&self) -> Lsn { self.end.through }

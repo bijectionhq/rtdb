@@ -15,13 +15,19 @@ use rtdb_value::coord::Version;
 
 use crate::{DatabaseLog, head_annex::HeadAnnex};
 
-/// The stride home raises the ceiling by: one head CAS per 2^32 versions in steady state (R60 §7).
-pub const VERSION_CEILING_STRIDE: u64 = 1 << 32;
+mod stride;
+
+pub use stride::VERSION_CEILING_STRIDE;
 
 /// The ceiling home raises to before a lease through `through` is durable: the least multiple of
 /// [`VERSION_CEILING_STRIDE`] at or above `through`, or the end of the line where none is.
 pub fn stride_over(through: Version) -> Version {
-    Version(through.0.checked_next_multiple_of(VERSION_CEILING_STRIDE).unwrap_or(u64::MAX))
+    Version(stride::over(through.0))
+}
+
+/// The ceiling `held`, if it is at least `asked`.
+fn reaches(held: Option<Version>, asked: Version) -> Option<Version> {
+    stride::reaches(held.map(|held| held.0), asked.0).map(Version)
 }
 
 /// The version ceiling `head` carries: `None` where no home ever raised one.
@@ -66,12 +72,12 @@ impl DatabaseLog {
             }
             let mut open = self.open_annex(head).await?;
             let annex = open.value_mut();
-            if let Some(held) = annex.version_ceiling.filter(|held| *held >= ceiling) {
+            if let Some(held) = reaches(annex.version_ceiling, ceiling) {
                 return Ok(held);
             }
             annex.version_ceiling = Some(ceiling);
             if let Some(committed) = self.resend_annex(sends, open).await? {
-                return version_ceiling(&committed)?.filter(|held| *held >= ceiling).ok_or_else(|| Refusal::Corrupted.into());
+                return reaches(version_ceiling(&committed)?, ceiling).ok_or_else(|| Refusal::Corrupted.into());
             }
         }
         Err(Refusal::Busy.into())

@@ -11382,3 +11382,19 @@ verification/verus/counted_bag/laws.rs	-	verus	keep	r-w1-core	COUNTED-BAG-1..3: 
 verification/verus/counted_bag/laws.rs	counted_bag	verus	keep	r-w1-core	COUNTED-BAG-1..3: a bag of a maintained view says how many copies of each value there are, in whatever order they came (counted_bag)	design	active
 verification/verus/counted_bag/proof.rs	-	verus	keep	r-w1-core	COUNTED-BAG-1..3: a bag of a maintained view says how many copies of each value there are, in whatever order they came (counted_bag)	design	active
 verification/verus/counted_bag/proof.rs	counted_bag	verus	keep	r-w1-core	COUNTED-BAG-1..3: a bag of a maintained view says how many copies of each value there are, in whatever order they came (counted_bag)	design	active
+rust/crates/log/src/parked_root/closing.rs	compared_end	verus	keep	r-w1-core	Where a parked restore ends	design	active
+rust/crates/log/src/parked_root.rs	compared_end	verus	keep	r-w1-core	Where a parked restore ends	design	active
+verification/verus/compared_end/area.json	-	verus	keep	r-w1-core	Where a parked restore ends	design	active
+verification/verus/compared_end/area.json	compared_end	verus	keep	r-w1-core	Where a parked restore ends	design	active
+verification/verus/compared_end/laws.rs	-	verus	keep	r-w1-core	Where a parked restore ends	design	active
+verification/verus/compared_end/laws.rs	compared_end	verus	keep	r-w1-core	Where a parked restore ends	design	active
+verification/verus/compared_end/proof.rs	-	verus	keep	r-w1-core	Where a parked restore ends	design	active
+verification/verus/compared_end/proof.rs	compared_end	verus	keep	r-w1-core	Where a parked restore ends	design	active
+rust/crates/log/src/version_ceiling/stride.rs	ceiling_stride	verus	keep	r-w1-core	How far the version ceiling rises	design	active
+rust/crates/log/src/version_ceiling.rs	ceiling_stride	verus	keep	r-w1-core	How far the version ceiling rises	design	active
+verification/verus/ceiling_stride/area.json	-	verus	keep	r-w1-core	How far the version ceiling rises	design	active
+verification/verus/ceiling_stride/area.json	ceiling_stride	verus	keep	r-w1-core	How far the version ceiling rises	design	active
+verification/verus/ceiling_stride/laws.rs	-	verus	keep	r-w1-core	How far the version ceiling rises	design	active
+verification/verus/ceiling_stride/laws.rs	ceiling_stride	verus	keep	r-w1-core	How far the version ceiling rises	design	active
+verification/verus/ceiling_stride/proof.rs	-	verus	keep	r-w1-core	How far the version ceiling rises	design	active
+verification/verus/ceiling_stride/proof.rs	ceiling_stride	verus	keep	r-w1-core	How far the version ceiling rises	design	active
