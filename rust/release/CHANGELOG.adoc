@@ -977,7 +977,7 @@ A write now carries its search path, its time zone and the tables that its names
 If a name reaches another table when the write runs, because a table appeared earlier on the path, it is refused with `rtdb.resolve/names-moved` and writes nothing. Prepare it again.
 This is stricter than PostgreSQL, also within one pipeline. PostgreSQL also analyses a prepared statement again after the search path has changed, while here it keeps the path that it was prepared with.
 The digest of a write that carries a retry key covers the search path and the time zone, so it differs from the digest that the earlier build recorded.
-A resend, under the same key, of a SQL write that the earlier build has already decided is therefore refused as a conflict (`rtdb/idempotency-conflict`) and is never applied a second time. The conflict does not say whether the first one committed: read the rows before you send the write under a new key.
+A resend, under the same key, of any write of a session that the earlier build has already decided is therefore refused as a conflict (`rtdb/idempotency-conflict`) and is never applied a second time. The conflict does not say whether the first one committed: read the rows before you send the write under a new key.
 
 === A setting that would change nothing is refused
 
@@ -1088,6 +1088,7 @@ It used to stay in the failed transaction.
 
 `SHOW latest_submitted_tx` gives the time, the outcome and the error of a transaction that was committed with `COMMIT ASYNC`.
 They used to be null.
+After a transaction whose outcome is not known, it gives no row. It used to give the decision of the transaction before that one, which a client could take for the answer that it was missing.
 
 === A `BEGIN` closes the portals that read before it
 

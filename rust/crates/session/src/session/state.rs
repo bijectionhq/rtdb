@@ -9,7 +9,7 @@ use rtdb_value::instant_text::Instant;
 use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, SqlBinding, TxOp}};
 use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
-use rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, position::{TimeBasis, TransactionKey}, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::{Anomaly, ConflictKind, Kind, OutcomeEffect, Result}, position::{TimeBasis, TransactionKey}, timestamp::Timestamp, value::Value};
 use crate::statement::SessionWrites;
 use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, Lone, access_step::{Opens, has_access, lone_opens, read_begins, opens, takes_writes}, basis::{Asks, Confirm, Declares, Heard, ReadAt, Rows, Shape, Stage, Stands, Zone, confirm, hears, moves_zone, opens_confirmed, read_at, rows, shape, stage}};
 use crate::portable::{ReadFloor, SessionImage};
@@ -20,7 +20,7 @@ use rtdb_database::{read_progress::InflightBasis, read_selector::ReadSelector};
 use rtdb_query::{HeldJudgement, QueryAdmission};
 use crate::{QueryCapture, capture::{HeldTransactionRead, HeldWatch}, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement, WriteReadMode, may_draw}, session::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
-use end_step::{Ended, stand_after};
+use end_step::{Ended, Heard as Reply, last_decision, stand_after};
 
 mod applied;
 mod end_step;
@@ -409,7 +409,7 @@ impl SessionState {
         self.read_floor = (!kept.is_empty()).then(|| HeldReadFloor::charge(kept, self.service.memory())).transpose()?;
         read
     }
-    /// What the writer decided of the last transaction that this session sent.
+    /// What the writer decided of the last transaction that this session sent. None if its outcome is not known.
     pub fn last_submitted(&self) -> Option<&TransactionResult> { self.last_submitted.as_ref() }
     pub fn cancellation(&self) -> &CancellationToken { &self.cancellation }
     /// What a statement of the session runs under.
@@ -1096,10 +1096,19 @@ impl SessionState {
         self.watch.submits();
         options.user = self.service.user().map(str::to_owned);
         if options.default_tz.is_empty() { options.default_tz = self.settings().timezone().to_owned(); }
+        // Until the reply is here the outcome is not known, also if this call is stopped while it waits.
+        let earlier = self.last_submitted.take();
         let submitted = match open {
             Some(open) => self.service.commit_transaction(&database, open, operations, options, commit, &self.work).await,
             None => self.service.submit_scheduled(&database, operations, options, commit, &self.work).await,
-        }.inspect_err(|_| {
+        };
+        let (decided, heard) = match &submitted {
+            Ok(submitted) => (Some(submitted.result.clone()), Reply::Decided),
+            Err(error) if error.effect() == OutcomeEffect::NotApplied => (None, Reply::NotApplied),
+            Err(_) => (None, Reply::Unknown),
+        };
+        self.last_submitted = last_decision(earlier, decided, heard);
+        let submitted = submitted.inspect_err(|_| {
             if let Some(observer) = &observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); }
         })?;
         self.finish_submission(submitted, mode, observer, next_floor)
@@ -1119,7 +1128,6 @@ impl SessionState {
         })?;
         floor.value.advance(Cut::new(submitted.database.0, position));
         self.read_floor = Some(Arc::new(floor));
-        self.last_submitted = Some(submitted.result.clone());
         Ok(match mode {
             CommitMode::Async => CommitResult::Submitted(submitted),
             CommitMode::Sync => CommitResult::Executed(submitted.result),

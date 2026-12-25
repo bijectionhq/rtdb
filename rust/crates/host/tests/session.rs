@@ -691,6 +691,12 @@ async fn while_control_is_silent_a_keyed_commit_gets_only_the_receipt_of_its_own
         assert_eq!(refused.kind, Kind::Unavailable(UnavailableKind::Unavailable));
         assert!(refused.prior_use_unknown());
     }
+    let state = session.state_mut();
+    assert!(state.last_submitted().is_some());
+    state.begin_with(keyed_until(b"order-10", not_after)).unwrap();
+    state.execute_operation(second()).await.unwrap();
+    assert!(state.commit_tx(None).await.err().expect("a new key").prior_use_unknown());
+    assert!(state.last_submitted().is_none(), "the decision of an earlier transaction is no answer for one of unknown outcome");
     assert_eq!(ids(&mut session, "docs").await, [Value::I64(1)]);
     drop(session);
     drop(node);

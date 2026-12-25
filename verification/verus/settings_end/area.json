@@ -1,5 +1,5 @@
 {
-  "summary": "Which settings stand after each end of a transaction: those of a transaction that read or that is known to have committed, and else those from before it. That every end asks, with the settings of its beginning, is read.",
+  "summary": "What a session keeps after each end of a transaction: its settings, which are those of a transaction that read or that is known to have committed and else those from before it, and the last decision that SHOW names, which is none after an unknown outcome. That every end asks, with the settings of its beginning, and how the reply of the writer is classed, is read.",
   "caller_sources": [
     "rust/crates/session/src/session/state.rs"
   ],
@@ -8,7 +8,8 @@
   ],
   "required_functions": {
     "proof::end_step::stand_after": "rust/crates/session/src/session/state/end_step.rs",
-    "proof::laws::a_commit_keeps_its_settings_only_once_it_is_known": "verification/verus/settings_end/laws.rs"
+    "proof::laws::a_commit_keeps_its_settings_only_once_it_is_known": "verification/verus/settings_end/laws.rs",
+    "proof::end_step::last_decision": "rust/crates/session/src/session/state/end_step.rs"
   },
   "controls": {
     "an_unknown_commit_keeps_its_settings": {
@@ -58,6 +59,40 @@
         {
           "file": "verification/verus/settings_end/laws.rs",
           "function": "a_commit_keeps_its_settings_only_once_it_is_known",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_earlier_decision_answers_for_an_unknown_one": {
+      "defect": "After a COMMIT of unknown outcome, SHOW names the transaction before it as the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/end_step.rs",
+          "find": "Heard::Unknown => None",
+          "replace": "Heard::Unknown => earlier"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/end_step.rs",
+          "function": "last_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decision_is_not_kept": {
+      "defect": "SHOW goes on naming the earlier transaction after a new one was decided.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/end_step.rs",
+          "find": "Heard::Decided => decided",
+          "replace": "Heard::Decided => earlier"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/end_step.rs",
+          "function": "last_decision",
           "category": "postcondition not satisfied"
         }
       ]
