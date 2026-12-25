@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use arrow_array::{Array, FixedSizeBinaryArray, builder::FixedSizeBinaryBuilder};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{id::Iid, error::Result};
+use rtdb_value::{algebra::cut, id::Iid, error::Result};
 
 #[derive(Clone)]
 pub struct CandidateIids {
@@ -38,13 +38,9 @@ impl CandidateIids {
         (0..self.len()).map(|row| Iid(self.values.value(row).try_into().expect("fixed width iid")))
     }
 
+    /// How many of the ids, which strictly increase, lie below `iid`.
     fn lower_bound(&self, iid: Iid) -> usize {
-        let (mut first, mut end) = (0, self.len());
-        while first < end {
-            let middle = first + (end - first) / 2;
-            if self.values.value(middle) < iid.0.as_slice() { first = middle + 1; } else { end = middle; }
-        }
-        first
+        cut::partition_point(self.values.value_data().as_chunks::<16>().0, |held| *held < iid.0)
     }
 
     pub fn contains(&self, iid: Iid) -> bool { self.intersects(iid, iid) }

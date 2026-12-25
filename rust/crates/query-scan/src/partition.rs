@@ -12,7 +12,7 @@ use rtdb_fold_persisted::live::{IndexBatch, LiveTable, LocatedRows};
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr::{PointCell as AsOfResolver, covers_history}};
 use rtdb_format::metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEPTH, path_range}};
 use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
-use rtdb_fold_persisted::{erasure::{masked_event_op, unit_mask_columns}, snapshot::Snapshot};
+use rtdb_fold_persisted::{erasure::{masked_event_op, unit_mask_columns}, persisted::page_reaches, snapshot::Snapshot};
 use rtdb_catalog::ForkCap;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, Scan, Schema};
@@ -893,8 +893,9 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let Some(anchor) = anchor else { return Ok(()); };
         if anchor.iid == iid && self.read.snapshot.admits_event_position(&anchor) && covers_history(anchor, self.read.bounds) {
             // A newer page may still shadow the anchor. Every page at its timestamp may affect an equal-time tie.
-            selected.retain(|&index| self.pages.page(index).summary.temporal
-                .is_none_or(|summary| summary.max_system_from >= anchor.system_from));
+            selected.retain(|&index| {
+                page_reaches(Some(anchor), self.pages.page(index).summary.temporal.map(|summary| summary.max_system_from))
+            });
         }
         Ok(())
     }

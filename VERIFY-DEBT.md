@@ -10381,3 +10381,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - **A provider's text is refused or read as exactly what it says (blob, 2026-12-25, by reading).** The range of a partial response, the last coding of a body, a weak entity tag and the entries of a page of children are judged in `object/provider_text.rs`. The id of an upload has one spelling, the one that `as_hex` writes; capitals and blanks around it are refused now.
   Owes the new area `provider_text` (11 functions, 5 laws, 13 controls) and the build and tests of `rtdb-blob`, `rtdb-s3`, `rtdb-gcs` and `rtdb-azure`.
   Read, not proved: `from_provider_entries` names each entry by its string and hands it to `Unsaid`, and `matches_read_response` takes the status and the headers.
+- **Two steps of a scan ask functions that have a contract (query-scan, 2026-12-25, by reading).** `CandidateIids::lower_bound` searches with `algebra::cut::partition_point`, and the scan of one row drops the pages below a covering version by `page_reaches`, as the point read does. The answers are the same.
+  Read, not proved: that the ids of a candidate set strictly increase, and that a covering version is found by its seek.
+  Owes the build and tests of `rtdb-query-scan` and `rtdb-query`.
