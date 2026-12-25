@@ -9,6 +9,8 @@
   "required_functions": {
     "proof::sorted_prefix::sorted_by": "rust/crates/plan/src/sorted_prefix.rs",
     "proof::laws::sorted_by_a_prefix": "verification/verus/sorted_prefix/laws.rs",
+    "proof::laws::a_yes_orders_each_partition": "verification/verus/sorted_prefix/laws.rs",
+    "proof::laws::a_yes_keeps_each_partition_together": "verification/verus/sorted_prefix/laws.rs",
     "proof::laws::a_computed_key_is_no_proof": "verification/verus/sorted_prefix/laws.rs"
   },
   "controls": {
@@ -77,6 +79,23 @@
           "file": "verification/verus/sorted_prefix/laws.rs",
           "function": "sorted_by_a_prefix",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_partitions_are_in_one_order": {
+      "defect": "The law holds for two rows of different partitions, which may stand in either order.",
+      "mutate": [
+        {
+          "file": "verification/verus/sorted_prefix/laws.rs",
+          "find": "at < partition ==> by_key(first, second, #[trigger] asked@[at]) == 0,",
+          "replace": "at < partition ==> #[trigger] asked@[at] == asked@[at],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sorted_prefix/laws.rs",
+          "function": "a_yes_orders_each_partition",
+          "category": "assertion failed"
         }
       ]
     },

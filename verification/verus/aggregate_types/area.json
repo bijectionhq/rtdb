@@ -82,6 +82,23 @@
         }
       ]
     },
+    "no_aggregate_has_a_flat_form": {
+      "defect": "Each aggregate is told to have no flat form, so each runs in the slow one.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate_types.rs",
+          "find": "    match (input, output) {",
+          "replace": "    return None;\n    #[allow(unreachable_code)]\n    match (input, output) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate_types.rs",
+          "function": "kind_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_sql_sum_lets_an_infinity_pass": {
       "defect": "SUM over DOUBLE answers infinity for a finite sum that no double holds.",
       "mutate": [

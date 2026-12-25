@@ -80,9 +80,12 @@ pub open spec fn same_fold(kind: VectorizedKind, fold: Fold) -> bool {
 
 } // verus!
 
-/// `None` for an aggregate without a flat form for these types.
+/// `None` exactly where no kind computes the aggregate for these types.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out matches Some(kind) ==> same_fold(kind, fold) && computes(kind).1 == *input && computes(kind).2 == *output,
+    ensures
+        out matches Some(kind) ==> same_fold(kind, fold) && computes(kind).1 == *input && computes(kind).2 == *output,
+        out is None ==> forall|kind: VectorizedKind| !(#[trigger] same_fold(kind, fold)
+            && computes(kind).1 == *input && computes(kind).2 == *output),
 ))]
 pub fn kind_of(fold: Fold, input: &ScalarType, output: &ScalarType) -> Option<VectorizedKind> {
     match (input, output) {

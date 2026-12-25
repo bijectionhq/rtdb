@@ -113,6 +113,11 @@
           "file": "verification/verus/frame_fill/laws.rs",
           "function": "one_part_changes_the_sum",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/frame_fill/laws.rs",
+          "function": "writing_ends",
+          "category": "postcondition not satisfied"
         }
       ]
     }
