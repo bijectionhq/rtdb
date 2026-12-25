@@ -7,8 +7,18 @@
 #![allow(unexpected_cfgs)]
 #![allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 
+use rtdb_typed::submit::WitnessError;
+use rtdb_value::{coord::Version, timestamp::Timestamp};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// What the reads of a decision say of a witness, or of a held answer.
+pub(super) enum WitnessCheck {
+    Invalid,
+    /// The handle is genuine, and its answer is older than each that can still be held.
+    TooOld { answer_floor: Version },
+    Checked { first: Option<Version>, expiry: Option<Timestamp> },
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -106,6 +116,46 @@ pub(super) fn ended(change: Option<u64>, expiry: Option<i64>, time: i64, through
     }
 }
 
+/// Where a guard at `time` finds the answer of a witness ended, as of the judged version `through`. A witness that no read opened
+/// has no judgment, so it is never told as one that holds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match read {
+    Some(WitnessCheck::Checked { first, expiry }) => out matches Ok(end) && {
+        &&& end is None <==> first is None && (expiry matches Some(at) ==> time.0 < at.0)
+        &&& first is Some ==> end == *first
+        &&& first is None && end is Some ==> end == Some(through)
+    },
+    Some(WitnessCheck::TooOld { answer_floor }) => out == Err::<Option<Version>, WitnessError>(WitnessError::TooOld { answer_floor: *answer_floor }),
+    _ => out == Err::<Option<Version>, WitnessError>(WitnessError::Invalid),
+}))]
+pub(super) fn witnessed(read: Option<&WitnessCheck>, time: Timestamp, through: Version) -> Result<Option<Version>, WitnessError> {
+    match read {
+        Some(WitnessCheck::Checked { first, expiry }) => {
+            let change = match first { Some(at) => Some(at.0), None => None };
+            let expires = match expiry { Some(at) => Some(at.0), None => None };
+            match ended(change, expires, time.0, through.0) {
+                Some(at) => Ok(Some(Version(at))),
+                None => Ok(None),
+            }
+        }
+        Some(WitnessCheck::TooOld { answer_floor }) => Err(WitnessError::TooOld { answer_floor: *answer_floor }),
+        Some(WitnessCheck::Invalid) | None => Err(WitnessError::Invalid),
+    }
+}
+
+/// The first change of a held answer. Its reads judged the time of the guard already, so nothing of it expires here.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match read {
+    Some(WitnessCheck::Checked { first, .. }) => out == Ok::<Option<Version>, WitnessError>(*first),
+    Some(WitnessCheck::TooOld { answer_floor }) => out == Err::<Option<Version>, WitnessError>(WitnessError::TooOld { answer_floor: *answer_floor }),
+    _ => out == Err::<Option<Version>, WitnessError>(WitnessError::Invalid),
+}))]
+pub(super) fn answered(read: Option<&WitnessCheck>) -> Result<Option<Version>, WitnessError> {
+    match read {
+        Some(WitnessCheck::Checked { first, .. }) => Ok(*first),
+        Some(WitnessCheck::TooOld { answer_floor }) => Err(WitnessError::TooOld { answer_floor: *answer_floor }),
+        Some(WitnessCheck::Invalid) | None => Err(WitnessError::Invalid),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,5 +174,16 @@ mod tests {
         assert_eq!(ended(None, Some(10), 10, 8), Some(8));
         assert_eq!(ended(None, Some(11), 10, 8), None);
         assert_eq!(ended(Some(3), Some(1), 10, 8), Some(3));
+    }
+
+    #[test]
+    fn a_witness_that_no_read_opened_does_not_hold() {
+        let judged = |read: Option<&WitnessCheck>| witnessed(read, Timestamp(10), Version(8));
+        assert_eq!((judged(None), answered(None)), (Err(WitnessError::Invalid), Err(WitnessError::Invalid)));
+        let old = WitnessCheck::TooOld { answer_floor: Version(5) };
+        let floor = Err(WitnessError::TooOld { answer_floor: Version(5) });
+        assert_eq!((judged(Some(&old)), answered(Some(&old))), (floor, floor));
+        let ends = WitnessCheck::Checked { first: None, expiry: Some(Timestamp(10)) };
+        assert_eq!((judged(Some(&ends)), answered(Some(&ends))), (Ok(Some(Version(8))), Ok(None)));
     }
 }

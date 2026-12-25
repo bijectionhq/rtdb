@@ -1,8 +1,8 @@
 //! Read selection and the typed predecessor supplied to the judge.
 
-use super::{*, predecessor_step::{Copied, copied}};
+use super::{*, predecessor_step::{Copied, copied}, read_pieces};
 use rtdb_typed::submit::{ScopedHolder, ScopedHolderRead, WitnessError};
-use rtdb_value::lookup;
+use rtdb_value::{lookup, walks};
 use crate::transact::left_counts::LeftCounts;
 
 /// The reads a first resolve round of a typed submission makes beyond its receipt: the definition registry, each row
@@ -539,7 +539,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         Ok(())
     }
 
-    fn now(&self) -> i64 { self.head.time.map_or(i64::MIN, |time| time.0) }
+    fn now(&self) -> i64 { read_pieces::clock(self.head.time.map(|time: Timestamp| time.0)) }
 
     fn preload_unit_bindings(
         &mut self, submit: &adapter::Submit, locator: &crate::typed::placer::Locator, time: Timestamp,
@@ -697,10 +697,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
 
 impl rtdb_typed::erase::ErasedUnits for ViewPredecessor<'_, '_> {
     fn is_erased(&self, unit: &[u8]) -> Result<bool> {
-        if let Some(closed) = self.erased.get(unit) { return Ok(*closed); }
-        if !self.not_known.contains(unit) { return Err(super::super::db_writer::need_reads()); }
-        self.awaited.get_or_init(rtdb_erase_ledger::erase_ledger::unit_not_known);
-        Err(rtdb_erase_ledger::erase_ledger::unit_not_known())
+        read_pieces::closed(&self.erased, &self.not_known, &unit.to_vec(), || self.awaits(), super::super::db_writer::need_reads)
     }
 }
 
@@ -738,9 +735,13 @@ pub(in crate::transact) fn erased_unit(view: &View<'_>, unit: &[u8]) -> Result<b
 
 impl ViewPredecessor<'_, '_> {
     /// Notes what was not read, for the answer of the decision.
-    fn lacks(&self, piece: Piece, table: &TableName) -> Refusal {
+    fn lacks(&self, piece: Piece, table: &TableName) {
         self.lacking.get_or_init(|| (piece, table.clone()));
-        Refusal::EvidenceUnavailable
+    }
+
+    /// Notes that the judge came to a unit that has to be looked up, and answers with the refusal of it.
+    fn awaits(&self) -> Anomaly {
+        self.awaited.get_or_init(rtdb_erase_ledger::erase_ledger::unit_not_known).clone()
     }
 }
 
@@ -776,10 +777,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     fn unit_binding(&self, binding: &rtdb_typed::erase::binding::BindingRef, carrier: &adapter::Key)
         -> std::result::Result<rtdb_typed::erase::binding::BindingEvidence, Refusal>
     {
-        self.bindings.get(binding).copied().ok_or_else(|| Refusal::BindingUnread {
-            binding: binding.clone(),
-            carrier: carrier.clone(),
-        })
+        read_pieces::binding(&self.bindings, binding, || (binding.clone(), carrier.clone()))
     }
 
     fn global_generation(&self, record: &rtdb_typed::submit::GlobalRef) -> Option<Version> {
@@ -816,18 +814,17 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     }
 
     fn declared_reaction_keys(&self, table: &TableName) -> &[rtdb_typed::changes::DeclaredReactionKey] {
-        self.reaction_keys.get(table).map_or(&[], Vec::as_slice)
+        read_pieces::listed(&self.reaction_keys, table)
     }
 
     fn row(&self, table: &TableName, id: &[u8]) -> std::result::Result<Option<typed::Row>, Refusal> {
         let now = self.now();
-        Ok(self.versions(table, id)?.iter().find(|row| row.valid.contains(now)).cloned())
+        Ok(walks::find(self.versions(table, id)?.iter(), |row: &typed::Row| walks::run_where(row.valid.contains(now), || row.clone())))
     }
 
     fn versions(&self, table: &TableName, id: &[u8]) -> std::result::Result<Cow<'_, [typed::Row]>, Refusal> {
-        if !self.definitions.contains_key(table) { return Ok(Cow::Borrowed(&[])); }
-        lookup::at(&self.rows, &(table.clone(), id.to_vec())).map(|rows| Cow::Borrowed(rows.as_slice()))
-            .ok_or_else(|| self.lacks(Piece::Rows, table))
+        read_pieces::of_table(self.definitions.contains_key(table), &self.rows, &(table.clone(), id.to_vec()), || self.lacks(Piece::Rows, table))
+            .map(Cow::Borrowed)
     }
 
     fn unread_cells(&self, table: &TableName, key: &[u8]) -> Option<&BTreeSet<String>> {
@@ -835,66 +832,38 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     }
 
     fn expiry_version(&self, table: &TableName, key: &[u8], _: i64) -> std::result::Result<rtdb_index::projection::VersionId, Refusal> {
-        lookup::at(&self.expiry_versions, &(table.clone(), key.to_vec())).copied().ok_or_else(|| self.lacks(Piece::ExpiryEntries, table))
+        read_pieces::piece(&self.expiry_versions, &(table.clone(), key.to_vec()), || self.lacks(Piece::ExpiryEntries, table)).copied()
     }
 
     fn unique_holders(&self, read: &UniqueRead) -> std::result::Result<u64, Refusal> {
-        self.unique_counts.get(read).copied().ok_or_else(|| Refusal::UniqueUnread(BTreeSet::from([read.clone()])))
+        read_pieces::holders(&self.unique_counts, read, || BTreeSet::from([read.clone()]))
     }
 
     fn scoped_holder(&self, read: &ScopedHolderRead) -> std::result::Result<Option<(ScopedHolder, typed::Row)>, Refusal> {
-        self.scoped_holders.get(read).cloned().ok_or_else(|| Refusal::ScopedHoldersUnread(BTreeSet::from([read.clone()])))
+        read_pieces::scoped(&self.scoped_holders, read, || BTreeSet::from([read.clone()])).cloned()
     }
 
     fn visible(&self, table: &TableName, predicate: &Predicate) -> std::result::Result<Vec<Cow<'_, typed::Row>>, Refusal> {
-        match predicate.pinned_keys() {
-            Some(_) if !self.definitions.contains_key(table) => Ok(Vec::new()),
-            Some(keys) => {
-                let mut rows = Vec::new();
-                for key in keys {
-                    let versions = self.rows.get(&(table.clone(), key)).ok_or_else(|| self.lacks(Piece::Rows, table))?;
-                    rows.extend(versions.iter().map(Cow::Borrowed));
-                }
-                Ok(rows)
-            }
-            None => self.sought.get(predicate).map(|rows| rows.iter().map(Cow::Borrowed).collect())
-                .ok_or_else(|| self.lacks(Piece::Rows, table)),
-        }
+        let pinned = predicate.pinned_keys().map(|keys| keys.into_iter().map(|key| (table.clone(), key)).collect::<Vec<_>>());
+        let defined = self.definitions.contains_key(table);
+        read_pieces::seen(defined, pinned, &self.rows, predicate, &self.sought, || self.lacks(Piece::Rows, table))
+            .map(|rows| rows.into_iter().map(Cow::Borrowed).collect())
     }
 
     fn changes(&self, predicate: &Predicate, after: Version) -> std::result::Result<&TableChanges, ChangeError> {
-        match self.changes.get(&(predicate.clone(), after)) {
-            Some(Ok(changes)) => Ok(changes),
-            Some(Err(error)) => Err(*error),
-            None => {
-                self.lacks(Piece::Changes, &predicate.table);
-                Err(ChangeError::Unavailable)
-            }
-        }
+        read_pieces::changes(&self.changes, &(predicate.clone(), after), || self.lacks(Piece::Changes, &predicate.table))
     }
 
     fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> std::result::Result<&IndexedGuardSelection, IndexedGuardError> {
-        self.indexed_guards.get(&(predicate.clone(), since)).ok_or_else(|| {
-            self.lacks(Piece::Changes, &predicate.table);
-            IndexedGuardError::History(ChangeError::Unavailable)
-        })?.as_ref().map_err(|error| *error)
+        read_pieces::selection(&self.indexed_guards, &(predicate.clone(), since), || self.lacks(Piece::Changes, &predicate.table))
     }
 
     fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> std::result::Result<Option<Version>, WitnessError> {
-        match self.witnesses.get(sealed).ok_or(WitnessError::Invalid)? {
-            WitnessCheck::Invalid => Err(WitnessError::Invalid),
-            WitnessCheck::TooOld { answer_floor } => Err(WitnessError::TooOld { answer_floor: *answer_floor }),
-            WitnessCheck::Checked { first, expiry } =>
-                Ok(witness_line::ended(first.map(|at| at.0), expiry.map(|at| at.0), time.0, self.head.cut.through.0).map(Version)),
-        }
+        witness_line::witnessed(self.witnesses.get(sealed), time, self.head.cut.through)
     }
 
     fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], _: Timestamp) -> std::result::Result<Option<Version>, WitnessError> {
-        match self.answers.get(&(sealed.to_vec(), rtdb_typed::recorded_answer::recipe_digest(recipe))) {
-            Some(WitnessCheck::Checked { first, .. }) => Ok(*first),
-            Some(WitnessCheck::TooOld { answer_floor }) => Err(WitnessError::TooOld { answer_floor: *answer_floor }),
-            Some(WitnessCheck::Invalid) | None => Err(WitnessError::Invalid),
-        }
+        witness_line::answered(self.answers.get(&(sealed.to_vec(), rtdb_typed::recorded_answer::recipe_digest(recipe))))
     }
 
     fn unit_versions(&self) -> std::result::Result<&[UnitVersion], Refusal> {
@@ -902,7 +871,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     }
 
     fn unnamed_versions(&self, table: &TableName, key: &[u8]) -> usize {
-        self.unnamed_versions.get(&(table.clone(), key.to_vec())).copied().unwrap_or(0)
+        read_pieces::counted(&self.unnamed_versions, &(table.clone(), key.to_vec()))
     }
 
     fn row_ends(&self, table: &TableName, key: &[u8]) -> std::result::Result<rtdb_typed::submit::RowEnds, Refusal> {
@@ -942,19 +911,20 @@ impl Predecessor for ViewPredecessor<'_, '_> {
 
     fn has_open_ancestor(&self) -> bool { self.has_open_ancestor }
 
-    fn require_hold_destinations(&self, mut keys: BTreeSet<Vec<u8>>) -> std::result::Result<(), Refusal> {
+    fn require_hold_destinations(&self, keys: BTreeSet<Vec<u8>>) -> std::result::Result<(), Refusal> {
         let table = typed::legal_hold_definition().table;
-        keys.retain(|key| !self.rows.contains_key(&(table.clone(), key.clone())));
-        if keys.is_empty() { Ok(()) } else { Err(Refusal::HoldDestinationsUnread(keys)) }
+        let asked = keys.into_iter().map(|key| (key.clone(), (table.clone(), key))).collect::<Vec<_>>();
+        read_pieces::all_read(asked, &self.rows).map_err(Refusal::HoldDestinationsUnread)
     }
 
     fn coverage(&self, table: &TableName, identity: &[u8; 32]) -> std::result::Result<SectionCoverage, Refusal> {
-        self.coverage.get(&(table.clone(), *identity)).copied().ok_or_else(|| self.lacks(Piece::Coverage, table))
+        read_pieces::piece(&self.coverage, &(table.clone(), *identity), || self.lacks(Piece::Coverage, table)).copied()
     }
 
     fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> std::result::Result<Vec<HeldDeadline>, Refusal> {
-        if !self.definitions.contains_key(table) { return Ok(Vec::new()); }
-        self.deadlines.get(&(table.clone(), key.map(<[u8]>::to_vec))).cloned().ok_or_else(|| self.lacks(Piece::Deadlines, table))
+        let key = (table.clone(), key.map(<[u8]>::to_vec));
+        read_pieces::of_table(self.definitions.contains_key(table), &self.deadlines, &key, || self.lacks(Piece::Deadlines, table))
+            .map(<[HeldDeadline]>::to_vec)
     }
 
     fn ended_deadlines(&self, table: &TableName, key: &[u8], erased: &[VersionAt]) -> std::result::Result<Vec<HeldDeadline>, Refusal> {

@@ -66,6 +66,7 @@ mod page_step;
 mod part_room;
 mod predecessor;
 mod predecessor_step;
+mod read_pieces;
 mod replay;
 
 pub use binding::probe_single_log_descendant_bindings;
@@ -110,7 +111,8 @@ use rows::{
     staged_place_changes, standing, unmasked, unmasked_generation, untold,
 };
 pub use witness::live_witness;
-use witness::{WitnessCheck, witnessed_changes, indexed_guard_selection, answer_changed, inherited_erase_since, ledger_erase_after};
+use witness_line::WitnessCheck;
+use witness::{witnessed_changes, indexed_guard_selection, answer_changed, inherited_erase_since, ledger_erase_after};
 #[cfg(test)]
 use witness::{WitnessPart, first_calibration, first_router_change, judge_unchanged_witness_parts, judge_witness_parts};
 

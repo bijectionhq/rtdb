@@ -27,13 +27,6 @@ impl WitnessPart {
     pub(super) fn expiry(&self) -> Option<Timestamp> { if self.conflict.is_some() { None } else { self.expiry } }
 }
 
-pub(super) enum WitnessCheck {
-    Invalid,
-    /// The handle is genuine, and its answer is older than each that can still be held.
-    TooOld { answer_floor: Version },
-    Checked { first: Option<Version>, expiry: Option<Timestamp> },
-}
-
 impl WitnessCheck {
     /// What the refusal to open a handle leaves to judge.
     pub(super) fn unopened(error: &rtdb_value::error::Anomaly) -> Self {

@@ -1,0 +1,19 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_typed;
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+pub mod line;
+#[path = "../../../rust/crates/value/src/keyed.rs"]
+pub mod keyed;
+
+mod messages;
+pub use messages::{erase, submit};
+
+#[path = "../../../rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs"]
+mod read_pieces;
+
+mod laws;
+
+fn main() {}

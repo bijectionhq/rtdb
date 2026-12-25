@@ -16,4 +16,4 @@ rust/crates/typed/src/maintained/window_maps.rs	*	ranked_window::service_ranks_a
 rust/crates/typed/src/planning/join_runs.rs	*	join_key::keys_are_ordered	JoinKey
 rust/crates/typed/src/seen.rs	*	named_keys::the_judge_asks_with_lawful_keys	TableName; (TableName, Vec<u8>); (TableName, Vec<u8>, String)
 rust/crates/typed/src/submit/fit.rs	*	named_keys::bounds_are_ordered	BoundKey
-rust/crates/value/src/lookup.rs	at	rust/crates/value::names_are_ordered, named_keys::the_judge_asks_with_lawful_keys	DomainName; TableName; (TableName, Vec<u8>)
+rust/crates/value/src/lookup.rs	at	rust/crates/value::names_are_ordered, named_keys::the_judge_asks_with_lawful_keys	DomainName; TableName

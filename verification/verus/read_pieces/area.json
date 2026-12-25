@@ -1,0 +1,355 @@
+{
+  "summary": "What the predecessor of a submission answers from the pieces that a round of the resolver read. A row, a unit, a count of holders, a binding or a change that was not read is never answered as one that is not there: the answer is a refusal that has it read. seen gives a guard every version of every key that it pins, or nothing. all_read names every destination of a hold that was not read. The maps answer by rtdb_value::keyed, whose premise is that a map of the library is a map. The area does not say that the reads of a round ask for every row that the judge comes to.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::read_pieces::clock": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+    "proof::read_pieces::piece": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+    "proof::read_pieces::of_table": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+    "proof::read_pieces::listed": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+    "proof::read_pieces::counted": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+    "proof::read_pieces::show": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+    "proof::read_pieces::seen": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+    "proof::read_pieces::changes": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+    "proof::read_pieces::selection": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+    "proof::read_pieces::binding": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+    "proof::read_pieces::holders": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+    "proof::read_pieces::scoped": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+    "proof::read_pieces::closed": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+    "proof::read_pieces::all_read": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+    "proof::laws::a_row_that_is_not_there_was_read": "verification/verus/read_pieces/laws.rs",
+    "proof::laws::an_absent_guard_read_every_key": "verification/verus/read_pieces/laws.rs",
+    "proof::laws::a_unit_is_open_by_a_read_alone": "verification/verus/read_pieces/laws.rs",
+    "proof::laws::a_copy_waits_for_each_destination": "verification/verus/read_pieces/laws.rs",
+    "proof::laws::an_unread_holder_is_asked_again": "verification/verus/read_pieces/laws.rs"
+  },
+  "controls": {
+    "a_log_without_a_batch_stands_at_zero": {
+      "defect": "A log without a batch stands at the epoch, behind the start of older rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "None => i64::MIN,",
+          "replace": "None => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_piece_is_not_noted": {
+      "defect": "A piece that was not read is refused, and nobody notes which one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "        Some(held) => Ok(held),\n        None => {\n            lacks();\n",
+          "replace": "        Some(held) => Ok(held),\n        None => {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "piece",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_row_is_answered_as_absent": {
+      "defect": "A row of a table that stands is answered as absent when it was not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "        Some(held) => Ok(held.as_slice()),\n        None => {\n            lacks();\n            Err(Refusal::EvidenceUnavailable)\n",
+          "replace": "        Some(held) => Ok(held.as_slice()),\n        None => {\n            lacks();\n            Ok(&[])\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "of_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_declared_key_is_left_out": {
+      "defect": "The declarations of a table are passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "        Some(held) => held.as_slice(),\n        None => &[],",
+          "replace": "        Some(_) => &[],\n        None => &[],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_version_too_many_is_counted": {
+      "defect": "A row without a count has one version beyond the listed ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "        Some(held) => *held,\n        None => 0,",
+          "replace": "        Some(held) => *held,\n        None => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_row_is_shown_again": {
+      "defect": "Each version of a row is shown as the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "shown.push(&rows[at]);",
+          "replace": "shown.push(&rows[0]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "show",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_unread_key_is_passed_over": {
+      "defect": "A guard passes over a key that it pins and that was not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "                lacks();\n                return Err(Refusal::EvidenceUnavailable);",
+          "replace": "                return Ok(seen);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "seen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unread_changes_are_retired": {
+      "defect": "Changes that were not read are answered as gone for good.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "            Err(ChangeError::Unavailable)\n",
+          "replace": "            Err(ChangeError::Retired { floor: rtdb_value::line::Version(0) })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "changes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_selection_is_an_invalid_guard": {
+      "defect": "A selection that was not read is answered as an error of the caller.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "            Err(IndexedGuardError::History(ChangeError::Unavailable))\n",
+          "replace": "            Err(IndexedGuardError::InvalidPredicate)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "selection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_binding_has_no_name": {
+      "defect": "A binding that was not read is refused without its name.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "            let (binding, carrier) = named();\n            Err(Refusal::BindingUnread { binding, carrier })",
+          "replace": "            Err(Refusal::EvidenceUnavailable)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_count_is_none": {
+      "defect": "A count of holders that was not read is answered as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "None => Err(Refusal::UniqueUnread(named())),",
+          "replace": "None => Ok(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "holders",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_scope_is_not_named": {
+      "defect": "A holder that was not read is refused without its name.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "None => Err(Refusal::ScopedHoldersUnread(named())),",
+          "replace": "None => Err(Refusal::EvidenceUnavailable),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "scoped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_unit_is_open": {
+      "defect": "A unit that no read knows is answered as open.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "None => Err(if awaited.holds(unit) { later() } else { unread() }),",
+          "replace": "None => if awaited.holds(unit) { Err(later()) } else { Ok(false) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_destination_is_not_named": {
+      "defect": "A destination that was not read is refused without its name.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "            left.enter(name);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "all_read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_row_with_versions_is_taken_for_absent": {
+      "defect": "A row counts as absent whatever its versions are.",
+      "mutate": [
+        {
+          "file": "verification/verus/read_pieces/laws.rs",
+          "find": "        Ok(versions) => versions.len() == 0,",
+          "replace": "        Ok(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/read_pieces/laws.rs",
+          "function": "a_row_that_is_not_there_was_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_key_counts_as_absent": {
+      "defect": "A guard on a missing row holds when a key was not read.",
+      "mutate": [
+        {
+          "file": "verification/verus/read_pieces/laws.rs",
+          "find": "    match seen(true, Some(keys), rows, predicate, sought, || {}) {\n        Ok(shown) => shown.len() == 0,\n        Err(_) => false,",
+          "replace": "    match seen(true, Some(keys), rows, predicate, sought, || {}) {\n        Ok(shown) => shown.len() == 0,\n        Err(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/read_pieces/laws.rs",
+          "function": "an_absent_guard_read_every_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_unit_counts_as_open": {
+      "defect": "A unit counts as open when its read is refused.",
+      "mutate": [
+        {
+          "file": "verification/verus/read_pieces/laws.rs",
+          "find": "        Ok(is_closed) => !is_closed,\n        Err(_) => false,",
+          "replace": "        Ok(is_closed) => !is_closed,\n        Err(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/read_pieces/laws.rs",
+          "function": "a_unit_is_open_by_a_read_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_copy_does_not_wait": {
+      "defect": "A copy goes on when a destination was not read.",
+      "mutate": [
+        {
+          "file": "verification/verus/read_pieces/laws.rs",
+          "find": "            assert(left.has(whole[i].0));\n        }\n    }\n    out\n",
+          "replace": "            assert(left.has(whole[i].0));\n        }\n    }\n    Ok(())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/read_pieces/laws.rs",
+          "function": "a_copy_waits_for_each_destination",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_binding_is_passed_over": {
+      "defect": "A holder is judged although its binding was not read.",
+      "mutate": [
+        {
+          "file": "verification/verus/read_pieces/laws.rs",
+          "find": "    if let Err(refusal) = binding(bindings, point, named) { return Err(refusal); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/read_pieces/laws.rs",
+          "function": "an_unread_holder_is_asked_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

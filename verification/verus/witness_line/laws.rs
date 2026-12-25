@@ -1,5 +1,6 @@
 // What the callers of `witness_line` rely on.
 use crate::witness_line::*;
+use crate::{coord::Version, timestamp::Timestamp};
 use vstd::prelude::*;
 
 verus! {
@@ -28,6 +29,26 @@ pub(crate) fn an_answer_that_holds_saw_no_told_change(changes: &[Option<u64>], e
         out matches Some(at) ==> at <= through,
 {
     ended(first_change(changes, through), expiry, time, through)
+}
+
+/// A guard passes by a witness only where a read opened it and saw no change, and where no row that it read has expired.
+pub(crate) fn a_guard_passes_by_an_opened_witness_alone(read: Option<&WitnessCheck>, time: Timestamp, through: Version) -> (out: bool)
+    ensures out ==> (read matches Some(WitnessCheck::Checked { first: None, expiry }) && (expiry matches Some(at) ==> time.0 < at.0)),
+{
+    match witnessed(read, time, through) {
+        Ok(end) => end.is_none(),
+        Err(_) => false,
+    }
+}
+
+/// The same for a held answer.
+pub(crate) fn a_guard_passes_by_an_opened_answer_alone(read: Option<&WitnessCheck>) -> (out: bool)
+    ensures out ==> (read matches Some(WitnessCheck::Checked { first: None, .. })),
+{
+    match answered(read) {
+        Ok(first) => first.is_none(),
+        Err(_) => false,
+    }
 }
 
 }

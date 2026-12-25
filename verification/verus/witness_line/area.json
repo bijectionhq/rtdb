@@ -1,5 +1,5 @@
 {
-  "summary": "What ends a witnessed answer first. first_change is the least position that the parts of a witness tell up to the judged version. is_judged keeps exactly the commits up to that version that lie before that change, so a commit that is left out lies at or after a change that is named already. ended names the first change, or the judged version where a row that the answer read has expired by the time of the guard, and says that the answer holds only where neither is so.",
+  "summary": "What ends a witnessed answer first. first_change is the least position that the parts of a witness tell up to the judged version. is_judged keeps exactly the commits up to that version that lie before that change, so a commit that is left out lies at or after a change that is named already. ended names the first change, or the judged version where a row that the answer read has expired by the time of the guard, and says that the answer holds only where neither is so. witnessed and answered judge what the reads say of a witness and of a held answer. One that no read opened has no judgment, so a guard never passes by it.",
   "caller_sources": [
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
     "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
@@ -14,7 +14,11 @@
     "proof::witness_line::ended": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
     "proof::laws::a_commit_that_is_left_out_changes_no_answer": "verification/verus/witness_line/laws.rs",
     "proof::laws::a_judged_commit_is_named_before_the_change": "verification/verus/witness_line/laws.rs",
-    "proof::laws::an_answer_that_holds_saw_no_told_change": "verification/verus/witness_line/laws.rs"
+    "proof::laws::an_answer_that_holds_saw_no_told_change": "verification/verus/witness_line/laws.rs",
+    "proof::witness_line::witnessed": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+    "proof::witness_line::answered": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+    "proof::laws::a_guard_passes_by_an_opened_witness_alone": "verification/verus/witness_line/laws.rs",
+    "proof::laws::a_guard_passes_by_an_opened_answer_alone": "verification/verus/witness_line/laws.rs"
   },
   "controls": {
     "a_change_past_the_cut_is_named": {
@@ -125,6 +129,74 @@
         {
           "file": "verification/verus/witness_line/laws.rs",
           "function": "an_answer_that_holds_saw_no_told_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expired_row_is_passed_over": {
+      "defect": "A witness whose row has expired still holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+          "find": "let expires = match expiry { Some(at) => Some(at.0), None => None };",
+          "replace": "let expires = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+          "function": "witnessed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_changed_answer_still_holds": {
+      "defect": "A held answer that changed is told as unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+          "find": "{ first, .. }) => Ok(*first),",
+          "replace": "{ .. }) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+          "function": "answered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_guard_passes_by_an_unopened_witness": {
+      "defect": "A guard passes by a witness that has no judgment.",
+      "mutate": [
+        {
+          "file": "verification/verus/witness_line/laws.rs",
+          "find": "        Ok(end) => end.is_none(),\n        Err(_) => false,",
+          "replace": "        Ok(end) => end.is_none(),\n        Err(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_line/laws.rs",
+          "function": "a_guard_passes_by_an_opened_witness_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_guard_passes_by_an_unopened_answer": {
+      "defect": "A guard passes by a held answer that has no judgment.",
+      "mutate": [
+        {
+          "file": "verification/verus/witness_line/laws.rs",
+          "find": "        Ok(first) => first.is_none(),\n        Err(_) => false,",
+          "replace": "        Ok(first) => first.is_none(),\n        Err(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_line/laws.rs",
+          "function": "a_guard_passes_by_an_opened_answer_alone",
           "category": "postcondition not satisfied"
         }
       ]

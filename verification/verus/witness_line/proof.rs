@@ -1,5 +1,17 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_typed;
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+pub mod timestamp;
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+mod line;
+pub mod coord { pub use crate::line::Version; }
+
+mod messages;
+pub use messages::submit;
+
 #[path = "../../../rust/crates/tx/src/transact/adapter_resolve/witness_line.rs"]
 mod witness_line;
 

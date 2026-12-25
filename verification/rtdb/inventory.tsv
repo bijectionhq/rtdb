@@ -15797,3 +15797,20 @@ verification/verus/unit_locator/proof.rs	-	verus	keep	r-w3-reclaim	A stored unit
 verification/verus/unit_locator/proof.rs	unit_locator	verus	keep	r-w3-reclaim	A stored unit names the key of its seal, and no other	design	active
 rust/crates/unit-store/src/unit/locator.rs	unit_locator	verus	keep	r-w3-reclaim	A stored unit names the key of its seal, and no other	design	active
 rust/crates/unit-store/src/unit.rs	unit_locator	verus	keep	r-w3-reclaim	A stored unit names the key of its seal, and no other	design	active
+rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs	read_pieces	verus	keep	r-w1-core	A piece that was not read is never answered as one that is not there (read_pieces)	design	active
+verification/verus/read_pieces/area.json	-	verus	keep	r-w1-core	A piece that was not read is never answered as one that is not there (read_pieces)	design	active
+verification/verus/read_pieces/area.json	read_pieces	verus	keep	r-w1-core	A piece that was not read is never answered as one that is not there (read_pieces)	design	active
+verification/verus/read_pieces/laws.rs	-	verus	keep	r-w1-core	A piece that was not read is never answered as one that is not there (read_pieces)	design	active
+verification/verus/read_pieces/laws.rs	read_pieces	verus	keep	r-w1-core	A piece that was not read is never answered as one that is not there (read_pieces)	design	active
+verification/verus/read_pieces/proof.rs	-	verus	keep	r-w1-core	A piece that was not read is never answered as one that is not there (read_pieces)	design	active
+verification/verus/read_pieces/proof.rs	read_pieces	verus	keep	r-w1-core	A piece that was not read is never answered as one that is not there (read_pieces)	design	active
+verification/verus/read_pieces/messages.rs	-	verus	keep	r-w1-core	A piece that was not read is never answered as one that is not there (read_pieces)	design	active
+verification/verus/read_pieces/messages.rs	read_pieces	verus	keep	r-w1-core	A piece that was not read is never answered as one that is not there (read_pieces)	design	active
+verification/verus/witness_line/messages.rs	-	verus	keep	r-w1-core	First end of a witnessed answer (no Lean rule): the earliest told change up to the judged version is named, and a commit that is left out lies at or after it (witness_line)	design	active
+verification/verus/witness_line/messages.rs	witness_line	verus	keep	r-w1-core	First end of a witnessed answer (no Lean rule): the earliest told change up to the judged version is named, and a commit that is left out lies at or after it (witness_line)	design	active
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	read_pieces	verus	keep	r-w1-core	A piece that was not read is never answered as one that is not there (read_pieces)	design	active
+rust/crates/value/src/coord/line.rs	read_pieces	verus	keep	r-w1-core	A piece that was not read is never answered as one that is not there (read_pieces)	design	active
+rust/crates/value/src/keyed.rs	read_pieces	verus	keep	r-w1-core	A piece that was not read is never answered as one that is not there (read_pieces)	design	active
+rust/crates/value/src/coord/line.rs	witness_line	verus	keep	r-w1-core	First end of a witnessed answer (no Lean rule): the earliest told change up to the judged version is named, and a commit that is left out lies at or after it (witness_line)	design	active
+rust/crates/value/src/timestamp.rs	witness_line	verus	keep	r-w1-core	First end of a witnessed answer (no Lean rule): the earliest told change up to the judged version is named, and a commit that is left out lies at or after it (witness_line)	design	active
+	read_pieces|witness_line|premises	verus	keep	r-w1-core	x (read_pieces|witness_line|premises)	design	active
