@@ -514,7 +514,7 @@ impl ControlPlane {
         let record = NamedRecord {
             ordering: request.ordering,
             class: request.class,
-            feed_key: request.feed_key,
+            feed_key: request.feed_key.clone(),
             provisioned: Some(Provisioned {
                 owner: owner.clone(), request: fingerprint.clone(), pool: pool.clone(),
                 stale_work_bound_micros: request.stale_work_bound_micros,
@@ -1136,7 +1136,7 @@ impl ControlPlane {
 
     async fn admin_drop_scope(
         &self, caller: &CallerScope, pool: &Pool, db: Db,
-        holds_read_after_quarantine: Option<u64>, budget: &DispatchBudget,
+        holds_read_after_quarantine: Option<[u8; 32]>, budget: &DispatchBudget,
     ) -> Result<DropScope> {
         let scope = match self.desk.read_until(caller, LifecycleReadRequest {
             pool: pool.clone(), read: LifecycleRead::Head { db },
@@ -1168,8 +1168,8 @@ impl ControlPlane {
     #[allow(clippy::too_many_arguments)]
     async fn admin_drop(
         &self, operator: &AdminCall, caller: &CallerScope, name: String, writer_epoch: NonZeroU64,
-        holds: rtdb_cell_records::records::OrderedDropHolds, holds_read_after_quarantine: Option<u64>,
-        lost_keepers: Option<crate::admin::DropLostKeepers>, owed_counters_abandoned: bool, budget: &DispatchBudget,
+        holds: rtdb_cell_records::records::HoldStatement, holds_read_after_quarantine: Option<[u8; 32]>,
+        lost_keepers: Option<crate::admin::LostKeepers>, owed_counters_abandoned: bool, budget: &DispatchBudget,
     ) -> Result<Reply> {
         let lost = lost_keepers.map(|lost| LossEvidence::from_operator(
             lost.keepers, Vec::new(), lost.terminated, lost.statement, lost.confirmed,
@@ -1238,7 +1238,7 @@ impl ControlPlane {
 
     async fn admin_restore(
         &self, operator: &AdminCall, caller: &CallerScope, name: String, as_of_micros: i64,
-        holds: rtdb_cell_records::records::RestoreHolds, keep_undone: Option<String>, budget: &DispatchBudget,
+        holds: rtdb_cell_records::records::RestoreStatement, keep_undone: Option<String>, budget: &DispatchBudget,
     ) -> Result<Reply> {
         let db_name = DatabaseName::parse(&name)?;
         let Some((pool, db)) = self.bound(&name).await? else { return Ok(Reply::Gone) };
@@ -1268,9 +1268,9 @@ impl ControlPlane {
     #[allow(clippy::too_many_arguments)]
     async fn admin_declare_loss(
         &self, operator: &AdminCall, caller: &CallerScope, name: String,
-        keepers: Vec<logkeeper_contract::KeeperId>, replaced: Vec<rtdb_domain::names::RegionName>,
-        terminated: Vec<rtdb_domain::names::RegionName>, statement: String, confirmed: bool,
-        holds: rtdb_cell_records::records::LossHolds, retry_key: ReceiptKey, custody_edep: Option<u64>,
+        keepers: Vec<String>, replaced: Vec<String>,
+        terminated: Vec<String>, statement: String, confirmed: bool,
+        holds: rtdb_cell_records::records::LossHolds, retry_key: [u8; 32], custody_edep: Option<u64>,
         budget: &DispatchBudget,
     ) -> Result<Reply> {
         let declaration = LossDeclaration {
@@ -1384,7 +1384,7 @@ impl ControlPlane {
 
     async fn admin_accept_quarantine(
         &self, operator: &AdminCall, caller: &CallerScope, name: String, db: Db,
-        seal: rtdb_cell_records::records::AcceptedQuarantineSeal, budget: &DispatchBudget,
+        seal: Vec<u8>, budget: &DispatchBudget,
     ) -> Result<Reply> {
         let db_name = DatabaseName::parse(&name)?;
         let pool = self.control.route_record(&name).await?.value.pool;

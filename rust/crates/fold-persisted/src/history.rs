@@ -1411,7 +1411,7 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
     pub fn rest(&self) -> &R { &self.rest }
 
     fn validate_fold_entry(current: TimedCut, cut: Cut, system_time: Option<Timestamp>, entry: &Entry) -> Result<Timestamp> {
-        if !history_step::fold_cut_advances(current.basis.database == cut.database, current.basis.version, cut.version) {
+        if !history_step::fold_cut_advances(current.basis.database == cut.database, current.basis.version.0, cut.version.0) {
             return Err(invalid("The entry must advance the version of the same database"));
         }
         // A raw fold cannot interpret the canonical request and branch inside an opaque batch.
@@ -1555,7 +1555,7 @@ impl<R: RegisterSet<IndexHead>> HeadWatch<R> {
             let mut state = self.publication.state.write();
             let previous = state.head.index.cut.basis;
             let next = head.index.cut.basis;
-            if !history_step::fold_cut_advances(previous.database == next.database, previous.version, next.version) {
+            if !history_step::fold_cut_advances(previous.database == next.database, previous.version.0, next.version.0) {
                 return Err(invalid("A head publication must advance the version of the same database"));
             }
             state.head = Arc::new(head);
@@ -1587,8 +1587,8 @@ impl<R: RegisterSet<IndexHead>> HeadReader<R> {
                 let index = &state.head.index;
                 match history_step::wait_cut_verdict(
                     index.cut.basis.database == cut.database,
-                    index.cut.basis.version,
-                    cut.version,
+                    index.cut.basis.version.0,
+                    cut.version.0,
                     state.closed,
                 ) {
                     history_step::WaitCutVerdict::ForeignDatabase => {

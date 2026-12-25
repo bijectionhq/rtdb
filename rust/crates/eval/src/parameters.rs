@@ -275,7 +275,7 @@ impl ArrowBinding {
         parameters_step::list_cell_capture_admitted(
             child.is_some(),
             cell.field.metadata().is_empty(),
-            child.is_some_and(rtdb_columnar::captured_list_child),
+            child.is_some_and(|c| rtdb_columnar::captured_list_child(c)),
         )
     }
 

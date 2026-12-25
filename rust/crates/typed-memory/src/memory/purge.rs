@@ -391,7 +391,7 @@ impl Family {
         None
     }
 
-    fn descendant_erase_basis(&self, descendant: DatabaseId, position: Version) -> BTreeSet<(DatabaseId, Version)> {
+    fn descendant_erase_basis(&self, descendant: DatabaseId, position: Version) -> BTreeMap<DatabaseId, Version> {
         let lineage: BTreeSet<_> = self.lineage(descendant).map(|(issuer, _)| issuer).collect();
         self.erases.keys().filter(|(issuer, through)| {
             lineage.contains(issuer) && (*issuer != descendant || *through <= position)
@@ -423,7 +423,7 @@ impl Family {
     ) -> Result<(Cow<'a, [Row]>, BindingState), Refusal> {
         let rows = match table.rows.get(&binding.key()) {
             Some(events) => table.row_versions(events, erased),
-            None => Cow::Borrowed(&[]),
+            None => Cow::Borrowed(&[][..]),
         };
         let point = binding.point(parent.binding_cell(&binding.place, &binding.subject));
         let state = binding::stored_unit(&rows, time.0, Some(point)).map_err(|_| Refusal::EvidenceUnavailable)?
@@ -957,7 +957,7 @@ impl MemoryDatabase {
 
     fn collect_table_settled_rows<'a>(
         table: &'a Table,
-        owner: u128,
+        owner: [u8; 16],
         units: &BTreeSet<UnitDigest>,
         closed: &BTreeSet<UnitDigest>,
         at: Timestamp,
@@ -1032,7 +1032,7 @@ impl MemoryDatabase {
         name: &TableName,
         table: &'a Table,
         units: &BTreeSet<UnitDigest>,
-        addresses: &mut BTreeSet<(TableName, Vec<u8>, rtdb_value::time::Valid)>,
+        addresses: &mut BTreeSet<(TableName, Vec<u8>, rtdb_typed::model::ValidTime)>,
         labels: &mut BTreeMap<TableName, BTreeSet<Vec<u8>>>,
         rows: &mut BTreeMap<(TableName, Vec<u8>), &'a Option<rtdb_value::labels::Visibility>>,
     ) {

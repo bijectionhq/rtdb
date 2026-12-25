@@ -1344,8 +1344,8 @@ fn rebase_untouched_receipt(
 fn indexed_advance_one(
     pipeline: &SpeculativeHead,
     work: &mut Work,
-    durable_cut: Cut,
-    generation: u64,
+    durable_cut: rtdb_value::coord::TimedCut,
+    generation: SpeculativeGeneration,
     examined: Examined,
 ) -> bool {
     let from_pos = work.prefetched.as_ref().map_or(0, |p| p.durable.cut().basis.position());
@@ -1383,8 +1383,8 @@ fn scan_receipt_range(
     pipeline: &SpeculativeHead,
     min_pos: u64,
     durable_pos: u64,
-    generation: u64,
-    receipts_table: &rtdb_value::TableRef,
+    generation: SpeculativeGeneration,
+    receipts_table: &rtdb_value::id::TableRef,
 ) -> Option<(Examined, std::collections::BTreeMap<rtdb_value::id::Iid, u64>)> {
     let (written, staged) = pipeline.staged_since(SnapshotMark { generation, position: min_pos })?;
     let mut unsafe_pos = 0u64;

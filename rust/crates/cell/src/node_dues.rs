@@ -466,12 +466,13 @@ impl NodePoolDueWork {
                 progress.write(issuer.0, after.position, &EraseProgress::RouterRetired { retirement, at_micros }).await?;
             }
         }
-        keys.publish().await
+        keys.publish().await?;
+        Ok(())
     }
 
     async fn review_erase_surfaces(
         &self,
-        collector: &rtdb_erasure::Collector<'_>,
+        collector: &rtdb_erasure::Collector,
         log: &rtdb_log::DatabaseLog,
         issuer: Db,
         position: u64,
@@ -479,7 +480,7 @@ impl NodePoolDueWork {
     ) -> Result<(
         rtdb_erasure::Standing<rtdb_erasure::FramesHeld>,
         rtdb_erasure::Standing<rtdb_erasure::ImagesHeld>,
-        rtdb_erasure::Standing<rtdb_erasure::LostRegionsHeld>,
+        rtdb_erasure::Standing<Vec<rtdb_lineage::lineage_secrets::ReplacedRegion>>,
     )> {
         use rtdb_erasure::Standing;
         let (frames, images, regions) = futures::join!(
@@ -503,15 +504,15 @@ impl NodePoolDueWork {
     }
 
     #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-    async fn destroy_frames_early<'a>(
+    async fn destroy_frames_early(
         &self, issuer: Db, member: Db, position: u64,
-        collector: rtdb_erasure::Collector<'a>,
+        collector: rtdb_erasure::Collector,
         frames: rtdb_erasure::Standing<rtdb_erasure::FramesHeld>,
         images: rtdb_erasure::Standing<rtdb_erasure::ImagesHeld>,
         review_at: rtdb_value::timestamp::Timestamp, late: bool,
     ) -> std::result::Result<
         FireOutcome,
-        (rtdb_erasure::Collector<'a>, rtdb_erasure::Standing<rtdb_erasure::FramesHeld>, rtdb_erasure::Standing<rtdb_erasure::ImagesHeld>),
+        (rtdb_erasure::Collector, rtdb_erasure::Standing<rtdb_erasure::FramesHeld>, rtdb_erasure::Standing<rtdb_erasure::ImagesHeld>),
     > {
         use rtdb_erasure::{Drive, Standing};
         if !late {
@@ -536,13 +537,13 @@ impl NodePoolDueWork {
     }
 
     async fn raise_late_surfaces(
-        collector: &rtdb_erasure::Collector<'_>,
+        collector: &rtdb_erasure::Collector,
         issuer: Db,
         position: u64,
         member: Db,
         frames: rtdb_erasure::Standing<rtdb_erasure::FramesHeld>,
         images: rtdb_erasure::Standing<rtdb_erasure::ImagesHeld>,
-        regions: rtdb_erasure::Standing<rtdb_erasure::LostRegionsHeld>,
+        regions: rtdb_erasure::Standing<Vec<rtdb_lineage::lineage_secrets::ReplacedRegion>>,
         code: Option<String>,
     ) -> (Vec<Anomaly>, bool) {
         use rtdb_erasure::Standing;
@@ -566,7 +567,7 @@ impl NodePoolDueWork {
         issuer: Db,
         member: Db,
         position: u64,
-        collector: &rtdb_erasure::Collector<'_>,
+        collector: &rtdb_erasure::Collector,
         log: &rtdb_log::DatabaseLog,
         frames: &rtdb_erasure::Standing<rtdb_erasure::FramesHeld>,
         images: &rtdb_erasure::Standing<rtdb_erasure::ImagesHeld>,

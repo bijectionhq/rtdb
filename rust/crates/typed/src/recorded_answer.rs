@@ -536,7 +536,7 @@ impl RecordedAnswer {
         Ok(())
     }
 
-    fn collect_membership_keys<B: crate::workspace::Admission>(
+    fn collect_membership_keys<B: crate::read::Admission>(
         membership: &rtdb_index_witness::witness::MembershipRange,
         sections: &rtdb_index::section::IndexRead<'_>,
         at: Timestamp,
@@ -550,7 +550,7 @@ impl RecordedAnswer {
         Ok(keys)
     }
 
-    fn admit_membership_erasure<B: crate::workspace::Admission>(
+    fn admit_membership_erasure<B: crate::read::Admission>(
         table: &TableRef,
         window: Option<(i64, i64)>,
         rows: Vec<crate::read::RowUnits>,
@@ -839,7 +839,7 @@ impl RecordedAnswer {
     }
 
     fn agrees_spatial_region_walk<'a>(
-        &'a self, probe: &SpatialProbe<'_>, heads: Vec<Option<LeafHead<&'a Row>>>,
+        &'a self, probe: &mut SpatialProbe<'_>, heads: Vec<Option<LeafHead<&'a Row>>>,
         mut window: crate::query::RankedWindow<'_, ()>, state: &mut Workspace,
     ) -> Result<bool> {
         let mut walk = leaf_walk::begin_walk(heads);
@@ -885,7 +885,7 @@ impl RecordedAnswer {
     #[allow(clippy::too_many_arguments)]
     fn agrees_total_fold<'a>(
         &self,
-        target: rtdb_index::derive::IndexTarget,
+        target: rtdb_index::derive::IndexTarget<'_, crate::model::ColumnDef>,
         basis: &TotalBasis<'_>,
         key: SectionKey,
         group: &[crate::model::Value],
@@ -903,7 +903,7 @@ impl RecordedAnswer {
     }
 
     fn fold_total_rows<'a>(
-        target: rtdb_index::derive::IndexTarget,
+        target: rtdb_index::derive::IndexTarget<'_, crate::model::ColumnDef>,
         basis: &TotalBasis<'_>,
         group: &[crate::model::Value],
         rows: impl Iterator<Item = &'a Row>,

@@ -906,7 +906,7 @@ fn prepare_cross_place_candidates<'a>(
     expiry: &mut Option<Timestamp>,
 ) -> Result<(Vec<CandidateRow<'a>>, u64)> {
     let kept = candidates.iter().filter(|(_, version, _)| version.is_some())
-        .fold(0, |bytes, (_, _, (row, _))| bytes.saturating_add(row.held_bytes() as u64));
+        .fold(0u64, |bytes, (_, _, (row, _))| bytes.saturating_add(row.held_bytes() as u64));
     cross.ordered_keys = cross.ordered_keys.saturating_add(fetched.window_keys);
     cross.ordered_slices = cross.ordered_slices.saturating_add(fetched.window_slices);
     cross.unordered.append(&mut candidates);
@@ -1034,7 +1034,7 @@ fn answer_admit_page_row<'a>(
     if let Some(bytes) = page_bytes {
         let extra = primary_step::system_from_extra_bytes(system_from_out.is_some());
         let row_bytes = crate::query::checked_projected_hit_bytes(&row, ctx.project)
-            .and_then(|n| n.checked_add(extra));
+            .and_then(|n| n.checked_add(extra as u64));
         if !page_takes(bytes, row_bytes, crate::query::checked_keyset_bytes(&next_key))? {
             return Err(PageBreak::AtLast(Box::new((
                 last.take(), std::mem::take(page), std::mem::take(erasure), expiry,

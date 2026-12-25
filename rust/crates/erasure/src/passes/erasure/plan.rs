@@ -167,7 +167,7 @@ impl SourceCuts {
         store: &rtdb_unit_store::unit_store::UnitStore,
         issuer: Uuid,
         members: &[Member],
-    ) -> Result<BTreeMap<Uuid, Option<lineage::BornOf>>> {
+    ) -> Result<BTreeMap<Uuid, Option<lineage::Parent>>> {
         let mut parents = BTreeMap::new();
         let mut pending = vec![issuer];
         pending.extend(members.iter().flat_map(|member| std::iter::once(member.database).chain(member.chain.iter().copied())));
@@ -181,7 +181,7 @@ impl SourceCuts {
     }
 
     fn build_path(
-        parents: &BTreeMap<Uuid, Option<lineage::BornOf>>,
+        parents: &BTreeMap<Uuid, Option<lineage::Parent>>,
         mut database: Uuid,
     ) -> Result<BTreeMap<Uuid, u64>> {
         let mut path = BTreeMap::new();

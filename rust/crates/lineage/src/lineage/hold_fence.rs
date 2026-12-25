@@ -805,7 +805,7 @@ impl HoldFence {
         Ok(SlotRecord::current(store, family).await?.instances.iter().any(|instance| instance.identity.issuer == issuer))
     }
 
-    fn issuer_hold_instances(slot: &SlotRecord, issuer: Uuid) -> impl Iterator<Item = &FenceInstance> {
+    fn issuer_hold_instances(slot: &SlotRecord, issuer: Uuid) -> impl Iterator<Item = &FenceInstance> + Clone {
         slot.instances.iter().filter(move |instance| instance.identity.issuer == issuer && instance.is_of_hold())
     }
 
