@@ -1396,7 +1396,7 @@ class HistoryShellTests(ShellCase):
             ("a placed member refuses a cut below its birth",
              ".filter(|birth| cut < *birth)", ".filter(|birth| cut < Version(birth.0.saturating_sub(1)))"),
             ("the fork floor joins the birth root and the parent at registration",
-             "let floor = root_floor.max(parent_floor);", "let floor = root_floor;"),
+             "floor_above(cut.0, root_floor.0, parent_floor.0)", "floor_above(cut.0, root_floor.0, root_floor.0)"),
         ):
             self.check_rejected_replacements("child-floor-is-birth", law, original, (mutant,))
 
@@ -1536,9 +1536,9 @@ class HistoryShellTests(ShellCase):
              "Selection::Object(digest) => RootNamed::Object(*digest),",
              "Selection::Object(_) => RootNamed::Catalog(self.digest),"),
             ("the successor of an unflushed loss is born with no custody dependency below the one of the lost birth",
-             " && successor.dependency() >= inherited.dependency()", ""),
+             " && carries(inherited.dependency(), successor.dependency())", ""),
             ("the successor of an unflushed loss is born with no custody dependency below the one of the lost birth",
-             "custody_edep: inherited, .. }) if dependency >= inherited =>", "custody_edep: inherited, .. }) if inherited.is_none() || dependency >= inherited =>"),
+             "if carries(inherited, dependency) =>", "if carries(dependency, inherited) =>"),
         ):
             self.check_rejected_replacements("registered-retained-roots", law, original, (mutant,))
 

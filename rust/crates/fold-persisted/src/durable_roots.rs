@@ -36,6 +36,8 @@ pub mod retained;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod root_choice;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod root_evidence;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod root_layout;
 pub mod staged_selection;
 mod stored;
@@ -46,6 +48,10 @@ use birth_step::{Begins, Birth, Named};
 use fork_catalog::{CatalogFacts, CutFacts, Point, SharedFacts, Unsound};
 use object_frame::Unframed;
 use root_choice::{Found, OwnedRoot, RootSearch, Standing, newest_owned};
+use root_evidence::{
+    Beside, Borrows, Files, Listed, Read, beside, borrows, carries, forks_at, hands_on, inherits_birth, is_kept, listed, needs_copy,
+    ordered, still_owned,
+};
 use root_layout::Marks;
 use rtdb_store::ObjectRead;
 use std::collections::BTreeSet;
@@ -614,7 +620,7 @@ impl ColdImage {
             }
             (ColdRoot::Empty { .. } | ColdRoot::Imported(_), RootBasis::Empty | RootBasis::Lost { durable: DurablePoint::Empty, .. }) => (Lsn(0), Lsn(0)),
             (ColdRoot::Fork(fork), RootBasis::Fork { parent, cap } | RootBasis::Lost { durable: DurablePoint::Fork { parent, cap }, .. }) => {
-                if parent.db.db.0 != fork.parent.as_u128() || *cap != parent.through || cap.0 != fork.at {
+                if !forks_at(fork.parent.as_u128(), fork.at, parent.db.db.0, parent.through.0, cap.0) {
                     return Err(malformed("a fork names another parent or physical cap"));
                 }
                 if let Some(embedded) = fork.checkpoint_image(parent)?
@@ -1155,9 +1161,8 @@ fn take_owed(bytes: &mut &[u8]) -> Result<Vec<AppliedClosure>> {
 
 /// Owed family erases are strictly ordered by issuer and position, so one debt has one encoding.
 fn check_owed(owed: &[AppliedClosure]) -> Result<()> {
-    if owed.iter().any(|erase| erase.issuer.is_nil())
-        || !owed.is_sorted_by(|left, right| (left.issuer, left.position) < (right.issuer, right.position))
-    {
+    let debts: Vec<_> = owed.iter().map(|erase| (erase.issuer.as_u128(), erase.position)).collect();
+    if !ordered(&debts) {
         return Err(malformed("a root's owed family erases are not strictly ordered"));
     }
     Ok(())
@@ -1380,7 +1385,7 @@ async fn checkpoint_since(
         let keys = object_keys_at(store, db, Lsn(through)).await?;
         let Some(image) = select_image(store, db, keys, Some(selector)).await? else {
             let later = newest_owned_root(store, db).await?;
-            if later.0.is_some_and(|root| (root.through, root.digest) == (through, digest)) {
+            if still_owned((through, digest), later.0.map(|root| (root.through, root.digest))) {
                 return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, format!(
                     "{db} owns the root at {through} that a fork may be born from, but its root object cannot be read; \
                      its durable point cannot be placed below it",
@@ -1404,12 +1409,12 @@ async fn checkpoint_since(
 /// The checkpoint the root object `image` at `through` carries for exactly its own bytes, or `None` when it carries
 /// none. A checkpoint naming another position or other root bytes is malformed.
 fn carried_checkpoint(image: ColdImage, through: Lsn) -> Result<Option<Checkpoint>> {
-    match image.basis {
-        RootBasis::Checkpoint(checkpoint) if checkpoint.through == through && checkpoint.root == root_digest(&image.root) => {
-            Ok(Some(*checkpoint))
-        }
-        RootBasis::Checkpoint(_) => Err(malformed("a root object's checkpoint names another position or other root bytes")),
-        _ => Ok(None),
+    let checkpoint = match image.basis { RootBasis::Checkpoint(checkpoint) => Some(*checkpoint), _ => None };
+    let certified = checkpoint.as_ref().map(|checkpoint| (checkpoint.through.0, checkpoint.root == root_digest(&image.root)));
+    match beside(certified, through.0) {
+        Beside::Own => Ok(checkpoint),
+        Beside::Absent => Ok(None),
+        Beside::Foreign => Err(malformed("a root object's checkpoint names another position or other root bytes")),
     }
 }
 
@@ -1502,11 +1507,10 @@ async fn select_listed(
         if !search.opens(standing) {
             continue;
         }
-        let opened = match read_open_root(store, &key, ObjectRead::Whole).await {
-            Ok(Some(bytes)) => RootObject::stored(db, &key, &bytes),
-            Ok(None) => continue,
-            Err(rtdb_blob::error::Error::MissingObject(_)) if named.is_some() => continue,
-            Err(error) => return Err(error.into()),
+        let opened = match read_listed(store, &key, named.is_some()).await {
+            Listed::Open(bytes) => RootObject::stored(db, &key, &bytes),
+            Listed::Gone(_) => continue,
+            Listed::Unread(error) => return Err(error.into()),
         };
         let image = match opened {
             Ok(image) => image,
@@ -1531,6 +1535,22 @@ async fn select_listed(
     Ok(search.found())
 }
 
+/// Reads the whole root object at `key` ([`listed`]).
+async fn read_listed(store: &UnitStore, key: &ObjectKey, gone_since: bool) -> Listed<Bytes, rtdb_blob::error::Error> {
+    listed(match read_open_root(store, key, ObjectRead::Whole).await {
+        Ok(Some(bytes)) => Read::Bytes(bytes),
+        Ok(None) => Read::Closed,
+        Err(error) => unread(error),
+    }, gone_since)
+}
+
+fn unread<B>(error: rtdb_blob::error::Error) -> Read<B, rtdb_blob::error::Error> {
+    match error {
+        rtdb_blob::error::Error::MissingObject(_) => Read::Missing(error),
+        _ => Read::Failed(error),
+    }
+}
+
 fn warn_damaged(db: Uuid, key: &ObjectKey, error: &Anomaly) {
     tracing::warn!(database = %db, object = %key, code = %error.code.name, "A root object does not open");
 }
@@ -1547,10 +1567,10 @@ pub async fn object_keys_at(store: &UnitStore, db: Uuid, through: Lsn) -> Result
     }
     for key in admitted {
         if require_root_key(db, &key)? != through || keys.contains(&key) { continue; }
-        match store.head_fresh(&key).await {
-            Ok(_) => { keys.insert(key); }
-            Err(rtdb_blob::error::Error::MissingObject(_)) => continue,
-            Err(error) => return Err(error.into()),
+        match listed(store.head_fresh(&key).await.map_or_else(unread, Read::Bytes), true) {
+            Listed::Open(_) => { keys.insert(key); }
+            Listed::Gone(_) => continue,
+            Listed::Unread(error) => return Err(error.into()),
         }
     }
     Ok(keys.into_iter().rev().collect())
@@ -1564,25 +1584,25 @@ pub async fn birth_object(store: &UnitStore, db: Uuid) -> Result<Option<ColdImag
 /// [`birth_object`], with the damage of an object that is stored and does not open apart from a read that failed.
 pub async fn open_birth(store: &UnitStore, db: Uuid) -> Result<Option<Result<ColdImage>>> {
     let path = birth_object_path(db)?;
-    let damaged = match read_open_root(store, path.key(), ObjectRead::Whole).await {
-        Ok(Some(bytes)) => match RootObject::stored(db, path.key(), &bytes) {
+    let damaged = match read_listed(store, path.key(), true).await {
+        Listed::Open(bytes) => match RootObject::stored(db, path.key(), &bytes) {
             Ok(image) => return Ok(Some(Ok(image))),
             Err(error) => error,
         },
-        Ok(None) | Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(None),
-        Err(error) => return Err(error.into()),
+        Listed::Gone(_) => return Ok(None),
+        Listed::Unread(error) => return Err(error.into()),
     };
     warn_damaged(db, path.key(), &damaged);
     let mut copies: Vec<_> = root_keys(store, db).await?.into_iter().filter(|key| names_birth(db, key) && key != path.key()).collect();
     copies.sort();
     for key in copies.iter().rev() {
-        match read_open_root(store, key, ObjectRead::Whole).await {
-            Ok(Some(bytes)) => match RootObject::stored(db, key, &bytes) {
+        match read_listed(store, key, true).await {
+            Listed::Open(bytes) => match RootObject::stored(db, key, &bytes) {
                 Ok(image) => return Ok(Some(Ok(image))),
                 Err(error) => warn_damaged(db, key, &error),
             },
-            Ok(None) | Err(rtdb_blob::error::Error::MissingObject(_)) => {}
-            Err(error) => return Err(error.into()),
+            Listed::Gone(_) => {}
+            Listed::Unread(error) => return Err(error.into()),
         }
     }
     Ok(Some(Err(damaged)))
@@ -1593,8 +1613,9 @@ pub async fn open_birth(store: &UnitStore, db: Uuid) -> Result<Option<Result<Col
 /// birth object that opens or is absent, needs no copy. Every reader of a birth root finds the copy ([`birth_object`]),
 /// and the damaged object leaves as every birth root does, once a root of `db` replaces it.
 pub async fn restore_birth_object(store: &UnitStore, db: Uuid, version: u64, held: &ColdImage) -> Result<()> {
-    if matches!(held.decode()?, ColdRoot::Root(_)) { return Ok(()); }
-    if !matches!(open_birth(store, db).await?, Some(Err(_))) { return Ok(()); }
+    let holds_birth = !matches!(held.decode()?, ColdRoot::Root(_));
+    let opens = if holds_birth { open_birth(store, db).await?.map(|birth| birth.is_ok()) } else { None };
+    if !needs_copy(holds_birth, opens) { return Ok(()); }
     let bytes = held.stored_bytes(db)?;
     let copy = Passthrough::birth_copy(db, version)?;
     if RootObject::stored(db, copy.key(), &bytes)?.object() != held.object() {
@@ -1667,11 +1688,10 @@ pub async fn root_images(store: &UnitStore, db: Uuid) -> Result<Vec<(ObjectKey, 
     let keys = root_keys(store, db).await?;
     let mut objects = Vec::with_capacity(keys.len());
     for key in keys {
-        let image = match read_open_root(store, &key, ObjectRead::Whole).await {
-            Ok(Some(bytes)) => RootObject::stored(db, &key, &bytes).inspect_err(|error| warn_damaged(db, &key, error)),
-            Ok(None) => Err(rtdb_blob::error::Error::MissingObject(key.to_string()).into()),
-            Err(error @ rtdb_blob::error::Error::MissingObject(_)) => Err(error.into()),
-            Err(error) => return Err(error.into()),
+        let image = match read_listed(store, &key, true).await {
+            Listed::Open(bytes) => RootObject::stored(db, &key, &bytes).inspect_err(|error| warn_damaged(db, &key, error)),
+            Listed::Gone(error) => Err(error.unwrap_or_else(|| rtdb_blob::error::Error::MissingObject(key.to_string())).into()),
+            Listed::Unread(error) => return Err(error.into()),
         };
         objects.push((key, image));
     }
@@ -1874,11 +1894,16 @@ async fn withdrawn(store: &UnitStore, child: Uuid, open: Result<()>) -> Result<(
 /// The catalog of another database that `child`, born on `root`, reads until it publishes a root of its own, as its owner,
 /// position and top-page digest. `None` when every file the birth names is the child's own.
 fn borrowed_catalog(child: Uuid, root: &ColdRoot) -> Option<(Uuid, u64, [u8; 32])> {
-    match root {
-        ColdRoot::Fork(fork) if fork.catalog_owner() != child => Some((fork.catalog_owner(), fork.at, fork.catalog_root().digest)),
-        ColdRoot::Fork(fork) if fork.shared.is_some() => Some((fork.parent, fork.at, fork.root)),
-        ColdRoot::Imported(imported) if imported.owner != child => Some((imported.owner, 0, imported.root_publish.root)),
-        ColdRoot::Fork(_) | ColdRoot::Imported(_) | ColdRoot::Empty { .. } | ColdRoot::Root(_) => None,
+    let files = match root {
+        ColdRoot::Fork(fork) => Files::Fork { owner: fork.catalog_owner().as_u128(), shared: fork.shared.is_some() },
+        ColdRoot::Imported(imported) => Files::Imported { owner: imported.owner.as_u128() },
+        ColdRoot::Empty { .. } | ColdRoot::Root(_) => Files::None,
+    };
+    match (borrows(files, child.as_u128()), root) {
+        (Borrows::Catalog, ColdRoot::Fork(fork)) => Some((fork.catalog_owner(), fork.at, fork.catalog_root().digest)),
+        (Borrows::ParentRoot, ColdRoot::Fork(fork)) => Some((fork.parent, fork.at, fork.root)),
+        (Borrows::Catalog, ColdRoot::Imported(imported)) => Some((imported.owner, 0, imported.root_publish.root)),
+        _ => None,
     }
 }
 
@@ -1910,7 +1935,7 @@ async fn require_birth_source(store: &UnitStore, child: Uuid, root: &ColdRoot, b
     if borrowed_catalog(child, root).is_none() { return Ok(()); }
     match root {
         ColdRoot::Fork(fork) => match fork.cut {
-            ForkCut::DeclaredLoss { lost, .. } if fork.parent != lost => registered_inherited_loss(store, lost, fork, basis).await,
+            ForkCut::DeclaredLoss { lost, .. } if inherits_birth(fork.parent.as_u128(), Some(lost.as_u128())) => registered_inherited_loss(store, lost, fork, basis).await,
             _ => {
                 let RootBasis::Fork { parent, .. } = basis else { return Err(retained::unregistered()); };
                 retained::RegisteredRetainedRoot::require_published(store, fork.parent, Lsn(fork.at), fork.root)
@@ -1962,7 +1987,7 @@ impl HandedOn for ImportedRoot {
 /// and a custody dependency that are not below the inherited ones. The dependency of a birth stands in its root alone, so a
 /// reader of the successor would never learn of a lower one: it takes what the root says.
 fn require_handed_on<R: HandedOn>(inherited: R, lost: Uuid, successor: &R) -> Result<()> {
-    if successor.witnessed().covers(inherited.witnessed()) && successor.dependency() >= inherited.dependency()
+    if successor.witnessed().covers(inherited.witnessed()) && carries(inherited.dependency(), successor.dependency())
         && inherited.handed_on(lost, successor) == *successor
     {
         return Ok(());
@@ -1973,7 +1998,7 @@ fn require_handed_on<R: HandedOn>(inherited: R, lost: Uuid, successor: &R) -> Re
 /// Requires `lost` to be born empty with a custody dependency that is not above `dependency`, the one of its successor.
 async fn registered_empty_loss(store: &UnitStore, lost: Uuid, dependency: Option<u64>) -> Result<()> {
     match birth_object(store, lost).await?.map(|image| image.decode()).transpose()? {
-        Some(ColdRoot::Empty { custody_edep: inherited, .. }) if dependency >= inherited => Ok(()),
+        Some(ColdRoot::Empty { custody_edep: inherited, .. }) if carries(inherited, dependency) => Ok(()),
         _ => Err(retained::unregistered()),
     }
 }
@@ -1982,23 +2007,21 @@ async fn registered_empty_loss(store: &UnitStore, lost: Uuid, dependency: Option
 /// image was projected into: its own, or through its reference that of the replacement it succeeds.
 async fn registered_imported_loss(store: &UnitStore, successor: &ImportedRoot) -> Result<()> {
     let lost = successor.lost.ok_or_else(|| malformed("an imported catalog belongs to another database"))?;
-    let retired = rtdb_reclaim_ledger::collection::CollectionRecords::new(store).disposal_admitted(lost).await?
-        || !rtdb_lineage::lineage_secrets::has_birth(store, lost).await?
-        || retained::RegisteredRetainedRoot::newest_published(store, lost).await?.is_some();
+    let disposed = rtdb_reclaim_ledger::collection::CollectionRecords::new(store).disposal_admitted(lost).await?;
+    let recorded = rtdb_lineage::lineage_secrets::has_birth(store, lost).await?;
+    let published = retained::RegisteredRetainedRoot::newest_published(store, lost).await?.is_some();
     let birth = birth_object(store, lost).await?.map(|image| image.decode()).transpose()?;
-    let Some(ColdRoot::Imported(inherited)) = birth.filter(|_| !retired) else { return Err(retained::unregistered()) };
+    let Some(ColdRoot::Imported(inherited)) = birth.filter(|_| hands_on(disposed, recorded, published)) else { return Err(retained::unregistered()) };
     let owner = inherited.owner;
-    if owner != lost
-        && rtdb_lineage::lineage::birth_root_reference(store, owner, lost).await? != Some((0, inherited.root_publish.root))
-    {
-        return Err(retained::unregistered());
-    }
+    let reads = (owner != lost).then_some((0, inherited.root_publish.root));
+    let held = if reads.is_some() { rtdb_lineage::lineage::birth_root_reference(store, owner, lost).await? } else { None };
+    if !is_kept(reads, held) { return Err(retained::unregistered()); }
     require_handed_on(inherited, lost, successor)
 }
 
 /// Opens the selected prefix before a new edge or birth reference can keep it alive.
 async fn registered_fork_version(store: &UnitStore, cold: &ColdImage, fork: &ForkRoot) -> Result<Version> {
-    if let ForkCut::DeclaredLoss { lost, .. } = fork.cut && fork.parent != lost {
+    if let ForkCut::DeclaredLoss { lost, .. } = fork.cut && inherits_birth(fork.parent.as_u128(), Some(lost.as_u128())) {
         registered_inherited_loss(store, lost, fork, &cold.basis).await?;
         return inherited_loss_version(store, lost).await;
     }

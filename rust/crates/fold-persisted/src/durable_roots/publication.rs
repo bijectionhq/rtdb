@@ -24,6 +24,7 @@ use logkeeper_contract::RootBasis;
 use rtdb_catalog::publish::RootPublish;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkedObject, RegisteredRoot, StagedRoot};
 use rtdb_reclaim_ledger::errors::ROOT_RELEASED;
+use super::root_evidence::can_put;
 use super::{ColdImage, ColdRoot, RootNamed, malformed};
 #[cfg(any(test, feature = "test-support"))]
 use super::RootRef;
@@ -101,7 +102,8 @@ async fn put_object(
     records.claim(db, rtdb_unit_store::publication::claims::Claimant::WriterEpoch {
         epoch: rtdb_value::coord::WriterEpoch(epoch), projected: rtdb_value::coord::Version(0), expires,
     }, None, root.key().clone()).await?;
-    if records.read_root_register(db).await?.is_some_and(|register| register.epoch > epoch || !register.supplies(held)) {
+    let register = records.read_root_register(db).await?.map(|register| (register.epoch, register.supplies(held)));
+    if !can_put(register, epoch) {
         return Err(Anomaly::from_code(ROOT_RELEASED, "The register released this root before its object was written"));
     }
     root.write(store, bytes).await?;

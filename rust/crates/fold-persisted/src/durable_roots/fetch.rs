@@ -15,6 +15,7 @@ use tokio::{sync::Semaphore, time::timeout};
 use uuid::Uuid;
 
 use super::{ColdImage, RootNamed, object_keys_at, select_image};
+use super::root_evidence::{Nothing, nothing_found};
 
 /// The log a parent's head is read through, for the pool `DbRef` names, or `None` for a pool this node cannot reach.
 pub type ParentLogs = Arc<dyn Fn(&DbRef) -> Option<Arc<dyn HeadReads>> + Send + Sync>;
@@ -83,11 +84,23 @@ impl ParentRoots {
     }
 
     async fn read_once(&self, key: &RootReference) -> Result<Option<FetchedRoot>> {
-        if let Some(store) = self.objects.get()
+        let store = self.objects.get();
+        if let Some(store) = store
             && let Some(root) = stored(store, key).await?
         {
             return Ok(Some(root));
         }
+        if let Some(root) = self.of_head(key).await? { return Ok(Some(root)); }
+        match nothing_found(store.is_some()) {
+            Nothing::Absent => Ok(None),
+            Nothing::Unread => Err(Anomaly::from_code(
+                crate::errors::ROOT_FETCH_UNAVAILABLE, "The parent root cache has no store to search yet",
+            )),
+        }
+    }
+
+    /// The root that the current head of its database holds, if `key` names it.
+    async fn of_head(&self, key: &RootReference) -> Result<Option<FetchedRoot>> {
         let Some(read) = &self.read else { return Ok(None) };
         let log = (read.logs)(&key.db).ok_or_else(|| Anomaly::from_code(
             crate::errors::ROOT_FETCH_UNAVAILABLE, "The parent log is unavailable",
@@ -306,7 +319,7 @@ mod tests {
         remembered.remember_object(db.clone(), &flushed);
         let mut wrong = flush.reference();
         wrong.last_masking = Lsn(1);
-        assert!(matches!(remembered.fetch_root(&wrong).await, RootLookup::Absent));
+        assert!(matches!(remembered.fetch_root(&wrong).await, RootLookup::Unavailable), "no store was searched");
         for cp in [&flush, sealed] {
             assert_eq!(cp.verify(verifier.as_ref(), &remembered).await.unwrap().bytes, bytes);
         }
@@ -319,7 +332,7 @@ mod tests {
         }), verifier.clone());
         assert_eq!(sealed.verify(verifier.as_ref(), &retry).await.unwrap().reference(), Some(sealed.reference()));
         let roots = ParentRoots::reading(Arc::new(move |_| Some(reader.clone())), verifier.clone());
-        assert!(matches!(roots.fetch_root(&flush.reference()).await, RootLookup::Absent));
+        assert!(matches!(roots.fetch_root(&flush.reference()).await, RootLookup::Unavailable), "the head names another root");
         assert!(matches!(roots.fetch_root(&sealed.reference()).await, RootLookup::Found(_)));
 
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();

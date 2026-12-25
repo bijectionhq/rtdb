@@ -470,7 +470,7 @@ async fn fork_adoption_reads_the_parent_head_on_a_single_thread_runtime() {
         cap: checkpoint.through,
     };
     assert_eq!(child.adopt_fork_with_deadlines(child_root.clone(), wrong, deadlines).await.unwrap_err(),
-        WriteError::Definite(Refusal::RootAbsent));
+        WriteError::Definite(Refusal::RootUnavailable), "no opener has bound a store yet, so nobody searched one");
     assert_eq!(child.head().await.unwrap_err(), Refusal::NotFound);
     let born = child.adopt_fork_with_deadlines(child_root, basis, deadlines).await.unwrap();
     let observed = child.head().await.unwrap();

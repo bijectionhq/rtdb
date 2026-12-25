@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::catalog::{BoundedCatalog, root_ref};
 
+use super::root_evidence::{LossPath, floor_above, is_kept};
 use super::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootNamed, RootRef, birth_object, object_at};
 
 mod selection;
@@ -210,11 +211,11 @@ impl RegisteredForkBirth {
         if !lineage_secrets::has_birth(store, database).await? {
             return Err(unregistered());
         }
-        if let Some((owner, at, digest)) = borrowed
-            && lineage::birth_root_reference(store, owner, database).await? != Some((at, digest))
-        {
-            return Err(unregistered());
-        }
+        let held = match borrowed {
+            Some((owner, ..)) => lineage::birth_root_reference(store, owner, database).await?,
+            None => None,
+        };
+        if !is_kept(borrowed.map(|(_, at, digest)| (at, digest)), held) { return Err(unregistered()); }
         Ok(Some(Self { database, fork, image }))
     }
 
@@ -240,14 +241,17 @@ impl RegisteredForkBirth {
         let path = lineage::birth_path(store, self.database, fork.parent, version.0).await?;
         match fork.cut {
             ForkCut::DeclaredLoss { lost, .. } => {
-                if path.losses.first().copied().unwrap_or(fork.parent) != lost
-                    || (path.losses.is_empty() && path.terminal != lineage::Birth::DeclaredLoss)
-                    || (fork.cut.exact().is_some() && path.terminal != fork.manifest_birth(version))
-                    || (fork.filtered.is_some() && path.terminal.as_of() != fork.filtered.as_ref().map(|image| image.time.0))
-                    || (fork.catalog_owner() != fork.parent && path.losses.last().copied() != Some(fork.catalog_owner()))
-                {
-                    return Err(unregistered());
-                }
+                let admitted = LossPath {
+                    first: path.losses.first().map(Uuid::as_u128),
+                    last: path.losses.last().map(Uuid::as_u128),
+                    parent: fork.parent.as_u128(),
+                    ends_in_loss: path.terminal == lineage::Birth::DeclaredLoss,
+                    ends_as_stated: path.terminal == fork.manifest_birth(version),
+                    exact: fork.cut.exact().is_some(),
+                    filtered: fork.filtered.as_ref().map(|image| path.terminal.as_of() == Some(image.time.0)),
+                    catalog_owner: fork.catalog_owner().as_u128(),
+                }.admits(lost.as_u128());
+                if !admitted { return Err(unregistered()); }
             }
             ForkCut::Head | ForkCut::Exact { .. } => {
                 if !path.losses.is_empty() || path.terminal != fork.manifest_birth(version) {
@@ -277,12 +281,11 @@ impl RegisteredForkBirth {
 }
 
 fn check_fork_floor(cut: Version, root_floor: Version, parent_floor: Version) -> Result<()> {
-    let floor = root_floor.max(parent_floor);
-    if cut < floor {
-        return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The fork cut is below its birth floor")
-            .with_context("position", cut.0.into()).with_context("floor", floor.0.into()));
+    match floor_above(cut.0, root_floor.0, parent_floor.0) {
+        None => Ok(()),
+        Some(floor) => Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The fork cut is below its birth floor")
+            .with_context("position", cut.0.into()).with_context("floor", floor.into())),
     }
-    Ok(())
 }
 
 pub(super) fn unregistered() -> Anomaly {

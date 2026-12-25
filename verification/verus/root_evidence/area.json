@@ -1,0 +1,397 @@
+{
+  "summary": "Which stored root counts. A root that can't be read is told as unread and never as gone or absent (listed, nothing_found, a_failed_read_says_nothing). Its checkpoint must name its position and its bytes (beside), a fork root stands where its parent's checkpoint ends (forks_at), and the durable point is refused while its root is owned and not found (still_owned). A birth that reads another database's files needs its reference (borrows, is_kept, a_borrowed_birth_needs_its_reference). A declared loss hands on only a birth that nothing superseded, with no lower custody dependency (hands_on, carries, LossPath::admits, a_dependency_stays_along_losses).",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/durable_roots.rs",
+    "rust/crates/fold-persisted/src/durable_roots/retained.rs",
+    "rust/crates/fold-persisted/src/durable_roots/publication.rs",
+    "rust/crates/fold-persisted/src/durable_roots/fetch.rs"
+  ],
+  "required_functions": {
+    "proof::root_evidence::same_root": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+    "proof::root_evidence::listed": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+    "proof::root_evidence::nothing_found": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+    "proof::root_evidence::beside": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+    "proof::root_evidence::still_owned": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+    "proof::root_evidence::can_put": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+    "proof::root_evidence::forks_at": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+    "proof::root_evidence::needs_copy": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+    "proof::root_evidence::borrows": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+    "proof::root_evidence::is_kept": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+    "proof::root_evidence::inherits_birth": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+    "proof::root_evidence::hands_on": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+    "proof::root_evidence::carries": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+    "proof::root_evidence::floor_above": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+    "proof::root_evidence::LossPath::admits": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+    "proof::root_evidence::ordered": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+    "proof::laws::a_failed_read_says_nothing": "verification/verus/root_evidence/laws.rs",
+    "proof::laws::a_borrowed_birth_needs_its_reference": "verification/verus/root_evidence/laws.rs",
+    "proof::laws::a_dependency_stays_along_losses": "verification/verus/root_evidence/laws.rs",
+    "proof::laws::a_debt_is_owed_once": "verification/verus/root_evidence/laws.rs"
+  },
+  "controls": {
+    "two_catalogs_at_one_position_are_one_root": {
+      "defect": "A root of another writer at the same position counts as this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "left.0 == right.0 && same\n",
+          "replace": "{ let _ = same; left.0 == right.0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "function": "same_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_read_is_a_missing_object": {
+      "defect": "A store that does not answer is told as a root that left, so an older one counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "Read::Failed(error) => Listed::Unread(error)",
+          "replace": "Read::Failed(error) => Listed::Gone(Some(error))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "function": "listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stale_listing_hides_the_newest_root": {
+      "defect": "A listed root that is missing is passed over in a search for the newest.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "if gone_since { Listed::Gone(Some(error)) } else { Listed::Unread(error) }",
+          "replace": "{ let _ = gone_since; Listed::Gone(Some(error)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "function": "listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_search_of_no_store_finds_absence": {
+      "defect": "A cache without a store says that a root is absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "if searched { Nothing::Absent } else { Nothing::Unread }",
+          "replace": "{ let _ = searched; Nothing::Absent }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "function": "nothing_found",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_checkpoint_of_other_bytes_is_taken": {
+      "defect": "A checkpoint at the same position certifies other root bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "if through == at && names_bytes { Beside::Own }",
+          "replace": "if through == at || names_bytes { Beside::Own }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "function": "beside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_point_falls_below_an_owned_root": {
+      "defect": "A root that is still owned and not found is passed over, so the durable point falls below a child's birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "Some(root) => same_root(root, searched), None => false }\n}\n\n/// Whether the object",
+          "replace": "Some(root) => { let _ = same_root(root, searched); false }, None => false }\n}\n\n/// Whether the object"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "function": "still_owned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_old_writer_puts_a_root": {
+      "defect": "A writer whose epoch passed puts a root.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "at <= epoch && supplies",
+          "replace": "supplies || at <= epoch"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "function": "can_put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_stands_above_its_parent_s_root": {
+      "defect": "A fork root names a cap past the end of the parent's checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "checkpoint_of == parent && cap == through && cap == at\n}",
+          "replace": "checkpoint_of == parent && cap >= through && cap == at\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "function": "forks_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_object_that_left_comes_back": {
+      "defect": "A birth object that is gone is copied from the head again.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "Some(opens) => head_holds_birth && !opens, None => false",
+          "replace": "Some(opens) => head_holds_birth && !opens, None => head_holds_birth"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "function": "needs_copy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shared_page_needs_no_reference": {
+      "defect": "A child whose catalog names the parent's pages takes no reference, so they are collected.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "else if shared { Borrows::ParentRoot } else { Borrows::Nothing }",
+          "replace": "else { let _ = shared; Borrows::Nothing }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "function": "borrows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reference_that_left_still_keeps": {
+      "defect": "A birth is taken though its reference is gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "Some(held) => same_root(held, root), None => false",
+          "replace": "Some(held) => same_root(held, root), None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "function": "is_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_loss_of_a_parent_is_read_as_an_inherited_birth": {
+      "defect": "A successor of its own parent asks for a birth that nobody recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "Some(lost) => lost != parent, None => false",
+          "replace": "Some(_) => { let _ = parent; true }, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "function": "inherits_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_is_handed_on_past_a_root": {
+      "defect": "A database that published a root is succeeded from its birth, which loses its rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "{ !disposed && recorded && !published }",
+          "replace": "{ let _ = published; !disposed && recorded }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "function": "hands_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_dependency_is_not_missed": {
+      "defect": "A successor states no dependency though the lost birth has one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "Some(held) => owed <= held, None => false",
+          "replace": "Some(held) => owed <= held, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "function": "carries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_lower_floor_holds": {
+      "defect": "A fork cut has to reach the lower of the two floors only.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "if root < parent { parent } else { root }",
+          "replace": "if root < parent { root } else { parent }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "function": "floor_above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_catalog_owner_is_on_the_path": {
+      "defect": "The catalog of a database that is not on the path is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "Some(last) => last == self.catalog_owner, None => false",
+          "replace": "Some(_) => true, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_debt_stands_twice": {
+      "defect": "Two entries of one debt are taken as ordered.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "last.0 == next.0 && last.1 < next.1",
+          "replace": "last.0 == next.0 && last.1 <= next.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "function": "ordered",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_law_reads_what_the_store_gave": {
+      "defect": "The law asks for a missing object instead of a failed read.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_evidence/laws.rs",
+          "find": "listed(Read::Failed(error), gone_since)",
+          "replace": "listed(Read::Missing(error), gone_since)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_evidence/laws.rs",
+          "function": "a_failed_read_says_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_forgets_the_borrowed_root": {
+      "defect": "The law asks for no reference at all.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_evidence/laws.rs",
+          "find": "_ => Some(root) };",
+          "replace": "_ => { let _ = root; None } };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_evidence/laws.rs",
+          "function": "a_borrowed_birth_needs_its_reference",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_skips_a_generation": {
+      "defect": "The law compares the last two losses only.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_evidence/laws.rs",
+          "find": "if carries(first, second) && carries(second, third)",
+          "replace": "if carries(second, third)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_evidence/laws.rs",
+          "function": "a_dependency_stays_along_losses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_admits_every_list": {
+      "defect": "The law answers without the check.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_evidence/laws.rs",
+          "find": "    let out = ordered(owed);\n    proof { if out {",
+          "replace": "    let out = { let _ = ordered(owed); true };\n    proof { if in_order(owed@) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_evidence/laws.rs",
+          "function": "a_debt_is_owed_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

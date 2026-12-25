@@ -376,8 +376,7 @@ class ReclamationShellTests(ShellCase):
             ("the birth root of a loss successor keeps no ciphertext under a record key of the lost database",
              "        if let Some(image) = &mut self.filtered { image.sealed_filter = Bytes::new(); }\n", ""),
             ("a sharing birth registers under its actual catalog owner, and is refused once nothing else keeps the catalog, before publishing the root",
-             ", u64, [u8; 32])> {\n    match root {\n        ColdRoot::Fork(fork) if fork.catalog_owner() != child => Some((fork.catalog_owner(), fork.at, fork.catalog_root().digest)),",
-             ", u64, [u8; 32])> {\n    match root {\n        ColdRoot::Fork(fork) if fork.parent != child => Some((fork.catalog_owner(), fork.at, fork.catalog_root().digest)),"),
+             "match (borrows(files, child.as_u128()), root) {", "match (borrows(Files::None, child.as_u128()), root) {"),
             ("disposal forgets the birth reference only after child and open edges leave",
              "DisposalVerdict::Gone(condemned) => condemned,", "DisposalVerdict::Gone(_) => todo!(),"),
         ):
@@ -1551,11 +1550,10 @@ class ReclamationShellTests(ShellCase):
 
         placed_law = "root object loading keeps the place of a missing or corrupt root"
         for original, replacement in (
-            ("Err(error @ rtdb_blob::error::Error::MissingObject(_)) => Err(error.into()),",
-             "Err(rtdb_blob::error::Error::MissingObject(_)) => continue,"),
-            ("            Ok(None) => Err(rtdb_blob::error::Error::MissingObject(key.to_string()).into()),\n", "            Ok(None) => continue,\n"),
-            ("Ok(Some(bytes)) => RootObject::stored(db, &key, &bytes).inspect_err(|error| warn_damaged(db, &key, error)),",
-             "Ok(Some(bytes)) => match RootObject::stored(db, &key, &bytes) { Ok(image) => Ok(image), Err(_) => continue },"),
+            ("Listed::Gone(error) => Err(error.unwrap_or_else(|| rtdb_blob::error::Error::MissingObject(key.to_string())).into()),",
+             "Listed::Gone(_) => continue,"),
+            ("Listed::Open(bytes) => RootObject::stored(db, &key, &bytes).inspect_err(|error| warn_damaged(db, &key, error)),",
+             "Listed::Open(bytes) => match RootObject::stored(db, &key, &bytes) { Ok(image) => Ok(image), Err(_) => continue },"),
         ):
             self.check_rejected_replacements("reverse-birth", placed_law, original, (replacement,))
         for original, replacement in (
@@ -1566,7 +1564,9 @@ class ReclamationShellTests(ShellCase):
             self.check_rejected_replacements(
                 "reverse-birth", "a reader of a listed root asks for its name after it read the object", original, (replacement,))
         for original, replacement in (
-            ("read_open_root(store, path.key(), ObjectRead::Whole).await", "store.read_object(path.key(), ObjectRead::Whole).await.map(Some)"),
+            ("            Listed::Gone(_) => {}\n            Listed::Unread(error) => return Err(error.into()),",
+             "            Listed::Gone(_) | Listed::Unread(_) => {}"),
+            ("        Ok(None) => Read::Closed,", "        Ok(None) => Read::Bytes(Bytes::new()),"),
             ("read_open_root(store, key, ObjectRead::Whole).await", "store.read_object(key, ObjectRead::Whole).await.map(Some)"),
         ):
             self.check_rejected_replacements(

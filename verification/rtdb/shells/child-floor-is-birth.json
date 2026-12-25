@@ -15,7 +15,7 @@
       ],
       "note": "R104 BF0 (scale limits rev 3 §7.2, corrected fork floor).",
       "require": {
-        "the fork floor joins the birth root and the parent at registration": "let floor = root_floor\\.max\\(parent_floor\\);\\s*if cut < floor \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::CUT_RETIRED"
+        "the fork floor joins the birth root and the parent at registration": "match floor_above\\(cut\\.0, root_floor\\.0, parent_floor\\.0\\) \\{\\s*None => Ok\\(\\(\\)\\),\\s*Some\\(floor\\) => Err\\(Anomaly::from_code\\(crate::errors::CUT_RETIRED"
       }
     }
   ]
