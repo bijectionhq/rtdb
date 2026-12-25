@@ -4675,6 +4675,8 @@ class ControlPlaneShellTests(ShellCase):
              "for owner in database.partitions() {", ("for owner in [first] {",)),
             ("every scan normalizes before filtering and uses the resident cap",
              "database.system_limit(snapshot.system_time_cap())", ("database.system_limit(None)",)),
+            ("a scan refuses a table that its read did not open",
+             "partition.read().check_opened(&scan.table.name.table)?;", ("",)),
             ("an inadmissible place discards the published corpus and uses the exact pinned sections",
              'else { return Ok(None); };\n            budget.spend(&published.epochs)?;',
              ('else { continue; };\n            budget.spend(&published.epochs)?;',)),

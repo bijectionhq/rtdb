@@ -44,6 +44,7 @@
       ],
       "require": {
         "every scan normalizes before filtering and uses the resident cap": "(?s)let scan = ScanAdmission::normalize\\(.*?if visibility\\.filters_table.*?let system_limit = database\\.system_limit\\(snapshot\\.system_time_cap\\(\\)\\);",
+        "a scan refuses a table that its read did not open": "if visibility\\.filters_table\\(governed\\(snapshot\\)\\) \\{ continue; \\}\\s*partition\\.read\\(\\)\\.check_opened\\(\\&scan\\.table\\.name\\.table\\)\\?;",
         "a side-index scan resolves its declaration from the pinned owner at the cut (SHARD-v2 ix-cut)": "partition\\.declaration\\(\\&scan\\.table\\.name\\.table,\\s+\\&claim\\.declaration_name\\)"
       }
     },

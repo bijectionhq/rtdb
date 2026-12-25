@@ -281,6 +281,13 @@ impl Read {
 
     pub fn into_snapshot(self) -> Snapshot { self.head.into_snapshot() }
 
+    /// Refuses a table whose files the catalog holds and this read did not open. Its snapshot lists none of them, so a scan
+    /// would answer as if they were not there.
+    pub fn check_opened(&self, table: &TableRef) -> Result<()> {
+        if self.head.unresident([table]).is_empty() { return Ok(()); }
+        Err(Anomaly::from_code(crate::errors::RANGE_SEEK_UNRESIDENT, format!("The read did not open the files of table {table}")))
+    }
+
     pub fn into_head(self) -> HeadState { self.head }
 
     /// The same read with its system-time cap lowered to `cap`, as SQL `SNAPSHOT_TIME` lowers it; refused below the

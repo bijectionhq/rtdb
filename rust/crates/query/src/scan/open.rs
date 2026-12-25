@@ -109,6 +109,7 @@ impl ScanCursor {
         for (partition, gatherer) in database_partitions.iter().zip(&gatherers) {
             let snapshot = gatherer.partition;
             if visibility.filters_table(governed(snapshot)) { continue; }
+            partition.read().check_opened(&scan.table.name.table)?;
             // The rows of the table this partition serves (SHARD-v1 §4): every row but in a read across shards.
             let Some(confined) = partition.share().of_table(snapshot.placement(&scan.table.name.table)) else { continue };
             let Some(confined) = intersect_confined(confined, context.scan_iid_range) else { continue };

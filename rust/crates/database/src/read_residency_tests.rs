@@ -119,6 +119,9 @@ async fn an_admitted_read_opens_only_the_tables_a_statement_scans() {
     let opened = admitted.open(&[other()], buffers()).await.unwrap();
     assert_eq!(opened.read().snapshot().trie_entries(&other()).unwrap().len(), 1);
     assert!(opened.read().snapshot().trie_entries(&docs()).unwrap().is_empty());
+    opened.read().check_opened(&other()).unwrap();
+    let refused = opened.read().check_opened(&docs()).unwrap_err();
+    assert_eq!(refused.code.name, rtdb_fold_persisted::errors::RANGE_SEEK_UNRESIDENT.name);
 }
 
 #[tokio::test]
