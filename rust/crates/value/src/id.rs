@@ -38,6 +38,8 @@ mod placement_rule;
 pub use placement_rule::KEY_PLACE_COLUMN;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod placing;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod row_address;
 pub use placing::{Addressed, Keyed, Locality, PlacedBy, addressed, keyed, locality};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod table;
@@ -301,10 +303,7 @@ impl TableIids {
 
     /// The IID of `id` at `place`: [`Self::of`] at `Home`, [`Self::placed`] elsewhere.
     pub fn at(&self, place: Place, id: &EntityId) -> Iid {
-        match place {
-            Place::Home => self.of(id),
-            Place::At(place) => self.placed(place, id),
-        }
+        Iid(row_address::of_row(place, &self.of(id).0))
     }
 
     /// A placed IID starts with its place and uses the first twelve bytes of the row's IID at `Home`.
@@ -392,12 +391,9 @@ impl RowIids {
     /// where the caller knows that. Elsewhere it is what `stated` says, and only the row's own bytes are compared.
     /// A row of a home table or of a table placed by id has no stated address.
     pub fn states(&self, id: &EntityId, locality: Option<&EntityId>, stated: Iid) -> bool {
-        let place = match (self.locality_column(), locality.map(|locality| self.place(locality))) {
-            (None, _) | (_, Some(Place::Home)) => return false,
-            (Some(_), Some(Place::At(place))) => Some(place),
-            (Some(_), None) => None,
-        };
-        placed::addresses(place, &self.iids.of(id).0, &stated.0)
+        if self.locality_column().is_none() { return false; }
+        let place = locality.map(|locality| self.place(locality));
+        row_address::is_stated(place, &self.iids.of(id).0, &stated.0)
     }
 }
 

@@ -1149,7 +1149,10 @@
         "rtdb_value::zone::yearly::offset_at": "rust/crates/value/src/zone/yearly.rs",
         "rtdb_value::zone::yearly::is_calm": "rust/crates/value/src/zone/yearly.rs",
         "rtdb_value::zone::offsets::without_a_turn_one_offset": "rust/crates/value/src/zone/offsets.rs",
-        "rtdb_value::zone::offsets::apart_changes_are_steady": "rust/crates/value/src/zone/offsets.rs"
+        "rtdb_value::zone::offsets::apart_changes_are_steady": "rust/crates/value/src/zone/offsets.rs",
+        "rtdb_value::id::row_address::is_stated": "rust/crates/value/src/id/row_address.rs",
+        "rtdb_value::id::row_address::of_row": "rust/crates/value/src/id/row_address.rs",
+        "rtdb_value::place::range::place_key_range": "rust/crates/value/src/place/range.rs"
       },
       "controls": {
         "a_wide_number_ends_at_seven_bits": {
@@ -2423,6 +2426,42 @@
           "file": "rust/crates/value/src/zone/yearly.rs",
           "find": "if rule.after != yearly[0].before || rule.after != lasting { return false; }",
           "replace": "if rule.after != yearly[0].before { return false; }"
+        },
+        "a_key_of_an_empty_id_names_no_place": {
+          "function": "rtdb_value::place::key::split_key",
+          "file": "rust/crates/value/src/place/key.rs",
+          "find": "if key.len() - 2 < length { return None; }",
+          "replace": "if key.len() - 2 <= length { return None; }"
+        },
+        "a_place_has_no_end": {
+          "function": "rtdb_value::place::range::place_key_range",
+          "file": "rust/crates/value/src/place/range.rs",
+          "find": "    Some(range)\n}",
+          "replace": "    Some((range.0, None))\n}"
+        },
+        "the_longest_place_has_no_range": {
+          "function": "rtdb_value::place::range::place_key_range",
+          "file": "rust/crates/value/src/place/range.rs",
+          "find": "if place.len() > 65535 { return None; }",
+          "replace": "if place.len() >= 65535 { return None; }"
+        },
+        "a_placed_row_is_addressed_at_home": {
+          "function": "rtdb_value::id::row_address::of_row",
+          "file": "rust/crates/value/src/id/row_address.rs",
+          "find": "Place::At(place) => at(place, home) }",
+          "replace": "Place::At(_) => *home }"
+        },
+        "a_row_at_home_is_stated": {
+          "function": "rtdb_value::id::row_address::is_stated",
+          "file": "rust/crates/value/src/id/row_address.rs",
+          "find": "        Some(Place::Home) => false,\n        Some(Place::At",
+          "replace": "        Some(Place::Home) => true,\n        Some(Place::At"
+        },
+        "a_row_of_another_place_is_stated": {
+          "function": "rtdb_value::id::row_address::is_stated",
+          "file": "rust/crates/value/src/id/row_address.rs",
+          "find": "            same\n        }",
+          "replace": "            same || addresses(None, home, stated)\n        }"
         }
       }
     },

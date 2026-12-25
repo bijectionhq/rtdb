@@ -1,0 +1,88 @@
+//! The range of the storage keys of one place.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use super::key::row_key_spec;
+use super::key::row_key_into;
+use crate::index_key::successor;
+#[cfg(verus_keep_ghost)]
+use crate::{index_key::{below_successor, extends, extension_is_not_before}, lex};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+/// A range from its first key to below its end, without an end where it has none.
+pub open spec fn holds(range: (Vec<u8>, Option<Vec<u8>>), key: Seq<u8>) -> bool {
+    !lex::before(key, range.0@) && (range.1 matches Some(end) ==> lex::before(key, end@))
+}
+
+/// The key of some row at `place`.
+pub open spec fn is_at(key: Seq<u8>, place: Seq<u8>) -> bool { exists|id: Seq<u8>| key == #[trigger] row_key_spec(place, id) }
+
+/// The keys that the length and the bytes of a place begin are the keys of its rows.
+proof fn begins(key: Seq<u8>, place: Seq<u8>)
+    ensures extends(key, row_key_spec(place, Seq::empty())) <==> is_at(key, place),
+{
+    let head = row_key_spec(place, Seq::empty());
+    if extends(key, head) {
+        let id = key.skip(head.len() as int);
+        assert(key =~= row_key_spec(place, id)) by {
+            assert forall|i: int| 0 <= i < key.len() implies key[i] == row_key_spec(place, id)[i] by {
+                if i < head.len() { assert(key[i] == head[i]); }
+            }
+        }
+    }
+    if is_at(key, place) {
+        let id = choose|id: Seq<u8>| key == #[trigger] row_key_spec(place, id);
+        assert forall|i: int| 0 <= i < head.len() implies key[i] == head[i] by {}
+    }
+}
+}
+
+/// The storage-key range of every row of `place`, and of no row of another: `[start, end)` with the end the successor of the
+/// place's length and bytes, unbounded where these are all `0xff`. `None` where no storage key can hold a place that long.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> place@.len() <= 65535,
+        out matches Some(range) ==> forall|key: Seq<u8>| #[trigger] holds(range, key) <==> is_at(key, place@),
+))]
+pub fn place_key_range(place: &[u8]) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
+    if place.len() > 65535 { return None; }
+    let mut start = Vec::new();
+    row_key_into(place, &[], &mut start);
+    let above = successor(start.as_slice());
+    let end = if above.is_empty() { None } else { Some(above) };
+    let range = (start, end);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|key: Seq<u8>| #[trigger] holds(range, key) <==> is_at(key, place@) by {
+            assert(range.0@ =~= row_key_spec(place@, Seq::empty()));
+            below_successor(key, range.0@);
+            if extends(key, range.0@) { extension_is_not_before(key, range.0@); }
+            begins(key, place@);
+        }
+    }
+    Some(range)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+    use crate::place::row_key;
+
+    #[test]
+    fn the_range_of_a_place_ends_where_its_keys_do() {
+        let held = |place: &[u8], key: &[u8]| {
+            let (start, end) = place_key_range(place).unwrap();
+            start.as_slice() <= key && end.is_none_or(|end| key < end.as_slice())
+        };
+        for place in [&b""[..], b"a", b"a\xff", b"\xff\xff"] {
+            for id in [&b""[..], b"\0", b"\xff\xff\xff"] { assert!(held(place, &row_key(place, id)), "{place:?} {id:?}"); }
+            for other in [&b"b"[..], b"a\0", b"\xff"] { assert!(!held(place, &row_key(other, b"id")), "{place:?} {other:?}"); }
+        }
+        assert_eq!(place_key_range(&vec![0xff; 65535]).unwrap().1, None);
+        assert!(place_key_range(&vec![0; 65536]).is_none());
+    }
+}

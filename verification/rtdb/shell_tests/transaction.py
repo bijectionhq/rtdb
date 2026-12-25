@@ -2580,7 +2580,7 @@ class TransactionShellTests(ShellCase):
         shell = "anchored-receipts"
         for law, original, replacement in (
             ("TableIids::at is of at Home and placed at a place",
-             "Place::At(place) => self.placed(place, id),", "Place::At(_) => self.of(id),"),
+             "Iid(row_address::of_row(place, &self.of(id).0))", "self.of(id)"),
             ("a receipt row is staged at its anchor's iid of its id",
              "let iid = buffer.iids(&table).at(self.anchor, &self.id());", "let iid = buffer.iids(&table).of(&self.id());"),
             ("every effect that is staged stages its own row or none",

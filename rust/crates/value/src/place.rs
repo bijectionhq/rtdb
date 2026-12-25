@@ -11,6 +11,13 @@ pub use key::{row_key_into, split_key};
 #[cfg(verus_keep_ghost)]
 pub use key::row_key_spec;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod range;
+
+pub use range::place_key_range;
+#[cfg(verus_keep_ghost)]
+pub use range::{holds, is_at};
+
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod selector;
@@ -33,23 +40,6 @@ pub fn with_row_key<R>(place: &[u8], id: &[u8], lookup: impl FnOnce(&[u8]) -> R)
         row_key_into(place, id, key);
         lookup(key)
     })
-}
-
-/// The storage-key range of every row of `place`: the keys that carry its length and bytes as prefix, `[start, end)` with the
-/// end the prefix's successor, unbounded where the prefix is all `0xff`. `None` where no storage key can hold a place that long.
-pub fn place_key_range(place: &[u8]) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
-    u16::try_from(place.len()).ok()?;
-    let start = row_key(place, &[]);
-    let mut end = start.clone();
-    while end.last() == Some(&u8::MAX) { end.pop(); }
-    let end = match end.last_mut() {
-        Some(last) => {
-            *last += 1;
-            Some(end)
-        }
-        None => None,
-    };
-    Some((start, end))
 }
 
 /// The places `ranges` select (SHARD-v2 R58): `Some` only where every range is exactly one place's key range
