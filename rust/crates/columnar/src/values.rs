@@ -7,7 +7,7 @@ use arrow_array::{Array, ArrayRef, BinaryArray, FixedSizeBinaryArray, FixedSizeL
 use arrow_buffer::{BooleanBuffer, MutableBuffer, NullBuffer, ScalarBuffer};
 use arrow_data::transform::MutableArrayData;
 use arrow_schema::{DataType, Field, Fields, UnionMode};
-use rtdb_value::{error::{Anomaly, Result}, list_value::{ListBuilder, ListValue, ListView}, decimal_text::DecimalValue, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, list_value::{ListBuilder, ListValue}, decimal_text::DecimalValue, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
 use crate::{EntityIdRef, cell_ranges::{CellRange, CellRanges}, entity_id::borrow_id_scalar, from_field, leg_name, to_field, union_legs::LegPicks};
 
@@ -188,38 +188,6 @@ pub fn pack_runs(data_type: &DataType, width: RunEndWidth, ends: Vec<usize>, val
     let credit = rtdb_budget::credit::Credit::new(&memory);
     let ends = crate::values_funded::build_run_ends(width, &ends, &credit)?;
     crate::funded::assemble_run_array(data_type.clone(), ends.array().as_ref(), values)
-}
-
-pub(crate) fn same_representation(left: &Value, right: &Value) -> bool {
-    match (left, right) {
-        (Value::F32(a), Value::F32(b)) => a.to_bits() == b.to_bits(),
-        (Value::F64(a), Value::F64(b)) => a.to_bits() == b.to_bits(),
-        (Value::Set(a), Value::Set(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_representation(a, b)),
-        (Value::List(a), Value::List(b)) | (Value::FixedSizeList(a), Value::FixedSizeList(b)) => same_list_representation(a.view(), b.view()),
-        (Value::Struct(a), Value::Struct(b)) => a.len() == b.len() && a.iter().zip(b).all(|((ak, av), (bk, bv))| ak == bk && same_representation(av, bv)),
-        (Value::Map { entries: a, sorted: sa }, Value::Map { entries: b, sorted: sb }) => sa == sb && a.len() == b.len() && a.iter().zip(b).all(|((ak, av), (bk, bv))| same_representation(ak, bk) && same_representation(av, bv)),
-        _ => left == right,
-    }
-}
-
-fn same_list_representation(left: ListView<'_>, right: ListView<'_>) -> bool {
-    if left.len() != right.len() { return false; }
-    match (left, right) {
-        (ListView::F32(left), ListView::F32(right)) => left.to_data() == right.to_data(),
-        (ListView::F64(left), ListView::F64(right)) => left.to_data() == right.to_data(),
-        (ListView::Numeric(left), ListView::Numeric(right))
-            if !matches!(left.array().data_type(), DataType::Union(..))
-                && left.array().data_type() == right.array().data_type()
-                && left.field().metadata() == right.field().metadata() =>
-            left.array().to_data() == right.array().to_data(),
-        _ if left.is_packed_numeric() && right.is_packed_numeric() =>
-            (0..left.len()).all(|index| match (left.numeric_component(index), right.numeric_component(index)) {
-                (rtdb_value::numeric_list::NumericCell::F32(left), rtdb_value::numeric_list::NumericCell::F32(right)) => left.to_bits() == right.to_bits(),
-                (rtdb_value::numeric_list::NumericCell::F64(left), rtdb_value::numeric_list::NumericCell::F64(right)) => left.to_bits() == right.to_bits(),
-                (left, right) => left == right,
-            }),
-        _ => left.iter().zip(right.iter()).all(|(left, right)| same_representation(left.as_ref(), right.as_ref())),
-    }
 }
 
 /// Reads a logical cell, expanding unions and run-end layouts by the declared field.
@@ -767,6 +735,7 @@ pub(crate) fn run_overflow() -> Anomaly { Anomaly::from_code(crate::errors::RUN_
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_value::list_value::ListView;
     use arrow_array::{Decimal128Array, Int16Array, Int32Array, Int64Array, UInt32Array, UInt64Array};
     use arrow_buffer::{OffsetBuffer, i256};
 

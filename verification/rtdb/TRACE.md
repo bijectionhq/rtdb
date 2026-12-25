@@ -3380,7 +3380,7 @@ Of a document's cells, `RTDB.Read.ValueColumns` proves the round trip one layout
 | List, map, set | offsets are the lengths before | Lean `list_length`, `list_reads` |
 | Run-end encoding | `RunEnds::{row, ends}` | Verus `a_row_reads_its_runs_value` (VALUE-COLUMN-2), Lean `runs_read` |
 
-By reading: `build_in` and `read_typed` recurse over the column type as these laws compose, a scalar builder appends one cell for each value and `read_scalar` takes the same Arrow type, a field absent from a document reads as null, and `same_representation` holds only of values that read alike.
+By reading: `build_in` and `read_typed` recurse over the column type as these laws compose, a scalar builder appends one cell for each value and `read_scalar` takes the same Arrow type, a field absent from a document reads as null, and `Value::is_same` holds only of values that read alike.
 
 What is relied on of Arrow is `Keeps`, and it is these behaviours:
 

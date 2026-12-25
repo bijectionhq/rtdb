@@ -40,7 +40,7 @@ use crate::{
     FundedTimestampNanosecondBuilder, FundedTimestampSecondBuilder, FundedUInt8Builder,
     FundedUInt16Builder, FundedUInt32Builder, FundedUInt64Builder, FundedUnionBuilder, from_field,
     struct_field_cell, to_field,
-    values::{Admission, decimal_width, layout_error, run_overflow, same_representation},
+    values::{Admission, decimal_width, layout_error, run_overflow},
 };
 
 /// Builds a funded Arrow column with exact logical value types, allocating every buffer on `memory`.
@@ -932,7 +932,7 @@ fn build_runs(
     let mut runs = crate::RunEnds::new();
     let mut previous: Option<&Value> = None;
     for value in values.iter().map(Borrow::borrow) {
-        if runs.row(previous.is_some_and(|previous| same_representation(previous, value))) { distinct.push(value); }
+        if runs.row(previous.is_some_and(|previous| previous.is_same(value))) { distinct.push(value); }
         previous = Some(value);
     }
     let ends = runs.ends();

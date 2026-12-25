@@ -146,7 +146,7 @@ theorem list_reads (c : Column V W C) (fits : V → Prop) (norm : V → W) (read
   · exact start_finds vs i v at_i k e at_k
 
 /-- A row of a run-end column reads the value kept for its run. `found` is Verus `a_row_reads_its_runs_value`, where
-`same` is `same_representation`: values that read alike. -/
+`same` is `Value::is_same`: values that read alike. -/
 theorem runs_read (c : Column V W C) (fits : V → Prop) (norm : V → W) (reads : Reads c fits norm)
     (same : V → V → Prop) (alike : ∀ a b, same a b → norm a = norm b)
     (kept : List V) (all : ∀ v ∈ kept, fits v) (run : Nat) (w v : V) (at_run : kept[run]? = some w)
