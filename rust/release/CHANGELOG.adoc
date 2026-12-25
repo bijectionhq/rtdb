@@ -1036,6 +1036,12 @@ A connection that proved a key and no account has no user: these functions fail 
 Where a trust rule admits a connection, the account is the name that the client gave, so `current_user` is no proof of who is asking.
 `has_table_privilege` and its kind no longer take `rtdb` as a name for the current user, unless the user is `rtdb`.
 
+=== A session whose time zone a node does not know can set another
+
+A native session that moves to a node with older time zone data can have a zone that this node does not know.
+Every statement of it was refused, and so was `SET TIME ZONE 'UTC'`.
+`SET TIME ZONE`, `SET timezone` and `BEGIN` with a `TIMEZONE` option now go through and evaluate their expression in UTC; all else is still refused, since its dates would be wrong.
+
 === `SET LOCAL TIME ZONE` ends with its transaction
 
 `SET LOCAL TIME ZONE` used to change the time zone of the whole session, so the next user of a pooled connection computed dates in it.

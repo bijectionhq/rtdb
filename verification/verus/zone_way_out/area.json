@@ -1,0 +1,67 @@
+{
+  "summary": "A session whose time zone its node does not know can still set another one, and nothing else of it is computed in a zone that it did not choose. Which statements set a zone is read.",
+  "caller_sources": [
+    "rust/crates/session/src/connection/control.rs",
+    "rust/crates/session/src/connection/control/set.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::zone_step::ground": "rust/crates/session/src/settings/zone_step.rs",
+    "proof::laws::only_the_way_out_is_open": "verification/verus/zone_way_out/laws.rs"
+  },
+  "controls": {
+    "the_session_is_shut_in": {
+      "defect": "A session whose zone the node does not know is refused SET TIME ZONE too.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/zone_step.rs",
+          "find": "} else if sets_zone {",
+          "replace": "} else if known {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/zone_step.rs",
+          "function": "ground",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "dates_in_another_zone": {
+      "defect": "A session whose zone the node does not know computes its dates in UTC without a word.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/zone_step.rs",
+          "find": "} else if sets_zone {",
+          "replace": "} else if !known {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/zone_step.rs",
+          "function": "ground",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_statement_goes_through": {
+      "defect": "The law counts a statement as evaluated that was refused.",
+      "mutate": [
+        {
+          "file": "verification/verus/zone_way_out/laws.rs",
+          "find": "    !matches!(ground(false, sets_zone), Ground::Refused)",
+          "replace": "    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/zone_way_out/laws.rs",
+          "function": "only_the_way_out_is_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

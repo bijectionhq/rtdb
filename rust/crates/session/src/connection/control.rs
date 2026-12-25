@@ -615,8 +615,14 @@ fn asks(statement: &ControlStatement, options: ControlExecutionOptions) -> Asks 
     }
 }
 
-fn control_session_env(timezone: &str, database: &str, asker: Asker) -> Result<Arc<SessionEnv>> {
-    let zone = rtdb_value::zone::ZoneId::parse(timezone)?;
+/// `sets_zone` says that the expressions are those of a statement that sets the time zone.
+fn control_session_env(timezone: &str, sets_zone: bool, database: &str, asker: Asker) -> Result<Arc<SessionEnv>> {
+    use crate::settings::zone_step::{Ground, ground};
+    let own = rtdb_value::zone::ZoneId::parse(timezone);
+    let zone = match ground(own.is_ok(), sets_zone) {
+        Ground::Utc => rtdb_value::zone::ZoneId::utc(),
+        Ground::Session | Ground::Refused => own?,
+    };
     let session_memory = MemoryBudget::new(32 << 20);
     SessionEnv::new(
         zone,
@@ -650,7 +656,7 @@ async fn evaluate_transaction_settings(
     catalog: Option<&dyn PgCatalogLookup>,
 ) -> Result<TransactionSettings> {
     let instant = StatementInstant::observed_instant(current_time.into(), None);
-    let initial_session = control_session_env(timezone, database, asker.clone())?;
+    let initial_session = control_session_env(timezone, options.timezone.is_some(), database, asker.clone())?;
     let initial = ControlEval {
         session: &initial_session,
         instant,
@@ -665,7 +671,7 @@ async fn evaluate_transaction_settings(
     let next_session = if timezone == initial_session.timezone_str() {
         initial_session
     } else {
-        control_session_env(&timezone, database, asker)?
+        control_session_env(&timezone, false, database, asker)?
     };
     let eval = ControlEval {
         session: &next_session,
@@ -1050,6 +1056,13 @@ mod tests {
     use rtdb_value::logical::LogicalType;
     use super::{ControlArguments, ControlEval, control_requires_catalog, control_session_env, control_string, execute_arguments, execute_scalar_cell, session_parameter_text};
 
+    #[test]
+    fn a_session_with_a_lost_zone_can_only_set_another_one() {
+        let env = |sets_zone| control_session_env("Mars/Olympus", sets_zone, "rtdb", rtdb_lang::Asker::in_public(None));
+        assert_eq!(env(true).unwrap().timezone_str(), "UTC");
+        assert_eq!(env(false).err().unwrap().code, rtdb_value::errors::INVALID_TIMEZONE);
+    }
+
     fn test_eval<'a>(session: &'a rtdb_lang::SessionEnv, memory: &'a Arc<MemoryBudget>, parameters: rtdb_eval::Parameters<'a>, allocation: &'a EvaluationScope) -> ControlEval<'a> {
         ControlEval {
             session,
@@ -1074,7 +1087,7 @@ mod tests {
         let batch = RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![Arc::new(list)]).unwrap();
         let parameters = ControlArguments::from_arrow(&FundedBatch::admit_raw(batch, &memory).unwrap(), std::iter::once(ty.clone()), &memory).unwrap();
         let allocation = EvaluationScope::new(&memory).unwrap();
-        let session = control_session_env("UTC", "rtdb", rtdb_lang::Asker::in_public(Some("rtdb"))).unwrap();
+        let session = control_session_env("UTC", false, "rtdb", rtdb_lang::Asker::in_public(Some("rtdb"))).unwrap();
         let eval = test_eval(&session, &memory, parameters.evaluator(), &allocation);
         let parameter = Expr::Parameter { index: 0, data_type: LogicalType::Nothing };
         assert_eq!(parameters.0.types()[0], ty);
@@ -1108,7 +1121,7 @@ mod tests {
         for (row, (integer, text)) in [(-7, Some("café")), (19, None)].into_iter().enumerate() {
             let parameters = ControlArguments(BoundParameters::from_arrow(batch.clone(), row, types.clone(), &memory).unwrap());
             let allocation = EvaluationScope::new(&memory).unwrap();
-            let session = control_session_env("UTC", "rtdb", rtdb_lang::Asker::in_public(Some("rtdb"))).unwrap();
+            let session = control_session_env("UTC", false, "rtdb", rtdb_lang::Asker::in_public(Some("rtdb"))).unwrap();
             let eval = test_eval(&session, &memory, parameters.evaluator(), &allocation);
             let output = execute_arguments(&expressions, &eval, &memory, &allocation).await.unwrap();
             let output = output.as_record_batch();
@@ -1158,7 +1171,7 @@ mod tests {
         ] {
             let parameters = ControlArguments(BoundParameters::from_arrow(batch.clone(), row, types.clone(), &memory).unwrap());
             let allocation = EvaluationScope::new(&memory).unwrap();
-            let session = control_session_env("UTC", "rtdb", rtdb_lang::Asker::in_public(Some("rtdb"))).unwrap();
+            let session = control_session_env("UTC", false, "rtdb", rtdb_lang::Asker::in_public(Some("rtdb"))).unwrap();
             let eval = test_eval(&session, &memory, parameters.evaluator(), &allocation);
             let output = execute_arguments(&expressions, &eval, &memory, &allocation).await.unwrap();
             let output = output.as_record_batch();
@@ -1185,7 +1198,7 @@ mod tests {
         for row in 0..2 {
             let parameters = ControlArguments(BoundParameters::from_arrow(batch.clone(), row, types.to_vec(), &memory).unwrap());
             let allocation = EvaluationScope::new(&memory).unwrap();
-            let session = control_session_env("UTC", "rtdb", rtdb_lang::Asker::in_public(Some("rtdb"))).unwrap();
+            let session = control_session_env("UTC", false, "rtdb", rtdb_lang::Asker::in_public(Some("rtdb"))).unwrap();
             let eval = test_eval(&session, &memory, parameters.evaluator(), &allocation);
             let output = execute_arguments(&expressions, &eval, &memory, &allocation).await.unwrap();
             let output = output.as_record_batch();
@@ -1214,7 +1227,7 @@ mod tests {
         for row in 0..2 {
             let parameters = ControlArguments(BoundParameters::from_arrow(batch.clone(), row, vec![ty.clone()], &memory).unwrap());
             let allocation = EvaluationScope::new(&memory).unwrap();
-            let session = control_session_env("UTC", "rtdb", rtdb_lang::Asker::in_public(Some("rtdb"))).unwrap();
+            let session = control_session_env("UTC", false, "rtdb", rtdb_lang::Asker::in_public(Some("rtdb"))).unwrap();
             let eval = test_eval(&session, &memory, parameters.evaluator(), &allocation);
             let args = execute_arguments(std::slice::from_ref(&expression), &eval, &memory, &allocation).await.unwrap();
             let child = args.as_record_batch().column(0).as_fixed_size_list().values().as_primitive::<arrow_array::types::Float32Type>();
@@ -1242,7 +1255,7 @@ mod tests {
         for (row, expected) in [Some("UTC"), None].into_iter().enumerate() {
             let parameters = ControlArguments(BoundParameters::from_arrow(batch.clone(), row, vec![ty.clone()], &memory).unwrap());
             let allocation = EvaluationScope::new(&memory).unwrap();
-            let session = control_session_env("UTC", "rtdb", rtdb_lang::Asker::in_public(Some("rtdb"))).unwrap();
+            let session = control_session_env("UTC", false, "rtdb", rtdb_lang::Asker::in_public(Some("rtdb"))).unwrap();
             let eval = test_eval(&session, &memory, parameters.evaluator(), &allocation);
             assert_eq!(control_string(&expression, &eval, "TIME ZONE").await.unwrap().as_deref(), expected);
             assert!(parameters.evaluator().known(0).is_none());
@@ -1260,7 +1273,7 @@ mod tests {
         let batch = FundedBatch::admit_raw(RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![Arc::new(column)]).unwrap(), &memory).unwrap();
         let parameters = ControlArguments(BoundParameters::from_arrow(batch, 0, vec![ty], &memory).unwrap());
         let allocation = EvaluationScope::new(&memory).unwrap();
-        let session = control_session_env("UTC", "rtdb", rtdb_lang::Asker::in_public(Some("rtdb"))).unwrap();
+        let session = control_session_env("UTC", false, "rtdb", rtdb_lang::Asker::in_public(Some("rtdb"))).unwrap();
         let eval = test_eval(&session, &memory, parameters.evaluator(), &allocation);
         let expression = Expr::Parameter { index: 0, data_type: LogicalType::Nothing };
         let expected = eval.scalar_str(rtdb_value::value::Value::FixedSizeList(vec![
@@ -1282,7 +1295,7 @@ mod tests {
         let batch = FundedBatch::admit_raw(RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![array]).unwrap(), &memory).unwrap();
         let parameters = ControlArguments(BoundParameters::from_arrow(batch, 0, vec![ty], &memory).unwrap());
         let allocation = EvaluationScope::new(&memory).unwrap();
-        let session = control_session_env("UTC", "rtdb", rtdb_lang::Asker::in_public(Some("rtdb"))).unwrap();
+        let session = control_session_env("UTC", false, "rtdb", rtdb_lang::Asker::in_public(Some("rtdb"))).unwrap();
         let eval = test_eval(&session, &memory, parameters.evaluator(), &allocation);
         let expression = Expr::Coalesce(vec![Expr::Literal(Value::Null), Expr::Parameter { index: 0, data_type: LogicalType::Nothing }]);
         let expected = eval.scalar_str(list).unwrap();

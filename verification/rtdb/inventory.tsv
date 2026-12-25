@@ -15338,3 +15338,12 @@ verification/verus/due_row/proof.rs	-	verus	keep	r-w1-core	What the fire of a ro
 verification/verus/due_row/proof.rs	due_row	verus	keep	r-w1-core	What the fire of a row deadline does, which copies of a deadline go from a pool, and when a pass over the wakes of earlier layouts is over (due_row) [spec/log.allium]	design	active
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	due_row	verus	keep	r-w1-core	What the fire of a row deadline does, which copies of a deadline go from a pool, and when a pass over the wakes of earlier layouts is over (due_row) [spec/log.allium]	inferred	active
 rust/crates/cell-due/src/fired_dues.rs	due_row	verus	keep	r-w1-core	What the fire of a row deadline does, which copies of a deadline go from a pool, and when a pass over the wakes of earlier layouts is over (due_row) [spec/log.allium]	inferred	active
+rust/crates/session/src/settings/zone_step.rs	zone_way_out	verus	keep	r-w4-query	ZONE-WAY-OUT	design	active
+rust/crates/session/src/connection/control.rs	zone_way_out	verus	keep	r-w4-query	ZONE-WAY-OUT	design	active
+rust/crates/session/src/connection/control/set.rs	zone_way_out	verus	keep	r-w4-query	ZONE-WAY-OUT	design	active
+verification/verus/zone_way_out/area.json	-	verus	keep	r-w4-query	ZONE-WAY-OUT	design	active
+verification/verus/zone_way_out/area.json	zone_way_out	verus	keep	r-w4-query	ZONE-WAY-OUT	design	active
+verification/verus/zone_way_out/laws.rs	-	verus	keep	r-w4-query	ZONE-WAY-OUT	design	active
+verification/verus/zone_way_out/laws.rs	zone_way_out	verus	keep	r-w4-query	ZONE-WAY-OUT	design	active
+verification/verus/zone_way_out/proof.rs	-	verus	keep	r-w4-query	ZONE-WAY-OUT	design	active
+verification/verus/zone_way_out/proof.rs	zone_way_out	verus	keep	r-w4-query	ZONE-WAY-OUT	design	active

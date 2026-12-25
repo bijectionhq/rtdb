@@ -79,7 +79,8 @@ impl Session {
         &self, asked: Asked<'s>, arguments: Parameters<'_>, allocation: &EvaluationScope, catalog: Option<&dyn PgCatalogLookup>,
     ) -> Result<Given<'s>> {
         let entropy = self.state.service.entropy();
-        let session_env = control_session_env(self.state.effective_timezone(), self.state.database(), self.state.asker())?;
+        let sets_zone = matches!(asked, Asked::TimeZone(_) | Asked::Parameter { name: "timezone", .. });
+        let session_env = control_session_env(self.state.effective_timezone(), sets_zone, self.state.database(), self.state.asker())?;
         let eval = self.control_context(&session_env, arguments, allocation, entropy.as_deref(), catalog);
         Ok(match asked {
             Asked::TimeZone(expression) => Given::TimeZone(control_string(expression, &eval, "TIME ZONE").await?),
