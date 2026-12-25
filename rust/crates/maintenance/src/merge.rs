@@ -17,7 +17,8 @@ use rtdb_fold_persisted::{PartitionValue, index::Maintained, persisted::{data_to
 use rtdb_format::{batch::EventBatch, event::{EncodedEvent, EventPositionLayout, PageEvent}, ipc::ArrowFileWriter};
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion, ScratchWriter as SpillWriter};
 use rtdb_unit_store::{HeldView, ReadContext, unit_store::UnitStore};
-use rtdb_value::{calendar::CivilDate, coord::DatabaseId, error::Result, id::StatsSeed, time::EventOp, timestamp::Timestamp};
+use rtdb_value::{calendar::CivilDate, coord::DatabaseId, error::{Anomaly, Result}, id::StatsSeed, row_fate::{RowFate, RowRead, row_fate}, time::EventOp, timestamp::Timestamp};
+use crate::failure::UnjudgedRow;
 use logkeeper_contract::effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
 
@@ -449,7 +450,7 @@ impl SegmentCompactor {
         for event in &events {
             let Some(units) = rtdb_catalog::readable(rtdb_catalog::erasure_units_of(&job.table, event, &self.memory))? else {
                 // No mask can judge the row. The file is refused by name, so that the table's other files are merged without it.
-                return Err(UnaccountedFile::unjudged(input.name, &input.key, input.rows, page, event.iid, None));
+                return Err(UnaccountedFile::unjudged(input.name, &input.key, input.rows, UnjudgedRow::new(page, event.iid, None)));
             };
             input.units.hold_to(units, |unit| job.mask.as_deref().is_some_and(|mask| mask.closes_in_memory(&unit.0)));
         }
@@ -508,8 +509,18 @@ impl SegmentCompactor {
             // The entries of the output are derived from its rows, and a row without its cell would have no entry there: a search
             // would pass over it in silence. A row that the mask took is gone by now, so its erase makes the file whole again.
             for event in &events {
-                if let Some(column) = event.unread_column(&self.memory)? {
-                    return Err(UnaccountedFile::unjudged(input.name, &input.key, input.rows, page, event.iid, Some(column)));
+                let read = match event.unread_column(&self.memory) {
+                    Ok(None) => RowRead::Whole,
+                    Ok(Some(column)) => RowRead::Unread(column.to_owned()),
+                    Err(error) => RowRead::NoAnswer(error),
+                };
+                match row_fate(read, true) {
+                    RowFate::Taken | RowFate::Hidden => {}
+                    RowFate::Refused(column) => {
+                        let row = UnjudgedRow::new(page, event.iid, Some(column));
+                        return Err(UnaccountedFile::unjudged(input.name, &input.key, input.rows, row));
+                    }
+                    RowFate::Again(error) => return Err(error),
                 }
             }
         }
@@ -553,14 +564,16 @@ impl SegmentCompactor {
                     let input = readers.get_mut(page.segment).ok_or_else(unplaced)?;
                     let tally = tallies.get_mut(page.segment).ok_or_else(unplaced)?;
                     let events = executor.masked_page(&read_job, input, page, &path, positions, indexed, &mut charges, tally)?;
-                    Ok((page.segment, events))
+                    Ok((page.segment, page.page, events))
                 }).collect::<Result<Vec<_>>>();
                 (readers, pages.map(|pages| (pages, charges, tallies)))
             }).await;
             *inputs = returned;
             let (pages, _charges, read) = result?;
             tallies = read;
-            for (segment, events) in pages {
+            let mut sources = Vec::with_capacity(pages.len());
+            for (segment, page, events) in pages {
+                sources.push((segment, page));
                 marker |= events.iter().any(|event| event.header().op == EventOp::Erase);
                 if job.recency_mode == RecencyMode::Partition || job.horizon.is_some() {
                     for event in events.iter().filter(|event| event.header().op == EventOp::Erase) {
@@ -586,7 +599,7 @@ impl SegmentCompactor {
                     let read = events().map(|event| (event.header().version(), event.valid_time.lower())).collect();
                     let mut held = rtdb_fold_persisted::persisted::retained_histories(
                         basis, storage, &self.memory, &job.table, &iids, cancellation,
-                    ).await?;
+                    ).await.map_err(|error| names_its_input(error, inputs, &rows, &sources))?;
                     let later = keep_rows_held_outside(&mut held.histories, &read, horizon);
                     Some((held, later))
                 }
@@ -671,7 +684,8 @@ impl SegmentCompactor {
             if let Some(projections) = rebuild {
                 let (outside, later) = outside.as_mut()
                     .map(|(held, later)| (std::mem::take(&mut held.histories), std::mem::take(later))).unwrap_or_default();
-                self.write_indexed_pages(projections, &job.table, &mut outputs, dealt, outside, later, &task.path, cancellation).await?;
+                self.write_indexed_pages(projections, &job.table, &mut outputs, dealt, outside, later, &task.path, cancellation).await
+                    .map_err(|error| names_its_input(error, inputs, &rows, &sources))?;
             } else {
                 for (index, events) in dealt.into_outputs() {
                     outputs.get_mut(index).ok_or_else(unplaced)?.write(&events, task.path.clone(), &self.config, &self.memory, cancellation)?;
@@ -765,6 +779,21 @@ impl SegmentCompactor {
         }
         Ok(())
     }
+}
+
+/// `error`, or, where it is of a cell in a version of a row that this merge only reads, the refusal of the input that holds the
+/// row. That input alone is set aside, so the table's other files are merged without it. `sources` has the input and the page of
+/// each entry of `rows`.
+fn names_its_input(error: Anomaly, inputs: &[InputSegment], rows: &[planner::PageRows], sources: &[(usize, usize)]) -> Anomaly {
+    let Some(cell) = rtdb_fold_persisted::unread_cell::UnreadCell::of(&error) else { return error };
+    let held = rows.iter().zip(sources).find_map(|(held, &(segment, page))| {
+        let iid = held.events.iter().map(|event| event.iid).find(|iid| iid.to_string() == cell.iid)?;
+        Some((inputs.get(segment)?, page, iid))
+    });
+    let Some((input, page, iid)) = held else { return error };
+    let elsewhere = cell.file.unwrap_or_else(|| "the live rows".to_owned());
+    let row = UnjudgedRow { elsewhere: Some(elsewhere), ..UnjudgedRow::new(page, iid, Some(cell.column)) };
+    UnaccountedFile::unjudged(input.name, &input.key, input.rows, row)
 }
 
 fn partition_ceiling(date: CivilDate) -> Option<Timestamp> {

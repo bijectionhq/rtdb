@@ -3070,6 +3070,13 @@ async fn a_row_whose_units_cannot_be_read_holds_up_its_own_file_and_no_other_row
     let unread: Vec<_> = found.unread.iter().map(|row| (row.page, row.row, row.iid)).collect();
     assert_eq!(unread, [(0, 0, Iid([1; 16]))], "the damaged row is named and not passed over");
 
+    let erased = rtdb_fold_core::erasure::LineageErasures::default();
+    for (file, expected) in [(&damaged, Some((0, Iid([1; 16]), None))), (&whole, None)] {
+        let trie = CatalogTrie::published(file)?;
+        let found = rtdb_fold_persisted::persisted::first_refused_row(&pool, &memory, &slug, &trie, &table, &erased, false).await?;
+        assert_eq!(found, expected, "a new process finds the row that the merge below refuses");
+    }
+
     let state = PartitionValue::loaded(Default::default(), tables, None, rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
     let compactor = SegmentCompactor::new(
         OWNER, Arc::clone(&store), Arc::new(Held(Arc::new(state))), Arc::clone(&memory), MergeConfig::default(), rtdb_effects::system::monotonic(),

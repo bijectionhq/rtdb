@@ -524,7 +524,7 @@ impl DomainJobs {
 
     /// Evaluates the catalog owner's physical removal standing against the keeper witness.
     async fn removal_standing(
-        &self, db_id: Uuid, catalog: &BoundedCatalog, erased: &LineageErasures, evaluate: bool,
+        &self, db_id: Uuid, catalog: &BoundedCatalog, erased: &Arc<LineageErasures>, evaluate: bool,
     ) -> (UnitHits, bool) {
         let Some((registry, time)) = &self.removal.standing else { return (UnitHits::none(), false) };
         let database = db_id;
@@ -532,12 +532,76 @@ impl DomainJobs {
         let witnessed = time.witnessed_lower(database).await;
         let scan = self.removal.purge.scan(catalog, erased, &self.store, &self.memory, witnessed).await;
         // A file that is set aside stays owed and is told by name. It is still planned for its trials, and holds up nothing else.
-        let owed = scan.hits.without(&self.refusals.aside(database));
+        let mut owed = scan.hits.without(&self.refusals.aside(database));
+        if evaluate && let Some(now) = witnessed && !owed.finish_within(now, self.removal.purge.policy()) {
+            // Without an answer the files count as before, so the deadline is never judged too kindly.
+            if let Err(error) = self.read_owed(database, catalog, erased, &owed).await {
+                tracing::warn!(database = %database, code = %error.code.name, "The files that owe a removal could not be read before their deadline is judged");
+            }
+            owed = scan.hits.without(&self.refusals.aside(database));
+        }
         if evaluate && let Some(step) = judge_standing(&behind, &owed, scan.unread.is_empty(), witnessed, self.removal.purge.policy()) {
             if step == ErasureStep::Recovered { tracing::info!(database = %database, "The physical removal is inside its deadlines again"); }
         }
         if evaluate { self.report_removal(database, &behind, &owed, &scan, witnessed); }
         (scan.hits, behind.reprioritized())
+    }
+
+    /// Reads the files of `owed` that this process knows nothing of, the most urgent first, and refuses those that no merge
+    /// takes, as the merge would. A pass that has read [`OWED_READ_BYTES`] leaves the others to the next one.
+    async fn read_owed(&self, database: Uuid, catalog: &BoundedCatalog, erased: &Arc<LineageErasures>, owed: &UnitHits) -> Result<()> {
+        let names: BTreeSet<ObjectName> = owed.iter().map(|(name, _)| *name).collect();
+        let unread = self.refusals.unread(database, &names);
+        if unread.is_empty() { return Ok(()); }
+        let mut files = Vec::new();
+        for table in catalog.tables() {
+            // The scan tells of a table whose files cannot be listed.
+            let Ok(listed) = catalog.tries(table).await else { continue };
+            for file in listed.files() {
+                let name = file.meta.object.name;
+                if unread.contains(&name) && let Some(hit) = owed.get(&name) { files.push((hit.erase_by, hit.bytes, table.clone(), name)); }
+            }
+        }
+        files.sort();
+        let mut bytes = 0u64;
+        let within = files.iter().take_while(|(_, size, ..)| {
+            let first = bytes == 0;
+            bytes = bytes.saturating_add(*size);
+            first || bytes <= OWED_READ_BYTES
+        }).count();
+        files.truncate(within);
+        let tables: Vec<_> = files.iter().map(|(_, _, table, _)| table.clone()).collect::<BTreeSet<_>>().into_iter().collect();
+        let head = head_of(catalog, self.head_codec, Some(&tables), self.lineage_keys(database).await?, Arc::clone(erased)).await?;
+        let storage = self.section_storage();
+        for table in &tables {
+            let Some(entry) = head.snapshot().table_entry(table) else { continue };
+            let indexed = !self.maintained(&head, &storage, table).await?.keys.is_empty();
+            for trie in head.snapshot().trie_entries(table)? {
+                let name = trie.data.name;
+                if !files.iter().any(|(_, _, _, file)| *file == name) { continue; }
+                let found = match rtdb_fold_persisted::persisted::first_refused_row(
+                    &storage, &self.memory, &entry.slug, trie, table, erased, indexed,
+                ).await {
+                    Ok(found) => found,
+                    Err(error) => {
+                        tracing::warn!(database = %database, file = %name, code = %error.code.name, "A file that owes a removal could not be read");
+                        continue;
+                    }
+                };
+                let Some((page, iid, column)) = found else {
+                    self.refusals.note_sound(database, name);
+                    continue;
+                };
+                let refusal = crate::UnaccountedFile::unjudged(name, &trie.key, None, crate::failure::UnjudgedRow::new(page, iid, column));
+                for file in crate::UnaccountedFile::refused_by(&refusal) {
+                    let refused = crate::RefusedFile { database, table: table.clone(), file };
+                    for refused in self.refusals.note(database, catalog.at().0, vec![(name, refused)], self.monotonic.now()) {
+                        self.observer.refused(&refused);
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Tells the operator of a removal that is behind, by its standing, of one that is behind only at the measured rate, and of
@@ -1139,6 +1203,9 @@ async fn head_of(
 
 /// The bytes the files a section job reads may hold in its buffer pool.
 const SECTION_POOL_BYTES: usize = 64 << 20;
+
+/// How much a planning pass reads of the files that owe a removal, before it judges their deadline.
+const OWED_READ_BYTES: u64 = 1 << 30;
 
 
 /// The domain's worker: builds every request against the root it names.

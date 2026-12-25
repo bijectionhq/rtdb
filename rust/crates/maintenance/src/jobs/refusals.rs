@@ -106,6 +106,8 @@ struct Standings {
     jobs: Vec<Unanswered>,
     paused: Vec<Paused>,
     warm: BTreeMap<(Uuid, ObjectName), Warm>,
+    /// The files that owe a removal and were read since this process began, and hold no row that keeps a merge from them.
+    sound: BTreeSet<(Uuid, ObjectName)>,
 }
 
 /// Active: the refusals that stand, by database.
@@ -132,7 +134,7 @@ impl Refusals {
         let Some((_, first)) = files.first() else { return Vec::new() };
         let table = (database, first.table.clone());
         let mut standings = self.standings();
-        let Standings { files: held, unexplained, apart, jobs: _, paused: _, warm: _ } = &mut *standings;
+        let Standings { files: held, unexplained, apart, jobs: _, paused: _, warm: _, sound: _ } = &mut *standings;
         let later = now.saturating_add(RETRY);
         let report_at = now.saturating_add(REPEAT);
         let before = unexplained.remove(&table).filter(|before| now < before.until);
@@ -228,6 +230,18 @@ impl Refusals {
             .filter(|((owner, _), standing)| *owner == database && !holds_writes(standing.refused.file.evidence()))
             .map(|((_, name), _)| *name).collect()
     }
+
+    /// The files of `owed`, which `database` owes its removals in, that nothing is known of yet: neither refused nor read. A new
+    /// process knows of none, and it would refuse writes for a file that no rewrite takes.
+    pub(super) fn unread(&self, database: Uuid, owed: &BTreeSet<ObjectName>) -> BTreeSet<ObjectName> {
+        let mut standings = self.standings();
+        standings.sound.retain(|(owner, name)| *owner != database || owed.contains(name));
+        owed.iter().filter(|name| !standings.sound.contains(&(database, **name)) && !standings.files.contains_key(&(database, **name)))
+            .copied().collect()
+    }
+
+    /// Remembers that `file` of `database` was read, and no row of it keeps a merge from it.
+    pub(super) fn note_sound(&self, database: Uuid, file: ObjectName) { self.standings().sound.insert((database, file)); }
 
     /// The tables of `database` with a refused file, a run that stays warm or a job that had no memory or ended late, and those apart.
     pub(super) fn tables(&self, database: Uuid) -> BTreeSet<TableRef> {
@@ -330,11 +344,24 @@ mod tests {
     }
 
     #[test]
+    fn a_file_that_owes_a_removal_is_read_once_unless_it_was_refused() {
+        let refusals = Refusals::default();
+        let now = rtdb_effects::system::monotonic().now();
+        assert_eq!(refusals.unread(DATABASE, &names([1, 2, 3])), names([1, 2, 3]), "a new process knows of no file");
+        refusals.note_sound(DATABASE, name(1));
+        refusals.note(DATABASE, 1, vec![refused(2, 0, None)], now);
+        assert_eq!(refusals.unread(DATABASE, &names([1, 2, 3])), names([3]));
+        assert_eq!(refusals.unread(Uuid::from_u128(2), &names([1])), names([1]));
+        assert!(refusals.unread(DATABASE, &names([2])).is_empty());
+        assert_eq!(refusals.unread(DATABASE, &names([1])), names([1]), "a file that owed nothing for a time is read again");
+    }
+
+    #[test]
     fn only_a_file_with_a_damaged_row_owes_its_removal_without_holding_up_the_writes() {
         let refusals = Refusals::default();
         let now = rtdb_effects::system::monotonic().now();
         let mut damaged = refused(1, 0, None);
-        damaged.1.file.unjudged = Some(crate::failure::UnjudgedRow { page: 0, iid: "01".into(), column: None });
+        damaged.1.file.unjudged = Some(crate::failure::UnjudgedRow { page: 0, iid: "01".into(), column: None, elsewhere: None });
         refusals.note(DATABASE, 1, vec![damaged], now);
         refusals.note(DATABASE, 1, vec![refused(2, 0, Some(4))], now);
         assert_eq!(refusals.aside(DATABASE), names([1]));
