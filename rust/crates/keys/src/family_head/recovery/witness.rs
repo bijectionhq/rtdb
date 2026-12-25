@@ -737,12 +737,12 @@ impl RecoveryWitness {
 
     fn decide_parked_record(held: Option<ParkedRecord>, cut: &DatabaseCut, certified: HeadIdentity) -> Result<Step<ParkedRecord, ()>> {
         let step = match held {
-            None => witness_step::parked_record_step(false, false, 0, cut.bucket.epoch, 0, certified.revision),
+            None => witness_step::parked_record_step(false, false, 0, cut.bucket.epoch.get(), 0, certified.revision),
             Some(held) => witness_step::parked_record_step(
                 true,
                 held.cut.bucket == cut.bucket && held.certified == certified,
-                held.cut.bucket.epoch,
-                cut.bucket.epoch,
+                held.cut.bucket.epoch.get(),
+                cut.bucket.epoch.get(),
                 held.certified.revision,
                 certified.revision,
             ),

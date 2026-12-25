@@ -22,7 +22,7 @@ pub(crate) struct Earlier;
 
 /// When a witness is judged again, in microseconds: the premise in Store time, the wake on the clock of the node.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus")), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(super) struct Due {
     pub(super) premise: i64,
     pub(super) wake: i64,

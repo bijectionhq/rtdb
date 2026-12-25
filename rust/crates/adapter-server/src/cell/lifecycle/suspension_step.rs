@@ -15,7 +15,7 @@ use rtdb_cell::lifecycle::fork_list_step::ForkGrowth;
 
 /// How a database stands that has not ended.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus")), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(super) enum Stands {
     Serving,
     /// A suspension of `epoch` began and is not sealed.
@@ -25,7 +25,7 @@ pub(super) enum Stands {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus")), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(super) enum ScopeAnswer {
     /// A resume or a restore retired the epoch. `in_force` is a later one, and its answer names no further epoch.
     Retired { in_force: u64 },
@@ -106,7 +106,7 @@ pub(super) fn scope_answer(asked: u64, current: u64, retired_through: u64, stand
 
 /// What a page of forks says of forks that it does not name.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus")), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(super) enum MoreForks {
     Never,
     /// None while the suspension of the receipt stands.

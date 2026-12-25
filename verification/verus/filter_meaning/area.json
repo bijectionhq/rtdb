@@ -56,6 +56,7 @@
     "proof::meaning::within": "rust/crates/typed/src/filter/meaning.rs",
     "proof::meaning::each": "rust/crates/typed/src/filter/meaning.rs",
     "proof::meaning::one": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::meaning::decided_and": "rust/crates/typed/src/filter/meaning.rs",
     "proof::meaning::decided": "rust/crates/typed/src/filter/meaning.rs",
     "proof::mask::one_more_value": "rust/crates/typed/src/filter/mask.rs",
     "proof::mask::within": "rust/crates/typed/src/filter/mask.rs",
@@ -420,8 +421,8 @@
       "expect": [
         {
           "file": "rust/crates/typed/src/filter/meaning.rs",
-          "function": "decided",
-          "category": "postcondition not satisfied"
+          "function": "decided_and",
+          "category": "precondition not satisfied"
         }
       ]
     },

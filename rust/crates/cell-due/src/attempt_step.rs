@@ -61,6 +61,7 @@ impl Tries {
             &&& out.last == Some(now)
             &&& out.first.is_some() && out.first.unwrap() <= now
             &&& prior.first.is_some() && prior.first.unwrap() <= now ==> out.first == prior.first
+            &&& (prior.first.is_none() || prior.first.unwrap() > now) ==> out.first == Some(now)
         },
 ))]
 pub(crate) fn tries_after(prior: Tries, tried: Tried) -> Tries {

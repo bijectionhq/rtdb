@@ -41,7 +41,7 @@
         {
           "file": "rust/crates/columnar/src/declared_places.rs",
           "function": "declared_places",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },

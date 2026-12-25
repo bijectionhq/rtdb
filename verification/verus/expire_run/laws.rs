@@ -179,6 +179,8 @@ fn end(world: &mut World) -> (ended: bool)
     ensures
         holds(*final(world)),
         follows_on(*old(world), *final(world)),
+        final(world).version == old(world).version,
+        final(world).phase == old(world).phase,
         ended ==> final(world).ended,
 {
     if world.published { return false; }

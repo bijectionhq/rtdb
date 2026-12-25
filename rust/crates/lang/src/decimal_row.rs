@@ -199,7 +199,7 @@ fn turn() -> Wide {
 
 /// None for a width that no decimal has.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Some(size) ==> value(size) == half(bit_width),
+    out matches Some(size) ==> value(size) == half(bit_width) && value(size) > 0,
     out is None ==> half(bit_width) == 0,
 ))]
 fn half_of(bit_width: u16) -> Option<Wide> {
@@ -214,9 +214,12 @@ fn half_of(bit_width: u16) -> Option<Wide> {
     #[cfg(verus_keep_ghost)]
     proof! {
         let at: nat = if bit_width == 64 { 0 } else if bit_width == 128 { 1 } else { 3 };
+        places_rise(0, at);
         zeros_above(out@, at + 1, 10);
         zeros_above(out@, 0, at);
         assert(low(out@, at + 1) == low(out@, at) + out@[at as int] * place(at));
+        assert(out@[at as int] * place(at) >= out@[at as int]) by (nonlinear_arith)
+            requires place(at) >= 1, out@[at as int] > 0;
     }
     Some(out)
 }
@@ -262,6 +265,9 @@ pub fn settled(number: &Signed, shape: DecimalShape) -> Option<[u64; 4]> {
         let more = above_of(long);
         assert(more >= 1 ==> place(4) * more >= place(4)) by (nonlinear_arith) requires place(4) >= 1;
         assert(place(4) * 0 == 0);
+        assert(value(long) < place(4));
+        assert(more == 0);
+        assert(low(out@, 4) == value(long));
     }
     Some(out)
 }

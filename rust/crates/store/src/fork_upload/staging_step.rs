@@ -13,6 +13,7 @@ use vstd::prelude::*;
 pub(super) const MAX_LIVE_UPLOADS: usize = 64;
 
 /// How far the attempt is. Only a writing attempt admits uploads and lets them send.
+#[derive(Clone, Copy)]
 pub(super) enum Stage {
     Preparing,
     Writing,
@@ -34,6 +35,7 @@ pub(super) enum Slot {
 }
 
 /// How much of the provider's upload the row knows.
+#[derive(Clone, Copy)]
 pub(super) enum Custody {
     /// The provider was not asked yet, or its answer was not recorded.
     Unarmed,

@@ -1721,7 +1721,7 @@ fn corrupt_length(key: &ObjectKey) -> Error {
 }
 
 fn open_remaining_chunk(
-    header: &UnitHeader, keyring: &Keyring, lease: &RangeLease, key: &ObjectKey, chunk: u32, sealed: &[u8],
+    header: &UnitHeader, keyring: &Keyring, lease: &RangeLease, key: &ObjectKey, chunk: usize, sealed: &[u8],
 ) -> Result<()> {
     let chunks = chunk..chunk + 1;
     let physical = header.physical(&chunks);

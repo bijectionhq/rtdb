@@ -66,7 +66,7 @@
         {
           "file": "rust/crates/history/src/lineage/fork_genesis.rs",
           "function": "check",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -173,12 +173,12 @@
       ]
     },
     "another_birth_is_named": {
-      "defect": "The genesis answers with a birth of the parent in place of the child.",
+      "defect": "The genesis answers with a birth of another child in place of its own.",
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/fork_genesis.rs",
           "find": "pub fn origin(self) -> ForkedBirth { self.origin }",
-          "replace": "pub fn origin(self) -> ForkedBirth {\n        let from = super::birth::ForkOrigin::Branch { from: self.point };\n        match ForkedBirth::new(self.parent(), from, self.origin.terms()) { Ok(other) => other, Err(_) => self.origin }\n    }"
+          "replace": "pub fn origin(self) -> ForkedBirth {\n        let from = super::birth::ForkOrigin::Branch { from: self.point };\n        let other_child = if self.parent().0[0] == 0 { DatabaseId([1u8; 16]) } else { DatabaseId([0u8; 16]) };\n        match ForkedBirth::new(other_child, from, self.origin.terms()) { Ok(other) => other, Err(_) => self.origin }\n    }"
         }
       ],
       "expect": [

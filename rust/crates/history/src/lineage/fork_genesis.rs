@@ -36,6 +36,8 @@ pub struct ForkGenesis {
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
+broadcast use vstd::laws_eq::group_laws_eq;
+
 pub open spec fn digest_bytes(filter: Option<FilterDigest>) -> Option<Seq<u8>> {
     match filter { Some(digest) => Some(digest.0@), None => None }
 }
@@ -106,12 +108,17 @@ impl ForkGenesis {
             (Some(signed), Some(shown)) => {
                 let same = signed.0 == shown.0;
                 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-                proof! { if signed.0@ == shown.0@ { assert(signed.0 =~= shown.0); } }
+                proof! {
+                    if same { assert(signed.0@ =~= shown.0@); }
+                    if signed.0@ == shown.0@ { assert(signed.0 =~= shown.0); }
+                }
                 same
             }
             _ => false,
         };
         if !opened { return Err(super::unopened_filter()); }
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        proof! { let _ = (origin.comes_from(from), from.cut_at()); }
         Ok(Self { origin, catalog, point })
     }
 }

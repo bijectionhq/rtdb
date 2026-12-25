@@ -115,6 +115,15 @@ proof fn a_database_without_an_attempt_is_sound(w: Door)
     requires forall|n: nat| !(#[trigger] (w.began)(n)) && !(#[trigger] (w.passed)(n)) && !(#[trigger] (w.child)(n)),
     ensures sound(w),
 {
+    assert forall|n: nat| #[trigger] (w.began)(n) implies (w.edge)(n) || (w.child)(n) || (w.over)(n) by {
+        let _ = ((w.began)(n), (w.passed)(n), (w.child)(n));
+    }
+    assert forall|n: nat| #[trigger] (w.passed)(n) implies (w.began)(n) by {
+        let _ = ((w.began)(n), (w.passed)(n), (w.child)(n));
+    }
+    assert forall|n: nat| #[trigger] (w.child)(n) implies (w.began)(n) by {
+        let _ = ((w.began)(n), (w.passed)(n), (w.child)(n));
+    }
 }
 
 /// **A look at a lost database that finds nobody missed nobody.**
@@ -138,7 +147,25 @@ fn a_closed_register_that_is_free_misses_nobody<P, E>(Ghost(w): Ghost<Door>, reg
         register.free() ==> forall|n: nat| !(#[trigger] (w.child)(n)) && !(#[trigger] (w.edge)(n)),
     ensures free ==> nobody(w),
 {
-    register.closes()
+    let free = register.closes();
+    proof {
+        if free {
+            assert(register.free());
+            assert forall|n: nat| !(#[trigger] (w.child)(n)) by {
+                let _ = ((w.child)(n), (w.edge)(n));
+            }
+            assert forall|n: nat| #[trigger] (w.began)(n) implies (w.over)(n) by {
+                let _ = ((w.child)(n), (w.edge)(n));
+                assert(!(w.child)(n) && !(w.edge)(n));
+            }
+            assert forall|n: nat| #[trigger] (w.passed)(n) implies (w.over)(n) by {
+                assert((w.began)(n));
+                let _ = ((w.child)(n), (w.edge)(n));
+                assert(!(w.child)(n) && !(w.edge)(n));
+            }
+        }
+    }
+    free
 }
 
 /// An attempt opens its edge, at any time.

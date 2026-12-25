@@ -595,6 +595,41 @@ fn begun(left: &Value, prefix: &Value, want: bool) -> bool {
     !is_null(left) && !is_null(prefix) && starts_with(left, prefix) == want
 }
 
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+verus! {
+
+proof fn and_holds(terms: Vec<Filter>, row: spec_fn(Column) -> Value, want: bool, out: bool)
+    requires
+        want ==> out == each_is(terms@, row, terms@.len(), true),
+        !want ==> out == one_is(terms@, row, terms@.len(), false),
+    ensures
+        out == (all_of(terms, row, terms@.len()) == Some(want)),
+{
+    connectives(terms, row, terms@.len());
+}
+
+}
+
+/// Whether the conjunction of `terms` is known to be `want`.
+#[allow(clippy::ptr_arg)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    requires steady::<V, R>(*read),
+    ensures forall|row: spec_fn(Column) -> Value| #[trigger] shows::<V, R>(*read, row)
+        ==> out == (all_of(*terms, row, terms@.len()) == Some(want)),
+    decreases *terms, 2nat,
+))]
+fn decided_and<V: Cell, R: Fn(&Column) -> V>(terms: &Vec<Filter>, read: &R, want: bool) -> bool {
+    let out = if want { each(terms, read, true) } else { one(terms, read, false) };
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof! {
+        assert forall|row: spec_fn(Column) -> Value| #[trigger] shows::<V, R>(*read, row) implies
+            out == (all_of(*terms, row, terms@.len()) == Some(want)) by {
+            and_holds(*terms, row, want, out);
+        }
+    }
+    out
+}
+
 /// Whether the truth of `filter` over the row that `read` shows is known to be `want`. An unknown truth is neither, so
 /// `Not` asks its term for the other value.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
@@ -636,27 +671,17 @@ pub(super) fn decided<V: Cell, R: Fn(&Column) -> V>(filter: &Filter, read: &R, w
                 KeysetSide::Through => !after,
             }
         }
-        Filter::And(terms) => {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-            proof! {
-                assert forall|row: spec_fn(Column) -> Value| #[trigger] shows::<V, R>(*read, row) implies
-                    (truth(*filter, row) == Some(want))
-                        == if want { each_is(terms@, row, terms@.len(), true) } else { one_is(terms@, row, terms@.len(), false) } by {
-                    connectives(*terms, row, terms@.len());
-                }
-            }
-            if want { each(terms, read, true) } else { one(terms, read, false) }
-        }
+        Filter::And(terms) => decided_and(terms, read, want),
         Filter::Or(terms) => {
+            let out = if want { one(terms, read, true) } else { each(terms, read, false) };
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|row: spec_fn(Column) -> Value| #[trigger] shows::<V, R>(*read, row) implies
-                    (truth(*filter, row) == Some(want))
-                        == if want { one_is(terms@, row, terms@.len(), true) } else { each_is(terms@, row, terms@.len(), false) } by {
+                    out == (truth(*filter, row) == Some(want)) by {
                     connectives(*terms, row, terms@.len());
                 }
             }
-            if want { one(terms, read, true) } else { each(terms, read, false) }
+            out
         }
         Filter::Not(term) => decided(term, read, !want),
         Filter::PlaceSet { .. } | Filter::PlaceSetUnion { .. } => false,
@@ -707,6 +732,35 @@ fn one_may(terms: &Vec<Filter>, held: &Value) -> bool {
     false
 }
 
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+verus! {
+
+proof fn and_rejects_id(terms: Vec<Filter>, held: Value, i: int)
+    requires 0 <= i < terms@.len(), rejects_id(terms@[i], held),
+    ensures rejects_id(Filter::And(terms), held),
+{
+    assert forall|row: spec_fn(Column) -> Value| #[trigger] rejects(Filter::And(terms), held, row) by {
+        connectives(terms, row, terms@.len());
+        assert(rejects(terms@[i], held, row));
+    }
+}
+
+proof fn or_rejects_id(terms: Vec<Filter>, held: Value)
+    requires forall|i: int| 0 <= i < terms@.len() ==> #[trigger] rejects_id(terms@[i], held),
+    ensures rejects_id(Filter::Or(terms), held),
+{
+    assert forall|row: spec_fn(Column) -> Value| #[trigger] rejects(Filter::Or(terms), held, row) by {
+        connectives(terms, row, terms@.len());
+        if truth(Filter::Or(terms), row) == Some(true) {
+            let i = choose|i: int| 0 <= i < terms@.len() && truth(#[trigger] terms@[i], row) == Some(true);
+            assert(rejects_id(terms@[i], held));
+            assert(rejects(terms@[i], held, row));
+        }
+    }
+}
+
+}
+
 /// Whether `filter` may be true of a row whose id is `held`, whatever its other columns hold. A filter that may not be
 /// true selects no image of that row.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
@@ -725,10 +779,7 @@ pub(super) fn may_select(filter: &Filter, held: &Value) -> bool {
             proof! {
                 if !may {
                     let i = choose|i: int| 0 <= i < terms@.len() && #[trigger] rejects_id(terms@[i], *held);
-                    assert forall|row: spec_fn(Column) -> Value| #[trigger] rejects(*filter, *held, row) by {
-                        connectives(*terms, row, terms@.len());
-                        assert(rejects(terms@[i], *held, row));
-                    }
+                    and_rejects_id(*terms, *held, i);
                 }
             }
             may
@@ -737,16 +788,7 @@ pub(super) fn may_select(filter: &Filter, held: &Value) -> bool {
             let may = one_may(terms, held);
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
-                if !may {
-                    assert forall|row: spec_fn(Column) -> Value| #[trigger] rejects(*filter, *held, row) by {
-                        connectives(*terms, row, terms@.len());
-                        if truth(*filter, row) == Some(true) {
-                            let i = choose|i: int| 0 <= i < terms@.len() && truth(#[trigger] terms@[i], row) == Some(true);
-                            assert(rejects_id(terms@[i], *held));
-                            assert(rejects(terms@[i], *held, row));
-                        }
-                    }
-                }
+                if !may { or_rejects_id(*terms, *held); }
             }
             may
         }

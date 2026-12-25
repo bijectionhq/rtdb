@@ -51,27 +51,31 @@ impl<I: Iterator> Walk<I::Item> for I {
         !out ==> forall|i: int| 0 <= i < walk.left().len() ==> wakes.ensures((&#[trigger] walk.left()[i],), false),
 ))]
 pub fn any_wakes<T, W: Walk<T>, F: Fn(&T) -> bool>(walk: W, wakes: F) -> bool {
-    let mut walk = walk;
     #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost all = walk.left();
         let ghost mut at: int = 0;
     }
+    let mut cursor = walk;
     #[cfg(verus_keep_ghost)]
     proof! { assert(all.skip(0) =~= all); }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            0 <= at <= all.len(), walk.left() == all.skip(at),
+            0 <= at <= all.len(), all == walk.left(), cursor.left() == all.skip(at),
             forall|item: &T| #[trigger] wakes.requires((item,)),
             forall|i: int| 0 <= i < at ==> wakes.ensures((&#[trigger] all[i],), false),
         ensures
             at == all.len(),
         decreases all.len() - at,
     ))]
-    while let Some(item) = walk.onward() {
+    while let Some(item) = cursor.onward() {
         #[cfg(verus_keep_ghost)]
         proof! { assert(item == all[at]); }
-        if wakes(&item) { return true; }
+        if wakes(&item) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(0 <= at < walk.left().len() && walk.left()[at] == item && wakes.ensures((&walk.left()[at],), true)); }
+            return true;
+        }
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(all.skip(at).drop_first() =~= all.skip(at + 1));

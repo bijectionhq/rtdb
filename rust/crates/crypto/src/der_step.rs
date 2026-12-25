@@ -162,6 +162,11 @@ pub open spec fn versioned(version: Option<Seq<u8>>, tail: Seq<u8>) -> Seq<u8> {
     match version { None => tail, Some(version) => begun(0xa0, version, tail) }
 }
 
+proof fn has_version(input: Seq<u8>, version: Option<Seq<u8>>, rest: Seq<u8>)
+    requires version matches Some(w) ==> fits(w), input == versioned(version, rest),
+    ensures exists|v: Option<Seq<u8>>| (v matches Some(w) ==> fits(w)) && input == #[trigger] versioned(v, rest),
+{}
+
 /// What stands behind the version.
 pub open spec fn unversioned(of: Stated) -> Seq<u8> {
     begun(0x02, of.serial, begun(0x30, of.algorithm, begun(0x30, of.issuer,
@@ -437,19 +442,21 @@ pub fn raw_signature(der: &[u8]) -> Option<[u8; 64]> {
 
 /// What follows the version, which stands in front only where it is stated.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Some(rest) ==> exists|version: Option<Seq<u8>>| (version matches Some(version) ==> fits(version))
+    out matches Some(rest) ==> exists|version: Option<Seq<u8>>| (version matches Some(w) ==> fits(w))
         && input@ == #[trigger] versioned(version, rest@),
 ))]
 fn behind_version(input: &[u8]) -> Option<&[u8]> {
     if input.is_empty() || input[0] != VERSION {
+        let out = Some(input);
         #[cfg(verus_keep_ghost)]
-        proof! { assert(input@ == versioned(None, input@)); }
-        return Some(input);
+        proof! { has_version(input@, None, out->Some_0@); }
+        return out;
     }
     let version = expect(input, VERSION)?;
+    let out = Some(version.rest);
     #[cfg(verus_keep_ghost)]
-    proof! { assert(input@ == versioned(Some(version.content@), version.rest@)); }
-    Some(version.rest)
+    proof! { has_version(input@, Some(version.content@), out->Some_0@); }
+    out
 }
 
 /// The key of a certificate, with its tag and length. Its place is told by what stands before it, and by no name or number in it.
@@ -496,14 +503,18 @@ pub fn is_key(spki: &[u8], form: KeyForm<'_>) -> bool {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= start, start == form.prefix@.len(), start <= spki@.len(), start <= marked(form).len(),
-            forall|i: int| 0 <= i < start ==> marked(form)[i] == form.prefix@[i],
+            marked(form).len() <= spki@.len(),
+            forall|i: int| 0 <= i < start ==> #[trigger] marked(form)[i] == form.prefix@[i],
             forall|i: int| 0 <= i < at ==> #[trigger] spki@[i] == form.prefix@[i],
         decreases start - at,
     ))]
     while at < start {
         if spki[at] != form.prefix[at] {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(spki@.take(marked(form).len() as int)[at as int] != marked(form)[at as int]); }
+            proof! {
+                assert(marked(form)[at as int] == form.prefix@[at as int]);
+                assert(spki@.take(marked(form).len() as int)[at as int] != marked(form)[at as int]);
+            }
             return false;
         }
         at += 1;

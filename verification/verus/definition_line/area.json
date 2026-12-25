@@ -289,15 +289,15 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
-          "find": "    line.rows_from()\n}",
-          "replace": "    line.generation\n}"
+          "find": "    let out = line.rows_from();",
+          "replace": "    let out = line.generation;"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
           "function": "shown_from",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     }

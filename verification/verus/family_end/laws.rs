@@ -71,7 +71,8 @@ fn the_key_stays_for_a_sibling_that_lost_its_birth_record(
     let y = MemberSeen { spent: false, recorded: false, rooted: true, begun: true };
     let members = [y];
     proof! { assert(members@[0] == y); }
+    let at: Ghost<int> = verus_exec_expr! { Ghost(0) };
     a_member_that_stands_or_cannot_be_judged_keeps_the_key(
-        x, founder, window, lower, upper, judged, array_as_slice(&members), true, listed, Ghost(0),
+        x, founder, window, lower, upper, judged, array_as_slice(&members), true, listed, at,
     )
 }

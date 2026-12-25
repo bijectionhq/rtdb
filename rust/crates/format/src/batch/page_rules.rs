@@ -86,6 +86,11 @@ pub proof fn the_forms(legs: Seq<(i8, LegKind)>)
 {
 }
 
+proof fn is_form(legs: Seq<(i8, LegKind)>, put: bool, redacted: bool)
+    requires legs =~= form(put, redacted),
+    ensures exists|r: bool| legs == #[trigger] form(put, r),
+{}
+
 /// The first of the columns `behind` that the page has, or the end of its `columns`.
 pub open spec fn first_behind(behind: Seq<Option<usize>>, columns: int) -> int
     decreases behind.len(),
@@ -144,9 +149,10 @@ pub fn has_put_leg(legs: &[(i8, LegKind)]) -> Result<bool, LegFault> {
     if legs.len() > next && (legs.len() > next + 1 || legs[next].0 != next as i8 || !matches!(legs[next].1, LegKind::Redacted)) {
         return Err(LegFault::Last);
     }
+    let out = Ok(put);
     #[cfg(verus_keep_ghost)]
-    proof! { assert(legs@ =~= form(put, legs@.len() > next)); }
-    Ok(put)
+    proof! { is_form(legs@, out->Ok_0, legs@.len() > next); }
+    out
 }
 
 /// Whether an event may keep a write admission of this many bytes. A redacted event keeps no evidence.

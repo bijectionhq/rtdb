@@ -271,7 +271,7 @@ pub proof fn numbers_stand_in_one_order<'a>(rest: Rest<'a>, a: OrderKey<'a>, b: 
 }
 
 /// `write` gives the digits of each part.
-pub open spec fn writes<'k, 'a, F: Fn(Part<'k, 'a>) -> Vec<u8>>(write: F) -> bool {
+pub open spec fn writes<'k, 'a: 'k, F: Fn(Part<'k, 'a>) -> Vec<u8>>(write: F) -> bool {
     &&& forall|part: Part<'k, 'a>| #[trigger] call_requires(write, (part,))
     &&& forall|part: Part<'k, 'a>, text: Vec<u8>| #[trigger] call_ensures(write, (part,), text)
         ==> numeral(text@) && text_value(text@) == part_worth(part)

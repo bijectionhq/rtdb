@@ -198,6 +198,7 @@ pub fn count<K: Ord>(counts: &mut Counts<K>, key: K, change: WatchChange) -> Opt
     proof! {
         if has_count(before, given) {
             let stored = choose|stored: K| #[trigger] before@.contains_key(stored) && same(given, stored);
+            one_map_place(before, given, stored);
             count_at(before, given, stored);
             assert(held == before@[stored]);
         }
@@ -260,6 +261,9 @@ pub fn count<K: Ord>(counts: &mut Counts<K>, key: K, change: WatchChange) -> Opt
         };
         assert(counts@ == before@.insert(placed, next));
         assert(same(given, placed));
+        assert(counts@.contains_key(placed));
+        assert(has_count(*counts, given));
+        assert((held == 0) == !has_count(before, given));
         assert forall|other: K| same(other, given) implies #[trigger] count_of(*counts, other) == next as int by {
             assert(same(other, placed));
             count_at(*counts, other, placed);
@@ -422,7 +426,10 @@ pub fn translated<K: Ord + Clone, H: Ord, A: Address<K, H>>(watched: &Vec<K>, by
     ))]
     while at < watched.len() {
         let name = &watched[at];
-        file(&mut out, by.address(name), name.clone());
+        let copy = name.clone();
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(cloned(*name, copy)); assert(same(*name, copy)); }
+        file(&mut out, by.address(name), copy);
         #[cfg(verus_keep_ghost)]
         proof! {
             comparison::<K>();
@@ -441,7 +448,13 @@ pub fn translated<K: Ord + Clone, H: Ord, A: Address<K, H>>(watched: &Vec<K>, by
                 }
             }
             assert forall|h: H, n: K| #[trigger] filed(out, h, n) == (among(now, n) && h == by.address_of(n)) by {
-                if same(n, *name) { assert(by.address_of(n) == by.address_of(*name)); }
+                if same(n, *name) {
+                    assert(same(n, copy));
+                    assert(by.address_of(n) == by.address_of(*name));
+                }
+                if same(n, copy) {
+                    assert(same(n, *name));
+                }
             }
         }
         at += 1;

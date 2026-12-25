@@ -216,6 +216,11 @@
         {
           "file": "rust/crates/lang/src/decimal_row.rs",
           "function": "turn",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "turn",
           "category": "precondition not satisfied"
         }
       ]

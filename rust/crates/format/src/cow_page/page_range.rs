@@ -40,8 +40,10 @@ pub open spec fn total_fences<'a, F: Fn(usize) -> (&'a [u8], &'a [u8])>(count: u
 }
 
 pub open spec fn fences_of<'a, F: Fn(usize) -> (&'a [u8], &'a [u8])>(count: usize, fences_at: F) -> Fences {
-    Seq::new(count as nat, |row: int| choose|pair: (Seq<u8>, Seq<u8>)|
-        exists|f: (&'a [u8], &'a [u8])| call_ensures(fences_at, (row as usize,), f) && f.0@ == pair.0 && f.1@ == pair.1)
+    Seq::new(count as nat, |row: int| {
+        let f = choose|f: (&'a [u8], &'a [u8])| #[trigger] call_ensures(fences_at, (row as usize,), f);
+        (f.0@, f.1@)
+    })
 }
 
 proof fn total_fences_projects<'a, F: Fn(usize) -> (&'a [u8], &'a [u8])>(count: usize, fences_at: F)
@@ -54,11 +56,7 @@ proof fn total_fences_projects<'a, F: Fn(usize) -> (&'a [u8], &'a [u8])>(count: 
     let rows = fences_of(count, fences_at);
     assert forall|row: usize, fences: (&'a [u8], &'a [u8])| row < count && #[trigger] call_ensures(fences_at, (row,), fences)
         implies fences.0@ == rows[row as int].0 && fences.1@ == rows[row as int].1 by {
-        let pair = (fences.0@, fences.1@);
-        assert(exists|f: (&'a [u8], &'a [u8])| call_ensures(fences_at, (row,), f) && f.0@ == pair.0 && f.1@ == pair.1);
-        assert(exists|p: (Seq<u8>, Seq<u8>)| exists|f: (&'a [u8], &'a [u8])| call_ensures(fences_at, (row,), f) && f.0@ == p.0 && f.1@ == p.1);
-        let c = rows[row as int];
-        let f0 = choose|f: (&'a [u8], &'a [u8])| call_ensures(fences_at, (row,), f) && f.0@ == c.0 && f.1@ == c.1;
+        let f0 = choose|f: (&'a [u8], &'a [u8])| #[trigger] call_ensures(fences_at, (row,), f);
         assert(call_ensures(fences_at, (row,), f0));
     }
 }
@@ -71,8 +69,10 @@ pub open spec fn total_keys<'a, F: Fn(usize) -> &'a [u8]>(count: usize, key_at: 
 }
 
 pub open spec fn keys_of<'a, F: Fn(usize) -> &'a [u8]>(count: usize, key_at: F) -> Seq<Seq<u8>> {
-    Seq::new(count as nat, |row: int| choose|k: Seq<u8>|
-        exists|s: &'a [u8]| call_ensures(key_at, (row as usize,), s) && s@ == k)
+    Seq::new(count as nat, |row: int| {
+        let s = choose|s: &'a [u8]| #[trigger] call_ensures(key_at, (row as usize,), s);
+        s@
+    })
 }
 
 proof fn total_keys_projects<'a, F: Fn(usize) -> &'a [u8]>(count: usize, key_at: F)
@@ -85,10 +85,7 @@ proof fn total_keys_projects<'a, F: Fn(usize) -> &'a [u8]>(count: usize, key_at:
     let keys = keys_of(count, key_at);
     assert forall|row: usize, stored: &'a [u8]| row < count && #[trigger] call_ensures(key_at, (row,), stored)
         implies stored@ == keys[row as int] by {
-        assert(exists|s: &'a [u8]| call_ensures(key_at, (row,), s) && s@ == stored@);
-        assert(exists|k: Seq<u8>| exists|s: &'a [u8]| call_ensures(key_at, (row,), s) && s@ == k);
-        let c = keys[row as int];
-        let s0 = choose|s: &'a [u8]| call_ensures(key_at, (row,), s) && s@ == c;
+        let s0 = choose|s: &'a [u8]| #[trigger] call_ensures(key_at, (row,), s);
         assert(call_ensures(key_at, (row,), s0));
     }
 }
@@ -102,7 +99,10 @@ fn less(left: &[u8], right: &[u8]) -> bool { matches!(lex_native::compare(left, 
 /// Whether the rows of a page are in order. `fences_at` reads the first and the last key of a row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires total_fences(count, fences_at),
-    ensures out == ordered(fences_of(count, fences_at)),
+    ensures
+        out == ordered(fences_of(count, fences_at)),
+        out ==> forall|row: usize| row < count && #[trigger] call_requires(fences_at, (row,))
+            ==> exists|f: (&'a [u8], &'a [u8])| #[trigger] call_ensures(fences_at, (row,), f),
 ))]
 pub(super) fn in_order<'a, F: Fn(usize) -> (&'a [u8], &'a [u8])>(count: usize, fences_at: F) -> bool {
     #[cfg(verus_keep_ghost)]
@@ -116,10 +116,12 @@ pub(super) fn in_order<'a, F: Fn(usize) -> (&'a [u8], &'a [u8])>(count: usize, f
     let mut row = 1usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            1 <= row <= count, rows.len() == count, before@ == rows[row - 1].1,
-            forall|row: usize| row < count ==> #[trigger] call_requires(fences_at, (row,)),
-            forall|row: usize, fences: (&'a [u8], &'a [u8])| row < count && #[trigger] call_ensures(fences_at, (row,), fences)
-                ==> fences.0@ == rows[row as int].0 && fences.1@ == rows[row as int].1,
+            1 <= row <= count, rows == fences_of(count, fences_at), rows.len() == count, before@ == rows[row - 1].1,
+            forall|r: usize| r < count ==> #[trigger] call_requires(fences_at, (r,)),
+            forall|r: usize, fences: (&'a [u8], &'a [u8])| r < count && #[trigger] call_ensures(fences_at, (r,), fences)
+                ==> fences.0@ == rows[r as int].0 && fences.1@ == rows[r as int].1,
+            forall|r: usize| r < row && #[trigger] call_requires(fences_at, (r,))
+                ==> exists|f: (&'a [u8], &'a [u8])| #[trigger] call_ensures(fences_at, (r,), f),
             forall|i: int| 0 <= i < row ==> !lex::before((#[trigger] rows[i]).1, rows[i].0),
             forall|i: int, j: int| 0 <= i < j < row ==> lex::before((#[trigger] rows[i]).1, (#[trigger] rows[j]).0),
         decreases count - row,
@@ -129,6 +131,8 @@ pub(super) fn in_order<'a, F: Fn(usize) -> (&'a [u8], &'a [u8])>(count: usize, f
         if less(last, first) || !less(before, first) {
             #[cfg(verus_keep_ghost)]
             proof! {
+                assert(call_ensures(fences_at, (row,), (first, last)));
+                assert(first@ == rows[row as int].0 && last@ == rows[row as int].1);
                 if ordered(rows) {
                     assert(!lex::before(rows[row as int].1, rows[row as int].0));
                     assert(lex::before(rows[row - 1].1, rows[row as int].0));
@@ -138,6 +142,7 @@ pub(super) fn in_order<'a, F: Fn(usize) -> (&'a [u8], &'a [u8])>(count: usize, f
         }
         #[cfg(verus_keep_ghost)]
         proof! {
+            assert(call_ensures(fences_at, (row,), (first, last)));
             assert forall|i: int, j: int| 0 <= i < j < row + 1
                 implies lex::before((#[trigger] rows[i]).1, (#[trigger] rows[j]).0) by {
                 if j == row && i < row - 1 {

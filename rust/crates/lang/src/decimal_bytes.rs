@@ -205,10 +205,23 @@ proof fn eight_more(digits: Digits, n: nat)
     assert(total(digits, n + 6) == total(digits, n + 5) + f * (u * 0x100_0000_0000));
     assert(total(digits, n + 7) == total(digits, n + 6) + g * (u * 0x1_0000_0000_0000));
     assert(total(digits, n + 8) == total(digits, n + 7) + h * (u * 0x100_0000_0000_0000));
-    assert(a * u + b * (u * 0x100) + c * (u * 0x1_0000) + d * (u * 0x100_0000) + e * (u * 0x1_0000_0000)
-        + f * (u * 0x100_0000_0000) + g * (u * 0x1_0000_0000_0000) + h * (u * 0x100_0000_0000_0000)
-        == u * (a + b * 0x100 + c * 0x1_0000 + d * 0x100_0000 + e * 0x1_0000_0000 + f * 0x100_0000_0000
-            + g * 0x1_0000_0000_0000 + h * 0x100_0000_0000_0000)) by (nonlinear_arith);
+    assert(a * u == u * a) by (nonlinear_arith);
+    assert(b * (u * 0x100) == u * (b * 0x100)) by (nonlinear_arith);
+    assert(c * (u * 0x1_0000) == u * (c * 0x1_0000)) by (nonlinear_arith);
+    assert(d * (u * 0x100_0000) == u * (d * 0x100_0000)) by (nonlinear_arith);
+    assert(e * (u * 0x1_0000_0000) == u * (e * 0x1_0000_0000)) by (nonlinear_arith);
+    assert(f * (u * 0x100_0000_0000) == u * (f * 0x100_0000_0000)) by (nonlinear_arith);
+    assert(g * (u * 0x1_0000_0000_0000) == u * (g * 0x1_0000_0000_0000)) by (nonlinear_arith);
+    assert(h * (u * 0x100_0000_0000_0000) == u * (h * 0x100_0000_0000_0000)) by (nonlinear_arith);
+    let p0 = a + b * 0x100;
+    let p1 = c * 0x1_0000 + d * 0x100_0000;
+    let p2 = e * 0x1_0000_0000 + f * 0x100_0000_0000;
+    let p3 = g * 0x1_0000_0000_0000 + h * 0x100_0000_0000_0000;
+    assert(u * a + u * (b * 0x100) == u * p0) by (nonlinear_arith) requires p0 == a + b * 0x100;
+    assert(u * (c * 0x1_0000) + u * (d * 0x100_0000) == u * p1) by (nonlinear_arith) requires p1 == c * 0x1_0000 + d * 0x100_0000;
+    assert(u * (e * 0x1_0000_0000) + u * (f * 0x100_0000_0000) == u * p2) by (nonlinear_arith) requires p2 == e * 0x1_0000_0000 + f * 0x100_0000_0000;
+    assert(u * (g * 0x1_0000_0000_0000) + u * (h * 0x100_0000_0000_0000) == u * p3) by (nonlinear_arith) requires p3 == g * 0x1_0000_0000_0000 + h * 0x100_0000_0000_0000;
+    assert(u * p0 + u * p1 + u * p2 + u * p3 == u * (p0 + p1 + p2 + p3)) by (nonlinear_arith);
 }
 
 /// Four limbs of eight digits each are 32 digits.

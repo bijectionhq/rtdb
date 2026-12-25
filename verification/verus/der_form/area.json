@@ -45,7 +45,7 @@
         {
           "file": "rust/crates/crypto/src/der_step.rs",
           "function": "length",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -164,7 +164,7 @@
         {
           "file": "rust/crates/crypto/src/der_step.rs",
           "function": "behind_version",
-          "category": "postcondition not satisfied"
+          "category": "precondition not satisfied"
         }
       ]
     },

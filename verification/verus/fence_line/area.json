@@ -80,7 +80,7 @@
       "expect": [
         {
           "file": "rust/crates/typed/src/fence/lineage.rs",
-          "function": "FenceSpan::upper",
+          "function": "upper",
           "category": "postcondition not satisfied"
         }
       ]

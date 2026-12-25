@@ -292,8 +292,8 @@
       "mutate": [
         {
           "file": "verification/verus/family_end/laws.rs",
-          "find": "    a_member_that_stands_or_cannot_be_judged_keeps_the_key(\n        x, founder, window, lower, upper, judged, array_as_slice(&members), true, listed, Ghost(0),\n    )",
-          "replace": "    let _ = (x, founder, window, lower, upper, judged, members, listed);\n    true"
+          "find": "    a_member_that_stands_or_cannot_be_judged_keeps_the_key(\n        x, founder, window, lower, upper, judged, array_as_slice(&members), true, listed, at,\n    )",
+          "replace": "    let _ = (x, founder, window, lower, upper, judged, members, listed, at);\n    true"
         }
       ],
       "expect": [

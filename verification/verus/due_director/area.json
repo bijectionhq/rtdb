@@ -65,7 +65,7 @@
         {
           "file": "rust/crates/cell-due/src/due_runner/director.rs",
           "function": "told",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

@@ -93,7 +93,9 @@ pub(super) fn history_goes_on(seal: Option<u64>, through: u64) -> bool {
 }
 
 /// The first byte of a sealed token of pending deadlines says which of the two it is.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const PENDING_CURSOR: u8 = 1;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const PENDING_WATERMARK: u8 = 2;
 
 /// How a list of pending deadlines resumes.

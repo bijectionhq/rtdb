@@ -708,7 +708,7 @@ pub(super) open spec fn result_of<I, O, F: Fn(I) -> O>(f: F) -> Projection<I, O>
     |x: I| choose|y: O| call_ensures(f, (x,), y)
 }
 
-proof fn total_projects<I, O, F: Fn(I) -> O>(f: F)
+pub(super) proof fn total_projects<I, O, F: Fn(I) -> O>(f: F)
     requires total(f),
     ensures projects(f, result_of(f)),
 {

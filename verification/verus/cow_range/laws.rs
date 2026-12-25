@@ -23,19 +23,30 @@ fn a_range_read_of_a_leaf_is_exact(keys: &[&[u8]], start: &[u8], end: &[u8]) -> 
         requires row < keys@.len(),
         ensures out@ == keys@[row as int]@,
     { keys[row] };
+    let mut r: usize = 0;
+    while r < keys.len()
+        invariant
+            r <= keys@.len(),
+            forall|j: usize| j < keys@.len() ==> #[trigger] call_requires(key_at, (j,)),
+            forall|j: usize| j < r && #[trigger] call_requires(key_at, (j,)) ==> exists|s: &[u8]| #[trigger] call_ensures(key_at, (j,), s),
+        decreases keys@.len() - r,
+    {
+        let _ = key_at(r);
+        r += 1;
+    }
     proof {
         let got_fences = fences_of(keys.len(), fences_at);
         let got_keys = keys_of(keys.len(), key_at);
-        assert forall|row: int| 0 <= row < keys@.len() implies
-            #[trigger] got_fences[row] == fences[row] && #[trigger] got_keys[row] == stored[row] by {
-            let k = keys@[row];
-            assert(call_ensures(fences_at, (row as usize,), (k, k)));
-            assert(exists|f: (&[u8], &[u8])| call_ensures(fences_at, (row as usize,), f) && f.0@ == k@ && f.1@ == k@);
-            let f0 = choose|f: (&[u8], &[u8])| call_ensures(fences_at, (row as usize,), f) && f.0@ == got_fences[row].0 && f.1@ == got_fences[row].1;
+        assert forall|row: int| 0 <= row < keys@.len() implies #[trigger] got_fences[row] == fences[row] by {
+            assert(call_requires(fences_at, (row as usize,)));
+            assert(exists|f: (&[u8], &[u8])| #[trigger] call_ensures(fences_at, (row as usize,), f));
+            let f0 = choose|f: (&[u8], &[u8])| #[trigger] call_ensures(fences_at, (row as usize,), f);
             assert(call_ensures(fences_at, (row as usize,), f0));
-            assert(call_ensures(key_at, (row as usize,), k));
-            assert(exists|s: &[u8]| call_ensures(key_at, (row as usize,), s) && s@ == k@);
-            let s0 = choose|s: &[u8]| call_ensures(key_at, (row as usize,), s) && s@ == got_keys[row];
+        }
+        assert forall|row: int| 0 <= row < keys@.len() implies #[trigger] got_keys[row] == stored[row] by {
+            assert(call_requires(key_at, (row as usize,)));
+            assert(exists|s: &[u8]| #[trigger] call_ensures(key_at, (row as usize,), s));
+            let s0 = choose|s: &[u8]| #[trigger] call_ensures(key_at, (row as usize,), s);
             assert(call_ensures(key_at, (row as usize,), s0));
         }
         assert(got_fences =~= fences);

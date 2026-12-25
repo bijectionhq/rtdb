@@ -175,7 +175,8 @@ spec fn rolls_over(one: Seq<u8>, next: Seq<u8>, at: int) -> bool {
     &&& 0 <= at < 16 && one.len() == 16 && next.len() == 16
     &&& shared(one, next, at)
     &&& next[at] == one[at] + 1
-    &&& forall|i: int| at < i < 16 ==> #[trigger] one[i] == 255 && next[i] == 0
+    &&& forall|i: int| at < i < 16 ==> #[trigger] one[i] == 255
+    &&& forall|i: int| at < i < 16 ==> #[trigger] next[i] == 0
 }
 
 proof fn nothing_between(one: Seq<u8>, next: Seq<u8>, at: int)
@@ -195,6 +196,7 @@ proof fn nothing_between(one: Seq<u8>, next: Seq<u8>, at: int)
             } else if j < at {
                 assert(one[j] == c[j] && one[j] == next[j]);
             } else {
+                assert(i < 16 && j < 16);
                 if i > at { assert(one[i] == 255); }
                 if j > at { assert(one[j] == 255 && next[j] == 0); }
             }
@@ -326,7 +328,8 @@ fn steps_once(one: DatabaseId, next: DatabaseId, at: usize) -> bool {
             at < after <= 16,
             shared(one.0@, next.0@, at as int),
             next.0@[at as int] == one.0@[at as int] + 1,
-            forall|i: int| at < i < after ==> #[trigger] one.0@[i] == 255 && next.0@[i] == 0,
+            forall|i: int| at < i < after ==> #[trigger] one.0@[i] == 255,
+            forall|i: int| at < i < after ==> #[trigger] next.0@[i] == 0,
         decreases 16 - after,
     ))]
     while after < 16 {

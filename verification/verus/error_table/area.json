@@ -375,6 +375,11 @@
       ],
       "expect": [
         {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "marks_prior_use_unknown",
+          "category": "postcondition not satisfied"
+        },
+        {
           "file": "verification/verus/error_table/laws.rs",
           "function": "an_effect_crosses",
           "category": "postcondition not satisfied"
@@ -469,6 +474,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "decoded_kind",
+          "category": "postcondition not satisfied"
+        },
         {
           "file": "verification/verus/error_table/laws.rs",
           "function": "an_unknown_number_is_no_kind",

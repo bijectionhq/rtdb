@@ -23,14 +23,18 @@ spec fn cleared(links: Seq<Link>, held: Seq<bool>, through: u64) -> bool {
 /// lead past it, each of them settled and past its leases.
 fn a_covered_frame_is_never_destroyed_early<I: Copy, K: Fn(I) -> u128 + Copy, P: Fn(WitnessedDeadline) -> bool + Copy>(
     through: u64, rows: &[(I, SegmentRetirement)], key: K, expired: P,
-    Ghost(identity): Ghost<Projection<I, u128>>, Ghost(past): Ghost<Projection<WitnessedDeadline, bool>>,
 ) -> (out: Result<(), Held>)
-    requires projects(key, identity), projects(expired, past),
-    ensures out is Ok && 1 <= through ==> cleared(row_links(rows@, identity), row_holds(rows@, past), through),
+    requires frontier::total(key), frontier::total(expired),
+    ensures out is Ok && 1 <= through ==>
+        cleared(row_links(rows@, frontier::result_of(key)), row_holds(rows@, frontier::result_of(expired)), through),
 {
-    let cut = frontier::collection(rows, key, expired, Ghost(identity), Ghost(past));
+    let cut = frontier::collection(rows, key, expired);
     let out = drops::judge(through, cut, rows, expired);
     proof {
+        let identity = frontier::result_of(key);
+        let past = frontier::result_of(expired);
+        frontier::total_projects(key);
+        frontier::total_projects(expired);
         assert(drops::judges_expiry(expired, past));
         let links = row_links(rows@, identity);
         let held = row_holds(rows@, past);
@@ -58,16 +62,15 @@ fn a_covered_frame_is_never_destroyed_early<I: Copy, K: Fn(I) -> u128 + Copy, P:
 /// A journal that shows no beginning of the log destroys nothing, whatever drops it holds.
 fn drops_without_a_beginning_destroy_nothing<I: Copy, K: Fn(I) -> u128 + Copy, P: Fn(WitnessedDeadline) -> bool + Copy>(
     through: u64, rows: &[(I, SegmentRetirement)], key: K, expired: P,
-    Ghost(identity): Ghost<Projection<I, u128>>, Ghost(past): Ghost<Projection<WitnessedDeadline, bool>>,
 )
     requires
-        projects(key, identity), projects(expired, past),
+        frontier::total(key), frontier::total(expired),
         1 <= through,
         forall|i: int| 0 <= i < rows@.len() ==> !(#[trigger] rows@[i]).1.extent.begins_log,
 {
-    let out = a_covered_frame_is_never_destroyed_early(through, rows, key, expired, Ghost(identity), Ghost(past));
+    let out = a_covered_frame_is_never_destroyed_early(through, rows, key, expired);
     proof {
-        let links = row_links(rows@, identity);
+        let links = row_links(rows@, frontier::result_of(key));
         assert forall|i: int| 0 <= i < links.len() implies !(#[trigger] links[i]).begins_log by {
             assert(!rows@[i].1.extent.begins_log);
         }

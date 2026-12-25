@@ -210,6 +210,11 @@
           "file": "rust/crates/history/src/row_deadline/ended_slot.rs",
           "function": "shown_erased",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/history/src/row_deadline/ended_slot.rs",
+          "function": "shown_erased",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },

@@ -103,9 +103,16 @@ pub proof fn a_swapped_comparison_is_mirrored(relation: Relation, mirror: Relati
     }
 }
 
+/// `other` holds on exactly the orders on which `relation` does not.
+pub open spec fn is_negation(relation: Relation, other: Relation) -> bool {
+    holds(other, Order::Less) == !holds(relation, Order::Less)
+        && holds(other, Order::Equal) == !holds(relation, Order::Equal)
+        && holds(other, Order::Greater) == !holds(relation, Order::Greater)
+}
+
 /// Law FLAT-ORDER-3. `NOT (a < b)` is `a >= b`, also beside a null, where both are unknown.
 pub proof fn a_failed_comparison_is_the_negated_one(relation: Relation, other: Relation, left: Option<Flat>, right: Option<Flat>)
-    requires forall|order: Order| #[trigger] holds(other, order) == !holds(relation, order),
+    requires is_negation(relation, other),
     ensures compares(other, left, right) == negation(compares(relation, left, right)),
 {
     if let (Some(l), Some(r)) = (left, right) {
@@ -171,7 +178,9 @@ pub fn mirrored(relation: Relation) -> Relation {
 
 /// The comparison that is true exactly where this one is false.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures forall|order: Order| #[trigger] holds(out, order) == !holds(relation, order),
+    ensures
+        is_negation(relation, out),
+        forall|order: Order| holds(out, order) == !#[trigger] holds(relation, order),
 ))]
 pub fn negated(relation: Relation) -> Relation {
     match relation {

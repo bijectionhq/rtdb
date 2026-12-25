@@ -19,6 +19,7 @@ pub(crate) fn goes_on(begun: bool, asked: bool) -> bool { begun || asked }
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out > 0,
     standing < u32::MAX ==> out == standing + 1,
+    standing == u32::MAX ==> out == u32::MAX,
 ))]
 pub(crate) fn sent(standing: u32) -> u32 { if standing < u32::MAX { standing + 1 } else { standing } }
 

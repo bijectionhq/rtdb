@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{prelude::*, std_specs::cmp::PartialEqSpec};
 
 use rtdb_value::time::EventOp;
 
@@ -29,6 +29,8 @@ pub enum ShownRow {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+broadcast use vstd::laws_eq::group_laws_eq;
 
 /// `one` was committed after `other`.
 pub open spec fn after(one: Written, other: Written) -> bool {
@@ -149,15 +151,23 @@ pub fn next_namespace_byte(tag: u8) -> Option<u8> {
     if tag < u8::MAX { Some(tag + 1) } else { None }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+/// All-zero 16-byte event id.
+pub open spec fn zero_id() -> Seq<u8> { Seq::new(16, |_i: int| 0u8) }
+}
+
 /// Ensures a derived replacement event id is neither all-zero nor equal to `previous`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out@ != [0u8; 16]@,
+    out@ != zero_id(),
     out@ != previous@,
-    (id@ != [0u8; 16]@ && id@ != previous@) ==> out@ == id@,
+    (id@ != zero_id() && id@ != previous@) ==> out@ == id@,
 ))]
 #[allow(clippy::indexing_slicing, reason = "Verus proves index 0 is in bounds of [u8; 16].")]
 pub fn fallback_id_nonzero(mut id: [u8; 16], previous: [u8; 16]) -> [u8; 16] {
     let zero = [0u8; 16];
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(zero@ =~= zero_id()); }
     let b0 = id[0];
     let b1 = b0 ^ 1;
     let b2 = b1 ^ 2;
@@ -167,6 +177,11 @@ pub fn fallback_id_nonzero(mut id: [u8; 16], previous: [u8; 16]) -> [u8; 16] {
             requires b1 == (b0 ^ 1u8), b2 == (b1 ^ 2u8);
     }
     let bad = id == zero || id == previous;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if id.eq_spec(&zero) { assert(id@ =~= zero@); }
+        if id.eq_spec(&previous) { assert(id@ =~= previous@); }
+    }
     if bad {
         id[0] = b1;
         if id == zero || id == previous {
@@ -201,7 +216,7 @@ pub open spec fn escaped(bytes: Seq<u8>) -> Seq<u8>
 
 /// Appends the zero-escaped encoding of `bytes` (`0x00` -> `0x00 0xFF`) onto `key`.
 #[cfg_attr(verus_keep_ghost, verus_spec(
-    ensures key@ == old(key)@ + escaped(bytes@),
+    ensures final(key)@ == old(key)@ + escaped(bytes@),
 ))]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub fn escape_into(key: &mut Vec<u8>, bytes: &[u8]) {

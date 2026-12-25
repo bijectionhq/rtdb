@@ -36,6 +36,7 @@ verus! {
 pub type KindRule<H> = spec_fn(H, H) -> Kinds;
 
 /// The two rules by which values are put together, and the heads among which they are lawful.
+#[verifier::reject_recursive_types(H)]
 pub ghost struct Ways<H> { pub ties: Rule<H>, pub kinds: KindRule<H>, pub among: Among<H> }
 
 /// `to` sends each place of the left side to its own place of the right side, and `from` sends it back.

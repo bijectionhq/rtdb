@@ -33,7 +33,7 @@
         {
           "file": "rust/crates/format/src/batch/page_rules.rs",
           "function": "has_put_leg",
-          "category": "assertion failed"
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -50,7 +50,7 @@
         {
           "file": "rust/crates/format/src/batch/page_rules.rs",
           "function": "has_put_leg",
-          "category": "assertion failed"
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -67,7 +67,7 @@
         {
           "file": "rust/crates/format/src/batch/page_rules.rs",
           "function": "has_put_leg",
-          "category": "assertion failed"
+          "category": "precondition not satisfied"
         }
       ]
     },

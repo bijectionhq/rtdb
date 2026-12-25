@@ -99,6 +99,7 @@ pub fn declared_places<F: Fn(usize, usize) -> bool>(declared: usize, given: usiz
                 invariant
                     at <= given,
                     own < declared,
+                    found matches Some(s) ==> s < at,
                     forall|names: SameName| #[trigger] tells_name(same, names) ==> {
                         &&& own < given ==> !names(own as int, own as int)
                         &&& found matches Some(s) ==> s < at && names(own as int, s as int)

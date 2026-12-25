@@ -56,7 +56,7 @@
         {
           "file": "rust/crates/database/src/read_progress/watch_step.rs",
           "function": "file",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -82,7 +82,7 @@
       "mutate": [
         {
           "file": "rust/crates/database/src/read_progress/watch_step.rs",
-          "find": "        file(&mut out, by.address(name), name.clone());\n",
+          "find": "        file(&mut out, by.address(name), copy);\n",
           "replace": ""
         }
       ],
@@ -90,7 +90,7 @@
         {
           "file": "rust/crates/database/src/read_progress/watch_step.rs",
           "function": "translated",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },
@@ -167,7 +167,7 @@
       "mutate": [
         {
           "file": "rust/crates/database/src/read_progress/wake_step.rs",
-          "find": "        if wakes(&item) { return true; }\n",
+          "find": "        if wakes(&item) {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(0 <= at < walk.left().len() && walk.left()[at] == item && wakes.ensures((&walk.left()[at],), true)); }\n            return true;\n        }\n",
           "replace": "        return wakes(&item);\n"
         }
       ],

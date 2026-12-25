@@ -67,7 +67,7 @@ impl GenerationUnit {
             }
             return None;
         };
-        match read_image(named) {
+        match read_image::<Self>(named) {
             Ok(generation) => Some(generation),
             Err(_) => {
                 #[cfg(verus_keep_ghost)]

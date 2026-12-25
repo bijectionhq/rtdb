@@ -148,11 +148,21 @@ impl<P> Draws<P> {
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 self.pieces@ == old(self).pieces@,
+                old(self).places@.len() <= self.places@.len(),
                 forall|other: int| #[trigger] self.place(other) == old(self).place(other),
             decreases row + 1 - self.places@.len(),
         ))]
         while self.places.len() <= row {
+            #[cfg(verus_keep_ghost)]
+            proof_decl! { let ghost before = *self; }
             self.places.push(None);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|other: int| #[trigger] self.place(other) == old(self).place(other) by {
+                    assert(before.place(other) == old(self).place(other));
+                    if 0 <= other < before.places@.len() { assert(self.places@[other] == before.places@[other]); }
+                }
+            }
         }
     }
 
@@ -185,10 +195,40 @@ impl<P> Draws<P> {
         while i < fresh.len() {
             let row = fresh[i];
             self.reach(row);
+            #[cfg(verus_keep_ghost)]
+            proof_decl! { let ghost before = *self; }
             self.places[row] = Some((new, i));
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let ghost entry = self.places@[row as int];
+                assert(self.places@ == before.places@.update(row as int, entry));
+                assert(self.place(row as int) == entry);
+                assert forall|other: int| other != row as int implies #[trigger] self.place(other) == before.place(other) by {}
+            }
             i += 1;
         }
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before_push = *self; }
         self.pieces.push((fresh, piece));
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|row: int| #[trigger] self.place(row) == before_push.place(row) by {}
+            assert(old(self).drawn().is_prefix_of(self.drawn()));
+            assert forall|row: int| #[trigger] self.place(row) is Some implies ({
+                let at = self.place(row)->Some_0;
+                at.0 < self.pieces@.len() && at.1 < self.pieces@[at.0 as int].0@.len()
+                    && self.pieces@[at.0 as int].0@[at.1 as int] == row
+            }) by {
+                let at = self.place(row)->Some_0;
+                assert(before_push.place(row) == Some(at));
+                if old(self).place(row) == Some(at) {
+                    assert(self.pieces@[at.0 as int] == old(self).pieces@[at.0 as int]);
+                } else {
+                    assert(at.0 == new);
+                    assert(self.pieces@[new as int].0@ == fresh@);
+                }
+            }
+        }
     }
 
     /// The place of each of `rows`, which all have one.

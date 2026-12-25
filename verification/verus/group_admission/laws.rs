@@ -82,7 +82,7 @@ pub(crate) fn every_key_has_one_place(keys: &Vec<u64>, bytes: &Vec<usize>, rooms
             (admission is Closed) == refused(out@),
             !has_disk ==> admission is Free,
             forall|before: int| 0 <= before < row ==> #[trigger] out@[before] == held@.contains(keys@[before]),
-            held@.len() == 0 ==> row == 0,
+            (held@.len() == 0) == (row == 0),
             row > 0 ==> out@[0],
         decreases keys@.len() - row,
     {
@@ -102,6 +102,7 @@ pub(crate) fn every_key_has_one_place(keys: &Vec<u64>, bytes: &Vec<usize>, rooms
             assert forall|before: int| 0 <= before < row implies #[trigger] kept[before] == held@.contains(keys@[before]) by {
                 if !kept[before] { assert(refused(kept)); }
             }
+            if row == 0 { assert(keeps); }
         }
         out.push(keeps);
         row += 1;

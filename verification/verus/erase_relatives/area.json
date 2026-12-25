@@ -222,15 +222,15 @@
       "mutate": [
         {
           "file": "verification/verus/erase_relatives/laws.rs",
-          "find": "    register.closes()\n}",
-          "replace": "    let _ = register;\n    true\n}"
+          "find": "    let free = register.closes();",
+          "replace": "    let _ = register;\n    let free = true;"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/erase_relatives/laws.rs",
           "function": "a_closed_register_that_is_free_misses_nobody",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

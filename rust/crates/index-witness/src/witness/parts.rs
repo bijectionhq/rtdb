@@ -24,18 +24,18 @@ use vstd::prelude::*;
 ///
 /// A place census is judged by its own rule and not by the signed matcher, so its premise is always the only projection
 /// ([`census_alone`]). Every way to add a projection checks it, and so does a decode.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus")), derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize))]
 pub struct DerivedFootprint<A> {
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus")), serde(deserialize_with = "super::decode_projections", bound(deserialize = "A: Deserialize<'de>")))]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deserialize_with = "super::decode_projections", bound(deserialize = "A: Deserialize<'de>")))]
     pub(super) projections: Vec<ProjectionFootprint<A>>,
     pub(super) total_time: Option<TotalTime>,
     /// The instant that a place selection judged expiry at, where it is later than the cut.
     /// It stands in the filter of the recorded answer, and whoever opens the answer for a live reader sets it here.
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus")), serde(skip))]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]
     pub(super) selection_live_at: Option<Timestamp>,
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus")), derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize))]
 pub struct ProjectionFootprint<A> {
     pub sections: Arc<Sections<A>>,
     pub keys: Arc<Footprint>,
@@ -44,7 +44,7 @@ pub struct ProjectionFootprint<A> {
     pub live_at: Option<Timestamp>,
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus")), derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize))]
 pub enum Sections<A> {
     /// The ranges themselves delimit the selection of places.
     OrderedRanges(SectionKey),

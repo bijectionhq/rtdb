@@ -766,7 +766,7 @@ struct TypedDefinitionsMemo {
 }
 
 fn lookup_cached_definitions(
-    snap: &rtdb_fold_persisted::Snapshot,
+    snap: &rtdb_fold_persisted::snapshot::Snapshot,
     pool: &rtdb_unit_store::cache::BufferPool,
     cut_key: ([u8; 16], u64, i64),
     tries_empty: bool,
@@ -785,7 +785,7 @@ fn lookup_cached_definitions(
 }
 
 fn store_cached_definitions(
-    snap: &rtdb_fold_persisted::Snapshot,
+    snap: &rtdb_fold_persisted::snapshot::Snapshot,
     pool: &rtdb_unit_store::cache::BufferPool,
     defs_table: &TableRef,
     cut_key: ([u8; 16], u64, i64),
@@ -1690,6 +1690,16 @@ impl DurableSnapshotStats<'_> {
         let total_rows = flushed.unwrap_or(0).checked_add(live)?;
         Some((flushed, live, total_rows))
     }
+
+    fn table_has_temporal_or_expiry(&self, table: &TableName) -> Option<bool> {
+        match self.definitions {
+            Some(defs) => {
+                let defined = defs.get(table)?;
+                Some(defined.def.valid_time() || defined.def.expires)
+            }
+            None => Some(false),
+        }
+    }
 }
 
 impl rtdb_typed::planning::SnapshotStatsSource for DurableSnapshotStats<'_> {
@@ -1828,16 +1838,6 @@ impl rtdb_typed::planning::SnapshotStatsSource for DurableSnapshotStats<'_> {
             selectivity_bps,
             false,
         )
-    }
-
-    fn table_has_temporal_or_expiry(&self, table: &TableName) -> Option<bool> {
-        match self.definitions {
-            Some(defs) => {
-                let defined = defs.get(table)?;
-                Some(defined.def.valid_time() || defined.def.expires)
-            }
-            None => Some(false),
-        }
     }
 
     fn table_column_distinct(

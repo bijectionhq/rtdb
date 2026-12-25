@@ -375,7 +375,7 @@ impl<K: Ord + Clone, H: Default> Director<K, H> {
                         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                         proof! {
                             if self.sound() {
-                                assert(!has(before@, given));
+                                assert(!(has(before@, given)));
                                 assert(forall|key: K| #[trigger] before@.contains_key(key) ==> !same(name, key)) by {
                                     assert forall|key: K| #[trigger] before@.contains_key(key) implies !same(name, key) by {
                                         if same(name, key) { assert(same(given, key)); }
@@ -395,7 +395,7 @@ impl<K: Ord + Clone, H: Default> Director<K, H> {
                                         assert(held@.contains_key(key));
                                     }
                                 }
-                                assert forall|k: K| same(given, k) implies !has(before@, k) by {
+                                assert forall|k: K| same(given, k) implies !(has(before@, k)) by {
                                     if has(before@, k) {
                                         let key = choose|key: K| #[trigger] before@.contains_key(key) && same(k, key);
                                         assert(same(given, key));

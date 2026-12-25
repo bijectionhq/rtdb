@@ -85,7 +85,9 @@ fn stage_predicates_partition_writers_and_closure(stage: Stage, custody: Custody
     assert(!(closed && open));
     assert(open ==> phys);
     assert(writing ==> open && !closed && phys);
-    assert(admits_initial_fence(custody) <==> !owes(custody));
+    let admits = admits_initial_fence(custody);
+    let owed = owes(custody);
+    assert(admits <==> !owed);
 }
 
 }

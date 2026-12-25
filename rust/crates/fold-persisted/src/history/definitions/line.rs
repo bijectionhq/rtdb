@@ -157,10 +157,12 @@ impl Asked {
 /// last one counts.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|i: int| 0 <= i < defined@.len() ==> #[trigger] call_requires(place, (&defined@[i],)),
-    ensures forall|lines: Seq<Line>| #[trigger] placed(defined@, place, lines) ==> {
-        &&& out is None ==> forall|k: int| 0 <= k < lines.len() ==> !asked.has_reached(#[trigger] lines[k])
-        &&& out is Some ==> exists|k: int| #[trigger] asked.resolves(lines, k) && *out->Some_0 == defined@[k]
-    },
+    ensures
+        out matches Some(found) ==> call_requires(place, (found,)),
+        forall|lines: Seq<Line>| #[trigger] placed(defined@, place, lines) ==> {
+            &&& out is None ==> forall|k: int| 0 <= k < lines.len() ==> !asked.has_reached(#[trigger] lines[k])
+            &&& out is Some ==> exists|k: int| #[trigger] asked.resolves(lines, k) && *out->Some_0 == defined@[k]
+        },
 ))]
 pub(crate) fn newest<'a, E: 'a, Place: Fn(&'a E) -> Line>(
     defined: &'a [E], asked: Asked, place: Place,
@@ -221,12 +223,13 @@ pub(crate) fn shown_from<'a, E: 'a, Place: Fn(&'a E) -> Line + Copy>(
         }
     };
     let line = place(found);
+    let out = line.rows_from();
     #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|lines: Seq<Line>| #[trigger] placed(defined@, place, lines) implies {
-            &&& (forall|k: int| 0 <= k < lines.len() ==> position < (#[trigger] lines[k]).position) ==> line.rows_from() == 0
+            &&& (forall|k: int| 0 <= k < lines.len() ==> position < (#[trigger] lines[k]).position) ==> out == 0
             &&& forall|k: int, version: u64| #[trigger] shown_to(lines, position, k) && version < u64::MAX
-                ==> (line.rows_from() <= version <==> #[trigger] lines[k].shows_row(version))
+                ==> (out <= version <==> #[trigger] lines[k].shows_row(version))
         } by {
             let at = choose|at: int| #[trigger] asked.resolves(lines, at) && *found == defined@[at];
             assert(shown_to(lines, position, at));
@@ -238,7 +241,7 @@ pub(crate) fn shown_from<'a, E: 'a, Place: Fn(&'a E) -> Line + Copy>(
             }
         }
     }
-    line.rows_from()
+    out
 }
 
 /// The definition that a read at `time` resolves to.

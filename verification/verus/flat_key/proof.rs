@@ -26,12 +26,67 @@ pub mod lex_native;
 pub mod flat_truth;
 #[path = "../../../rust/crates/value/src/tree.rs"]
 pub mod tree;
+#[path = "../../../rust/crates/value/src/decimal_order.rs"]
+pub mod decimal_order;
+#[path = "../../../rust/crates/value/src/float_as_decimal.rs"]
+pub mod float_as_decimal;
+pub mod errors {
+    #[derive(Clone, Copy)]
+    pub struct Code;
+    pub const ZONE_TIME_OVERFLOW: Code = Code;
+    pub const INVALID_DATE: Code = Code;
+    pub const TIME_OVERFLOW: Code = Code;
+}
+pub mod error {
+    use vstd::prelude::*;
+    pub struct Anomaly;
+    pub type Result<T> = std::result::Result<T, Anomaly>;
+    verus! {
+    impl Anomaly {
+        pub uninterp spec fn raised_by(self, code: crate::errors::Code) -> bool;
+    }
+    }
+    impl Anomaly {
+        pub fn from_code(_code: crate::errors::Code, _msg: &str) -> Self { Self }
+    }
+}
+#[path = "../../../rust/crates/value/src/calendar/civil_date.rs"]
+pub mod civil_date;
+impl civil_date::CivilDate {
+    pub fn from_epoch_day(_day: i64) -> crate::error::Result<Self> { Err(crate::error::Anomaly) }
+    pub fn plus_months(self, _months: i64) -> crate::error::Result<Self> { Err(crate::error::Anomaly) }
+    pub fn plus_days(self, _days: i64) -> crate::error::Result<Self> { Err(crate::error::Anomaly) }
+}
+pub mod calendar {
+    pub use crate::civil_date::*;
+    use vstd::prelude::int;
+    vstd::prelude::verus! {
+    pub uninterp spec fn months_after(year: int, month: int, day: int, months: int) -> (int, int, int);
+    pub uninterp spec fn months_lead(from: int, months: int, to: int) -> bool;
+    }
+}
+pub fn overflow() -> crate::error::Anomaly { crate::error::Anomaly }
+#[path = "../../../rust/crates/value/src/zone/offsets.rs"]
+pub mod offsets;
+pub mod zone {
+    pub use crate::{offsets::*, overflow};
+}
 #[path = "../../../rust/crates/value/src/order/local_time.rs"]
 pub mod local_time;
 #[path = "../../../rust/crates/value/src/order/key.rs"]
 pub mod key;
+#[path = "../../../rust/crates/value/src/order/coefficient.rs"]
+pub mod coefficient;
+#[path = "../../../rust/crates/value/src/order/matching.rs"]
+pub mod matching;
+#[path = "../../../rust/crates/value/src/order/placed.rs"]
+pub mod placed;
 #[path = "../../../rust/crates/value/src/order/settled.rs"]
 pub mod settled;
+#[path = "../../../rust/crates/value/src/order/date_order.rs"]
+pub mod date_order;
+#[path = "../../../rust/crates/value/src/order/number.rs"]
+pub mod number;
 #[path = "../../../rust/crates/value/src/order/node.rs"]
 pub mod node;
 pub mod instant_text { pub use crate::instant::Instant; }

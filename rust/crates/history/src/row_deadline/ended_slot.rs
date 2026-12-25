@@ -89,6 +89,7 @@ pub fn has_ended(armed: i64, now: i64, slices: &[Slice]) -> bool {
     ensures out <==> exists|at: int| armed <= at <= now && #[trigger] erased_at(slices@, v as int, at, now as int),
 ))]
 fn shown_erased(armed: i64, now: i64, slices: &[Slice], v: usize) -> bool {
+    let _ = slices.len();
     let slice = &slices[v];
     let Some(taken) = slice.taken else { return false };
     let taken = if taken < now { taken } else { now };
@@ -96,6 +97,7 @@ fn shown_erased(armed: i64, now: i64, slices: &[Slice], v: usize) -> bool {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             v < slices@.len(),
+            slices@.len() <= usize::MAX,
             *slice == slices@[v as int],
             slice.taken is Some,
             taken as int == least(slice.taken->0 as int, now as int),
@@ -104,7 +106,7 @@ fn shown_erased(armed: i64, now: i64, slices: &[Slice], v: usize) -> bool {
             slice.from <= at,
             slice.written <= at,
             forall|before: int| armed <= before < at ==> !#[trigger] erased_at(slices@, v as int, before, now as int),
-        decreases slice.until - at,
+        decreases if slice.until > at { slice.until as int - at as int } else { 0 },
     ))]
     while at <= now && at < slice.until {
         match hidden_until(slices, v + 1, at) {

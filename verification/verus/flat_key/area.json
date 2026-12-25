@@ -4,7 +4,11 @@
     "rust/crates/query-operators/src/scalar_key.rs"
   ],
   "flags": [
-    "--no-external-by-default"
+    "--no-external-by-default",
+    "--verify-module",
+    "flat_key",
+    "--verify-module",
+    "laws"
   ],
   "required_functions": {
     "proof::flat_key::FlatKey::equal": "rust/crates/query-operators/src/scalar_key/flat_key.rs",

@@ -38,7 +38,7 @@ pub(crate) fn numbers_that_tie_have_one_form(a: Value, b: Value)
     assert(x == y);
 }
 
-pub open spec fn keys_of(order: Seq<OrderKey>) -> Keys<Value> {
+pub(crate) open spec fn keys_of(order: Seq<OrderKey>) -> Keys<Value> {
     Keys {
         ord: |a: Value, b: Value| leaf::order(a, b),
         down: |i: int| 0 <= i < order.len() && order[i].descending,
