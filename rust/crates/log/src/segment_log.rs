@@ -122,6 +122,8 @@ impl ExtensionKind {
     fn from_opening_error(error: Anomaly, at: Lsn) -> SegmentLogError {
         match Self::from_anomaly(&error) {
             Some(kind) => SegmentLogError::Extension { at, kind },
+            // A busy or a damaged key home says nothing of the record.
+            None if crate::refusal::unopened(&error) == crate::refusal::Word::NotKnown => SegmentLogError::Unavailable,
             None => SegmentLogError::Corrupted,
         }
     }
@@ -190,6 +192,22 @@ pub enum DropDisposition {
     Dropped,
     StillNeeded,
     Pending,
+}
+
+impl SegmentLogError {
+    /// What a caller takes from it for good.
+    fn word(&self) -> crate::refusal::Word {
+        use crate::refusal::Word;
+        match self {
+            Self::Corrupted | Self::SplitHistory(_) | Self::Equivocated { .. } => Word::Damaged,
+            Self::Trimmed { .. } => Word::Retired,
+            Self::Ended { .. } => Word::Ended,
+            Self::JudgeRefused { code, .. } => crate::refusal::said(code),
+            Self::Fenced | Self::Expired | Self::Refused | Self::WallAhead { .. } | Self::Conflict { .. } | Self::Unauthorized
+            | Self::NotInScope | Self::StorageDenied { .. } | Self::NotFound | Self::RootAbsent | Self::TooLarge { .. } | Self::Full
+            | Self::PastEnd { .. } | Self::Unavailable | Self::KeyUnavailable | Self::Malformed | Self::Extension { .. } => Word::NotKnown,
+        }
+    }
 }
 
 impl fmt::Display for SegmentLogError {
@@ -2435,6 +2453,12 @@ pub fn append_group_ranges(records: &[(Lsn, KeeperRecord)]) -> SegmentLogResult<
 
 /// A seated read's refusal as the log reports it: a fenced segment is a successor's promise above `epoch`.
 pub fn log_error(error: Refusal) -> SegmentLogError {
+    let proved = crate::refusal::proves(&error);
+    let told = error_row(error);
+    if crate::refusal::may_tell(proved, told.word()) { told } else { SegmentLogError::Unavailable }
+}
+
+fn error_row(error: Refusal) -> SegmentLogError {
     match error {
         Refusal::Fenced => SegmentLogError::Fenced,
         Refusal::Expired => SegmentLogError::Expired,
@@ -2451,19 +2475,14 @@ pub fn log_error(error: Refusal) -> SegmentLogError {
         Refusal::RootAbsent => SegmentLogError::RootAbsent,
         // A read maps them in `page`, which knows the position; no other call meets them.
         Refusal::Punctured => SegmentLogError::Unavailable,
-        // Decided loss, not an outage: the keepers' lease on a segment ended under an unretired key.
-        Refusal::Lapsed => SegmentLogError::JudgeRefused {
-            code: crate::errors::HISTORY_LOST.name.to_owned(),
-            detail: "The keepers' lease on a segment of this log ended with no checkpoint covering it".to_owned(),
-        },
         Refusal::Trimmed { base } => SegmentLogError::Trimmed { base },
         Refusal::TooLarge { max } => SegmentLogError::TooLarge { max },
         Refusal::MemoTooLarge { .. } => SegmentLogError::TooLarge { max: logkeeper_contract::MAX_TERMINAL_MEMO },
         Refusal::Full => SegmentLogError::Full,
         Refusal::PastEnd { last_allowed, end } => SegmentLogError::PastEnd { last_allowed, end },
-        Refusal::Malformed | Refusal::EnvelopeMismatch { .. } => SegmentLogError::Malformed,
+        Refusal::Malformed | Refusal::EnvelopeMismatch { .. } | Refusal::InvalidSegmentKey => SegmentLogError::Malformed,
         Refusal::JudgeRefused { code, detail } => SegmentLogError::JudgeRefused { code, detail },
-        Refusal::Corrupted | Refusal::InvalidSegmentKey => SegmentLogError::Corrupted,
+        Refusal::Corrupted => SegmentLogError::Corrupted,
         Refusal::Equivocated { held, sent } => SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent },
         Refusal::NotSilent { .. }
         | Refusal::FormatUnsupported
@@ -2484,6 +2503,8 @@ pub fn log_error(error: Refusal) -> SegmentLogError {
         | Refusal::Needed { .. }
         | Refusal::Busy
         | Refusal::EndMismatch { .. }
+        // Alone it doesn't say that history is lost: a checkpoint above the empty segment may cover it.
+        | Refusal::Lapsed
         // It says nothing about the append, as an unknown outcome does.
         | Refusal::EndUnrecorded
         | Refusal::CursorExpired { .. }

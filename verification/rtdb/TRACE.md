@@ -1548,6 +1548,7 @@ The table says what is registered. A run record says what passed.
 | [`told`](../verus/told/area.json) | 123 | 131 | `rust/crates/adapter-api/src/carried.rs`, `rust/crates/fold-persisted/src/history/folded_fields.rs`, `rust/crates/fold-persisted/src/said_limits.rs`, `rust/crates/native-api/src/native_fields.rs`, `rust/crates/tx/src/family/kept_fields.rs`, `rust/crates/typed/src/fence/issued.rs`, `rust/crates/value/src/needed/rule.rs`, `rust/crates/wire/src/told/cut.rs`, `rust/crates/wire/src/told/holds.rs`, `rust/crates/wire/src/told/reach.rs`, `rust/crates/wire/src/told/table.rs`, `rust/crates/wire/src/told/unit.rs` |
 | [`told_end`](../verus/told_end/area.json) | 21 | 23 | `rust/crates/head-look/src/told_end.rs` |
 | [`told_erases`](../verus/told_erases/area.json) | 21 | 22 | `rust/crates/fold-persisted/src/history/erasure/open.rs` |
+| [`told_word`](../verus/told_word/area.json) | 4 | 7 | `rust/crates/log/src/refusal/word.rs` |
 | [`top_rows`](../verus/top_rows/area.json) | 3 | 4 | `rust/crates/query-operators/src/sort/top_rows.rs` |
 | [`topology_matrix`](../verus/topology_matrix/area.json) | 25 | 17 | `rust/crates/geometry/src/topology/matrix.rs` |
 | [`total_rule`](../verus/total_rule/area.json) | 6 | 8 | `rust/crates/typed/src/total_rule.rs` |

@@ -2583,8 +2583,6 @@ impl DatabaseLog {
         observe_key_state(self.segment_keys.as_ref(), &db.pool.domain, db.db, segment).await
     }
 
-    /// Sample the exact key after the description attempt, including silence.
-    /// A missing description leaves the older prefix to the retirement journal.
     /// The key of `segment`, if it is gone for good: both regions hold its permanent tombstone. A state that can't be read is
     /// neither a yes nor a no, so it is an error that a later read can end.
     pub(crate) async fn gone_key(&self, db: &DbRef, segment: SegmentId) -> Result<Option<GoneKey>> {
@@ -2596,6 +2594,8 @@ impl DatabaseLog {
         }
     }
 
+    /// Sample the exact key after the description attempt, including silence.
+    /// A missing description leaves the older prefix to the retirement journal.
     pub(crate) async fn retirement_after_description(
         &self, db: &DbRef, id: SegmentId, description: ReadResult<Option<SegmentRef>>,
     ) -> ReadResult<SegmentRetirementProbe> {

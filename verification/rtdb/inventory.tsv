@@ -12036,3 +12036,12 @@ verification/verus/own_birth/proof.rs	-	verus	keep	r-w1-core	Where a database's 
 verification/verus/own_birth/proof.rs	own_birth	verus	keep	r-w1-core	Where a database's own history begins, and what its birth record says of an older cut (own_birth)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs	own_birth	verus	keep	r-w1-core	Where a database's own history begins, and what its birth record says of an older cut (own_birth)	design	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	own_birth	verus	keep	r-w1-core	Where a database's own history begins, and what its birth record says of an older cut (own_birth)	design	active
+rust/crates/log/src/refusal/word.rs	told_word	verus	keep	r-w1-core	What a table of errors may tell for good	design	active
+rust/crates/log/src/refusal.rs	told_word	verus	keep	r-w1-core	What a table of errors may tell for good	design	active
+rust/crates/log/src/segment_log.rs	told_word	verus	keep	r-w1-core	What a table of errors may tell for good	design	active
+verification/verus/told_word/area.json	-	verus	keep	r-w1-core	What a table of errors may tell for good	design	active
+verification/verus/told_word/area.json	told_word	verus	keep	r-w1-core	What a table of errors may tell for good	design	active
+verification/verus/told_word/laws.rs	-	verus	keep	r-w1-core	What a table of errors may tell for good	design	active
+verification/verus/told_word/laws.rs	told_word	verus	keep	r-w1-core	What a table of errors may tell for good	design	active
+verification/verus/told_word/proof.rs	-	verus	keep	r-w1-core	What a table of errors may tell for good	design	active
+verification/verus/told_word/proof.rs	told_word	verus	keep	r-w1-core	What a table of errors may tell for good	design	active

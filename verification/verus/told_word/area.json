@@ -1,0 +1,141 @@
+{
+  "summary": "What a table that turns answers of Logkeeper into other errors may tell its caller. Retired, lost, damaged and ended are told only where the answer proves that same word (may_tell), and an opening that a busy, silent, denied or damaged key home stopped says nothing of the record (unopened). A chain of tables tells no more than the first answer proved (a_chain_of_tables_adds_nothing). Assumed: the driver reads the word of a refusal from its description in Logkeeper (proves), and the word that a caller takes from a code (said); a match without a wildcard makes a new refusal ask for its word.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/refusal.rs",
+    "rust/crates/log/src/segment_log.rs"
+  ],
+  "required_functions": {
+    "proof::word::may_tell": "rust/crates/log/src/refusal/word.rs",
+    "proof::word::unopened": "rust/crates/log/src/refusal/word.rs",
+    "proof::laws::a_chain_of_tables_adds_nothing": "verification/verus/told_word/laws.rs",
+    "proof::laws::a_record_behind_a_damaged_key_home_is_not_told_as_damaged": "verification/verus/told_word/laws.rs"
+  },
+  "controls": {
+    "an_empty_segment_given_up_is_a_loss": {
+      "defect": "A caller is told of a loss that the answer does not prove.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/word.rs",
+          "find": "        | (Word::Lost, Word::Lost)",
+          "replace": "        | (_, Word::Lost)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/word.rs",
+          "function": "may_tell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_answer_is_damage": {
+      "defect": "A caller is told of damage that the answer does not prove.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/word.rs",
+          "find": "        | (Word::Damaged, Word::Damaged)",
+          "replace": "        | (_, Word::Damaged)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/word.rs",
+          "function": "may_tell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_answer_is_a_retirement": {
+      "defect": "A caller is told that the thing was given up, which the answer does not prove.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/word.rs",
+          "find": "(Word::Retired, Word::Retired)",
+          "replace": "(_, Word::Retired)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/word.rs",
+          "function": "may_tell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_busy_key_home_damages_the_record": {
+      "defect": "A record whose key was not read now counts as damaged.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/word.rs",
+          "find": "if passes || beside {",
+          "replace": "if beside {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/word.rs",
+          "function": "unopened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_damaged_key_home_damages_the_record": {
+      "defect": "A record counts as damaged because its key home is.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/word.rs",
+          "find": "if passes || beside {",
+          "replace": "if passes {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/word.rs",
+          "function": "unopened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_second_table_is_not_asked": {
+      "defect": "The second table says what it likes.",
+      "mutate": [
+        {
+          "file": "verification/verus/told_word/laws.rs",
+          "find": "if may_tell(between, second) { second } else { Word::NotKnown }",
+          "replace": "second"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told_word/laws.rs",
+          "function": "a_chain_of_tables_adds_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_asks_with_a_sound_key_home": {
+      "defect": "The law forgets that the key home is damaged.",
+      "mutate": [
+        {
+          "file": "verification/verus/told_word/laws.rs",
+          "find": "may_tell(unopened(passes, true), told)",
+          "replace": "may_tell(unopened(passes, false), told)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told_word/laws.rs",
+          "function": "a_record_behind_a_damaged_key_home_is_not_told_as_damaged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
