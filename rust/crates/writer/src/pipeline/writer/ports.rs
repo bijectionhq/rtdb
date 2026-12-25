@@ -944,6 +944,12 @@ impl WriterHandle {
         Ok(self.call_control(WriterControl::AppliedHead).await?.meta.census_register().clone())
     }
 
+    /// The cut predecessor time and census floor of the applied head. They hold no row.
+    pub async fn applied_census_floor(&self) -> Result<(Option<Timestamp>, Timestamp)> {
+        let head = self.call_control(WriterControl::AppliedHead).await?;
+        Ok((head.cut().predecessor_time(), head.meta.census_floor()))
+    }
+
     /// The instant-series blocks of `table` the applied head holds, and the rows in them.
     pub async fn instant_block_counts(&self, table: &rtdb_value::id::TableRef) -> Result<(Version, usize, usize)> {
         let head = self.call_control(WriterControl::AppliedHead).await?;

@@ -228,13 +228,12 @@ impl CutViews {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
     use rtdb_value::timestamp::Timestamp;
     use uuid::Uuid;
 
     #[tokio::test]
     async fn an_answer_read_from_a_parked_database_does_not_leave_after_its_drop() {
-        use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
-
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(0x702);
         cell.create(id).await;

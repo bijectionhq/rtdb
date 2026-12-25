@@ -300,6 +300,29 @@ impl OriginRecord {
 }
 
 /// What every birth says behind its lineage, and nothing after it.
+proof fn forked_decode_ok(
+    out: ForkedRecord, child: [u8; 16], origin: OriginRecord, statement: [u8; 32], audience: [u8; 32],
+    bytes: Seq<u8>, r1: Seq<u8>, r2: Seq<u8>, r3: Seq<u8>, rest: Seq<u8>,
+)
+    requires
+        out.child == child, out.origin == origin, out.statement == statement, out.audience == audience,
+        bytes == bytes_spec(10, child@) + r1,
+        r1 == origin.image() + r2,
+        r2 == bytes_spec(34, statement@) + r3,
+        r3 == bytes_spec(42, audience@) + rest,
+        rest.len() == 0,
+        parse_fixed(bytes, 10, 16) == Some((child@, r1)),
+        OriginRecord::parse(r1) == Some((origin.fields(), r2)),
+        parse_fixed(r2, 34, 32) == Some((statement@, r3)),
+        parse_fixed(r3, 42, 32) == Some((audience@, rest)),
+    ensures
+        out.image() == bytes,
+        ForkedRecord::parse(bytes) == Some(out.fields()),
+{
+    assert(bytes_spec(42, audience@) + rest =~= bytes_spec(42, audience@));
+    assert(out.image() =~= bytes);
+}
+
 pub open spec fn terms_image(statement: Seq<u8>, audience: Seq<u8>) -> Seq<u8> {
     bytes_spec(34, statement) + bytes_spec(42, audience)
 }
@@ -666,6 +689,7 @@ impl LossRecord {
         out matches Ok(record) ==> record.image() == bytes@ && Self::parse(bytes@) == Some(record.fields()),
         out is Err ==> Self::parse(bytes@) is None,
     ))]
+    #[cfg_attr(verus_keep_ghost, verifier::rlimit(25))]
     fn decode(bytes: &[u8]) -> std::result::Result<Self, FieldError> {
         let (lost, rest) = take_fixed::<16>(bytes, 10)?;
         let (at, rest) = if has(rest, 18) {
@@ -710,6 +734,7 @@ impl CreatedRecord {
         out matches Ok(record) ==> record.image() == bytes@ && Self::parse(bytes@) == Some(record.fields()),
         out is Err ==> Self::parse(bytes@) is None,
     ))]
+    #[cfg_attr(verus_keep_ghost, verifier::rlimit(25))]
     fn decode(bytes: &[u8]) -> std::result::Result<Self, FieldError> {
         let (database, rest) = take_fixed::<16>(bytes, 10)?;
         let (writer_epoch, rest) = take_number(rest, 16)?;
@@ -721,6 +746,24 @@ impl CreatedRecord {
         #[cfg(verus_keep_ghost)]
         proof! { assert(out.image() =~= bytes@); }
         Ok(out)
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl OriginRecord {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out matches Ok((origin, rest)) ==>
+            bytes@ == origin.image() + rest@ && Self::parse(bytes@) == Some((origin.fields(), rest@)),
+        out is Err ==> Self::parse(bytes@) is None,
+    ))]
+    fn decode(bytes: &[u8]) -> std::result::Result<(Self, &[u8]), FieldError> {
+        if has(bytes, 18) {
+            let (point, rest) = take_bytes(bytes, 18)?;
+            Ok((Self::Branch(PointRecord::decode(point)?), rest))
+        } else {
+            let (loss, rest) = take_bytes(bytes, 26)?;
+            Ok((Self::Loss(LossRecord::decode(loss)?), rest))
+        }
     }
 }
 
@@ -745,21 +788,24 @@ impl ForkedRecord {
         out matches Ok(record) ==> record.image() == bytes@ && Self::parse(bytes@) == Some(record.fields()),
         out is Err ==> Self::parse(bytes@) is None,
     ))]
+    #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
     fn decode(bytes: &[u8]) -> std::result::Result<Self, FieldError> {
         let (child, rest) = take_fixed::<16>(bytes, 10)?;
-        let (origin, rest) = if has(rest, 18) {
-            let (point, rest) = take_bytes(rest, 18)?;
-            (OriginRecord::Branch(PointRecord::decode(point)?), rest)
-        } else {
-            let (loss, rest) = take_bytes(rest, 26)?;
-            (OriginRecord::Loss(LossRecord::decode(loss)?), rest)
-        };
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost r1 = rest@; }
+        let (origin, rest) = OriginRecord::decode(rest)?;
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost r2 = rest@; }
         let (statement, rest) = take_fixed::<32>(rest, 34)?;
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost r3 = rest@; }
         let (audience, rest) = take_fixed::<32>(rest, 42)?;
         end(rest)?;
         let out = Self { child, origin, statement, audience };
         #[cfg(verus_keep_ghost)]
-        proof! { assert(out.image() =~= bytes@); }
+        proof! {
+            forked_decode_ok(out, child, origin, statement, audience, bytes@, r1, r2, r3, rest@);
+        }
         Ok(out)
     }
 
@@ -815,6 +861,7 @@ impl BirthRecord {
         out matches Ok(record) ==> record.image() == bytes@ && Self::parse(bytes@) == Some(record.fields()),
         out is Err ==> Self::parse(bytes@) is None,
     ))]
+    #[cfg_attr(verus_keep_ghost, verifier::rlimit(25))]
     pub fn decode(bytes: &[u8]) -> std::result::Result<Self, FieldError> {
         let out = if has(bytes, 10) {
             let (created, rest) = take_bytes(bytes, 10)?;

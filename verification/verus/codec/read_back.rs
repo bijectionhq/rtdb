@@ -114,6 +114,30 @@ fn a_record_is_read_back<
         assert(bytes@ =~= v@ + tail@);
         Some(bytes)
     };
+    let receipt_len = receipt.len();
+    let tail_len = tail.len();
+    proof {
+        if recorded::charge(receipt@.len() as u64, tail@.len() as u64) <= isize::MAX {
+            assert(crate::varint::bytes(32u64).len() == 1) by (compute_only);
+            let p1 = recorded::lead(fp, receipt@.len() as u64);
+            assert(p1.len() == 35 + crate::varint::bytes(receipt@.len() as u64).len());
+            assert(receipt@.len() == receipt_len && tail@.len() == tail_len);
+            assert((receipt@.len() as u64) as int == receipt@.len() && (tail@.len() as u64) as int == tail@.len());
+            assert forall|v: Vec<u8>| v@ == p1 implies #[trigger] call_requires(first, (v,)) by {
+                assert(v@.len() + receipt@.len() <= isize::MAX);
+            }
+            assert forall|v: Vec<u8>, o: Option<Vec<u8>>| v@ == p1 && #[trigger] call_ensures(first, (v,), o) implies
+                o matches Some(out) && out@ == p1 + receipt@ by {}
+            let p2 = p1 + receipt@;
+            assert forall|v: Vec<u8>| v@ == p2 implies #[trigger] call_requires(next, (v,)) by {
+                assert(v@.len() + tail@.len() <= isize::MAX);
+            }
+            assert forall|v: Vec<u8>, o: Option<Vec<u8>>| v@ == p2 && #[trigger] call_ensures(next, (v,), o) implies
+                o matches Some(out) && out@ == p2 + tail@ by {}
+            assert(submessage::writer(first, p1, Some(receipt@)));
+            assert(submessage::writer(next, p2, Some(tail@)));
+        }
+    }
     assert(recorded::charge(receipt@.len() as u64, tail@.len() as u64) <= isize::MAX ==>
         recorded::writes_record(fp, receipt.len(), first, next, Some(receipt@), Some(tail@)));
     let encoded = recorded::encode_record(&fp, receipt.len(), tail.len(), first, next);

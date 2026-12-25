@@ -9,7 +9,7 @@
 use std::cmp::Ordering;
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{lawful_keys::lawful_through, timestamp::Timestamp, timestamp_order::{time_order, times_are_ordered}};
+use rtdb_value::{lawful_keys::lawful_through, timestamp::Timestamp, timestamp_order::{time_cmp_is_order, time_order, times_are_ordered}};
 #[cfg(verus_keep_ghost)]
 use vstd::{
     laws_cmp::{group_laws_cmp, obeys_cmp, obeys_cmp_concrete_eq}, prelude::*,
@@ -45,13 +45,16 @@ pub proof fn marks_are_ordered()
     assert(obeys_cmp::<(Timestamp, (u64, u64))>());
     let parts = |mark: EraseMark| (mark.time, (mark.version, mark.ordinal));
     assert forall|x: EraseMark, y: EraseMark| #[trigger] x.eq_spec(&y) == parts(x).eq_spec(&parts(y)) by {
+        time_cmp_is_order(x.time, y.time);
         assert(parts(x).1.eq_spec(&parts(y).1) == (x.version == y.version && x.ordinal == y.ordinal));
     }
     assert forall|x: EraseMark, y: EraseMark| #[trigger] x.partial_cmp_spec(&y) == parts(x).partial_cmp_spec(&parts(y)) by {
+        time_cmp_is_order(x.time, y.time);
         assert(x.time.partial_cmp_spec(&y.time) == Some(time_order(x.time, y.time)));
         assert(parts(x).1.partial_cmp_spec(&parts(y).1) == Some(mark_order(EraseMark { time: y.time, ..x }, y)));
     }
     assert forall|x: EraseMark, y: EraseMark| #[trigger] x.cmp_spec(&y) == parts(x).cmp_spec(&parts(y)) by {
+        time_cmp_is_order(x.time, y.time);
         assert(x.time.cmp_spec(&y.time) == time_order(x.time, y.time));
         assert(parts(x).1.cmp_spec(&parts(y).1) == mark_order(EraseMark { time: y.time, ..x }, y));
     }

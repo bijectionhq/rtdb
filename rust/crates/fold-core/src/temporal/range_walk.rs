@@ -69,11 +69,13 @@ pub(crate) fn each_range<A, E, F: Fn(A, (Timestamp, Timestamp, Timestamp)) -> Re
     }
     #[cfg(verus_keep_ghost)]
     proof! { nothing_led::<A, (Timestamp, Timestamp, Timestamp), E, F>(step, first); }
+    let _bounds_len = bounds.len();
     let mut state = start;
     let mut cell = cells.0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             reached(bounds@, ceilings@, cells, span),
+            bounds@.len() <= usize::MAX,
             cells.0 <= cell <= cells.1 + 1,
             forall|state: A, part: (Timestamp, Timestamp, Timestamp)| #[trigger] call_requires(step, (state, part)),
             led(step, first, state, parts),
@@ -85,7 +87,7 @@ pub(crate) fn each_range<A, E, F: Fn(A, (Timestamp, Timestamp, Timestamp)) -> Re
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(bounds@[cell as int].0 <= bounds@[cell + 1].0);
-            assert(cells.1 < ceilings@.len() && ceilings@.len() < bounds@.len() && bounds@.len() <= usize::MAX);
+            assert(cells.1 < ceilings@.len() && ceilings@.len() < bounds@.len());
         }
         let part = cell_in(bounds, ceilings, cell, span);
         #[cfg(verus_keep_ghost)]
@@ -110,7 +112,13 @@ pub(crate) fn each_range<A, E, F: Fn(A, (Timestamp, Timestamp, Timestamp)) -> Re
         }
         cell += 1;
     }
-    Ok(state)
+    let out: Result<A, E> = Ok(state);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(each_part(parts, bounds@, ceilings@, cells, span));
+        assert(out matches Ok(end) && led(step, start, end, parts) && each_part(parts, bounds@, ceilings@, cells, span));
+    }
+    out
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

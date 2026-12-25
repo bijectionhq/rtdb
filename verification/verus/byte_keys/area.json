@@ -50,6 +50,16 @@
       "expect": [
         {
           "file": "verification/verus/byte_keys/laws.rs",
+          "function": "digests_are_ordered",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/byte_keys/laws.rs",
+          "function": "digests_are_ordered",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/byte_keys/laws.rs",
           "function": "one_array_is_found_and_no_other",
           "category": "postcondition not satisfied"
         }

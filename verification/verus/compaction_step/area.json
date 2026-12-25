@@ -267,7 +267,7 @@
         {
           "file": "verification/verus/compaction_step/merge_order.rs",
           "find": "    (dealt, fates)\n",
-          "replace": "    { let _ = dealt; (Dealt::none(), fates) }\n"
+          "replace": "    ({ let _ = dealt; (Dealt::none(), fates) })\n"
         }
       ],
       "expect": [
@@ -1639,7 +1639,7 @@
         {
           "file": "rust/crates/fold-core/src/temporal/range_walk.rs",
           "function": "each_range",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

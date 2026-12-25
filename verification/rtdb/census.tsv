@@ -1873,7 +1873,7 @@ rust/crates/history/src/lineage.rs	rust/crates/history	kernel+test	44	0	0	8	0	6	
 rust/crates/history/src/lineage/audience.rs	rust/crates/history	kernel+test	19	0	0	6	0	0	0	4	8	1	0	0	-
 rust/crates/history/src/lineage/audience/layout.rs	rust/crates/history	kernel	6	5	0	0	0	0	0	0	0	1	5	0	reply_inputs
 rust/crates/history/src/lineage/birth.rs	rust/crates/history	kernel	25	20	0	0	0	0	0	0	0	5	20	0	birth_image;fork_genesis;header_image;signed_header
-rust/crates/history/src/lineage/birth_image.rs	rust/crates/history	kernel	19	17	0	0	0	0	0	0	0	2	17	0	birth_image;header_image
+rust/crates/history/src/lineage/birth_image.rs	rust/crates/history	kernel	20	18	0	0	0	0	0	0	0	2	16	0	birth_image;header_image
 rust/crates/history/src/lineage/fork_genesis.rs	rust/crates/history	kernel	6	6	0	0	0	0	0	0	0	0	6	0	fork_genesis
 rust/crates/history/src/lineage/fork_pins.rs	rust/crates/history	kernel+test	6	0	0	0	0	0	0	4	2	0	0	0	-
 rust/crates/history/src/lineage/fork_wire.rs	rust/crates/history	kernel	10	10	0	0	0	0	0	0	0	0	10	0	fork_wire
@@ -4331,7 +4331,7 @@ rust/crates/writer/src/pipeline/writer/maintenance_authority.rs	rust/crates/writ
 rust/crates/writer/src/pipeline/writer/member_start.rs	rust/crates/writer	kernel+test	5	0	0	0	0	3	0	0	2	0	0	0	-
 rust/crates/writer/src/pipeline/writer/park_step.rs	rust/crates/writer	kernel	2	2	0	0	0	0	0	0	0	0	2	0	park_step
 rust/crates/writer/src/pipeline/writer/plan_step.rs	rust/crates/writer	kernel	22	19	0	0	0	0	0	0	0	3	19	0	writer_pipeline_steps
-rust/crates/writer/src/pipeline/writer/ports.rs	rust/crates/writer	kernel+test	135	0	0	0	0	44	0	85	3	3	0	0	-
+rust/crates/writer/src/pipeline/writer/ports.rs	rust/crates/writer	kernel+test	136	0	0	0	0	45	0	85	3	3	0	0	-
 rust/crates/writer/src/pipeline/writer/publication.rs	rust/crates/writer	kernel+test	49	0	0	1	0	42	0	3	2	1	0	0	-
 rust/crates/writer/src/pipeline/writer/publication_step.rs	rust/crates/writer	kernel+test	13	8	0	0	0	0	0	0	3	2	8	0	publication_step
 rust/crates/writer/src/pipeline/writer/publication_told.rs	rust/crates/writer	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	publication_told

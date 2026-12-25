@@ -90,9 +90,9 @@ impl Counted {
         if reader.pending_lineage_masks().await? { return Err(masks_changed()); }
         let register = reader.applied_census_register().await?;
         let (aggregate, as_of) = reader.recorded_census_at(None).await?;
-        let head = reader.applied_head().await?;
+        let head = reader.applied_frontier().await?;
         let cut = CensusCut {
-            version: head.applied_version(), log_position: None, time_micros: head.cut().predecessor_time().map(|time| time.0),
+            version: head.version, log_position: None, time_micros: head.cut.predecessor_time().map(|time| time.0),
         };
         Ok(Self { version: observed.head.version.0, cut, register, as_of, aggregate, reader: Some(reader) })
     }
@@ -306,7 +306,7 @@ async fn census_at(
         return Ok(RecordedRead { cut: at(Version(0)), register: census, totals });
     }
     let reader = inventory.ok_or_else(no_inventory)?.0.recorded_reader_at_head(log.clone(), observed.head.clone()).await?;
-    let cut = at(reader.applied_head().await?.applied_version());
+    let cut = at(reader.applied_frontier().await?.version);
     let register = reader.applied_census_register().await?;
     if !totals { return Ok(RecordedRead { cut, register, totals: None }); }
     let (aggregate, moment_time) = reader.recorded_census_at(time_micros.map(Timestamp)).await?;

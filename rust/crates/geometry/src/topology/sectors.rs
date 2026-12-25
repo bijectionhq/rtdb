@@ -160,8 +160,11 @@ proof fn upper_turns_add_up(a1: real, a2: real, b1: real, b2: real, c1: real, c2
     ensures a1 * c2 - a2 * c1 > 0real,
 {
     let (ab, bc, ac) = (a1 * b2 - a2 * b1, b1 * c2 - b2 * c1, a1 * c2 - a2 * c1);
-    assert(b2 * ac == a2 * bc + c2 * ab) by (nonlinear_arith)
-        requires ab == a1 * b2 - a2 * b1, bc == b1 * c2 - b2 * c1, ac == a1 * c2 - a2 * c1;
+    assert(b2 * ac == b2 * (a1 * c2) - b2 * (a2 * c1)) by (nonlinear_arith) requires ac == a1 * c2 - a2 * c1;
+    assert(a2 * bc == a2 * (b1 * c2) - a2 * (b2 * c1)) by (nonlinear_arith) requires bc == b1 * c2 - b2 * c1;
+    assert(c2 * ab == c2 * (a1 * b2) - c2 * (a2 * b1)) by (nonlinear_arith) requires ab == a1 * b2 - a2 * b1;
+    assert(b2 * (a1 * c2) == c2 * (a1 * b2) && b2 * (a2 * c1) == a2 * (b2 * c1) && a2 * (b1 * c2) == c2 * (a2 * b1)) by (nonlinear_arith);
+    assert(b2 * ac == a2 * bc + c2 * ab);
     if b2 == 0real {
         assert(false) by (nonlinear_arith) requires b2 == 0real, b1 > 0real, a2 >= 0real, a1 * b2 - a2 * b1 > 0real;
     }
@@ -357,10 +360,16 @@ proof fn parts_along(s: real, t: real, f0: real, f1: real, f2: real, q0: real, q
         (s * f0 + t * q0) * q0 + (s * f1 + t * q1) * q1 + (s * f2 + t * q2) * q2 == t * (q0 * q0 + q1 * q1 + q2 * q2),
 {
     let right = f0 * q0 + f1 * q1 + f2 * q2;
-    assert((s * f0 + t * q0) * f0 + (s * f1 + t * q1) * f1 + (s * f2 + t * q2) * f2
-        == s * (f0 * f0 + f1 * f1 + f2 * f2) + t * right) by (nonlinear_arith) requires right == f0 * q0 + f1 * q1 + f2 * q2;
-    assert((s * f0 + t * q0) * q0 + (s * f1 + t * q1) * q1 + (s * f2 + t * q2) * q2
-        == t * (q0 * q0 + q1 * q1 + q2 * q2) + s * right) by (nonlinear_arith) requires right == f0 * q0 + f1 * q1 + f2 * q2;
+    assert((s * f0 + t * q0) * f0 == s * (f0 * f0) + t * (f0 * q0)) by (nonlinear_arith);
+    assert((s * f1 + t * q1) * f1 == s * (f1 * f1) + t * (f1 * q1)) by (nonlinear_arith);
+    assert((s * f2 + t * q2) * f2 == s * (f2 * f2) + t * (f2 * q2)) by (nonlinear_arith);
+    assert(s * (f0 * f0) + s * (f1 * f1) + s * (f2 * f2) == s * (f0 * f0 + f1 * f1 + f2 * f2)) by (nonlinear_arith);
+    assert(t * (f0 * q0) + t * (f1 * q1) + t * (f2 * q2) == t * right) by (nonlinear_arith) requires right == f0 * q0 + f1 * q1 + f2 * q2;
+    assert((s * f0 + t * q0) * q0 == s * (f0 * q0) + t * (q0 * q0)) by (nonlinear_arith);
+    assert((s * f1 + t * q1) * q1 == s * (f1 * q1) + t * (q1 * q1)) by (nonlinear_arith);
+    assert((s * f2 + t * q2) * q2 == s * (f2 * q2) + t * (q2 * q2)) by (nonlinear_arith);
+    assert(t * (q0 * q0) + t * (q1 * q1) + t * (q2 * q2) == t * (q0 * q0 + q1 * q1 + q2 * q2)) by (nonlinear_arith);
+    assert(s * (f0 * q0) + s * (f1 * q1) + s * (f2 * q2) == s * right) by (nonlinear_arith) requires right == f0 * q0 + f1 * q1 + f2 * q2;
     assert(t * right == 0real && s * right == 0real) by (nonlinear_arith) requires right == 0real;
 }
 
@@ -438,6 +447,8 @@ fn arrange<N, B: Exact<N>>(rays: &mut Vec<Flat<N>>, by: &B) {
                 forall|a: int, b: int| 0 <= a < b <= i && a != j && b != j
                     ==> earlier(way::<N, B>(#[trigger] rays@[a]), way::<N, B>(#[trigger] rays@[b])),
                 forall|b: int| j < b <= i ==> earlier(way::<N, B>(rays@[j as int]), way::<N, B>(#[trigger] rays@[b])),
+            ensures
+                j > 0 ==> !earlier(way::<N, B>(rays@[j as int]), way::<N, B>(rays@[j - 1])),
             decreases j,
         ))]
         while j > 0 {
@@ -744,8 +755,10 @@ impl<N> Basis<N> {
                 n * (ox * part::<N, B>(self.first(), i) + oy * part::<N, B>(self.quarter(), i)) == k * #[trigger] part::<N, B>(*ray, i) by {
                 let (fi, qi, ri) = (part::<N, B>(self.first(), i), part::<N, B>(self.quarter(), i), part::<N, B>(*ray, i));
                 assert(ri == s * fi + t * qi);
-                assert(n * (ox * fi + oy * qi) == (ox * n) * fi + (oy * n) * qi) by (nonlinear_arith);
-                assert((s * k) * fi + (t * k) * qi == k * (s * fi + t * qi)) by (nonlinear_arith);
+                assert(n * (ox * fi + oy * qi) == n * (ox * fi) + n * (oy * qi)) by (nonlinear_arith);
+                assert(n * (ox * fi) == (ox * n) * fi && n * (oy * qi) == (oy * n) * qi) by (nonlinear_arith);
+                assert((s * k) * fi == k * (s * fi) && (t * k) * qi == k * (t * qi)) by (nonlinear_arith);
+                assert(k * (s * fi) + k * (t * qi) == k * (s * fi + t * qi)) by (nonlinear_arith);
             }
             assert(named::<N, B>(*self, ox, oy, *ray, n, k));
         }

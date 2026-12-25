@@ -154,7 +154,7 @@ mod tests {
         let listener = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
         let address = listener.local_addr();
         let cancellation = CancellationToken::new();
-        let server = tokio::spawn(serve(listener, front, clock, cancellation.clone()));
+        let server = tokio::spawn(serve(listener, Arc::new(AcceptMetrics::default()), front, clock, cancellation.clone()));
         let mut conn = net.dial(&address, HELLO_WITHIN).await.unwrap();
         let mut bytes = Vec::new();
         hello.write_tls(&mut bytes).unwrap();

@@ -1198,7 +1198,7 @@ mod tests {
         let bound = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
         let addr = bound.local_addr();
         let cancel = CancellationToken::new();
-        let server = tokio::spawn(serve(bound, clock, identity, wall, Arc::new(GossipOnly::default()), cancel.clone()));
+        let server = tokio::spawn(serve(bound, Arc::new(AcceptMetrics::default()), clock, identity, wall, Arc::new(GossipOnly::default()), cancel.clone()));
         let mut client = authority.trust().server_client_config(PeerPolicy::Cell(cell.cell)).unwrap();
         client.alpn_protocols = vec![b"h2".to_vec(), GOSSIP_ALPN.to_vec()];
         let name = ServerName::try_from(PEER_SERVER_NAME).unwrap();
@@ -1285,7 +1285,7 @@ mod tests {
         let cancel = CancellationToken::new();
         let received = Arc::new(RecoveryFrames::default());
         let serving = tokio::spawn(serve(
-            listener, clock, server.clone(), wall.clone(), received.clone(), cancel.clone(),
+            listener, Arc::new(AcceptMetrics::default()), clock, server.clone(), wall.clone(), received.clone(), cancel.clone(),
         ));
         let dialer = Dialer::new(net.clone(), control, REQUEST_WITHIN, wall.clone()).unwrap();
         let adapter = Dialer::new(net.clone(), alternate.clone(), REQUEST_WITHIN, wall.clone()).unwrap();
@@ -1358,7 +1358,7 @@ mod tests {
         let listener = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
         let addr = listener.local_addr().to_string();
         let cancel = CancellationToken::new();
-        let serving = tokio::spawn(serve(listener, clock, server, wall.clone(), Arc::new(GossipOnly::default()), cancel.clone()));
+        let serving = tokio::spawn(serve(listener, Arc::new(AcceptMetrics::default()), clock, server, wall.clone(), Arc::new(GossipOnly::default()), cancel.clone()));
         let greedy = Dialer::new(net.clone(), greedy, REQUEST_WITHIN, wall.clone()).unwrap();
         let total = AcceptConfig::default().max_connections;
         // One more than the share: one of them is closed at once, where the others wait for their requests.
@@ -1395,7 +1395,7 @@ mod tests {
         let addr = listener.local_addr().to_string();
         let cancel = CancellationToken::new();
         let serving = tokio::spawn(serve(
-            listener, clock.clone(), server.clone(), wall.clone(), Arc::new(GossipOnly::default()), cancel.clone(),
+            listener, Arc::new(AcceptMetrics::default()), clock.clone(), server.clone(), wall.clone(), Arc::new(GossipOnly::default()), cancel.clone(),
         ));
         let good = Dialer::new(net.clone(), client.clone(), REQUEST_WITHIN, wall.clone()).unwrap();
         let channel = good.dial(&addr).await.unwrap();
@@ -1409,7 +1409,7 @@ mod tests {
         let listener = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
         let addr = listener.local_addr().to_string();
         let cancel = CancellationToken::new();
-        let serving = tokio::spawn(serve(listener, clock, server, expired, Arc::new(GossipOnly::default()), cancel.clone()));
+        let serving = tokio::spawn(serve(listener, Arc::new(AcceptMetrics::default()), clock, server, expired, Arc::new(GossipOnly::default()), cancel.clone()));
         assert!(good.request(&addr, &Request::RootsRotated { version: 1 }).await.is_err());
         cancel.cancel();
         serving.await.unwrap().unwrap();

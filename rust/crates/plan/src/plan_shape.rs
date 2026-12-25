@@ -267,6 +267,7 @@ proof fn filter_concat_kept<E>(a: Seq<E>, b: Seq<E>, p: spec_fn(E) -> bool)
             assert(init[k] == b[k]);
         }
         filter_concat_kept(a, init, p);
+        assert(b =~= init.push(b.last()));
         assert(a + b =~= (a + init).push(b.last()));
         (a + init).lemma_filter_push(b.last(), p);
         assert((a + b).filter(p) =~= b);
@@ -356,6 +357,7 @@ pub fn by_column<T>(tests: Vec<ScanEntry<T>>) -> Vec<ScanEntry<T>> {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             0 <= count <= all.len(),
+            fails == (|e: ScanEntry<T>| !e.total),
             IteratorSpec::remaining(&waiting) == all.skip(count),
             certain@.to_multiset().add(failing@.to_multiset()) == all.take(count).to_multiset(),
             forall|k: int| 0 <= k < certain@.len() ==> (#[trigger] certain@[k]).total,
@@ -389,6 +391,13 @@ pub fn by_column<T>(tests: Vec<ScanEntry<T>>) -> Vec<ScanEntry<T>> {
         proof! {
             broadcast use {vstd::multiset::group_multiset_axioms, vstd::seq_lib::group_to_multiset_ensures};
             assert(certain@.to_multiset().add(failing@.to_multiset()) =~= all.take(count + 1).to_multiset());
+            assert(fails(entry) == !entry.total);
+            assert(all.take(count + 1).filter(fails) == all.take(count).push(entry).filter(fails));
+            if entry.total {
+                assert(had_failing + Seq::<ScanEntry<T>>::empty() =~= had_failing);
+            } else {
+                assert(had_failing + seq![entry] =~= had_failing.push(entry));
+            }
             assert(failing@ =~= all.take(count + 1).filter(fails));
             count = count + 1;
         }

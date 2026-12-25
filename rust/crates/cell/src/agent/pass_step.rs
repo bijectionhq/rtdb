@@ -123,8 +123,8 @@ pub(super) fn left_when(left: Left, stopped: bool) -> Left {
         left is More ==> (out is NotYet <==> once),
         left is Until ==> out is Later,
         out matches Fires::Later(at) ==> at >= least(now + pause, i64::MAX as int),
-        out matches Fires::Later(at) && left matches Left::Until(ends) ==> at >= ends
-            && (at == ends || at == least(now + pause, i64::MAX as int)),
+        out matches Fires::Later(at) ==> (left matches Left::Until(ends) ==> at >= ends
+            && (at == ends || at == least(now + pause, i64::MAX as int))),
 ))]
 pub(super) fn fires(left: Left, once: bool, now: i64, pause: u32) -> Fires {
     let soonest = if now > i64::MAX - pause as i64 { i64::MAX } else { now + pause as i64 };

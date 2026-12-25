@@ -50,23 +50,40 @@ verus! {
     /// Two pool names compare equal under the key order.
     pub(super) open spec fn same<K: Ord>(a: K, b: K) -> bool { a.cmp_spec(&b) is Equal }
 
-    proof fn comparison<K: Ord>()
+    proof fn same_refl<K: Ord>(a: K)
         requires obeys_cmp::<K>(),
-        ensures
-            forall|a: K| #[trigger] same(a, a),
-            forall|a: K, b: K| #[trigger] same(a, b) ==> same(b, a),
-            forall|a: K, b: K, c: K| #[trigger] same(a, b) && #[trigger] same(b, c) ==> same(a, c),
+        ensures same(a, a),
     {
         reveal(obeys_cmp_ord);
         reveal(obeys_cmp_partial_ord);
         reveal(obeys_eq_spec_properties);
         reveal(obeys_partial_cmp_spec_properties);
-        assert forall|a: K, b: K| #[trigger] same(a, b) == a.eq_spec(&b) by {
-            assert(a.partial_cmp_spec(&b) == Some(a.cmp_spec(&b)));
-        }
-        assert forall|a: K| #[trigger] same(a, a) by {
-            assert(a.partial_cmp_spec(&a) == Some(a.cmp_spec(&a)));
-        }
+        assert(a.partial_cmp_spec(&a) == Some(a.cmp_spec(&a)));
+    }
+
+    proof fn same_sym<K: Ord>(a: K, b: K)
+        requires obeys_cmp::<K>(), same(a, b),
+        ensures same(b, a),
+    {
+        reveal(obeys_cmp_ord);
+        reveal(obeys_cmp_partial_ord);
+        reveal(obeys_eq_spec_properties);
+        reveal(obeys_partial_cmp_spec_properties);
+        assert(a.partial_cmp_spec(&b) == Some(a.cmp_spec(&b)));
+        assert(b.partial_cmp_spec(&a) == Some(b.cmp_spec(&a)));
+    }
+
+    proof fn same_trans<K: Ord>(a: K, b: K, c: K)
+        requires obeys_cmp::<K>(), same(a, b), same(b, c),
+        ensures same(a, c),
+    {
+        reveal(obeys_cmp_ord);
+        reveal(obeys_cmp_partial_ord);
+        reveal(obeys_eq_spec_properties);
+        reveal(obeys_partial_cmp_spec_properties);
+        assert(a.partial_cmp_spec(&b) == Some(a.cmp_spec(&b)));
+        assert(b.partial_cmp_spec(&c) == Some(b.cmp_spec(&c)));
+        assert(a.partial_cmp_spec(&c) == Some(a.cmp_spec(&c)));
     }
 
     /// The premise about the type of a pool's name: its order is lawful, and a clone compares equal to what it was cloned
@@ -98,10 +115,9 @@ verus! {
         requires obeys_cmp::<K>(), btree_map_inv(&map), map@.contains_key(held), same(key, held),
         ensures forall|other: K| #[trigger] map@.contains_key(other) && same(key, other) ==> other == held,
     {
-        comparison::<K>();
-        assert(same(held, key));
+        same_sym(key, held);
         assert forall|other: K| #[trigger] map@.contains_key(other) && same(key, other) implies other == held by {
-            assert(same(held, other));
+            same_trans(held, key, other);
         }
     }
 
@@ -109,10 +125,9 @@ verus! {
         requires obeys_cmp::<K>(), btree_set_inv(&set), set@.contains(held), same(key, held),
         ensures forall|other: K| #[trigger] set@.contains(other) && same(key, other) ==> other == held,
     {
-        comparison::<K>();
-        assert(same(held, key));
+        same_sym(key, held);
         assert forall|other: K| #[trigger] set@.contains(other) && same(key, other) implies other == held by {
-            assert(same(held, other));
+            same_trans(held, key, other);
         }
     }
 
@@ -144,10 +159,9 @@ verus! {
                 == running.count(e) + if started.contains(e) { 1nat } else { 0nat },
     {
         broadcast use vstd::seq_lib::group_to_multiset_ensures;
-        comparison::<K>();
         assert(started.no_duplicates()) by {
             assert forall|i: int, j: int| 0 <= i < j < started.len() implies started[i] != started[j] by {
-                if started[i] == started[j] { assert(same(started[i].pool, started[j].pool)); }
+                if started[i] == started[j] { same_refl(started[i].pool); }
             }
         }
         started.lemma_multiset_has_no_duplicates();
@@ -187,9 +201,56 @@ verus! {
             forall|a: StartScan<K, S>, b: StartScan<K, S>|
                 #[trigger] running.count(a) > 0 && #[trigger] running.count(b) > 0 && a.pool == b.pool ==> a == b,
     {
-        comparison::<K>();
+        assert forall|a: StartScan<K, S>, b: StartScan<K, S>|
+            #[trigger] running.count(a) > 0 && #[trigger] running.count(b) > 0 && a.pool == b.pool implies a == b by {
+            same_refl(a.pool);
+        }
     }
 
+    #[verifier::spinoff_prover]
+    proof fn reviewed_unique<K: Ord + Clone, S: Default>(
+        before: AttachTurns<K, S>, running: Multiset<StartScan<K, S>>, present: Seq<K>, started: Seq<StartScan<K, S>>,
+        live: Multiset<StartScan<K, S>>, a: StartScan<K, S>, b: StartScan<K, S>,
+    )
+        requires
+            obeys_cmp::<K>(),
+            forall|e: StartScan<K, S>| #[trigger] running.count(e) > 0 ==> has_set(before.busy@, e.pool),
+            forall|x: StartScan<K, S>, y: StartScan<K, S>|
+                #[trigger] running.count(x) > 0 && #[trigger] running.count(y) > 0 && same(x.pool, y.pool) ==> x == y,
+            forall|e: StartScan<K, S>| #[trigger] live.count(e) == running.count(e) + if started.contains(e) { 1nat } else { 0nat },
+            forall|i: int, j: int| 0 <= i < j < started.len()
+                ==> !same((#[trigger] started[i]).pool, (#[trigger] started[j]).pool),
+            forall|i: int| 0 <= i < started.len() ==> !has_set(before.busy@, (#[trigger] started[i]).pool),
+            live.count(a) > 0, live.count(b) > 0, same(a.pool, b.pool),
+        ensures a == b,
+    {
+        hide(same);
+        if started.contains(a) {
+            let i = choose|i: int| 0 <= i < started.len() && started[i] == a;
+            assert(!has_set(before.busy@, started[i].pool));
+            if running.count(b) > 0 {
+                assert(has_set(before.busy@, b.pool));
+                let key = choose|key: K| #[trigger] before.busy@.contains(key) && same(b.pool, key);
+                same_trans(started[i].pool, b.pool, key);
+                assert(has_set(before.busy@, started[i].pool));
+            }
+            if started.contains(b) {
+                let j = choose|j: int| 0 <= j < started.len() && started[j] == b;
+                if i < j { assert(!same(started[i].pool, started[j].pool)); }
+                if j < i { same_sym(started[i].pool, started[j].pool); assert(!same(started[j].pool, started[i].pool)); }
+            }
+        } else if started.contains(b) {
+            let j = choose|j: int| 0 <= j < started.len() && started[j] == b;
+            assert(!has_set(before.busy@, started[j].pool));
+            assert(has_set(before.busy@, a.pool));
+            let key = choose|key: K| #[trigger] before.busy@.contains(key) && same(a.pool, key);
+            same_sym(a.pool, started[j].pool);
+            same_trans(started[j].pool, a.pool, key);
+            assert(has_set(before.busy@, started[j].pool));
+        }
+    }
+
+    #[verifier::spinoff_prover]
     proof fn reviewed<K: Ord + Clone, S: Default>(
         before: AttachTurns<K, S>, running: Multiset<StartScan<K, S>>, present: Seq<K>, after: AttachTurns<K, S>, started: Seq<StartScan<K, S>>,
     )
@@ -199,13 +260,16 @@ verus! {
             starts(started, |k: K| in_seq(present, k), before.busy@, before.idle@),
         ensures after.holds(running.add(started.to_multiset())),
     {
-        comparison::<K>();
+        hide(same);
+        hide(starts);
+        hide(ordered);
         let seen = |k: K| in_seq(present, k);
         counts(running, started, seen, before.busy@, before.idle@);
         let live = running.add(started.to_multiset());
         assert forall|e: StartScan<K, S>| #[trigger] live.count(e) > 0
             implies live.count(e) == 1 && has_set(after.busy@, e.pool) by {
             if started.contains(e) {
+                reveal(starts);
                 let i = choose|i: int| 0 <= i < started.len() && started[i] == e;
                 assert(seen(started[i].pool));
                 assert(running.count(e) == 0);
@@ -217,6 +281,7 @@ verus! {
                 let e = choose|e: StartScan<K, S>| #[trigger] running.count(e) > 0 && same(e.pool, k);
                 assert(live.count(e) > 0);
             } else {
+                reveal(starts);
                 assert(seen(k));
                 let i = choose|i: int| 0 <= i < started.len() && same((#[trigger] started[i]).pool, k);
                 assert(started.contains(started[i]));
@@ -225,27 +290,10 @@ verus! {
         }
         assert forall|a: StartScan<K, S>, b: StartScan<K, S>|
             #[trigger] live.count(a) > 0 && #[trigger] live.count(b) > 0 && same(a.pool, b.pool) implies a == b by {
-            if started.contains(a) {
-                let i = choose|i: int| 0 <= i < started.len() && started[i] == a;
-                assert(!has_set(before.busy@, started[i].pool));
-                if running.count(b) > 0 {
-                    assert(has_set(before.busy@, b.pool));
-                    let key = choose|key: K| #[trigger] before.busy@.contains(key) && same(b.pool, key);
-                    assert(same(started[i].pool, key));
-                }
-                if started.contains(b) {
-                    let j = choose|j: int| 0 <= j < started.len() && started[j] == b;
-                    if i < j { assert(!same(started[i].pool, started[j].pool)); }
-                    if j < i { assert(same(started[j].pool, started[i].pool)); assert(!same(started[j].pool, started[i].pool)); }
-                }
-            } else if started.contains(b) {
-                let j = choose|j: int| 0 <= j < started.len() && started[j] == b;
-                assert(!has_set(before.busy@, started[j].pool));
-                assert(has_set(before.busy@, a.pool));
-                let key = choose|key: K| #[trigger] before.busy@.contains(key) && same(a.pool, key);
-                assert(same(started[j].pool, key));
-            }
+            reveal(starts);
+            reviewed_unique(before, running, present, started, live, a, b);
         }
+        reveal(ordered);
     }
 
     proof fn scanned<K: Ord + Clone, S: Default>(
@@ -258,14 +306,13 @@ verus! {
         ensures after.holds(running.remove(done).add(started.to_multiset())),
     {
         broadcast use vstd::seq_lib::group_to_multiset_ensures;
-        comparison::<K>();
         let live = running.remove(done).add(started.to_multiset());
         assert(started =~= Seq::empty());
         assert(live =~= running.remove(done));
         assert forall|k: K| #[trigger] has_set(after.busy@, k)
             implies exists|e: StartScan<K, S>| #[trigger] live.count(e) > 0 && same(e.pool, k) by {
             let e = choose|e: StartScan<K, S>| #[trigger] running.count(e) > 0 && same(e.pool, k);
-            if e == done { assert(same(k, done.pool)); }
+            if e == done { same_sym(done.pool, k); assert(same(k, done.pool)); }
             assert(live.count(e) > 0);
         }
         assert forall|e: StartScan<K, S>| #[trigger] live.count(e) > 0
@@ -306,7 +353,7 @@ impl<K: Ord + Clone, S: Default> AttachTurns<K, S> {
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost all = present@; let ghost were = busy@; let ghost stood = idle@; let ghost sound = ordered(&idle, &busy); }
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-        proof! { if sound { comparison::<K>(); assert(obeys_cmp::<&K>()); } }
+        proof! { if sound { assert(obeys_cmp::<&K>()); } }
         #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
             invariant
                 sound ==> ordered(&idle, &busy),
@@ -327,11 +374,11 @@ impl<K: Ord + Clone, S: Default> AttachTurns<K, S> {
             proof_decl! { let ghost taken = pool; }
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
-                if sound { comparison::<K>(); assert(obeys_cmp::<&K>()); }
+                if sound { assert(obeys_cmp::<&K>()); }
                 assert(listed =~= present@.push(taken));
                 assert(listed[listed.len() - 1] == taken);
                 if sound {
-                    assert(in_seq(listed, taken)) by { assert(same(taken, listed[listed.len() - 1])); }
+                    assert(in_seq(listed, taken)) by { same_refl(taken); assert(same(taken, listed[listed.len() - 1])); }
                     assert forall|k: K| #[trigger] in_seq(listed, k) implies in_seq(present@, k) || same(k, taken) by {
                         let i = choose|i: int| 0 <= i < listed.len() && same(k, listed[i]);
                         if i < present@.len() { assert(same(k, present@[i])); }
@@ -355,19 +402,27 @@ impl<K: Ord + Clone, S: Default> AttachTurns<K, S> {
                         assert(!has_set(ran@, taken));
                         assert(forall|key: K| #[trigger] ran@.contains(key) ==> !same(name, key)) by {
                             assert forall|key: K| #[trigger] ran@.contains(key) implies !same(name, key) by {
-                                if same(name, key) { assert(same(taken, key)); }
+                                if same(name, key) { same_trans(taken, name, key); assert(same(taken, key)); }
                             }
                         }
                         assert(busy@ == ran@.insert(name));
-                        assert forall|k: K| has_set(busy@, k) == (has_set(ran@, k) || same(k, taken)) by {
-                            if same(k, taken) { assert(same(k, name) && busy@.contains(name)); }
+                        assert forall|k: K| #[trigger] has_set(busy@, k) == (has_set(ran@, k) || same(k, taken)) by {
+                            if same(k, taken) { same_trans(k, taken, name); assert(same(k, name) && busy@.contains(name)); }
                             else if has_set(busy@, k) {
                                 let key = choose|key: K| #[trigger] busy@.contains(key) && same(k, key);
-                                if key == name { assert(same(k, taken)); }
+                                if key == name { same_sym(taken, name); same_trans(k, name, taken); assert(same(k, taken)); }
                                 assert(ran@.contains(key));
                             } else if has_set(ran@, k) {
                                 let key = choose|key: K| #[trigger] ran@.contains(key) && same(k, key);
                                 assert(busy@.contains(key));
+                            }
+                        }
+                        assert forall|k: K| #[trigger] has_set(busy@, k) implies has_set(were, k) || in_seq(all, k) by {
+                            if same(k, taken) {
+                                assert(in_seq(all, taken));
+                                let idx = choose|idx: int| 0 <= idx < all.len() && same(taken, #[trigger] all[idx]);
+                                same_trans(k, taken, all[idx]);
+                                assert(in_seq(all, k));
                             }
                         }
                         if has_map(before_idle@, taken) {
@@ -382,10 +437,26 @@ impl<K: Ord + Clone, S: Default> AttachTurns<K, S> {
                             assert(has_map(before_idle@, k) && map_at(before_idle@, k) == map_at(stood, k));
                             let key = choose|key: K| #[trigger] before_idle@.contains_key(key) && same(k, key);
                             one_map_place(before_idle, k, key);
+                            if has_map(before_idle@, taken) {
+                                let tkey = choose|tkey: K| #[trigger] before_idle@.contains_key(tkey) && same(taken, tkey);
+                                if tkey == key { same_sym(taken, key); same_trans(k, key, taken); }
+                            }
                             assert(idle@.contains_key(key));
                             one_map_place(idle, k, key);
                         }
                         assert(started@[begun.len() as int].pool == taken);
+                        assert forall|i: int, j: int| 0 <= i < j < started@.len()
+                            implies !same((#[trigger] started@[i]).pool, (#[trigger] started@[j]).pool) by {
+                            if j == begun.len() as int {
+                                assert(has_set(ran@, begun[i].pool));
+                                if same(begun[i].pool, taken) {
+                                    let key = choose|key: K| #[trigger] ran@.contains(key) && same(begun[i].pool, key);
+                                    same_sym(begun[i].pool, taken);
+                                    same_trans(taken, begun[i].pool, key);
+                                    assert(has_set(ran@, taken));
+                                }
+                            }
+                        }
                         assert forall|k: K| #[trigger] has_set(busy@, k) && in_seq(all, k) && !has_set(were, k)
                             implies exists|i: int| 0 <= i < started@.len() && same((#[trigger] started@[i]).pool, k) by {
                             if !same(k, taken) {
@@ -394,10 +465,25 @@ impl<K: Ord + Clone, S: Default> AttachTurns<K, S> {
                                 let i = choose|i: int| 0 <= i < begun.len() && same((#[trigger] begun[i]).pool, k);
                                 assert(started@[i] == begun[i]);
                             } else {
+                                same_sym(k, taken);
                                 assert(same(started@[begun.len() as int].pool, k));
                             }
                         }
                         assert forall|i: int| 0 <= i < begun.len() implies has_set(ran@, (#[trigger] begun[i]).pool) by {}
+                        same_refl(taken);
+                    }
+                }
+            } else {
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                proof! {
+                    if sound {
+                        assert forall|k: K| #[trigger] in_seq(all, k) implies in_seq(present@, k) || has_set(busy@, k) by {
+                            if same(k, taken) {
+                                let key = choose|key: K| #[trigger] ran@.contains(key) && same(taken, key);
+                                same_trans(k, taken, key);
+                                assert(has_set(busy@, k));
+                            }
+                        }
                     }
                 }
             }
@@ -438,7 +524,7 @@ impl<K: Ord + Clone, S: Default> ActorCore<PoolNews<K, S>, StartScan<K, S>> for 
                 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof_decl! { let ghost before_busy = busy; let ghost before_idle = idle; let ghost given = pool; }
                 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-                proof! { if named::<K>() { comparison::<K>(); assert(obeys_cmp::<&K>()); } }
+                proof! { if named::<K>() { assert(obeys_cmp::<&K>()); } }
                 if busy.remove(&pool) {
                     idle.insert(pool, scan);
                 }
@@ -448,35 +534,52 @@ impl<K: Ord + Clone, S: Default> ActorCore<PoolNews<K, S>, StartScan<K, S>> for 
                     assert forall|running: Multiset<StartScan<K, S>>, done: StartScan<K, S>|
                         #[trigger] self.holds(running) && running.count(done) > 0 && #[trigger] Self::answers(done, message)
                         implies out.0.holds(running.remove(done).add(out.1@.to_multiset())) by {
-                        comparison::<K>();
                         assert(has_set(before_busy@, done.pool));
                         let key = choose|key: K| #[trigger] before_busy@.contains(key) && same(done.pool, key);
+                        same_trans(given, done.pool, key);
+                        same_sym(given, key);
                         assert(same(given, key));
                         one_set_place(before_busy, given, key);
                         assert(out.0.busy@ == before_busy@.remove(key));
+                        assert forall|other: K| #[trigger] before_idle@.contains_key(other) implies !same(given, other) by {
+                            same_refl(other);
+                            assert(has_map(before_idle@, other));
+                            assert(!has_set(before_busy@, other));
+                            if same(given, other) {
+                                same_sym(given, other);
+                                same_trans(other, given, key);
+                                assert(has_set(before_busy@, other));
+                            }
+                        }
                         assert forall|k: K| #[trigger] has_set(out.0.busy@, k) <==> has_set(before_busy@, k) && !same(k, done.pool) by {
                             if has_set(out.0.busy@, k) {
                                 let other = choose|other: K| #[trigger] out.0.busy@.contains(other) && same(k, other);
                                 assert(before_busy@.contains(other) && other != key);
-                                if same(k, done.pool) { assert(same(given, other)); }
+                                if same(k, done.pool) {
+                                    same_sym(k, done.pool);
+                                    same_trans(given, done.pool, k);
+                                    same_trans(given, k, other);
+                                    assert(same(given, other));
+                                }
                             } else if has_set(before_busy@, k) && !same(k, done.pool) {
                                 let other = choose|other: K| #[trigger] before_busy@.contains(other) && same(k, other);
-                                if other == key { assert(same(k, done.pool)); }
+                                if other == key { same_sym(done.pool, key); same_trans(k, key, done.pool); assert(same(k, done.pool)); }
                                 assert(out.0.busy@.contains(other));
                             }
                         }
                         assert forall|k: K| #[trigger] has_map(out.0.idle@, k) <==> has_map(before_idle@, k) || same(k, done.pool) by {
                             if has_map(before_idle@, k) {
                                 let other = choose|other: K| #[trigger] before_idle@.contains_key(other) && same(k, other);
-                                assert(!has_set(before_busy@, other));
                                 assert(!same(given, other));
                                 assert(out.0.idle@.contains_key(other));
                             } else if same(k, done.pool) {
+                                same_sym(given, done.pool);
+                                same_trans(k, done.pool, given);
                                 assert(same(k, given));
                                 assert(out.0.idle@.contains_key(given));
                             } else if has_map(out.0.idle@, k) {
                                 let other = choose|other: K| #[trigger] out.0.idle@.contains_key(other) && same(k, other);
-                                if other == given { assert(same(k, done.pool)); }
+                                if other == given { same_trans(k, given, done.pool); assert(same(k, done.pool)); }
                                 assert(before_idle@.contains_key(other));
                             }
                         }

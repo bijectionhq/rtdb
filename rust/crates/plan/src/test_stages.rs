@@ -134,8 +134,11 @@ pub fn in_order<T>(tests: Vec<(usize, T)>) -> Option<Ordered<T>> {
         proof! {
             assert(all.skip(count)[0] == all[count]);
             assert(tests == all[count].1);
+            assert(tests@.len() > 0);
             assert(all.skip(count).skip(1) =~= all.skip(count + 1));
         }
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost prev = whole; }
         if let Some(stage) = one_stage(tests) {
             whole = Some(match whole {
                 None => Ordered { first: stage, behind: Vec::new() },
@@ -147,8 +150,17 @@ pub fn in_order<T>(tests: Vec<(usize, T)>) -> Option<Ordered<T>> {
         }
         #[cfg(verus_keep_ghost)]
         proof! {
+            assert(whole is Some);
+            let condition = whole.unwrap();
             assert(all.take(count + 1).drop_last() =~= all.take(count));
             assert(all.take(count + 1).last() == all[count]);
+            if count == 0 {
+                assert(condition.stages() =~= seq![all[0].1@]);
+            } else {
+                let before = prev.unwrap();
+                assert(condition.stages() =~= before.stages().push(all[count].1@));
+            }
+            assert(stage_seqs(all.take(count + 1)) =~= stage_seqs(all.take(count)).push(all[count].1@));
             assert(whole matches Some(condition) && condition.stages() =~= stage_seqs(all.take(count + 1)));
             count = count + 1;
         }

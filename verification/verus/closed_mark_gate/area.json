@@ -176,6 +176,11 @@
       ],
       "expect": [
         {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "function": "gates",
+          "category": "postcondition not satisfied"
+        },
+        {
           "file": "verification/verus/closed_mark_gate/laws.rs",
           "function": "a_hold_that_somebody_was_told_of_waits_for_the_custodian",
           "category": "assertion failed"
@@ -246,6 +251,11 @@
         {
           "file": "verification/verus/closed_mark_gate/laws.rs",
           "function": "a_told_hold_gates_from_the_loss_to_the_decision",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/closed_mark_gate/laws.rs",
+          "function": "a_told_hold_is_released_only_by_a_current_decision",
           "category": "assertion failed"
         }
       ]

@@ -446,9 +446,9 @@ impl Seats {
         let mut marked = false;
         loop {
             let (observed, database) = self.open_restore_head(db, &log).await?;
-            let head = database.applied_head().await?;
-            let last = head.cut().predecessor_time().map(|time| time.0);
-            let mut settled = instant_step::instant_settled(last, as_of_micros, head.meta.census_floor().0);
+            let (predecessor, census_floor) = database.applied_census_floor().await?;
+            let last = predecessor.map(|time| time.0);
+            let mut settled = instant_step::instant_settled(last, as_of_micros, census_floor.0);
             if !settled {
                 let now = rtdb_log::KeeperTime::new(&log).witness().await?.lower();
                 let floor = instant_step::settling_floor(as_of_micros, now.0).ok_or_else(time_not_settled)?;

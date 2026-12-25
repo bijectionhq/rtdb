@@ -141,8 +141,8 @@ proof fn a_list_has_each_part<F: Fn(Vec<(i64, i64, i64)>, (Timestamp, Timestamp,
         assert(end@ =~= start@ + Seq::new(parts.len(), |k: int| plain(parts[k])));
     } else {
         let ahead = parts.drop_last();
-        let mid = choose|mid: Vec<(i64, i64, i64)>| #[trigger] led(step, start, mid, ahead)
-            && call_ensures(step, (mid, parts.last()), Ok::<Vec<(i64, i64, i64)>, ()>(end));
+        let mid = choose|mid: Vec<(i64, i64, i64)>| led(step, start, mid, ahead)
+            && #[trigger] call_ensures(step, (mid, parts.last()), Ok::<Vec<(i64, i64, i64)>, ()>(end));
         a_list_has_each_part(step, start, mid, ahead);
         assert(end@ =~= start@ + Seq::new(parts.len(), |k: int| plain(parts[k])));
     }

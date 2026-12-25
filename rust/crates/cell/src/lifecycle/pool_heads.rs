@@ -2198,11 +2198,12 @@ mod tests {
         let (units, marks) = (rtdb_unit_store::memory::writer(), marks(&registers));
         let ledgers = LedgerReads { store: &units, domain: "test", marks: Some(&marks) };
         rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::new(registers.objects()).open_masking_mark("test", db).await.unwrap();
-        assert!(ledgers.refusal(db, &cold.value).await.unwrap().is_none());
+        let cold_head = log.head().await.unwrap();
+        assert!(ledgers.refusal(db, &cold_head.value).await.unwrap().is_none());
         let entry = rtdb_blob::ObjectKey::new(format!("data/test/erase-ledger/{}/{:016x}", db.0.simple(), 5)).unwrap();
         rtdb_erase_ledger::erase_ledger::put_unit(&units, entry, Bytes::from_static(b"of a newer build")).await.unwrap();
-        assert!(ledgers.lost_entry(db, &cold.value).await.unwrap().is_none(), "nothing is counted, so nothing is lost");
-        assert!(ledgers.refusal(db, &cold.value).await.unwrap().is_some(), "no seat goes over the parked head");
+        assert!(ledgers.lost_entry(db, &cold_head.value).await.unwrap().is_none(), "nothing is counted, so nothing is lost");
+        assert!(ledgers.refusal(db, &cold_head.value).await.unwrap().is_some(), "no seat goes over the parked head");
 
         let Sealed::Hot { writer, .. } = log.seal_hot_at(cold).await.unwrap() else { panic!() };
         drop(writer);
@@ -2263,7 +2264,7 @@ mod tests {
                     name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(), record, scope: DropScope::Ordinary,
                 };
                 probe.fail_next_read(&key, error.clone());
-                assert_eq!(heads.never_parks(db, cold.version.0, ledgers, &order).await.unwrap(), ends || abandoned, "{error:?}");
+                assert_eq!(heads.never_parks(db, cold.0, ledgers, &order).await.unwrap(), ends || abandoned, "{error:?}");
             }
         }
     }

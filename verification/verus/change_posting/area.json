@@ -55,6 +55,11 @@
         {
           "file": "rust/crates/typed/src/seek/posting.rs",
           "function": "other",
+          "category": "constructed value may fail to meet its declared type invariant"
+        },
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "function": "other",
           "category": "postcondition not satisfied"
         }
       ]

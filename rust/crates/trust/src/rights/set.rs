@@ -335,7 +335,7 @@ impl RightSet {
             let next = set.with(right);
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert forall|a: int, b: int| 0 <= a < b < i + 1 ==> #[trigger] rights@[a] != #[trigger] rights@[b] by {
+                assert forall|a: int, b: int| 0 <= a < b < i + 1 implies #[trigger] rights@[a] != #[trigger] rights@[b] by {
                     if b == i as int && rights@[a] == right {
                         assert(0 <= a < i && rights@[a] == right);
                         assert(set.holds(right));

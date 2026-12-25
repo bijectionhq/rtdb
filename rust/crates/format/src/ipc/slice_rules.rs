@@ -93,11 +93,10 @@ pub fn leg_spans(tags: &[i8], places: &[i32]) -> Option<(Vec<usize>, Vec<usize>)
 
 /// The last byte of a bitmap of `rows` bits with nothing behind them. `None` where `last` is that byte already.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Some(clean) ==> clean != last,
-    ({
-        let clean = match out { Some(clean) => clean, None => last };
-        forall|at: u8| at < 8 ==> (#[trigger] (clean >> at) & 1u8 == 1u8 <==> in_front(rows, at) && (last >> at) & 1u8 == 1u8)
-    }),
+    out matches Some(clean) ==> clean != last
+        && forall|at: u8| at < 8 ==> (#[trigger] (clean >> at) & 1u8 == 1u8 <==> in_front(rows, at) && (last >> at) & 1u8 == 1u8),
+    out is None ==>
+        forall|at: u8| at < 8 ==> (#[trigger] (last >> at) & 1u8 == 1u8 <==> in_front(rows, at) && (last >> at) & 1u8 == 1u8),
 ))]
 pub fn cleaned_last_byte(last: u8, rows: usize) -> Option<u8> {
     let mask = last_byte_mask(rows);

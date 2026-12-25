@@ -47,7 +47,7 @@
         {
           "file": "rust/crates/cell/src/control/balancer/attach_turns.rs",
           "function": "step",
-          "category": "precondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -64,7 +64,7 @@
         {
           "file": "rust/crates/cell/src/control/balancer/attach_turns.rs",
           "function": "review",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },

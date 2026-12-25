@@ -30,6 +30,11 @@
         {
           "file": "rust/crates/format/src/timeseries/column_values.rs",
           "function": "read_integers",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/format/src/timeseries/column_values.rs",
+          "function": "read_integers",
           "category": "invariant not satisfied at end of loop body"
         }
       ]
@@ -44,6 +49,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/column_values.rs",
+          "function": "read_lengths",
+          "category": "assertion failed"
+        },
         {
           "file": "rust/crates/format/src/timeseries/column_values.rs",
           "function": "read_lengths",

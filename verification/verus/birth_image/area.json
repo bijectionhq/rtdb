@@ -34,8 +34,8 @@
     "proof::birth_image::BirthRecord::decode": "rust/crates/history/src/lineage/birth_image.rs",
     "proof::birth_image::BirthRecord::of": "rust/crates/history/src/lineage/birth_image.rs",
     "proof::birth_image::BirthRecord::birth": "rust/crates/history/src/lineage/birth_image.rs",
-    "proof::birth_image::Birth::canonical_bytes": "rust/crates/history/src/lineage/birth_image.rs",
-    "proof::birth_image::Birth::from_canonical_bytes": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth::Birth::canonical_bytes": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth::Birth::from_canonical_bytes": "rust/crates/history/src/lineage/birth_image.rs",
     "proof::birth::ForkedBirth::a_branch_imports_nothing": "rust/crates/history/src/lineage/birth.rs",
     "proof::laws::one_point": "verification/verus/birth_image/laws.rs",
     "proof::laws::one_origin": "verification/verus/birth_image/laws.rs",
@@ -264,6 +264,11 @@
           "file": "rust/crates/history/src/lineage/birth_image.rs",
           "function": "decode",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -297,7 +302,7 @@
         {
           "file": "rust/crates/history/src/lineage/birth_image.rs",
           "function": "decode",
-          "category": "assertion failed"
+          "category": "precondition not satisfied"
         }
       ]
     },

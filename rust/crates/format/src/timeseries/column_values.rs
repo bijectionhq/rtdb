@@ -128,14 +128,29 @@ pub(super) fn read_integers(input: &mut &[u8], rows: usize) -> Result<Vec<i64>, 
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             values@.len() <= rows,
+            whole == integers_in((*old(input))@, rows as nat, 0),
             whole == led(values@, integers_in((*input)@, (rows - values@.len()) as nat, before)),
         decreases rows - values@.len(),
     ))]
     while values.len() < rows {
         #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost held = values@; }
-        let code = match varint::consume_u128(input) { Ok(code) => code, Err(why) => return Err(Misread::Number(why)) };
-        before = match follow(before, code) { Some(value) => value, None => return Err(Misread::Step) };
+        proof_decl! { let ghost held = values@; let ghost before_in = (*input)@; let ghost rem = (rows - values@.len()) as nat; }
+        let code = match varint::consume_u128(input) {
+            Ok(code) => code,
+            Err(why) => {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(integers_in(before_in, rem, before) is None); }
+                return Err(Misread::Number(why));
+            }
+        };
+        before = match follow(before, code) {
+            Some(value) => value,
+            None => {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(integers_in(before_in, rem, before) is None); }
+                return Err(Misread::Step);
+            }
+        };
         values.push(before);
         #[cfg(verus_keep_ghost)]
         proof! { one_more_is_led(held, before, integers_in((*input)@, (rows - values@.len()) as nat, before)); }
@@ -160,15 +175,29 @@ fn read_lengths(input: &mut &[u8], rows: usize) -> Result<Cuts, Misread> {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             taken <= rows, cuts.well(),
+            whole == cuts_in((*old(input))@, rows as nat),
             whole == led(cuts.offsets(), ends_in((*input)@, (rows - taken) as nat, cuts.offsets().last())),
         decreases rows - taken,
     ))]
     while taken < rows {
         #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost held = cuts.offsets(); }
-        let length = match varint::consume(input) { Ok(length) => length, Err(why) => return Err(Misread::Number(why)) };
+        proof_decl! { let ghost held = cuts.offsets(); let ghost before_in = (*input)@; let ghost rem = (rows - taken) as nat; }
+        let length = match varint::consume(input) {
+            Ok(length) => length,
+            Err(why) => {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(ends_in(before_in, rem, held.last()) is None); }
+                return Err(Misread::Number(why));
+            }
+        };
+        #[cfg(verus_keep_ghost)]
+        proof! { if length > u32::MAX as u64 { assert(ends_in(before_in, rem, held.last()) is None); } }
         if length > u32::MAX as u64 { return Err(Misread::Length); }
-        if !cuts.push(length as u32) { return Err(Misread::Total); }
+        if !cuts.push(length as u32) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(ends_in(before_in, rem, held.last()) is None); }
+            return Err(Misread::Total);
+        }
         taken += 1;
         #[cfg(verus_keep_ghost)]
         proof! {

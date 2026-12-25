@@ -120,7 +120,7 @@
         {
           "file": "rust/crates/history/src/audit/bound_step.rs",
           "function": "anchor_for_database",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

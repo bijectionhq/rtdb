@@ -69,9 +69,14 @@ pub(super) fn proof_starts_at(proof_first: u64, index: u32) -> bool {
 /// Whether an anchor's claim names the caller's database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (claim_db@ == scope_db@)))]
 pub(super) fn anchor_for_database(claim_db: &[u8; 16], scope_db: &[u8; 16]) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! { broadcast use vstd::laws_eq::group_laws_eq; }
     let same = *claim_db == *scope_db;
     #[cfg(verus_keep_ghost)]
-    proof! { if claim_db@ == scope_db@ { assert(*claim_db =~= *scope_db); } }
+    proof! {
+        if claim_db@ == scope_db@ { assert(*claim_db =~= *scope_db); }
+        if same { assert(claim_db@ =~= scope_db@); }
+    }
     same
 }
 

@@ -38,7 +38,10 @@ pub proof fn times_are_ordered()
 
 /// The comparison spec of `Timestamp` is `time_order`.
 pub proof fn time_cmp_is_order(a: Timestamp, b: Timestamp)
-    ensures a.cmp_spec(&b) == time_order(a, b),
+    ensures
+        a.eq_spec(&b) == (a == b),
+        a.partial_cmp_spec(&b) == Some(time_order(a, b)),
+        a.cmp_spec(&b) == time_order(a, b),
 {}
 
 impl orders::PartialEqSpecImpl for Timestamp {
