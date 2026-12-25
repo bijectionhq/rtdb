@@ -1010,6 +1010,7 @@ class TrustShellTests(ShellCase):
         private = "the host read owns a private request with a private constructor and moves it out once"
         terminal = "a peer terminal read is minted only for an admitted seal from Control or a live pool member"
         recovery = "only Control dispatches the exact fence recovery under a host read"
+        standing = "a node reads for each request the record that its table names"
         seal = "the peer seal consumes the terminal read and seals exactly its database and evidence"
         fold = "recovery consumes its own host read before selecting either fold"
         capture = "only a function's own async body carries its captured ADT inputs"
@@ -1021,11 +1022,13 @@ class TrustShellTests(ShellCase):
             (private, "    request: T,", "    pub(crate) request: T,"),
             (private, "fn admitted(request: T)", "pub(crate) fn admitted(request: T)"),
             (private, "fn into_request(self)", "fn into_request(&self)"),
-            (terminal, "Request::Act(act) if asks_as_control || live_member", "Request::Act(act)"),
-            (terminal, "if asks_as_control\n            && let Err(error) = self.controls.require(", "if false\n            && let Err(error) = self.controls.require("),
-            (terminal, "Ok(live) => live,", "Ok(_) => true,"),
+            (terminal, "if !admitted(needed, looked) {", "if false {"),
+            (terminal, "Err(_) => Looked::Unread,", "Err(_) => Looked::Stands,"),
+            (terminal, "needs(asks, starting, peer.scope.is_control())", "needs(asks, true, peer.scope.is_control())"),
+            (standing, "Needs::PoolNode => self.node.admits_pool_node(peer).await,", "Needs::PoolNode => Ok(true),"),
+            (standing, "Ok(images.admits(peer) && Membership::", "Ok(Membership::"),
+            (standing, "self.controls.require(peer, seen).await.map(|()| true)", "self.controls.require(peer, Seen::Kept).await.map(|()| true)"),
             (terminal, "acts.seal_peer_terminal(HostLifecycleRead::admitted(seal), &right)", "acts.seal_terminal(seal.db, seal.evidence)"),
-            (recovery, "Request::FenceRecovery(request) if asks_as_control", "Request::FenceRecovery(request)"),
             (recovery, "recover_fences(read, self.wall.as_ref())", "recover_fences(request, self.wall.as_ref())"),
             ("the shared dispatcher returns the terminal request intact before sealing",
              "return Ok(ActDispatch::SealTerminal(TerminalSeal { db, evidence }))", "self.seal_terminal(db, evidence).await"),

@@ -1236,7 +1236,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the source of a move arms what it holds in the destination, checks the move, and then removes the generation it read",
              "if registers.arm_database_dues(cell, db, None, &dues).await? != *guard.destination() {", ("if false {",)),
             ("a request for dues is judged for a live member of the asking pool, then counted, then decided from the records",
-             "if !rtdb_cell_membership::membership::Membership::admits_published_peer(&self.records, seats.cell(), self.wall.as_ref(), peer).await? {", ("if false {",)),
+             "Needs::AskingPool => Membership::admits_published_peer(records, cell, wall, peer).await,", ("Needs::AskingPool => Ok(true),",)),
             ("a request for dues is judged for a live member of the asking pool, then counted, then decided from the records",
              "self.asked.take(&from, asked.works.len())?;", ("",)),
             ("every refusal before the right is proved is the same one",

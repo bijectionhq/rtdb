@@ -8,10 +8,13 @@ use rtdb_identity::{Certified, network_caps::CellChannel};
 use logkeeper_contract::{HeadVersion, Lsn, SegmentId};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_net::NetStream;
-use rtdb_store::register::{Db, NodeId};
+use rtdb_cell_membership::membership::Membership;
+use rtdb_store::register::{NodeId, Pool};
 
+use super::ask_step::Asks;
+use super::order_step::{Looked, Needs, Seen, admitted, needs};
 use crate::lifecycle::acts::ActDispatch;
-use crate::peer::{self, Answer, Handler, Request, control_entries::Seen};
+use crate::peer::{self, Answer, Handler, Request};
 
 pub use super::relay_admission::RelayAdmission;
 
@@ -65,7 +68,7 @@ pub struct NodeHandler {
     /// The node's gRPC listener, which serves relayed and cell-ingress connections.
     pub grpc: Option<Arc<dyn AdapterIngress>>,
     pub roots_rotated: Arc<dyn Fn(u64) + Send + Sync>,
-    pub membership: Arc<rtdb_cell_membership::membership::Membership>,
+    pub membership: Arc<Membership>,
     /// The pool's log over the node's own served log, where it keeps the claims of its pool's readers.
     pub served: rtdb_log::PoolLog,
     /// Shows other nodes of the pool whether its keepers take a new segment.
@@ -99,34 +102,52 @@ impl NodeHandler {
         Ok(u64::try_from(age).unwrap_or(u64::MAX))
     }
 
-    /// Arms in this pool what a node of another one asks for. The certificate names the asking pool, its published
-    /// membership says that the node is live, and this pool's records say whether it may ask. A request counts against its
-    /// pool's share before anything about the database is read.
+    /// Arms in this pool what a live node of another one asks for, whose certificate names the asking pool. This pool's records
+    /// say whether it may ask. A request counts against its pool's share before anything about the database is read.
     async fn arm_asked_dues(&self, peer: &Certified, asked: &rtdb_cell_due::asked_dues::AskedDues) -> Result<()> {
-        let seats = self.node.seats();
-        if !rtdb_cell_membership::membership::Membership::admits_published_peer(&self.records, seats.cell(), self.wall.as_ref(), peer).await? {
-            return Err(peer::unauthenticated());
-        }
-        let from = rtdb_store::register::Pool::new(peer.scope.pool());
+        let from = Pool::new(peer.scope.pool());
         self.asked.take(&from, asked.works.len())?;
-        seats.arm_asked_dues(&from, asked).await
+        self.node.seats().arm_asked_dues(&from, asked).await
     }
 
-    /// Whether `peer` is a live node of the pool that this cell's recovery is run by.
-    async fn admits_coordinator(&self, images: &crate::lifecycle::region_recovery::shipping::HeldImages, peer: &Certified) -> Result<bool> {
-        Ok(images.admits(peer) && rtdb_cell_membership::membership::Membership::admits_published_peer(
-            &self.records, self.node.seats().cell(), self.wall.as_ref(), peer,
-        ).await?)
-    }
-
-    async fn keep_served_claim(&self, peer: &Certified, db: Db, segment: uuid::Uuid, position: u64) -> Result<()> {
-        if !rtdb_cell_membership::membership::Membership::admits_reader(
-            &self.records, self.node.seats().cell(), self.node.pool(), self.wall.as_ref(), peer,
-        ).await? {
-            return Err(peer::unauthenticated());
+    /// Whether the records hold `peer` as what its request needs. Where they need not or cannot help, none is read.
+    async fn stands(&self, needed: Needs, request: &Request, peer: &Certified) -> Result<bool> {
+        let (records, cell, wall) = (&self.records, self.node.seats().cell(), self.wall.as_ref());
+        match needed {
+            Needs::Certificate | Needs::Never => Ok(false),
+            Needs::PoolNode => self.node.admits_pool_node(peer).await,
+            Needs::Reader => Membership::admits_reader(records, cell, self.node.pool(), wall, peer).await,
+            Needs::AskingPool => Membership::admits_published_peer(records, cell, wall, peer).await,
+            Needs::Coordinator => match &self.images {
+                Some(images) => Ok(images.admits(peer) && Membership::admits_published_peer(records, cell, wall, peer).await?),
+                None if matches!(request, Request::ShipRecoveryImage(_)) => {
+                    Err(Anomaly::from_code(rtdb_keys::errors::KEY_HOME, "This node ships no recovery images"))
+                }
+                None => Ok(false),
+            },
+            Needs::Control(seen) => self.controls.require(peer, seen).await.map(|()| true),
         }
-        self.served.keep_for_reader(db.0, SegmentId(segment.as_u128()), Lsn(position)).await
     }
+}
+
+/// What the sender of a request hears that its standing does not admit.
+fn refusal(asks: Asks) -> Anomaly {
+    match asks {
+        Asks::Handoff { .. } => Anomaly::from_code(rtdb_cell_records::errors::TAKEOVER_POOL, "Only a node of this pool seals over a handoff"),
+        Asks::Act { .. } | Asks::Read => {
+            Anomaly::from_code(rtdb_cell_records::errors::CONTROL_ONLY, "Only the control process dispatches lifecycle acts and reads")
+        }
+        Asks::Records | Asks::Routes => for_control(),
+        Asks::KeepClaims | Asks::PoolWork | Asks::Dues | Asks::Roots { .. } | Asks::Recovery | Asks::PoolKey | Asks::Image => peer::unauthenticated(),
+    }
+}
+
+fn for_control() -> Anomaly { Anomaly::from_code(rtdb_cell_records::errors::NOT_CONTROL, "This request goes to a control process") }
+
+/// The refusal of a request for dues, which the log of this node tells too.
+fn unarmed(peer: &Certified, asked: &rtdb_cell_due::asked_dues::AskedDues, error: &Anomaly) {
+    tracing::warn!(node = %peer.node, pool = peer.scope.pool(), database = %asked.database, asker = %asked.asker,
+        works = asked.works.len(), code = %error.code.name, "This node did not arm the dues that another pool asked for");
 }
 
 #[async_trait::async_trait]
@@ -150,36 +171,23 @@ impl Handler for NodeHandler {
 
     async fn handle(&self, request: Request, mut channel: CellChannel) {
         let peer = channel.peer().clone();
-        let needs_member = match &request {
-            Request::SealHandoff { .. } | Request::ProbeKeys(_) | Request::ProbeKeepers | Request::Maintain { .. } | Request::RunScopeJob { .. } => true,
-            Request::Act(act) => !peer.scope.is_control() && act.follows_pool_writer(),
-            Request::Read(_) => !peer.scope.is_control(),
-            _ => false,
+        let (asks, starting) = (super::asks(&request, &peer), matches!(&request, Request::OpenServedClaims));
+        let needed = needs(asks, starting, peer.scope.is_control());
+        let standing = self.stands(needed, &request, &peer).await;
+        let looked = match &standing {
+            Ok(true) => Looked::Stands,
+            Ok(false) => Looked::Not,
+            Err(_) => Looked::Unread,
         };
-        let live_member = if needs_member {
-            match self.node.admits_pool_node(&peer).await {
-                Ok(live) => live,
-                Err(error) => {
-                    let _ = peer::write_frame(&mut channel, &Answer::refused(&error)).await;
-                    return;
-                }
-            }
-        } else {
-            false
-        };
-        // A node judges the certificate and the roster of Control before it looks at the order itself.
-        let asks_as_control = peer.scope.is_control() && matches!(&request,
-            Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::PartnerRecovery(_) | Request::PoolKek(_)
-                | Request::RootsRotated { .. });
-        if asks_as_control
-            && let Err(error) = self.controls.require(&peer, entry_for(&request)).await
-        {
+        if !admitted(needed, looked) {
+            let error = standing.err().unwrap_or_else(|| refusal(asks));
+            if let Request::ArmDues(asked) = &request { unarmed(&peer, asked, &error); }
             let _ = peer::write_frame(&mut channel, &Answer::refused(&error)).await;
             return;
         }
         let mut held = None;
         let answer = match request {
-            Request::SealHandoff { db_id, handed, last_writer } if live_member => {
+            Request::SealHandoff { db_id, handed, last_writer } => {
                 let (handed, last_writer) = (HeadVersion(handed), last_writer);
                 match self.node.residency().seal_handoff(db_id, handed, last_writer).await {
                     Ok((verdict, hold)) => {
@@ -189,32 +197,29 @@ impl Handler for NodeHandler {
                     Err(error) => Answer::refused(&error),
                 }
             }
-            Request::SealHandoff { .. } => Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::TAKEOVER_POOL, "Only a node of this pool seals over a handoff")),
-            Request::ProbeKeys(asked) if live_member => match self.node.residency().prove_keys(&asked, peer.key).await {
+            Request::ProbeKeys(asked) => match self.node.residency().prove_keys(&asked, peer.key).await {
                 Ok(()) => Answer::KeysProved(asked),
                 Err(error) => Answer::refused(&error),
             },
-            Request::Maintain { db, work } if live_member => {
+            Request::Maintain { db, work } => {
                 let claimant = NodeId::new(peer.node.to_string());
                 match self.node.mover().maintain_here(db, &work, &claimant).await {
                     Ok(progress) => Answer::Maintenance { progress },
                     Err(error) => Answer::refused(&error),
                 }
             }
-            Request::RunScopeJob { db, due } if live_member => {
+            Request::RunScopeJob { db, due } => {
                 let claimant = NodeId::new(peer.node.to_string());
                 match self.node.mover().scope_job_here(db, &due, &claimant).await {
                     Ok(left) => Answer::ScopeJob(left),
                     Err(error) => Answer::refused(&error),
                 }
             }
-            Request::ProbeKeepers if live_member => match self.probe_keepers().await {
+            Request::ProbeKeepers => match self.probe_keepers().await {
                 Ok(age) => Answer::KeepersTook { age_millis: age },
                 Err(error) => Answer::refused(&error),
             },
-            Request::ProbeKeys(_) | Request::ProbeKeepers | Request::Maintain { .. } | Request::RunScopeJob { .. } => Answer::refused(&peer::unauthenticated()),
-            // A live Control dispatches any act or read; a same-pool node forwards only pool-hosted acts and reads.
-            Request::Act(act) if asks_as_control || live_member => {
+            Request::Act(act) => {
                 let acts = self.node.acts();
                 let right = self.node.residency().right_until(channel.deadline());
                 let result = match acts.dispatch_for_caller(act, Some(&right)).await {
@@ -227,22 +232,21 @@ impl Handler for NodeHandler {
                     Err(error) => Answer::refused(&error),
                 }
             }
-            Request::Read(read) if asks_as_control || live_member => {
+            Request::Read(read) => {
                 let right = self.node.residency().right_until(channel.deadline());
                 match self.node.acts().read_for_caller(read, &right).await {
                     Ok(answer) => Answer::Read(answer),
                     Err(error) => Answer::refused(&error),
                 }
             }
-            Request::FenceRecovery(request) if asks_as_control => {
+            Request::FenceRecovery(request) => {
                 let read = HostLifecycleRead::admitted(request);
                 match self.node.seats().recover_fences(read, self.wall.as_ref()).await {
                     Ok(answer) => Answer::FenceRecovery(answer),
                     Err(error) => Answer::refused(&error),
                 }
             }
-            Request::FenceRecovery(_) => Answer::refused(&peer::unauthenticated()),
-            Request::PartnerRecovery(request) if asks_as_control => match &self.partner {
+            Request::PartnerRecovery(request) => match &self.partner {
                 Some(partner) => match partner.answer(request, self.node.residency()).await {
                     Ok(answer) => Answer::PartnerRecovery(answer),
                     Err(error) => Answer::refused(&error),
@@ -251,49 +255,33 @@ impl Handler for NodeHandler {
                     rtdb_keys::errors::KEY_HOME, "This node is not its Cell's designated recovery node",
                 )),
             },
-            Request::PartnerRecovery(_) => Answer::refused(&peer::unauthenticated()),
-            Request::PoolKek(request) if asks_as_control => {
+            Request::PoolKek(request) => {
                 match self.pool_keks.answer(self.node.pool(), request).await {
                     Ok(answer) => Answer::PoolKek(answer),
                     Err(error) => Answer::refused(&error),
                 }
             }
-            Request::PoolKek(_) => Answer::refused(&peer::unauthenticated()),
             Request::ShipRecoveryImage(shipment) => match &self.images {
-                Some(images) => match self.admits_coordinator(images, &peer).await {
-                    Ok(true) => match images.ship(&shipment).await {
-                        Ok(cut) => Answer::RecoveryImageShipped(cut),
-                        Err(error) => Answer::refused(&error),
-                    },
-                    Ok(false) => Answer::refused(&peer::unauthenticated()),
+                Some(images) => match images.ship(&shipment).await {
+                    Ok(cut) => Answer::RecoveryImageShipped(cut),
                     Err(error) => Answer::refused(&error),
                 },
-                None => Answer::refused(&Anomaly::from_code(
-                    rtdb_keys::errors::KEY_HOME, "This node ships no recovery images",
-                )),
+                None => Answer::refused(&refusal(asks)),
             },
-            Request::RefreshParkRecovery { db, expected_version } => match &self.images {
-                Some(images) => match self.admits_coordinator(images, &peer).await {
-                    Ok(true) => match self.node.residency().refresh_park_recovery(db, expected_version).await {
-                        Ok(()) => Answer::Done,
-                        Err(error) => Answer::refused(&error),
-                    },
-                    Ok(false) => Answer::refused(&peer::unauthenticated()),
-                    Err(error) => Answer::refused(&error),
-                },
-                None => Answer::refused(&peer::unauthenticated()),
+            Request::RefreshParkRecovery { db, expected_version } => match self.node.residency().refresh_park_recovery(db, expected_version).await {
+                Ok(()) => Answer::Done,
+                Err(error) => Answer::refused(&error),
             },
-            Request::RootsRotated { version } if asks_as_control => {
+            Request::RootsRotated { version } => {
                 (self.roots_rotated)(version);
                 Answer::Done
             }
-            Request::RootsRotated { .. } => Answer::refused(&peer::unauthenticated()),
             Request::OpenServedClaims => match self.open_served_claims().await {
                 Ok(()) => Answer::Done,
                 Err(error) => Answer::refused(&error),
             },
             Request::KeepServedClaim { db, segment, position } => {
-                match self.keep_served_claim(&peer, db, segment, position).await {
+                match self.served.keep_for_reader(db.0, SegmentId(segment.as_u128()), Lsn(position)).await {
                     Ok(()) => Answer::Done,
                     Err(error) => Answer::refused(&error),
                 }
@@ -301,30 +289,19 @@ impl Handler for NodeHandler {
             Request::ArmDues(asked) => match self.arm_asked_dues(&peer, &asked).await {
                 Ok(()) => Answer::Done,
                 Err(error) => {
-                    tracing::warn!(node = %peer.node, pool = peer.scope.pool(), database = %asked.database, asker = %asked.asker,
-                        works = asked.works.len(), code = %error.code.name, "This node did not arm the dues that another pool asked for");
+                    unarmed(&peer, &asked, &error);
                     Answer::refused(&error)
                 }
             },
-            Request::Act(_) | Request::Read(_) => Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::CONTROL_ONLY, "Only the control process dispatches lifecycle acts and reads")),
             Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
             | Request::CreateInstallation { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
             | Request::ReadReceiptBirth { .. } | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_) | Request::ReclaimReceiptBirths { .. } => {
-                Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::NOT_CONTROL, "This request goes to a control process"))
+                Answer::refused(&refusal(asks))
             }
         };
         let _ = peer::write_frame(&mut channel, &answer).await;
         drop(held);
-    }
-}
-
-/// How recent the roster entry behind `request` has to be. A read changes nothing. The word that the grant roots rotated only
-/// makes this node read them.
-fn entry_for(request: &Request) -> Seen {
-    match request {
-        Request::Read(_) | Request::RootsRotated { .. } => Seen::Kept,
-        _ => Seen::Now,
     }
 }
 
@@ -437,7 +414,7 @@ impl Handler for FollowerHandler {
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
             | Request::CreateInstallation { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
             | Request::ReadReceiptBirth { .. } | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_) | Request::ReclaimReceiptBirths { .. } => {
-                Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::NOT_CONTROL, "This request goes to a control process"))
+                Answer::refused(&for_control())
             }
         };
         let _ = peer::write_frame(&mut channel, &answer).await;
@@ -466,7 +443,7 @@ impl Handler for AnalyticalReaderHandler {
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
             | Request::CreateInstallation { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
             | Request::ReadReceiptBirth { .. } | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_) | Request::ReclaimReceiptBirths { .. } => {
-                Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::NOT_CONTROL, "This request goes to a control process"))
+                Answer::refused(&for_control())
             }
         };
         let _ = peer::write_frame(&mut channel, &answer).await;

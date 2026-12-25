@@ -13,22 +13,14 @@ use rtdb_identity::Certified;
 use rtdb_store::register::{Cell, Millis, NodeId};
 use rtdb_value::error::{Anomaly, Result};
 
+pub(crate) use super::order_step::Seen;
+
 /// One entry of the roster as a node read it.
 struct Entry {
     expires_at: Millis,
     read: HeldSince,
     /// What the lease had left at the read.
     left: Duration,
-}
-
-/// How recent the roster entry behind a request of Control has to be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Seen {
-    /// Read for this very request, so a process that has left the roster is refused at once. Whatever changes something or
-    /// hands out a key needs this.
-    Now,
-    /// Read before, while the lease that it stated has not ended. Enough for a read.
-    Kept,
 }
 
 /// Passive Object: the roster entries that this node has read. A read of Control uses an entry again until the lease that it

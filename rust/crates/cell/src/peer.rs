@@ -37,6 +37,7 @@ pub mod image_holders;
 pub mod keeper_probes;
 pub(crate) mod mark_codec;
 pub mod node;
+mod order_step;
 pub mod pool_dues;
 mod relay_admission;
 pub mod served_claims;

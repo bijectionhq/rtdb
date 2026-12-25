@@ -1,0 +1,178 @@
+{
+  "summary": "What a node must know of a sender before it does what a request asks for, and that a sender whose records could not be read has no standing. Every request that the certificates let through needs one standing: a live node of the pool, a live node of the asking or of the designated pool, a live reader, or a live Control process, read anew for whatever changes something or hands out a key. Only a starting reader needs none. Read, not proved: which record each standing is read from, and that the handler does no more than its request says (shell rule authz-read-release).",
+  "caller_sources": [
+    "rust/crates/cell/src/peer/node.rs",
+    "rust/crates/cell/src/peer/control_entries.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::ask_step::may_ask": "rust/crates/cell/src/peer/ask_step.rs",
+    "proof::order_step::needs": "rust/crates/cell/src/peer/order_step.rs",
+    "proof::order_step::admitted": "rust/crates/cell/src/peer/order_step.rs",
+    "proof::laws::only_a_standing_sender_is_served": "verification/verus/peer_order/laws.rs",
+    "proof::laws::a_kept_entry_admits_no_order": "verification/verus/peer_order/laws.rs",
+    "proof::laws::what_the_certificates_admit_can_be_served": "verification/verus/peer_order/laws.rs",
+    "proof::laws::no_node_orders_for_control": "verification/verus/peer_order/laws.rs"
+  },
+  "controls": {
+    "an_order_rests_on_a_kept_entry": {
+      "defect": "A Control process that left the roster still orders an act until its old lease ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "find": "        Asks::Act { forwarded, .. } => if from_control {\n            Needs::Control(Seen::Now)",
+          "replace": "        Asks::Act { forwarded, .. } => if from_control {\n            Needs::Control(Seen::Kept)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "function": "needs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_node_passes_on_what_control_alone_orders": {
+      "defect": "A node of the pool sends an act that only Control orders.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "find": "        } else if forwarded {\n            Needs::PoolNode\n        } else {\n            Needs::Never\n        },",
+          "replace": "        } else {\n            Needs::PoolNode\n        },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "function": "needs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_node_orders_a_recovery": {
+      "defect": "A live node of the pool orders a recovery or asks for the pool key.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "find": "Asks::Recovery | Asks::PoolKey => if from_control { Needs::Control(Seen::Now) } else { Needs::Never },",
+          "replace": "Asks::Recovery | Asks::PoolKey => if from_control { Needs::Control(Seen::Now) } else { Needs::PoolNode },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "function": "needs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_claim_needs_no_entry": {
+      "defect": "A reader that left the pool goes on to keep claims on its certificate alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "find": "if starting { Needs::Certificate } else { Needs::Reader }",
+          "replace": "if starting { Needs::Certificate } else { Needs::Certificate }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "function": "needs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_asker_is_judged_as_one_of_this_pool": {
+      "defect": "A pool that asks for dues is looked up among the nodes of the receiver.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "find": "Asks::Dues => Needs::AskingPool,",
+          "replace": "Asks::Dues => Needs::PoolNode,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "function": "needs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_image_leaves_for_any_pool": {
+      "defect": "Any pool of the cell that has a live node gets a recovery image.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "find": "Asks::Image => Needs::Coordinator,",
+          "replace": "Asks::Image => Needs::AskingPool,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "function": "needs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_record_admits": {
+      "defect": "A sender whose record could not be read is believed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "find": "        (_, Looked::Stands) => true,\n        (_, Looked::Not | Looked::Unread) => false,",
+          "replace": "        (_, Looked::Stands | Looked::Unread) => true,\n        (_, Looked::Not) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_process_that_left_is_believed": {
+      "defect": "A sender that the records no longer hold is believed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "find": "        (_, Looked::Not | Looked::Unread) => false,",
+          "replace": "        (_, Looked::Not) => true,\n        (_, Looked::Unread) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_node_does_what_belongs_to_control": {
+      "defect": "A standing sender is served although no standing helps it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "find": "        (Needs::Never, _) => false,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
