@@ -1,14 +1,16 @@
 {
-  "summary": "Up to which cell a page of a spatial region depends on the entries. A page that spent its work depends on the cell of the first entry that it left, because its continuation says that the entry is there.",
+  "summary": "Where a page of a spatial region ends, in the read and in the replay of its answer, and up to which cell it depends on the entries. A page takes at least one entry and all versions of each entry that it takes. One that spent its work depends on the cell of the first entry that it left, because its continuation says that the entry is there.",
   "caller_sources": [
     "rust/crates/typed/src/query/spatial.rs",
-    "rust/crates/typed/src/read.rs"
+    "rust/crates/typed/src/read.rs",
+    "rust/crates/typed/src/recorded_answer.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::region_end::depends_through": "rust/crates/typed/src/query/region_end.rs"
+    "proof::region_end::depends_through": "rust/crates/typed/src/query/region_end.rs",
+    "proof::region_end::next_entry": "rust/crates/typed/src/query/region_end.rs"
   },
   "controls": {
     "a_page_forgets_the_entry_it_left": {
@@ -41,6 +43,57 @@
         {
           "file": "rust/crates/typed/src/query/region_end.rs",
           "function": "depends_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_leaves_its_first_entry": {
+      "defect": "A page that begins without work leaves its first entry. It has no entry to go on after, so it says that nothing is left.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/region_end.rs",
+          "find": "            let _ = spend();\n            Next::Take",
+          "replace": "            if spend() { Next::Take } else { Next::Leave }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/region_end.rs",
+          "function": "next_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_ends_between_two_versions": {
+      "defect": "A page without work ends between two versions of one entry, and the next page starts behind both.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/region_end.rs",
+          "find": "Before::Itself => Next::Take,",
+          "replace": "Before::Itself => if spend() { Next::Take } else { Next::Leave },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/region_end.rs",
+          "function": "next_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_past_its_work_goes_on": {
+      "defect": "A page takes entries without end, and the replay of its answer ends elsewhere.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/region_end.rs",
+          "find": "if spend() { Next::Take } else { Next::Leave }",
+          "replace": "{ let _ = spend(); Next::Take }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/region_end.rs",
+          "function": "next_entry",
           "category": "postcondition not satisfied"
         }
       ]

@@ -23,7 +23,7 @@ use crate::{
 };
 
 use crate::page_note::{LeavesRead, end_page};
-use super::{Query, RankedWindow, Shape, ranked::{Rank, RankedPosition}, region_end::depends_through};
+use super::{Query, RankedWindow, Shape, ranked::{Rank, RankedPosition}, region_end::{Before, Next, depends_through, next_entry}};
 
 pub const MAX_WKB_BYTES: usize = 1 << 20;
 /// The first ring a distance read seeks, in metres, unless its continuation already lies farther out.
@@ -75,6 +75,20 @@ pub struct SpatialProbe<'a> {
 
 /// Where one index entry stands in a region's leaf order: its cell, row id and place.
 pub type LeafOrder = (u64, Vec<u8>, Vec<u8>);
+
+/// The same, borrowed.
+pub(crate) type LeafPlace<'a> = (u64, &'a [u8], &'a [u8]);
+
+pub(crate) fn leaf_place((cell, id, place): &LeafOrder) -> LeafPlace<'_> { (*cell, id.as_slice(), place.as_slice()) }
+
+/// What a region page does with the next entry in leaf order.
+pub(crate) enum Met {
+    Taken,
+    /// Neither it nor any entry behind it can join the page.
+    Behind,
+    /// The page has no work left for it, and goes on after the position.
+    Left(RankedPosition),
+}
 
 impl<'a> SpatialProbe<'a> {
     pub fn new(def: &'a TableDef, query: &'a Query) -> Result<Self, String> {
@@ -201,10 +215,20 @@ impl<'a> SpatialProbe<'a> {
         }
     }
 
-    /// Spends one unit of a region read's work: an inspected entry, or a kept visible row under labels.
-    /// False once the read has spent its bound; the page then ends at its last inspected entry or kept row.
-    pub fn spend(&mut self) -> bool {
-        self.work.burn()
+    /// Meets the next entry of a region that the reader may see. `last` is the entry met before it. A read and the replay
+    /// of its answer both go through here, so they end at one place. An entry costs one unit of work, whatever its slices.
+    pub(crate) fn meet<R: Clone>(&mut self, window: &RankedWindow<'_, R>, order: LeafPlace<'_>, last: Option<LeafPlace<'_>>) -> Met {
+        let behind = window.beyond_page(Rank { score: F64(0.0), cell: order.0 }, order.1, order.2);
+        let before = match last {
+            None => Before::Nothing,
+            Some(last) if last == order => Before::Itself,
+            Some(_) => Before::Another,
+        };
+        match (next_entry(behind, before, || self.work.burn()), last) {
+            (Next::Take, _) | (Next::Leave, None) => Met::Taken,
+            (Next::End, _) => Met::Behind,
+            (Next::Leave, Some(last)) => Met::Left(self.region_cut(last)),
+        }
     }
 
     /// The cell of a live row's index entry, where this read seeks it: its partition is one the read fixes and its

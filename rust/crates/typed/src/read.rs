@@ -29,7 +29,7 @@ use rtdb_value::{
     coord::{TimedCut as Cut, Version},
     error::{Anomaly, Result},
     id::TableRef,
-    index_key::{KeyRange, KeyRanges, split_ordered_place_cow, successor},
+    index_key::{KeyRange, KeyRanges, split_ordered_place_cow},
     labels::{ReaderScope, RowAccess},
     place::{family_of, row_key, split_key},
 };
@@ -57,7 +57,7 @@ use crate::{
     ordered_merge::{Candidate, OrderedMerge, Steps, order_slices, page},
     page_note::{GroupsRead, end_page},
     model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue},
-    query::{AggregateFold, AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, JoinCursor, LeafOrder, LiveRows, Nearness, Projection, Query, Rank, RankedPage, RankedPageMeta, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, TextServed, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit},
+    query::{AggregateFold, AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, JoinCursor, LeafOrder, LiveRows, Met, Nearness, Projection, Query, Rank, RankedPage, RankedPageMeta, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, TextServed, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit, leaf_place},
     seek::{self as index, Index, ReadSeek},
     text::{Document, TextRead},
     total_basis::TotalBasis,
@@ -105,7 +105,7 @@ mod walk_ranges;
 mod window_rows;
 mod work;
 
-use aggregate_stop::next_start;
+use aggregate_stop::{Stop, group_part, stopped};
 pub use ended_page::{PageLoss, PageTold, page_told};
 pub use first_expiry::ExpiryWindow;
 use first_rows::{Offered, no_rows, offer};
@@ -2466,7 +2466,6 @@ fn aggregate_page(
     cut: Cut, context: impl FnOnce(&SectionKey) -> [u8; 32], read: Option<&Reads<'_>>, mut work: Option<&mut QueryWork>,
     budget: &mut impl Admission,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
-    let mut context = Some(context);
     if let Shape::LiveMin { column, .. } = &query.shape {
         let window = ordered_slices(def).then(|| (query.predicate.valid.section_window(), cut.system_time.0));
         let (minimum, contributors) = ordered_minimum(plan, column, &ranges, read, window, work)?;
@@ -2488,8 +2487,7 @@ fn aggregate_page(
     let mut count = 0u64;
     let mut contributors = rtdb_index::section::ContributorDigest::default();
     let complete = matches!(query.shape, Shape::CompleteCount | Shape::CompleteGroups { .. });
-    let mut resume = None;
-    let mut left = None;
+    let mut stop = None;
     let mut group_inputs = GroupInputs::new();
     let invalid_count = || Anomaly::from_code(crate::errors::ORDERED_SUMMARY, "The ordered sections have an invalid row count");
     if let Some(read) = read {
@@ -2537,20 +2535,10 @@ fn aggregate_page(
                             crate::errors::ORDERED_SUMMARY, "An ordered aggregate has an invalid prefix",
                         ))?;
                         if !complete && examined == SECTION_PAGE_WORK {
-                            let next = next_start(&remaining.0, prefix.key);
-                            resume = Some(SectionCursor {
-                                cut: cut.basis,
-                                context: context.take().ok_or_else(|| invalid_predicate("An aggregate page resumes once"))?(&key),
-                                position: SectionPosition::Aggregate { next },
-                            });
-                            left = Some(prefix.key.to_vec());
+                            stop = Some(stopped(&remaining.0, prefix.key));
                             break;
                         }
-                        let end = successor(prefix.key);
-                        let bounded_end = if remaining.1.is_empty() || (!end.is_empty() && end < remaining.1) {
-                            end.clone()
-                        } else { remaining.1.clone() };
-                        let selected = (remaining.0.clone().max(prefix.key.to_vec()), bounded_end);
+                        let (selected, rest) = group_part(&remaining, prefix.key);
                         let candidate = analytics::Candidate { prefix, range: selected };
                         let next = bytes.checked_add(candidate.scratch())
                             .ok_or_else(|| Anomaly::from_code(
@@ -2567,11 +2555,11 @@ fn aggregate_page(
                         bytes = next;
                         batch.push(candidate);
                         examined += 1;
-                        if end.is_empty() || (!remaining.1.is_empty() && end >= remaining.1) {
+                        let Some(rest) = rest else {
                             exhausted = true;
                             break;
-                        }
-                        remaining.0 = end;
+                        };
+                        remaining.0 = rest;
                     }
                     if batch.is_empty() { break; }
                     let mask = selection.mask(def, &batch, budget)?;
@@ -2602,9 +2590,9 @@ fn aggregate_page(
                             }
                         }
                     }
-                    if resume.is_some() { break; }
+                    if stop.is_some() { break; }
                 }
-                if resume.is_some() { break; }
+                if stop.is_some() { break; }
             }
         }
     }
@@ -2626,6 +2614,13 @@ fn aggregate_page(
         groups.push_section(&batch, budget)?;
     }
     if let Some(work) = &mut work { work.section(work.index_entries > 0); }
+    let (left, resume) = match stop {
+        None => (None, None),
+        Some(Stop { next, left }) => {
+            let position = SectionPosition::Aggregate { next };
+            (Some(left), Some(SectionCursor { cut: cut.basis, context: context(&key), position }))
+        }
+    };
     let ranges = end_page(GroupsRead { ranges }, left.as_deref());
     let residual = if plan.predicate_in_ranges { None } else { query.predicate.row_filter().cloned() };
     let covered = || CoveredInputs::new(plan.fields(), residual);
@@ -2938,12 +2933,13 @@ async fn region_entries<'section, S: SectionSource>(
             let keys = batch.iter().map(|(_, (key, _))| key.as_slice()).collect();
             spatial_rows(captured, defined, query.predicate.valid, keys, &mut held_rows, budget).await?;
             for (order, identity) in batch {
-                // Earlier pieces in this batch may have tightened the boundary.
-                if window.beyond_page(Rank { score: F64(0.0), cell: order.0 }, &order.1, &order.2) { return Ok(None); }
                 let Some(pieces) = held_rows.get_mut(&identity.0).and_then(|rows| rows.remove(&identity.1)) else { continue };
                 if pieces.first().and_then(|(row, _)| probe.sought_cell(row)) != Some(order.0) { continue; }
-                if last.as_ref() != Some(&order) && !probe.spend() {
-                    return Ok(last.map(|(cell, id, place)| (probe.region_cut((cell, &id, &place)), order.0)));
+                // Earlier pieces in this batch may have tightened the boundary.
+                match probe.meet(window, leaf_place(&order), last.as_ref().map(leaf_place)) {
+                    Met::Taken => {}
+                    Met::Behind => return Ok(None),
+                    Met::Left(cut) => return Ok(Some((cut, order.0))),
                 }
                 last = Some(order);
                 for (row, origin) in pieces {

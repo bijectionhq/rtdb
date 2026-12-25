@@ -820,7 +820,7 @@ The table says what is registered. A run record says what passed.
 | [`aggregate_absence`](../verus/aggregate_absence/area.json) | 1 | 5 | `rust/crates/lang/src/aggregate_absence.rs` |
 | [`aggregate_inputs`](../verus/aggregate_inputs/area.json) | 2 | 5 | `rust/crates/lang/src/aggregate_inputs.rs` |
 | [`aggregate_rules`](../verus/aggregate_rules/area.json) | 4 | 4 | `rust/crates/query-operators/src/aggregate_rules.rs` |
-| [`aggregate_stop`](../verus/aggregate_stop/area.json) | 1 | 2 | `rust/crates/typed/src/read/aggregate_stop.rs` |
+| [`aggregate_stop`](../verus/aggregate_stop/area.json) | 4 | 5 | `rust/crates/typed/src/read/aggregate_stop.rs` |
 | [`aggregate_types`](../verus/aggregate_types/area.json) | 4 | 7 | `rust/crates/query-operators/src/aggregate_types.rs` |
 | [`algebra`](../verus/algebra/area.json) | 46 | 16 | `rust/crates/value/src/algebra/cut.rs`, `rust/crates/value/src/algebra/fold.rs`, `rust/crates/value/src/algebra/heap.rs`, `rust/crates/value/src/algebra/join.rs`, `rust/crates/value/src/algebra/members.rs` |
 | [`anchored_request`](../verus/anchored_request/area.json) | 4 | 3 | `rust/crates/tx/src/family/request/placed.rs` |
@@ -1509,7 +1509,7 @@ The table says what is registered. A run record says what passed.
 | [`refusal_reading`](../verus/refusal_reading/area.json) | 25 | 26 | `rust/crates/value/src/error/reading.rs` |
 | [`refused_read`](../verus/refused_read/area.json) | 6 | 11 | `rust/crates/log/src/database_scope/history_step.rs` |
 | [`region_answer`](../verus/region_answer/area.json) | 8 | 4 | `rust/crates/log/src/region_answer.rs` |
-| [`region_end`](../verus/region_end/area.json) | 1 | 2 | `rust/crates/typed/src/query/region_end.rs` |
+| [`region_end`](../verus/region_end/area.json) | 2 | 5 | `rust/crates/typed/src/query/region_end.rs` |
 | [`region_pass`](../verus/region_pass/area.json) | 13 | 13 | `rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs` |
 | [`regional_succession`](../verus/regional_succession/area.json) | 2 | 2 | `rust/crates/keys/src/family_head/recovery/succession_step.rs` |
 | [`register_exchange`](../verus/register_exchange/area.json) | 13 | 14 | `rust/crates/store/src/register/exchange.rs` |

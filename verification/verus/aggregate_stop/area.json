@@ -1,5 +1,5 @@
 {
-  "summary": "Where the page after an aggregate page starts: at a key that finds the entry this page left, with no key between the two pages.",
+  "summary": "What one group takes of the keys that an aggregate page opened, and where the page after it starts. A page looks at no key outside its range, each key belongs to one group, and no key stands between a group and the rest. The cursor finds the entry that the page left, the note names its group, and no key lies between the two pages.",
   "caller_sources": [
     "rust/crates/typed/src/read.rs"
   ],
@@ -7,7 +7,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::aggregate_stop::next_start": "rust/crates/typed/src/read/aggregate_stop.rs"
+    "proof::aggregate_stop::next_start": "rust/crates/typed/src/read/aggregate_stop.rs",
+    "proof::aggregate_stop::copied": "rust/crates/typed/src/read/aggregate_stop.rs",
+    "proof::aggregate_stop::group_part": "rust/crates/typed/src/read/aggregate_stop.rs",
+    "proof::aggregate_stop::stopped": "rust/crates/typed/src/read/aggregate_stop.rs"
   },
   "controls": {
     "the_next_page_starts_before_the_bound": {
@@ -46,6 +49,57 @@
           "file": "rust/crates/typed/src/read/aggregate_stop.rs",
           "function": "next_start",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_group_reaches_past_the_range": {
+      "defect": "The part of a group is not cut to the range that the page opened, so rows are counted that the request leaves out.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/aggregate_stop.rs",
+          "find": "(intersection(whole, group), rest)",
+          "replace": "(group, rest)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/aggregate_stop.rs",
+          "function": "group_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_note_names_the_start_of_the_page": {
+      "defect": "The note names the key at which the next page starts and not the group that this one left.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/aggregate_stop.rs",
+          "find": "left: copied(prefix) }",
+          "replace": "left: copied(start) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/aggregate_stop.rs",
+          "function": "stopped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_groups_behind_the_first_are_lost": {
+      "defect": "A group in a range without an end is taken as the last one, and the groups behind it are lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/aggregate_stop.rs",
+          "find": "group.1.len() == 0 || whole.1.len() != 0 && match",
+          "replace": "group.1.len() == 0 || whole.1.len() == 0 || match"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/aggregate_stop.rs",
+          "function": "group_part",
+          "category": "precondition not satisfied"
         }
       ]
     }

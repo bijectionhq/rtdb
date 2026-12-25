@@ -16,7 +16,7 @@ use crate::{
     filter::Keyset,
     index_projection::{Image, index_targets, section_key},
     model::{Defined, F64, IndexKind, Row, TableDef, TableName},
-    query::{AggregateFragment, Answer, Group, Nearness, Query, Rank, RankedPage, SectionPosition, Shape, SpatialArea, SpatialProbe},
+    query::{AggregateFragment, Answer, Group, Met, Nearness, Query, RankedPage, SectionPosition, Shape, SpatialArea, SpatialProbe},
     read::{Admission, KeyIndex, RankedPageSource, ReadSections, RowUnits, SectionSource, TypedAnswer, admitted_staged_rows, ordered_row_plan, primary_position, replay_ordered, replay_ranked, row_answer_with_staged, rows_with_staged},
     seek,
     total_basis::TotalBasis,
@@ -724,12 +724,15 @@ impl RecordedAnswer {
             if !probe.resumes_here(cell, row) || !self.query.predicate.valid.admits(&row.valid)
                 || self.query.staged.edits(&row.key()) { continue; }
             let order = (cell, row.id.as_slice(), row.place.as_slice());
-            if window.beyond_page(Rank { score: F64(0.0), cell }, order.1, order.2) { break; }
-            if last != Some(order) && !probe.spend() { cut = last; break; }
+            match probe.meet(&window, order, last) {
+                Met::Taken => {}
+                Met::Behind => break,
+                Met::Left(left) => { cut = Some(left); break; }
+            }
             last = Some(order);
             if let Some(rank) = probe.row_score(row)? { window.add(row, &(), rank, &mut state)?; }
         }
-        let page = window.finish_cut(cut.map(|order| probe.region_cut(order)))?;
+        let page = window.finish_cut(cut)?;
         Ok(digest(&Answer::Ranked(page))? == Some(self.digest))
     }
 
