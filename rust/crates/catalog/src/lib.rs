@@ -46,7 +46,7 @@ pub use publish_record::{
 pub use publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, TableCat, TableRetirement};
 pub use registry::{
     DefinitionEvent, DefinitionKey, DefinitionRow, HeldDefinition, SketchDrop, SketchGeneration,
-    TableCatalog, TableMeta, TableOids,
+    TableCatalog, TableMeta, TableOids, built_in_schema,
 };
 pub use successors::{FollowedFile, NoSuccessors, PatchedBy, Successors};
 pub use unit_filter::{

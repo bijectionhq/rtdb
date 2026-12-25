@@ -1937,7 +1937,7 @@ async fn namespace_catalog_uses_the_authored_projection() {
     let normalized = format!("\u{1c}\u{2003}{query};\t\r\n");
     for source in [query.as_str(), normalized.as_str()] {
         let frames = client.query(source).await;
-        assert_eq!(tags(&frames), b"TDDDDCZ");
+        assert_eq!(tags(&frames), b"TDDDDDCZ");
         let (count, mut fields) = frames[0].1.split_at(2);
         assert_eq!(count, &5u16.to_be_bytes());
         for name in ["oid", "nspname", "nspowner", "nspacl", "description"] {
@@ -1947,13 +1947,13 @@ async fn namespace_catalog_uses_the_authored_projection() {
         }
         assert!(fields.is_empty());
         let rows = rows(&frames);
-        for (row, name) in rows.iter().zip(["information_schema", "pg_catalog", "public", "xt"]) {
+        for (row, name) in rows.iter().zip(["information_schema", "pg_catalog", "public", "rtdb", "xt"]) {
             assert_eq!(row.len(), 5);
             assert_eq!(row[1].as_deref(), Some(name.as_bytes()));
             assert!(row[3].is_none() && row[4].is_none());
         }
-        assert_eq!(frames[5].1, b"SELECT 4\0");
-        assert_eq!(frames[6].1, b"I");
+        assert_eq!(frames[6].1, b"SELECT 5\0");
+        assert_eq!(frames[7].1, b"I");
     }
 
     let frames = client.query(&format!("SELECT 42 AS answer; {duplicate}")).await;

@@ -129,6 +129,8 @@ pub(super) struct SchemaPage {
     pub(super) registers: Vec<u8>,
     /// The oid allocator's high-water mark, which no oid a table held or was renewed away from reaches.
     pub(super) next_oid: u32,
+    /// The id of each schema that is not built in, from the same allocator.
+    pub(super) schemas: Vec<(String, u32)>,
     /// The ordinal each definition version was given, the row that put it and when a later event on the row ended it;
     /// it names the definitions by their rows' `_id`s.
     pub(super) definitions: Vec<(rtdb_catalog::DefinitionKey, rtdb_catalog::HeldDefinition)>,

@@ -939,7 +939,8 @@
         "rtdb_value::identity::Identity::head": "rust/crates/value/src/identity.rs",
         "rtdb_value::identity::Identity::into_bytes": "rust/crates/value/src/identity.rs",
         "rtdb_value::extremum::by_zero": "rust/crates/value/src/extremum.rs",
-        "rtdb_value::extremum::zeros_are_transitive": "rust/crates/value/src/extremum.rs"
+        "rtdb_value::extremum::zeros_are_transitive": "rust/crates/value/src/extremum.rs",
+        "rtdb_value::built_in_schema::BuiltInSchema::oid": "rust/crates/value/src/built_in_schema.rs"
       },
       "controls": {
         "a_wide_number_ends_at_seven_bits": {
@@ -1595,6 +1596,12 @@
           "file": "rust/crates/value/src/extremum.rs",
           "find": "    if order != Order::Equal || left_negative == right_negative { order }\n    else if left_negative { Order::Less } else { Order::Greater }",
           "replace": "    if order != Order::Equal { order }\n    else if left_negative == right_negative { Order::Greater } else { Order::Less }"
+        },
+        "two_built_in_schemas_share_an_id": {
+          "function": "rtdb_value::built_in_schema::BuiltInSchema::oid",
+          "file": "rust/crates/value/src/built_in_schema.rs",
+          "find": "Self::Rtdb => 13_002,",
+          "replace": "Self::Rtdb => 13_001,"
         }
       }
     },

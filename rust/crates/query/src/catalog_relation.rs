@@ -31,6 +31,7 @@ use rtdb_plan::{
     SystemRelationId, system_instant_type,
 };
 use rtdb_value::{
+    built_in_schema::BuiltInSchema,
     error::{Anomaly, Result},
     id::TableRef,
     logical::{LogicalType, ScalarType},
@@ -420,6 +421,8 @@ fn catalog_pages(
             | SystemRelationId::PgClass
             | SystemRelationId::PgAttribute
             | SystemRelationId::PgStatUserTables
+            | SystemRelationId::Schemata
+            | SystemRelationId::PgNamespace
             | SystemRelationId::LiveTables
             | SystemRelationId::LiveColumns
             | SystemRelationId::TrieStats
@@ -449,7 +452,7 @@ fn catalog_pages(
                     ("table_type", Cell::Str(if system_catalog.lookup(table).is_some() { "VIEW" } else { "BASE TABLE" })),
                 ])? { yield page; }
             },
-            SystemRelationId::Schemata => for schema in namespaces(&system_catalog) {
+            SystemRelationId::Schemata => for schema in namespaces(&system_catalog, tables()) {
                 if let Some(page) = record!(output, [
                     ("catalog_name", Cell::Str(database)),
                     ("schema_name", Cell::Str(schema)),
@@ -548,7 +551,7 @@ fn catalog_pages(
                 if let Some(page) = record!(output, [
                     ("oid", Cell::I32(table_oid(context.catalog.catalog_table_oid(database, table)?, table))),
                     ("relname", Cell::Str(&table.table)),
-                    ("relnamespace", Cell::I32(name_oid(&table.schema))),
+                    ("relnamespace", Cell::I32(context.catalog.catalog_schema_oid(database, &table.schema)?)),
                     ("relowner", Cell::I32(name_oid("rtdb"))),
                     ("relkind", Cell::Str("r")),
                     ("relam", Cell::I32(2)),
@@ -571,7 +574,7 @@ fn catalog_pages(
                 if let Some(page) = record!(output, [
                     ("oid", Cell::I32(descriptor.oid)),
                     ("typname", Cell::Str(descriptor.name)),
-                    ("typnamespace", Cell::I32(name_oid("pg_catalog"))),
+                    ("typnamespace", Cell::I32(BuiltInSchema::PgCatalog.oid() as i32)),
                     ("typowner", Cell::I32(name_oid("rtdb"))),
                     ("typtype", Cell::Str("b")),
                     ("typcategory", Cell::Char(descriptor.category)),
@@ -587,9 +590,9 @@ fn catalog_pages(
                     ("typoutput", Cell::Str(descriptor.output.unwrap_or(""))),
                 ])? { yield page; }
             },
-            SystemRelationId::PgNamespace => for namespace in namespaces(&system_catalog) {
+            SystemRelationId::PgNamespace => for namespace in namespaces(&system_catalog, tables()) {
                 if let Some(page) = record!(output, [
-                    ("oid", Cell::I32(name_oid(namespace))),
+                    ("oid", Cell::I32(context.catalog.catalog_schema_oid(database, namespace)?)),
                     ("nspname", Cell::Str(namespace)),
                     ("nspowner", Cell::I32(name_oid("rtdb"))),
                     ("nspacl", Cell::Null),
@@ -599,7 +602,7 @@ fn catalog_pages(
                 if let Some(page) = record!(output, [
                     ("oid", Cell::I32(name_oid(name))),
                     ("proname", Cell::Str(name)),
-                    ("pronamespace", Cell::I32(name_oid("pg_catalog"))),
+                    ("pronamespace", Cell::I32(BuiltInSchema::PgCatalog.oid() as i32)),
                 ])? { yield page; }
             },
             SystemRelationId::PgDatabase => for database in context.catalog.database_names() {
@@ -820,9 +823,13 @@ fn catalog_pages(
     }
 }
 
-fn namespaces(system_catalog: &SystemCatalog) -> BTreeSet<&'static str> {
-    let mut schemas = system_catalog.schemas();
+/// The schemas that a listing shows: those of the system catalog, `public`, and the schema of each of `tables`, the tables
+/// that the reader sees. So every schema that `pg_class` names has its row, and a schema whose tables are all hidden is
+/// not disclosed.
+fn namespaces<'a>(system_catalog: &SystemCatalog, tables: impl Iterator<Item = &'a TableRef>) -> BTreeSet<&'a str> {
+    let mut schemas: BTreeSet<&'a str> = system_catalog.schemas();
     schemas.insert("public");
+    schemas.extend(tables.map(|table| table.schema.as_str()));
     schemas
 }
 
@@ -1190,7 +1197,7 @@ mod tests {
         assert!(!field.is_nullable());
         assert_eq!(
             array.as_any().downcast_ref::<arrow_array::Int32Array>().unwrap().values().as_ref(),
-            &[name_oid("information_schema"), name_oid("pg_catalog")]
+            &[BuiltInSchema::InformationSchema.oid() as i32, BuiltInSchema::PgCatalog.oid() as i32]
         );
         let Column::Arrow { array, field, .. } = &first.columns[1] else { panic!("expected Arrow column") };
         assert!(field.is_nullable());

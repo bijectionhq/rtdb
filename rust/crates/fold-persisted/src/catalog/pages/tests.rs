@@ -1212,7 +1212,7 @@ fn removed_refuses_a_live_name_and_leaves_the_catalog_unchanged() {
 
 #[test]
 fn a_schema_page_that_places_no_table_keeps_its_bytes() {
-    let page = SchemaPage { tables: Vec::new(), registers: vec![1, 2, 3], next_oid: 9, definitions: Vec::new(), index_declarations: Vec::new(), placements: Vec::new() };
+    let page = SchemaPage { tables: Vec::new(), registers: vec![1, 2, 3], next_oid: 9, schemas: Vec::new(), definitions: Vec::new(), index_declarations: Vec::new(), placements: Vec::new() };
     assert_eq!(encode_schema(&page).unwrap(), encode(&page).unwrap());
     assert!(decode_schema(&encode(&page).unwrap()).unwrap().placements.is_empty());
     let class = rtdb_value::id::PlacementClass::Group { name: "accounts".into(), column: "customer".into() };

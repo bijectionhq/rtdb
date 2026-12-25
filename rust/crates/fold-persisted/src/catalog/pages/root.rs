@@ -140,6 +140,7 @@ impl RootImage {
             }).collect(),
             registers: self.schema_page.registers.as_ref().clone(),
             next_oid: schema.next_oid().unwrap_or(u32::MAX),
+            schemas: schema.allocated_schemas().map(|(schema, oid)| (schema.clone(), oid)).collect(),
             definitions: schema.definitions().map(|(key, held)| (key.clone(), held.clone())).collect(),
             index_declarations: schema.index_declarations().cloned().collect(),
             placements: schema.placements_by_oid(),
@@ -339,6 +340,7 @@ fn named_tables(page: SchemaPage, counted: StatsPage) -> Result<(TableCatalog, B
         return Err(corrupt("The schema page names one table oid twice"));
     }
     let schema = TableCatalog::from_schema(entries, stats)?.with_next_oid(page.next_oid).with_definitions(page.definitions)?
+        .with_recorded_schemas(page.schemas)?
         .with_recorded_index_declarations(page.index_declarations)?
         .with_recorded_placements(page.placements)?;
     Ok((schema, by_oid))

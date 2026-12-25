@@ -87,12 +87,48 @@ async fn query(context: &Arc<QueryContext>, sql: &str) -> Vec<Vec<Value>> {
 #[tokio::test]
 async fn information_schema_pg_namespace_has_stable_catalog_oids() {
     let context = context(false, None);
+    let row = |oid, name: &str| vec![Value::I32(oid), Value::Utf8(name.into()), Value::I32(1_529_305_405), Value::Null];
     assert_eq!(query(&context, "SELECT oid, nspname, nspowner, nspacl FROM pg_namespace ORDER BY nspname").await, vec![
-        vec![Value::I32(1_293_199_410), Value::Utf8("information_schema".into()), Value::I32(1_529_305_405), Value::Null],
-        vec![Value::I32(8_633_665), Value::Utf8("pg_catalog".into()), Value::I32(1_529_305_405), Value::Null],
-        vec![Value::I32(2_119_235_542), Value::Utf8("public".into()), Value::I32(1_529_305_405), Value::Null],
-        vec![Value::I32(1_998_037_642), Value::Utf8("xt".into()), Value::I32(1_529_305_405), Value::Null],
+        row(13_000, "information_schema"),
+        row(11, "pg_catalog"),
+        row(2_200, "public"),
+        row(13_002, "rtdb"),
+        row(13_001, "xt"),
     ]);
+}
+
+/// A database with a table in `app`, one in `shop` and a governed one in `vault`, read by `scope`.
+fn schemas_context(scope: rtdb_value::labels::ReaderScope) -> Arc<QueryContext> {
+    let memory = MemoryBudget::new(1 << 28);
+    let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+    let mut tx = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(0), system_time: Timestamp(1) }, Arc::clone(&memory)).unwrap();
+    for table in [TableRef::new("app", "orders"), TableRef::new("shop", "items"), TableRef::new("vault", "secrets")] {
+        tx.put(table, StructFields::from([("_id".into(), Value::I64(1))]), Interval::from_micros(0, i64::MAX).unwrap()).unwrap();
+    }
+    state.apply(&tx.stage().unwrap()).unwrap();
+    let snapshot = state.value().snapshot().with_label_columns([(TableRef::new("vault", "secrets"), "label".into())].into());
+    let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snapshot)], Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+    let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)])).unwrap();
+    QueryContext::new(catalog, memory, Timestamp(10), "UTC", scope, QueryOptions::default(), &CancellationToken::new()).unwrap()
+}
+
+/// Every `relnamespace` that `pg_class` shows has one row in `pg_namespace` for the same reader, and a reader who sees no
+/// table of a schema does not see the schema.
+#[tokio::test]
+async fn every_listed_table_joins_the_one_row_of_its_schema_and_a_hidden_schema_is_not_listed() {
+    use rtdb_value::labels::ReaderScope;
+    for (scope, vault) in [(ReaderScope::Unrestricted, true), (ReaderScope::PublicOnly, false)] {
+        let context = schemas_context(scope);
+        let classes = query(&context, "SELECT oid FROM pg_class").await.len();
+        let joined = query(&context, "SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace ORDER BY 1, 2").await;
+        assert_eq!(joined.len(), classes, "each table joins exactly one schema");
+        let pair = |schema: &str, table: &str| vec![Value::Utf8(schema.into()), Value::Utf8(table.into())];
+        assert!(joined.contains(&pair("app", "orders")) && joined.contains(&pair("shop", "items")));
+        assert_eq!(joined.contains(&pair("vault", "secrets")), vault);
+        for listing in ["SELECT nspname FROM pg_namespace WHERE nspname = 'vault'", "SELECT schema_name FROM information_schema.schemata WHERE schema_name = 'vault'"] {
+            assert_eq!(query(&context, listing).await.len(), usize::from(vault), "{listing}");
+        }
+    }
 }
 
 #[tokio::test]

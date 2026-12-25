@@ -203,6 +203,8 @@
 -- Every table of keys is hashed so that two values its equality puts together share a hash.
 -- A group is found by that hash and equality, never by adjacency in a sort order: a text and a keyword of the same bytes are one group and sort apart.
 -- An object id equals only an id of its own catalog, in filters, joins and groups alike.
+-- Every relnamespace that pg_class shows a reader is the oid of exactly one row that pg_namespace shows the same reader.
+-- pg_namespace and information_schema.schemata list the built-in schemas and the schema of each table that the reader sees, so a schema whose tables are all hidden is not listed.
 
 ---- Page exclusion
 

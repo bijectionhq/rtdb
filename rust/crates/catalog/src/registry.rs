@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::catalog::entry::{TableEntry, FIRST_TABLE_OID, sort_relation_names};
 use rtdb_format::derived::IndexDeclaration;
-use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{PlacementClass, TableRef, survives_restore}, unit_digest::UNITS};
+use rtdb_value::{built_in_schema::BuiltInSchema, error::{Anomaly, Result}, logical::LogicalType, id::{PlacementClass, TableRef, survives_restore}, unit_digest::UNITS};
 use rtdb_typed::{client_write::untyped_may_write, seek::is_units};
 use serde::{Deserialize, Serialize};
 
@@ -85,12 +85,16 @@ impl TableMeta {
 /// is staged, writer and follower alike, so oids follow transaction order; the catalog adopts them before it folds
 /// the table's first `Publish`, and install restores them unchanged.
 /// `next_oid` only rises, so an oid is never given to a second table: not after a drop, whose redeclared table takes
-/// a fresh one, and not after a restore, which keeps the registry.
+/// a fresh one, and not after a restore, which keeps the registry. A fork starts from a copy of the registry, its
+/// `next_oid` included.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableCatalog {
     tables: BTreeMap<TableRef, TableMeta>,
     entries: BTreeMap<TableRef, TableEntry>,
     by_oid: imbl::OrdMap<u32, TableRef>,
+    /// The id of each schema that is not built in, taken from the oid allocator with the schema's first table. The schema
+    /// keeps it for good, as its tables keep their entries, so the id is never another schema's.
+    schemas: BTreeMap<String, u32>,
     next_oid: u32,
     /// The ordinal each definition version was given from the oid allocator when the write putting its row was
     /// applied, in commit order; artefacts name the definition by it, and a system view shows the name it maps back to.
@@ -186,6 +190,41 @@ impl TableCatalog {
         }
         self.by_oid.insert(oid, table);
         Ok(())
+    }
+    fn hold_schema(&mut self, schema: &str, oid: u32) -> Result<()> {
+        if built_in_schema(schema).is_some() || oid < FIRST_TABLE_OID {
+            return Err(invalid(format!("Schema {schema} would take or replace the id of a built-in schema")));
+        }
+        match self.schemas.get(schema) {
+            Some(held) if *held == oid => return Ok(()),
+            Some(_) => return Err(invalid(format!("Schema {schema} would take a second id"))),
+            None => {}
+        }
+        if self.table_of(oid).is_some() || self.by_ordinal.contains_key(&oid) || self.schemas.values().any(|held| *held == oid) {
+            return Err(invalid(format!("Schema {schema} would take an id that is given already")));
+        }
+        self.schemas.insert(schema.to_owned(), oid);
+        Ok(())
+    }
+    /// The id of `schema`: a built-in schema's own, or the one that its first table brought.
+    pub fn schema_oid(&self, schema: &str) -> Option<u32> {
+        built_in_schema(schema).map(BuiltInSchema::oid).or_else(|| self.schemas.get(schema).copied())
+    }
+    /// Each schema that is not built in, with its id, as a schema page records them.
+    pub fn allocated_schemas(&self) -> impl Iterator<Item = (&String, u32)> { self.schemas.iter().map(|(schema, oid)| (schema, *oid)) }
+    /// This registry holding the schema ids that a schema page recorded. Refuses a page that leaves out the schema of one
+    /// of its tables, and an id that the allocator could still give.
+    pub fn with_recorded_schemas(mut self, schemas: impl IntoIterator<Item = (String, u32)>) -> Result<Self> {
+        let next = self.next_oid()?;
+        for (schema, oid) in schemas {
+            if oid >= next { return Err(invalid("A schema id is not below the oid allocator's high-water mark")); }
+            if self.schemas.contains_key(&schema) { return Err(invalid("A schema page records one schema twice")); }
+            self.hold_schema(&schema, oid)?;
+        }
+        if let Some(table) = self.entries.keys().find(|table| self.schema_oid(&table.schema).is_none()) {
+            return Err(invalid(format!("A schema page gives no id to the schema of table {table}")));
+        }
+        Ok(self)
     }
     /// This registry holding the placement classes a schema page recorded, by table oid.
     pub fn with_recorded_placements(mut self, placements: impl IntoIterator<Item = (u32, PlacementClass)>) -> Result<Self> {
@@ -391,6 +430,7 @@ impl TableCatalog {
                 _ => next.hold_entry(entry.clone())?,
             }
         }
+        for (schema, oid) in &allocated.schemas { next.hold_schema(schema, *oid)?; }
         next.next_oid = next.next_oid.max(allocated.next_oid);
         for (key, held) in &allocated.definitions {
             match next.definitions.get_mut(key) {
@@ -419,6 +459,7 @@ impl TableCatalog {
                 _ => changed = true,
             }
         }
+        changed |= allocated.schemas.keys().any(|schema| !self.schemas.contains_key(schema));
         for (key, held) in &allocated.definitions {
             match self.definitions.get(key) {
                 Some(mine) if mine.ordinal != held.ordinal || mine.row != held.row =>
@@ -493,6 +534,10 @@ impl TableCatalog {
         let mut next = self.clone();
         let mut oid = self.next_oid()?;
         for (_, table) in &fresh {
+            if next.schema_oid(&table.schema).is_none() {
+                next.hold_schema(&table.schema, oid)?;
+                oid = oid_after(oid)?;
+            }
             next.hold_entry(TableEntry::new(oid, table.clone())?)?;
             oid = oid_after(oid)?;
         }
@@ -612,6 +657,18 @@ impl TableCatalog {
     }
 }
 
+/// The schemas that every database has, by name.
+pub fn built_in_schema(name: &str) -> Option<BuiltInSchema> {
+    match name {
+        "pg_catalog" => Some(BuiltInSchema::PgCatalog),
+        "public" => Some(BuiltInSchema::Public),
+        "information_schema" => Some(BuiltInSchema::InformationSchema),
+        "xt" => Some(BuiltInSchema::Xt),
+        "rtdb" => Some(BuiltInSchema::Rtdb),
+        _ => None,
+    }
+}
+
 fn oid_after(oid: u32) -> Result<u32> { rtdb_value::counter::next_u32(oid, || invalid("Table OID space exhausted")) }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_TABLE_CATALOG, message.to_string()) }
@@ -703,6 +760,35 @@ mod tests {
         assert_eq!(ended(&adopted, "body", 1), Some(Timestamp(20)),
             "an older registry does not reopen an ended version");
         assert_eq!(base.with_allocations_of(&superseded).unwrap(), superseded);
+    }
+
+    #[test]
+    fn a_schema_takes_its_id_with_its_first_table_and_no_other_object_ever_has_it() {
+        let table = |schema: &str, name: &str| TableRef::new(schema, name);
+        let base = TableCatalog::default().with_system_tables().unwrap();
+        assert_eq!(base.allocated_schemas().count(), 0, "a built-in schema takes nothing from the allocator");
+        let first = base.with_entries_for([table("app", "a"), table("app", "b"), table("public", "c")]).unwrap();
+        let app = first.schema_oid("app").unwrap();
+        let second = first.with_renewed_oids([&table("app", "a")]).unwrap().with_entries_for([table("app", "d"), table("shop", "a")]).unwrap();
+        assert_eq!(second.schema_oid("app"), Some(app), "a drop of its table leaves the schema its id");
+        let shop = second.schema_oid("shop").unwrap();
+        assert!(shop > app && shop < second.next_oid().unwrap());
+        assert!(second.entries().all(|entry| entry.oid != app && entry.oid != shop));
+        assert_eq!(second.for_filtered_fork().schema_oid("app"), Some(app));
+        assert_eq!(first.with_allocations_of(&second).unwrap().schema_oid("shop"), Some(shop));
+
+        let page = |schemas: Vec<(String, u32)>| TableCatalog::from_schema(second.entries().cloned(), BTreeMap::new()).unwrap()
+            .with_next_oid(second.next_oid().unwrap()).with_recorded_schemas(schemas);
+        let recorded: Vec<_> = second.allocated_schemas().map(|(schema, oid)| (schema.clone(), oid)).collect();
+        assert_eq!(page(recorded).unwrap().schema_oid("shop"), Some(shop));
+        for refused in [
+            vec![("app".to_owned(), app)],
+            vec![("app".to_owned(), app), ("shop".to_owned(), app)],
+            vec![("app".to_owned(), app), ("shop".to_owned(), second.next_oid().unwrap())],
+            vec![("app".to_owned(), app), ("shop".to_owned(), 2_200)],
+        ] {
+            assert!(page(refused).is_err());
+        }
     }
 
     #[test]

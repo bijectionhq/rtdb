@@ -29,6 +29,8 @@ pub mod byte_sum;
 pub mod cbor_record;
 pub mod cell;
 pub mod admission;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod built_in_schema;
 pub mod calendar;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

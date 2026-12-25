@@ -10,7 +10,8 @@ use rtdb_value::{
 
 use crate::CatalogNamePort;
 
-/// Catalog OIDs for names derive deterministically from `ValueHash`.
+/// The OID of an owner, a routine or a database, derived from its name by `ValueHash`. A schema has its own
+/// (`rtdb_catalog::TableCatalog::schema_oid`).
 pub fn name_oid(name: &str) -> i32 {
     ValueHash::catalog_oid(&[name])
 }
@@ -136,9 +137,6 @@ mod tests {
         let table = TableRef::new("pg_catalog", "pg_class");
         assert_eq!(table_oid(Some(42), &table), 42);
         assert_eq!(table_oid(None, &table), 653_411_726);
-        assert_eq!(name_oid("information_schema"), 1_293_199_410);
-        assert_eq!(name_oid("pg_catalog"), 8_633_665);
-        assert_eq!(name_oid("public"), 2_119_235_542);
         assert_eq!(name_oid("rtdb"), 1_529_305_405);
     }
 }

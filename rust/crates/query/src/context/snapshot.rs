@@ -137,6 +137,24 @@ impl DatabaseSnapshot {
         Ok(oid)
     }
 
+    /// The id of `schema`, which the registry gave with the schema's first table, or a built-in schema's own. Every relation
+    /// that names a schema by its id asks here, so one name has one id in one answer. As for [`Self::table_oid`], each shard
+    /// numbers its own schemas, and the first partition that holds the schema names it.
+    fn schema_oid(&self, schema: &str) -> Result<i32> {
+        if let Some(built_in) = rtdb_catalog::built_in_schema(schema) { return Ok(built_in.oid() as i32); }
+        let mut held = None;
+        for oid in self.snapshots().filter_map(|snapshot| snapshot.table_catalog().schema_oid(schema)) {
+            if self.is_shared() { return Ok(oid as i32); }
+            if held.is_some_and(|previous| previous != oid) {
+                return Err(Anomaly::from_code(crate::errors::PARTITION_TABLE_OID, "Partition catalogs disagree on schema OID"));
+            }
+            held = Some(oid);
+        }
+        held.map(|oid| oid as i32).ok_or_else(|| {
+            Anomaly::from_code(crate::errors::PARTITION_TABLE_OID, format!("No partition catalog gives schema {schema} an OID"))
+        })
+    }
+
     pub fn from_read(
         read: Read, storage: Arc<BufferPool>,
         scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
@@ -423,6 +441,10 @@ impl CatalogSnapshot {
     pub(crate) fn catalog_table_oid(&self, database: &str, table: &TableRef) -> Result<Option<i32>> {
         if SystemCatalog::rtdb().lookup(table).is_some() { return Ok(None); }
         self.database(database)?.table_oid(table)
+    }
+
+    pub(crate) fn catalog_schema_oid(&self, database: &str, schema: &str) -> Result<i32> {
+        self.database(database)?.schema_oid(schema)
     }
 
     pub fn database(&self, name: &str) -> Result<&DatabaseSnapshot> {

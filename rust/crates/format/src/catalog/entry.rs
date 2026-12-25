@@ -1,6 +1,7 @@
 use {rtdb_value::{error::Result, id::TableRef}, crate::table_keys::TableSlug};
 
-pub const FIRST_TABLE_OID: u32 = 16_384;
+/// The first id of a table or a schema: every built-in schema has a lower one.
+pub const FIRST_TABLE_OID: u32 = rtdb_value::built_in_schema::FIRST_ALLOCATED_OID;
 
 pub fn sort_relation_names<T>(names: &mut [(String, T)]) {
     names.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
