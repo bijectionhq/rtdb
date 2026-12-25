@@ -308,7 +308,7 @@ So no mark stands without its due, and no clock is part of that argument.
 The five minutes only keep another node's due from ending a live restore that has not reserved its segment.
 A finished restore leaves its due in place, because a clear could take the due of the next restore. It fires once, reads the head, writes it once if it is parked, and is gone.
 A pool move does not take this due along, because the move ends the restore first.
-A node of a build before this kind of due cannot read its key, so nodes of both builds cannot share the queue of a pool. Every older node of a pool stops before the first newer one starts there.
+A node of a build before this kind of due cannot read its key. It fires every other due of the shard, keeps the one that it cannot read, and names it once in each tenure as an incident (`DueRegisters::repair_page`). Nobody fires that due while such a node owns its shard, so every older node of a pool still stops before the first newer one starts there.
 While the due fails, the database does not open, and a read of its head answers `rtdb.multi/log-refused-busy`. The due comes again after at most a minute, without an end. From the fifth failure on, each one writes the warning `A due item escalated` with the key and the error code.
 From one hour after the time it was armed for, each failure also raises `rtdb_restore_unfinished_total`, with the database, the minutes since then and the code of the last error, and `RtdbRestoreUnfinished` alerts on it.
 The due of an earlier restore can still wait when a new one begins. The new restore then shows the age of that due, so its age can be too high, never too low.

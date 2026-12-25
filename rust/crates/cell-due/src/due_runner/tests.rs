@@ -364,14 +364,15 @@ async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repai
     let next = timers.armed_row_deadlines(&pool, (0, 0), page.resume.as_ref(), 1, 1, RefusedDatabases(Vec::new()), |_, _| true).await.unwrap();
     assert_eq!(next.deadlines[0].timer, row);
 
-    let rebuilt = timers.repair_page(&pool, &bucket, None, QueueScan::Acquire, &mut String::new()).await.unwrap().work;
+    let page = timers.repair_page(&pool, &bucket, None, QueueScan::Acquire, &mut String::new()).await.unwrap();
+    let rebuilt = page.work;
     assert_eq!(rebuilt.len(), 1);
     assert_eq!(rebuilt[0].marker, home);
-    assert_eq!(store.list(&prefix, None, 3).await.unwrap().into_items(), [rebuilt[0].key()]);
+    assert_eq!(page.strays.iter().map(|stray| (&stray.key, stray.unknown_kind)).collect::<Vec<_>>(), [(&keys[0], false)]);
+    assert_eq!(store.list(&prefix, None, 3).await.unwrap().into_items(), keys);
     let repaired = timers.repair_page(&pool, &bucket, None, QueueScan::Repair, &mut String::new()).await.unwrap();
     assert_eq!(repaired.work, rebuilt);
     assert!(repaired.through.is_none());
-    assert_eq!(timers.due(&pool, &bucket, 0, 1).await.unwrap(), rebuilt);
 
     let page = timers.armed_row_deadlines(&pool, (0, 0), None, 1, 1, RefusedDatabases(Vec::new()), |_, _| true).await.unwrap();
     assert_eq!(page.deadlines[0].timer, row);
@@ -379,8 +380,8 @@ async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repai
     runner.fire_work(&rebuilt[0], false).await.unwrap();
     assert_eq!(*exec.row_fires.lock(), vec![row.id]);
     assert_eq!(timers.invitation(&home).await.unwrap(), Invitation::Absent);
-    assert_eq!(timers.invitation(&retired).await.unwrap(), Invitation::Absent);
-    assert!(store.list(&prefix, None, 3).await.unwrap().into_items().is_empty());
+    assert_eq!(timers.invitation(&retired).await.unwrap(), Invitation::Armed { claim: None });
+    assert_eq!(store.list(&prefix, None, 3).await.unwrap().into_items(), keys[..1], "nothing removes what this build cannot read");
     assert!(timers.repair_page(&pool, &bucket, None, QueueScan::Acquire, &mut String::new()).await.unwrap().work.is_empty());
 }
 

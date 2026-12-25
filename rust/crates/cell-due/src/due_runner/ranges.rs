@@ -6,7 +6,7 @@ use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 
 use super::tenure::{Tenure, TenureAct, TenureNews, TenureSource};
 use super::*;
-use crate::due_queue::{DueRegisters, DueRepairCursor};
+use crate::due_queue::{DueRegisters, DueRepairCursor, StrayKey};
 
 impl DueRunner {
     /// Return the exact child to the director even on revocation. A later
@@ -87,7 +87,7 @@ impl DueRunner {
         let mut desk = ShardDesk {
             runner: self, timers: self.registers.timers(), family, subscription, review_range, seen, standby,
             director: &lease._director, deadlines: BTreeMap::new(), batch: VecDeque::new(), cursor: None,
-            walk: rtdb_blob::ListingWalk::begin(), listed: BTreeSet::new(), learned: false, fire_after, announcement_after,
+            walk: rtdb_blob::ListingWalk::begin(), listed: BTreeSet::new(), strays: BTreeSet::new(), learned: false, fire_after, announcement_after,
         };
         let mut interrupts = Interrupts { stop, pressure: self.pressure(*extra_intervals).boxed() };
         let tenure = drive_exclusive(Tenure::new(split), &mut desk, &mut interrupts).await;
@@ -164,6 +164,8 @@ struct ShardDesk<'a> {
     walk: rtdb_blob::ListingWalk,
     /// What the open listing showed, and what was armed since it began.
     listed: BTreeSet<String>,
+    /// The keys that this tenure named to an operator, because this build cannot read them.
+    strays: BTreeSet<String>,
     /// Whether this tenure read for what time its first row dues were armed.
     learned: bool,
     fire_after: &'a mut String,
@@ -385,6 +387,12 @@ impl ShardDesk<'_> {
             tracing::warn!(code = %rtdb_value::error::Anomaly::from(error).code.name, shard = shard.as_str(), "A due queue continuation repeated");
             self.leave_listing();
             return TenureNews::PageFailed { retry: self.next_review() };
+        }
+        for StrayKey { key, unknown_kind } in page.strays {
+            if self.strays.contains(&key) { continue; }
+            tracing::error!(target: "rtdb::incident", key, unknown_kind, shard = shard.as_str(),
+                "This build cannot read a due. It stays in the store, and only a node that knows it can fire it");
+            self.strays.insert(key);
         }
         self.cursor = page.through;
         for work in page.work {

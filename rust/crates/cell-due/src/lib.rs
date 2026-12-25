@@ -21,5 +21,6 @@ pub mod fired_dues;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod marker_token;
 pub mod pacing;
+mod page_step;
 pub mod scan_step;
 pub mod selected_move;

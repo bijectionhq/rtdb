@@ -7,6 +7,7 @@ use parking_lot::Mutex;
 use rtdb_effects::plan::drive;
 
 use crate::arm_step::{brings_forward, fires_again_now};
+use crate::page_step::{earliest, lists_again, writes_minimum};
 use crate::database_dues::DatabaseDue;
 pub use crate::due_kind::DueKind;
 use crate::bucket_bits::{ROOT_BITS, child_digit, has_children, has_parent, is_bucket_depth, root_digits};
@@ -492,6 +493,30 @@ fn invalid_key(key: &str) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, format!("Not a timer key: {key}"))
 }
 
+/// A key of the time index that this build cannot read, as the due of a newer build has one. It stays where it is, and an
+/// operator is told of it.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) struct StrayKey {
+    pub(crate) key: String,
+    /// Whether the kind itself is unknown here.
+    pub(crate) unknown_kind: bool,
+}
+
+impl StrayKey {
+    fn of(prefix: &str, key: &str) -> Self {
+        Self { key: key.to_owned(), unknown_kind: indexed_kind(prefix, key).is_none_or(|kind| DueKind::parse(kind).is_none()) }
+    }
+}
+
+/// The time that a key of the time index begins with, under the `prefix` of its shard. A key that names no time counts as due
+/// at once, so its shard is never taken for empty.
+fn indexed_at(prefix: &str, key: &str) -> Millis {
+    key.strip_prefix(prefix).and_then(|rest| rest.split('/').next()).and_then(|time| time.parse::<Millis>().ok())
+        .map_or(0, |at| at.max(0))
+}
+
+fn indexed_kind<'a>(prefix: &str, key: &'a str) -> Option<&'a str> { key.strip_prefix(prefix)?.split('/').nth(1) }
+
 fn removable_subject(key: &str) -> Result<RemovableKey> {
     removable_family!(ControlFamily::DueItemState.declaration()).removable_key(key)
 }
@@ -715,6 +740,8 @@ pub(crate) struct DueRepairPage {
     pub rescan: bool,
     pub through: Option<DueRepairCursor>,
     pub work: Vec<DueWork>,
+    /// The keys of this page that this build cannot read. They stay in the store.
+    pub strays: Vec<StrayKey>,
 }
 
 /// Pool-local progress through the store's segment demand directory.
@@ -1104,53 +1131,66 @@ impl DueRegisters<'_> {
 
     /// One page per turn, including on acquisition. Finish the current range even
     /// under revision churn. A new publication behind the cursor needs another pass.
+    ///
+    /// A key that cannot be read holds nothing else up. The page names it and goes on, and its time counts for the shard's
+    /// minimum, so the shard is not merged away over it.
     pub(crate) async fn repair_page(
         &self, pool: &Pool, shard: &DueBucket, cursor: Option<DueRepairCursor>, scan: QueueScan, announcement_after: &mut String,
     ) -> Result<DueRepairPage> {
         check_component(pool.as_str())?;
         let observed = self.summary(pool, shard).await?;
         let Some(value) = observed.filter(|observed| scan == QueueScan::Acquire || !observed.empty()) else {
-            return Ok(DueRepairPage { through: None, work: Vec::new(), rescan: false, retry_repair: false });
+            return Ok(DueRepairPage { through: None, work: Vec::new(), strays: Vec::new(), rescan: false, retry_repair: false });
         };
-        let rescan = value.publishing.len() > REPAIR_PAGE
-            || cursor.as_ref().is_some_and(|prior| prior.revision != value.revision || !value.publishing.is_empty());
         use std::ops::Bound::{Excluded, Included, Unbounded};
         let boundary = announcement_after.clone();
         let suffix = value.publishing.range::<String, _>((Excluded(&boundary), Unbounded));
         let prefix = value.publishing.range::<String, _>((Unbounded, Included(&boundary)));
+        let prefix_of_shard = queue_prefix(pool, shard);
+        let mut strays = Vec::new();
         let mut retry_repair = false;
         for (key, &at) in suffix.chain(prefix).take(REPAIR_PAGE) {
             announcement_after.clone_from(key);
             if let Err(error) = self.repair_announcement(pool, shard, key, at).await {
-                if error.code == rtdb_cell_records::errors::DUE_KEY { return Err(error); }
+                if error.code == rtdb_cell_records::errors::DUE_KEY {
+                    strays.push(StrayKey::of(&prefix_of_shard, key));
+                    continue;
+                }
                 tracing::warn!(code = %error.code, %key, "Due announcement remains unpublished");
                 retry_repair = true;
             }
         }
+        let revised = cursor.as_ref().is_some_and(|prior| prior.revision != value.revision);
+        // An announcement that cannot be read would ask for another listing for ever.
+        let rescan = lists_again(value.publishing.len() > REPAIR_PAGE, cursor.is_some(), revised, value.publishing.len() > strays.len());
         // RegisterStore::list sorts the entire provider listing to answer an ordered
         // range. Discovery only nominates work and can take one unordered page.
         let index = rtdb_store::register::Register::<()>::new(self.store.clone(), ControlFamily::DueTimeIndex.declaration());
         let prefix = index.prefix(pool.as_str(), &[shard.as_str()])?;
         let (keys, next) = index.scan_page(&prefix, cursor.as_ref().map(|prior| &prior.continuation), REPAIR_PAGE).await?;
+        let revision = cursor.as_ref().map_or(value.revision, |prior| prior.revision);
+        let mut first = cursor.and_then(|prior| prior.earliest);
         let mut work = Vec::new();
         for key in &keys {
             let key = key.as_str();
-            work.push(DueWork::select(pool, shard, key)?);
+            first = Some(earliest(first, indexed_at(&prefix_of_shard, key)));
+            match DueWork::select(pool, shard, key) {
+                Ok(due) => work.push(due),
+                Err(_) => strays.push(StrayKey::of(&prefix_of_shard, key)),
+            }
         }
-        let revision = cursor.as_ref().map_or(value.revision, |prior| prior.revision);
-        let earliest = cursor.and_then(|prior| prior.earliest).into_iter().chain(work.iter().map(|w| w.marker.at)).min();
-        let through = next.map(|continuation| DueRepairCursor { continuation, revision, earliest });
-        if through.is_none() && revision == value.revision && earliest != value.next_due {
+        let through = next.map(|continuation| DueRepairCursor { continuation, revision, earliest: first });
+        if writes_minimum(through.is_none(), revision != value.revision, value.next_due, first) {
             if let Err(error) = self.change_summary(pool, shard, |summary| {
                 if summary.revision != revision || !summary.publishing.is_empty() { return false; }
-                summary.next_due = earliest;
+                summary.next_due = first;
                 true
             }).await {
                 tracing::warn!(code = %error.code, "Could not refresh the due minimum");
                 retry_repair = true;
             }
         }
-        Ok(DueRepairPage { through, work, rescan, retry_repair })
+        Ok(DueRepairPage { through, work, strays, rescan, retry_repair })
     }
 
     pub async fn split(&self, pool: &Pool, shard: &DueBucket) -> Result<bool> {
@@ -1271,10 +1311,11 @@ impl DueRegisters<'_> {
         Ok(())
     }
 
-    /// The time of the shard's first time-index entry: every entry names ready work.
+    /// The time of the shard's first time-index entry, also where this build cannot read the rest of it.
     async fn first_ready_at(&self, pool: &Pool, shard: &DueBucket) -> Result<Option<Millis>> {
-        let keys = self.store.list(&queue_prefix(pool, shard), None, 1).await?;
-        keys.as_slice().first().map(|key| DueWork::select(pool, shard, key).map(|work| work.marker.at)).transpose()
+        let prefix = queue_prefix(pool, shard);
+        let keys = self.store.list(&prefix, None, 1).await?;
+        Ok(keys.as_slice().first().map(|key| indexed_at(&prefix, key)))
     }
 
     async fn move_index(&self, work: &DueWork, target: DueBucket) -> Result<Option<IndexedMarker>> {
@@ -1402,8 +1443,18 @@ impl DueRegisters<'_> {
                 let complete = page.is_last();
                 for key in page.into_items() {
                     examined += 1;
-                    let work = DueWork::select(pool, &shard, &key)?;
-                    if work.marker.at > through { break 'shard; }
+                    let at = indexed_at(&prefix, &key);
+                    if at > through { break 'shard; }
+                    let work = match DueWork::select(pool, &shard, &key) {
+                        Ok(work) => work,
+                        // A listing that left a row deadline out would call itself complete. A due of another kind is none.
+                        Err(error) if indexed_kind(&prefix, &key) == Some(DueKind::RowDeadline.as_str()) => return Err(error),
+                        Err(_) => {
+                            after = key;
+                            told = told.max(format!("{prefix}{at:020}"));
+                            continue;
+                        }
+                    };
                     after = key;
                     told = told.max(format!("{prefix}{:020}", work.marker.at.max(0)));
                     if work.marker.kind != DueKind::RowDeadline { continue; }
@@ -1777,7 +1828,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rebuild_refuses_and_preserves_a_malformed_time_index_key() {
+    async fn a_key_that_cannot_be_read_is_named_and_kept_and_holds_nothing_up() {
         let registers = DueStore::in_memory();
         let timers = registers.timers();
         let pool = Pool::new("p");
@@ -1787,8 +1838,21 @@ mod tests {
         let key = format!("{}00000000000000000000/scope_job/{}/malformed", queue_prefix(&pool, &bucket), marker.id);
         let value = encode_envelope(DUE_FORMAT, &()).unwrap();
         timers.store.create(&key, value.clone()).await.unwrap();
-        assert_eq!(timers.repair_page(&pool, &bucket, None, QueueScan::Acquire, &mut String::new()).await.unwrap_err().code, rtdb_cell_records::errors::DUE_KEY);
-        assert_eq!(timers.store.get_tagged(&key).await.unwrap().unwrap().0.as_ref(), value.as_slice());
+        let newer = format!("{}00000000000000000010/a_newer_kind/{}/{}", queue_prefix(&pool, &bucket), marker.id, uuid::Uuid::from_u128(7).simple());
+        timers.store.create(&newer, value.clone()).await.unwrap();
+        timers.change_summary(&pool, &bucket, |summary| summary.publishing.insert(newer.clone(), 10).is_none()).await.unwrap();
+        for scan in [QueueScan::Acquire, QueueScan::Repair] {
+            let page = timers.repair_page(&pool, &bucket, None, scan, &mut String::new()).await.unwrap();
+            assert_eq!(page.work.iter().map(|work| &work.marker).collect::<Vec<_>>(), [&marker], "the due that can be read is found");
+            assert_eq!(page.strays.iter().cloned().collect::<std::collections::BTreeSet<_>>(), [
+                StrayKey { key: key.clone(), unknown_kind: false }, StrayKey { key: newer.clone(), unknown_kind: true },
+            ].into());
+            assert!(!page.rescan, "a key that never can be read asks for no further listing");
+        }
+        assert_eq!(timers.first_ready_at(&pool, &bucket).await.unwrap(), Some(0), "its time counts, so the shard is not empty");
+        for kept in [&key, &newer] {
+            assert_eq!(timers.store.get_tagged(kept).await.unwrap().unwrap().0.as_ref(), value.as_slice());
+        }
     }
 
     #[tokio::test]

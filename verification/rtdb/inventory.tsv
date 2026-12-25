@@ -14812,3 +14812,11 @@ rust/crates/blob/src/read_back.rs	blob_evidence	verus	keep	r-w1-core	READ-BACK-1
 rust/crates/blob/src/object.rs	blob_evidence	verus	keep	r-w1-core	READ-BACK-1/2, DELETE-1, WALK-1/2: what an answer about an object proves of its content, of its removal and of a name that a walk did not meet	design	active
 rust/crates/blob/src/publish.rs	blob_evidence	verus	keep	r-w1-core	READ-BACK-1/2, DELETE-1, WALK-1/2: what an answer about an object proves of its content, of its removal and of a name that a walk did not meet	design	active
 rust/crates/blob/src/spaces.rs	blob_evidence	verus	keep	r-w1-core	READ-BACK-1/2, DELETE-1, WALK-1/2: what an answer about an object proves of its content, of its removal and of a name that a walk did not meet	design	active
+rust/crates/cell-due/src/page_step.rs	due_walk	verus	keep	r-w1-core	What one page of a shard adds to the walk over its due queue (due_walk) [spec/log.allium]	design	active
+verification/verus/due_walk/area.json	-	verus	keep	r-w1-core	What one page of a shard adds to the walk over its due queue (due_walk) [spec/log.allium]	design	active
+verification/verus/due_walk/area.json	due_walk	verus	keep	r-w1-core	What one page of a shard adds to the walk over its due queue (due_walk) [spec/log.allium]	design	active
+verification/verus/due_walk/laws.rs	-	verus	keep	r-w1-core	What one page of a shard adds to the walk over its due queue (due_walk) [spec/log.allium]	design	active
+verification/verus/due_walk/laws.rs	due_walk	verus	keep	r-w1-core	What one page of a shard adds to the walk over its due queue (due_walk) [spec/log.allium]	design	active
+verification/verus/due_walk/proof.rs	-	verus	keep	r-w1-core	What one page of a shard adds to the walk over its due queue (due_walk) [spec/log.allium]	design	active
+verification/verus/due_walk/proof.rs	due_walk	verus	keep	r-w1-core	What one page of a shard adds to the walk over its due queue (due_walk) [spec/log.allium]	design	active
+rust/crates/cell-due/src/due_queue.rs	due_walk	verus	keep	r-w1-core	What one page of a shard adds to the walk over its due queue (due_walk) [spec/log.allium]	inferred	active

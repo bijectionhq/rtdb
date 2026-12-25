@@ -1,0 +1,122 @@
+{
+  "summary": "What one page of a shard adds to the walk over its due queue. earliest keeps the first time seen, lists_again says whether the shard is listed once more, and writes_minimum whether a listing gives the shard a new earliest time.",
+  "caller_sources": [
+    "rust/crates/cell-due/src/due_queue.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::page_step::earliest": "rust/crates/cell-due/src/page_step.rs",
+    "proof::page_step::lists_again": "rust/crates/cell-due/src/page_step.rs",
+    "proof::page_step::writes_minimum": "rust/crates/cell-due/src/page_step.rs",
+    "proof::laws::the_first_time_is_past_no_due_that_was_shown": "verification/verus/due_walk/laws.rs",
+    "proof::laws::a_walk_ends_only_when_it_missed_nothing": "verification/verus/due_walk/laws.rs",
+    "proof::laws::what_only_stays_asks_for_no_listing_without_end": "verification/verus/due_walk/laws.rs",
+    "proof::laws::a_listing_that_was_changed_under_writes_nothing": "verification/verus/due_walk/laws.rs"
+  },
+  "controls": {
+    "a_later_time_hides_an_earlier_one": {
+      "defect": "The time of the last key is kept, so a due that waits before it is not seen.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/page_step.rs",
+          "find": "if before < at { before } else { at }",
+          "replace": "at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/page_step.rs",
+          "function": "earliest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_change_behind_the_page_is_missed": {
+      "defect": "A listing that others changed under is the last one, so a due armed behind its cursor is not found.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/page_step.rs",
+          "find": "beyond || (later && (revised || announced))",
+          "replace": "beyond || (later && announced)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/page_step.rs",
+          "function": "lists_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_announcement_behind_the_page_is_missed": {
+      "defect": "An announcement that was published behind the cursor asks for no further listing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/page_step.rs",
+          "find": "beyond || (later && (revised || announced))",
+          "replace": "beyond || (later && revised)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/page_step.rs",
+          "function": "lists_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "more_than_a_page_is_announced": {
+      "defect": "What is announced beyond one page asks for no further listing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/page_step.rs",
+          "find": "beyond || (later && (revised || announced))",
+          "replace": "later && (revised || announced)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/page_step.rs",
+          "function": "lists_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_half_listing_sets_the_time": {
+      "defect": "A page that is not the last one sets the earliest time of the shard.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/page_step.rs",
+          "find": "ended && !revised && !same",
+          "replace": "!revised && !same"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/page_step.rs",
+          "function": "writes_minimum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_changed_listing_sets_the_time": {
+      "defect": "A listing that was changed under sets the earliest time, past a due that was armed meanwhile.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/page_step.rs",
+          "find": "ended && !revised && !same",
+          "replace": "ended && !same"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/page_step.rs",
+          "function": "writes_minimum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
