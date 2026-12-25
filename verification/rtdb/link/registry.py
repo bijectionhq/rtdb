@@ -17,6 +17,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 LINK = Path(__file__).resolve().parent
 ROOT = LINK.parents[2]
@@ -114,12 +115,25 @@ def load_specs(root=ROOT, *, selftest=False):
 
 
 def links(root=ROOT):
-    """Every registration with a Lean reference, for the production census."""
-    return {
+    """Every registration with a Lean reference, plus mechanically verified
+    Verus-contract and proof-bridge bindings, for the production census."""
+    specs = load_specs(root)
+    direct = {
         (path, name): lean
-        for files in load_specs(root).values() for path, names in files.items() if path != "types"
+        for files in specs.values() for path, names in files.items() if path != "types"
         for name, lean in names.items() if lean
     }
+    link_dir = str(LINK)
+    added = link_dir not in sys.path
+    if added:
+        sys.path.insert(0, link_dir)
+    try:
+        import contract_links
+    finally:
+        if added and link_dir in sys.path:
+            sys.path.remove(link_dir)
+    derived = contract_links.derived_links_map(root, specs)
+    return {**derived, **direct}
 
 
 if __name__ == "__main__":
