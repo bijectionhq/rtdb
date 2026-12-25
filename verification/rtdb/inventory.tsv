@@ -15503,3 +15503,11 @@ rust/crates/reclaim/src/reach.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..5
 rust/crates/erasure/src/passes/collection.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..5: a deletion takes nothing that a root of a living fork names	design	active
 rust/crates/lineage/src/lineage/birth_edge.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..5: a deletion takes nothing that a root of a living fork names	design	active
 rust/crates/reclaim/src/counted_roots.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..5: a deletion takes nothing that a root of a living fork names	design	active
+rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs	kept_stock	verus	keep	r-w1-core	a measured stock of evidence is current only at the floor in force (kept_stock)	design	active
+rust/crates/writer/src/pipeline/kept_evidence.rs	kept_stock	verus	keep	r-w1-core	a measured stock of evidence is current only at the floor in force (kept_stock)	design	active
+verification/verus/kept_stock/area.json	-	verus	keep	r-w1-core	a measured stock of evidence is current only at the floor in force (kept_stock)	design	active
+verification/verus/kept_stock/area.json	kept_stock	verus	keep	r-w1-core	a measured stock of evidence is current only at the floor in force (kept_stock)	design	active
+verification/verus/kept_stock/laws.rs	-	verus	keep	r-w1-core	a measured stock of evidence is current only at the floor in force (kept_stock)	design	active
+verification/verus/kept_stock/laws.rs	kept_stock	verus	keep	r-w1-core	a measured stock of evidence is current only at the floor in force (kept_stock)	design	active
+verification/verus/kept_stock/proof.rs	-	verus	keep	r-w1-core	a measured stock of evidence is current only at the floor in force (kept_stock)	design	active
+verification/verus/kept_stock/proof.rs	kept_stock	verus	keep	r-w1-core	a measured stock of evidence is current only at the floor in force (kept_stock)	design	active

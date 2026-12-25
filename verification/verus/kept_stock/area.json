@@ -1,0 +1,119 @@
+{
+  "summary": "What the writer knows of the evidence that it keeps below its floor. A raise that passes the last measure ends its standing, a measure that a raise overtook does not count as current, and a writer that a full stock holds back measures again.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/kept_evidence.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::stock_step::raised": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+    "proof::stock_step::measured": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+    "proof::stock_step::owes_measure": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+    "proof::laws::a_current_stock_was_counted_at_the_floor_in_force": "verification/verus/kept_stock/laws.rs",
+    "proof::laws::the_stock_knows_every_raise": "verification/verus/kept_stock/laws.rs",
+    "proof::laws::a_held_back_writer_measures_again": "verification/verus/kept_stock/laws.rs"
+  },
+  "controls": {
+    "a_raise_leaves_the_measure_current": {
+      "defect": "The stock counts as measured although a raise passed more packs.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+          "find": "pub(crate) fn raised(stock: Stock, floor: u64) -> Stock {\n    if floor > stock.floor { Stock { floor, bytes: stock.bytes, current: false } }",
+          "replace": "pub(crate) fn raised(stock: Stock, floor: u64) -> Stock {\n    if floor > stock.floor { Stock { floor, bytes: stock.bytes, current: stock.current } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_overtaken_measure_is_current": {
+      "defect": "A measure below an older floor counts as the current one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+          "find": "pub(crate) fn measured(stock: Stock, floor: u64, bytes: u64) -> Stock {\n    if stock.floor <= floor { Stock { floor, bytes, current: true } } else { Stock { floor: stock.floor, bytes, current: false } }",
+          "replace": "pub(crate) fn measured(stock: Stock, floor: u64, bytes: u64) -> Stock {\n    if stock.floor <= floor { Stock { floor, bytes, current: true } } else { Stock { floor: stock.floor, bytes, current: true } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+          "function": "measured",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_miss_a_raise": {
+      "defect": "The stock counts as measured although a raise passed more packs, and writes are admitted by the old count.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+          "find": "pub open spec fn after_raise(stock: Stock, floor: u64) -> Stock {\n    if floor > stock.floor { Stock { floor, bytes: stock.bytes, current: false } }",
+          "replace": "pub open spec fn after_raise(stock: Stock, floor: u64) -> Stock {\n    if floor > stock.floor { Stock { floor, bytes: stock.bytes, current: stock.current } }"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+          "find": "pub(crate) fn raised(stock: Stock, floor: u64) -> Stock {\n    if floor > stock.floor { Stock { floor, bytes: stock.bytes, current: false } }",
+          "replace": "pub(crate) fn raised(stock: Stock, floor: u64) -> Stock {\n    if floor > stock.floor { Stock { floor, bytes: stock.bytes, current: stock.current } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/kept_stock/laws.rs",
+          "function": "a_current_stock_was_counted_at_the_floor_in_force",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_take_the_floor_back": {
+      "defect": "A measure that a raise overtook puts the older floor back.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+          "find": "pub open spec fn after_measure(stock: Stock, floor: u64, bytes: u64) -> Stock {\n    if stock.floor <= floor { Stock { floor, bytes, current: true } } else { Stock { floor: stock.floor, bytes, current: false } }",
+          "replace": "pub open spec fn after_measure(stock: Stock, floor: u64, bytes: u64) -> Stock {\n    if stock.floor <= floor { Stock { floor, bytes, current: true } } else { Stock { floor, bytes, current: true } }"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+          "find": "pub(crate) fn measured(stock: Stock, floor: u64, bytes: u64) -> Stock {\n    if stock.floor <= floor { Stock { floor, bytes, current: true } } else { Stock { floor: stock.floor, bytes, current: false } }",
+          "replace": "pub(crate) fn measured(stock: Stock, floor: u64, bytes: u64) -> Stock {\n    if stock.floor <= floor { Stock { floor, bytes, current: true } } else { Stock { floor, bytes, current: true } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/kept_stock/laws.rs",
+          "function": "the_stock_knows_every_raise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_measure_once": {
+      "defect": "A writer that a full stock holds back never measures again, and stays held back after collection made room.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+          "find": "out == (limit && (!stock.current || !room))",
+          "replace": "out == (limit && !stock.current)"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+          "find": "{ limit && (!stock.current || !room) }",
+          "replace": "{ limit && !stock.current }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/kept_stock/laws.rs",
+          "function": "a_held_back_writer_measures_again",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

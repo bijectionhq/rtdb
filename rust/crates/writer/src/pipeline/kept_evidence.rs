@@ -17,18 +17,11 @@ use tokio_util::task::AbortOnDropHandle;
 
 use rtdb_reclaim_ledger::seal_archive::Archive;
 
-#[derive(Clone, Copy, Debug)]
-struct Stock {
-    /// The archive's floor, as the head annex records it.
-    floor: Lsn,
-    /// What lay below the floor at the last measure.
-    bytes: u64,
-    /// No raise has passed the floor of the last measure. False until the first one.
-    current: bool,
-}
+mod stock_step;
+use stock_step::{Stock, measured, owes_measure, raised};
 
 impl Default for Stock {
-    fn default() -> Self { Self { floor: Lsn(0), bytes: 0, current: false } }
+    fn default() -> Self { Self { floor: 0, bytes: 0, current: false } }
 }
 
 /// The count an append authority carries on. Only the one authority with appends in flight writes it.
@@ -56,7 +49,7 @@ impl KeptEvidence {
     pub(super) fn floor_raised(&self, head: &Versioned<Head>) {
         let Ok(Some(floor)) = rtdb_log::restorable_floor::RestorableFloor::recorded_lsn(head) else { return };
         let mut stock = self.stock.lock().unwrap_or_else(PoisonError::into_inner);
-        if floor > stock.floor { (stock.floor, stock.current) = (floor, false); }
+        *stock = raised(*stock, floor.0);
     }
 
     pub(super) fn bytes(&self) -> u64 { self.stock().bytes }
@@ -76,7 +69,7 @@ impl super::WriterCore {
     /// Whether the stock needs a measure: this writer has none, the floor moved, or the limit holds writes back and collection
     /// may have made room.
     pub(super) fn evidence_unmeasured(&self) -> bool {
-        self.db_log.quota_bytes().is_some() && (!self.kept_evidence.stock().current || !self.evidence_has_room())
+        owes_measure(self.db_log.quota_bytes().is_some(), self.kept_evidence.stock(), self.evidence_has_room())
     }
 
     /// Measures the stock beside the writer. A failed read leaves the last measure in force and is tried again.
@@ -90,16 +83,14 @@ impl super::WriterCore {
             let measure = async {
                 let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
                 let recorded = rtdb_log::restorable_floor::RestorableFloor::recorded_lsn(&observed.head).map_err(rtdb_log::log_error)?;
-                let floor = recorded.unwrap_or(Lsn(0)).max(stock.lock().unwrap_or_else(PoisonError::into_inner).floor);
+                let floor = recorded.unwrap_or(Lsn(0)).max(Lsn(stock.lock().unwrap_or_else(PoisonError::into_inner).floor));
                 let bytes = Archive::new(store.as_ref(), &domain, database, replication).bytes_below(floor).await?;
                 Ok::<_, rtdb_value::error::Anomaly>((floor, bytes))
             };
             match measure.await {
                 Ok((floor, bytes)) => {
                     let mut stock = stock.lock().unwrap_or_else(PoisonError::into_inner);
-                    stock.bytes = bytes;
-                    // A raise during the read asks for another measure.
-                    if stock.floor <= floor { (stock.floor, stock.current) = (floor, true); }
+                    *stock = measured(*stock, floor.0, bytes);
                     tracing::debug!(target: "rtdb::writer::commit", %database, kept_evidence_bytes = bytes, "Measured the kept evidence");
                 }
                 Err(error) => tracing::warn!(%database, code = %error.code.name, "The kept evidence was not measured; the writer retries"),
