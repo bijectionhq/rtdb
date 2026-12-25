@@ -1556,7 +1556,7 @@ class HistoryShellTests(ShellCase):
              "register.protected().any(|root| *root == target)",
              "register.protected().next().is_some()"),
             ("an image must match the admitted physical position and catalog digest",
-             "&& (root.root_publish.through, root.root_publish.root) == self.identity()",
+             "&& stands_as((root.root_publish.through.0, root.root_publish.root), root.through.0, (self.through.0, self.digest))",
              ""),
             ("the cold fork pins and rechecks its registered image before installing the catalog",
              "let root = registered.bind(image)?;",
@@ -3274,9 +3274,9 @@ class HistoryShellTests(ShellCase):
     def test_registered_catalog_identity_and_restore_coverage_keep_their_coordinates(self):
         self.check_rejected_replacements(
             "registered-retained-roots", "registered catalog identity stays on the Home publication physical line",
-            "(root.root_publish.through, root.root_publish.root) == self.identity()",
-            ("(CatalogLsn(root.through.0), root.root_publish.root) == self.identity()",
-             "(CatalogLsn(root.root_publish.frontier.0), root.root_publish.root) == self.identity()"),
+            "stands_as((root.root_publish.through.0, root.root_publish.root), root.through.0, (self.through.0, self.digest))",
+            ("stands_as((root.through.0, root.root_publish.root), root.through.0, (self.through.0, self.digest))",
+             "stands_as((root.root_publish.frontier.0, root.root_publish.root), root.through.0, (self.through.0, self.digest))"),
         )
         self.check_rejected_replacements(
             "registered-retained-roots", "cold restore binds the checked head to a registered catalog before installation",

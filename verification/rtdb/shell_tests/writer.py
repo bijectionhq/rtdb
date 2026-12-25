@@ -3009,7 +3009,7 @@ class WriterShellTests(ShellCase):
              "let image = object_at(store, self.database, self.through, named).await?;",
              ("let image = object_at(store, self.database, self.through, RootNamed::Catalog(self.digest)).await?;",)),
             ("a registered root opens its exact digest-bound catalog",
-             "(root.root_publish.through, root.root_publish.root) == self.identity()",
+             "stands_as((root.root_publish.through.0, root.root_publish.root), root.through.0, (self.through.0, self.digest))",
              ("root.root_publish.through == self.identity().0",)),
         ):
             self.check_rejected_replacements("floor-raise", law, original, mutants)

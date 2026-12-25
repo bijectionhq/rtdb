@@ -8,6 +8,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
+use super::super::root_identity::owned_by;
 use super::super::{RootNamed, carried_checkpoint, malformed, object_keys_at, select_listed};
 
 /// The checkpoint of a root its database published. Both constructors read the root register, so a root object that is
@@ -63,7 +64,7 @@ impl PublishedCheckpoint {
         // Only a seal displaced the publication predicate during selection.
         if entry.object().is_some() && !named.names(&image)? { return Ok(None); }
         let Some(checkpoint) = carried_checkpoint(image, through)? else { return Ok(None) };
-        if checkpoint.db.db.0 != db.as_u128() {
+        if !owned_by(db.as_u128(), Some(checkpoint.db.db.0)) {
             return Err(malformed("a published root's checkpoint names another database"));
         }
         Ok(Some(Self { checkpoint, catalog: root.1 }))

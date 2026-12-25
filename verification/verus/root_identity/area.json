@@ -1,0 +1,288 @@
+{
+  "summary": "Whether an image is the root that a name, a register or a checkpoint means. The database, the position and the catalog are compared before an image is taken (owned_by, ends_at, stands_as, is_parent_root, an_image_is_one_root, a_retained_image_is_its_own), and an object lies under its own name (misfiled, an_own_root_needs_its_checkpoint). A root goes under a checkpoint of exactly its bytes (uncertified), an imported root starts at its certified cut (Import::is_at_its_cut), and a capped fork states the recorded time (reads_as_of, genesis_cap).",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/durable_roots.rs",
+    "rust/crates/fold-persisted/src/durable_roots/retained.rs",
+    "rust/crates/fold-persisted/src/durable_roots/publication/certified.rs",
+    "rust/crates/fold-persisted/src/durable_roots/publication/published.rs"
+  ],
+  "required_functions": {
+    "proof::root_identity::owned_by": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+    "proof::root_identity::ends_at": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+    "proof::root_identity::stands_as": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+    "proof::root_identity::is_parent_root": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+    "proof::root_identity::misfiled": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+    "proof::root_identity::Import::is_at_its_cut": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+    "proof::root_identity::uncertified": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+    "proof::root_identity::reads_as_of": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+    "proof::root_identity::genesis_cap": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+    "proof::root_identity::window_admitted": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+    "proof::laws::an_image_is_one_root": "verification/verus/root_identity/laws.rs",
+    "proof::laws::a_retained_image_is_its_own": "verification/verus/root_identity/laws.rs",
+    "proof::laws::an_own_root_needs_its_checkpoint": "verification/verus/root_identity/laws.rs"
+  },
+  "controls": {
+    "a_root_without_a_checkpoint_is_owned": {
+      "defect": "An image on no checkpoint counts as the database's own.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "Some(owner) => owner == db, None => false",
+          "replace": "Some(owner) => owner == db, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "owned_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_checkpoint_of_another_database_ends_the_root": {
+      "defect": "A checkpoint of another database at the same position is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "-> bool { checkpoint_of == db && through == at }",
+          "replace": "-> bool { let _ = (checkpoint_of, db); through == at }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "ends_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_image_that_ends_elsewhere_stands": {
+      "defect": "An image whose records end at another position is taken for the root.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "    same_root(named, wanted) && through == wanted.0\n",
+          "replace": "    { let _ = through; same_root(named, wanted) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "stands_as",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_filtered_fork_covers_another_version": {
+      "defect": "The parent's root that a filtered fork carries covers another version than it states.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "same_root(carried, read) && covers == frontier",
+          "replace": "same_root(carried, read) && covers >= frontier"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "is_parent_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_copied_object_is_read": {
+      "defect": "An object of another database that was copied under this name is read as its root.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "else if !owned { Some(Misfiled::Owner) } else { None }",
+          "replace": "else { let _ = owned; None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "misfiled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_root_is_read_as_a_publication": {
+      "defect": "A birth root under the key of a publication is read, so the records above it are lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "if birth_key { None } else { Some(Misfiled::Birth) }",
+          "replace": "{ let _ = birth_key; None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "misfiled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_import_starts_after_its_cut": {
+      "defect": "An imported root states a later version than its certificate.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "named && self.cut_of == self.source\n            && self.through == 0 && self.frontier == self.cut_version",
+          "replace": "named && self.cut_of == self.source\n            && self.through == 0 && self.frontier >= self.cut_version"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "is_at_its_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_that_reads_back_as_another_is_put": {
+      "defect": "A root whose bytes give another root is put.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "if reads_back { None } else { Some(Uncertified::Unreadable) }",
+          "replace": "{ let _ = reads_back; None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "uncertified",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_checkpoint_that_forgets_an_erase_is_taken": {
+      "defect": "A checkpoint with another last erase certifies the root.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "if !names_bytes || masking.0 != masking.1 {",
+          "replace": "if !names_bytes || masking.0 > masking.1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "uncertified",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_successor_reads_past_the_cap": {
+      "defect": "The successor of a lost capped fork reads all of the parent's root.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "        ReadTime::Loss { shared } => shared,\n",
+          "replace": "        ReadTime::Loss { shared } => { let _ = shared; None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "reads_as_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_asked_time_is_stated": {
+      "defect": "The first catalog states the time that was asked for and not the recorded one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "match cap { Some(_) => time, None => return None }",
+          "replace": "match cap { Some(asked) => { let _ = time; asked }, None => return None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "genesis_cap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_of_nothing_is_admitted": {
+      "defect": "A database is born that keeps no history.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "-> bool { 0 < window && window <= most }",
+          "replace": "-> bool { window <= most }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "window_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_asks_for_one_root_twice": {
+      "defect": "The law compares the image with the first root only.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_identity/laws.rs",
+          "find": "let other = stands_as(named, through, second);",
+          "replace": "let other = { let _ = second; stands_as(named, through, first) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_identity/laws.rs",
+          "function": "an_image_is_one_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_skips_the_position_of_the_checkpoint": {
+      "defect": "The law asks only whose checkpoint it is.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_identity/laws.rs",
+          "find": "    own && ends && stands_as",
+          "replace": "    { let _ = ends; own } && stands_as"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_identity/laws.rs",
+          "function": "a_retained_image_is_its_own",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_files_a_birth": {
+      "defect": "The law asks for a birth root instead of an own one.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_identity/laws.rs",
+          "find": "misfiled(Held::Own { named, owned }, birth_key, at_position)",
+          "replace": "misfiled({ let _ = Held::Own { named, owned }; Held::Birth }, birth_key, at_position)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_identity/laws.rs",
+          "function": "an_own_root_needs_its_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

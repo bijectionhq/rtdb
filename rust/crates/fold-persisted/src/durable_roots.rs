@@ -37,6 +37,7 @@ pub mod retained;
 mod root_choice;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod root_evidence;
+mod root_identity;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod root_layout;
 pub mod staged_selection;
@@ -51,6 +52,9 @@ use root_choice::{Found, OwnedRoot, RootSearch, Standing, newest_owned};
 use root_evidence::{
     Beside, Borrows, Files, Listed, Read, beside, borrows, carries, forks_at, hands_on, inherits_birth, is_kept, listed, needs_copy,
     ordered, still_owned,
+};
+use root_identity::{
+    Held, Import, Misfiled, ReadTime, genesis_cap, is_parent_root, misfiled, owned_by, reads_as_of, stands_as, window_admitted,
 };
 use root_layout::Marks;
 use rtdb_store::ObjectRead;
@@ -243,19 +247,21 @@ impl ForkRoot {
 
     /// The parent system time the child reads its inherited root as of, within the cap its basis names.
     pub fn as_of(&self) -> Option<Timestamp> {
-        match self.cut {
-            ForkCut::Exact { cap, .. } | ForkCut::DeclaredLoss { inherited: Some(InheritedCut { cap, .. }), .. } => cap,
-            ForkCut::Head => None,
-            ForkCut::DeclaredLoss { .. } => self.shared.as_ref().map(|image| image.time),
+        reads_as_of(self.read_time()).map(Timestamp)
+    }
+
+    fn read_time(&self) -> ReadTime {
+        match (self.cut, self.cut.exact()) {
+            (_, Some(cut)) => ReadTime::Exact { time: cut.time.0, cap: cut.cap.map(|cap| cap.0) },
+            (ForkCut::DeclaredLoss { .. }, None) => ReadTime::Loss { shared: self.shared.as_ref().map(|image| image.time.0) },
+            (ForkCut::Head | ForkCut::Exact { .. }, None) => ReadTime::Head,
         }
     }
 
     /// The genesis catalog binds a capped fork to its recorded parent time.
     /// The birth root retains the requested as-of time for reading the parent.
     pub fn genesis_cap_time(&self) -> Option<Timestamp> {
-        let cap = self.as_of()?;
-        let recorded = self.cut.exact().map_or(cap, |cut| cut.time);
-        (recorded != Timestamp::MIN).then_some(recorded)
+        genesis_cap(self.read_time()).map(Timestamp)
     }
 
     /// The valid-time upper bound for a bitemporal fork, if set.
@@ -298,8 +304,8 @@ impl ForkRoot {
         let Some(image) = &self.filtered else { return Ok(None); };
         let root = ColdRoot::decode(&image.parent_root)?;
         if !parent.names(&image.parent_root)
-            || !matches!(&root, ColdRoot::Root(root) if root.root_publish.through.0 == self.at
-                && root.root_publish.frontier == self.frontier && root.root_publish.root == self.root)
+            || !matches!(&root, ColdRoot::Root(root) if is_parent_root(
+                (root.root_publish.through.0, root.root_publish.root), root.root_publish.frontier.0, (self.at, self.root), self.frontier.0))
         {
             return Err(malformed("a filtered fork's checkpoint names another parent root"));
         }
@@ -361,12 +367,14 @@ impl ImportedRoot {
     }
 
     fn check(&self) -> Result<()> {
-        let publish = &self.root_publish;
-        if self.owner.is_nil() || self.owner == self.binding.source || self.lost.is_some_and(|lost| lost.is_nil())
-            || publish.through.0 != 0 || publish.frontier != self.binding.cut.basis.version()
-            || publish.t_through != self.binding.cut.system_time
-            || self.binding.cut.basis.database_id() != *self.binding.source.as_bytes()
-        {
+        let (publish, cut) = (&self.root_publish, &self.binding.cut);
+        let import = Import {
+            owner: self.owner.as_u128(), source: self.binding.source.as_u128(), lost: self.lost.map(|lost| lost.as_u128()),
+            cut_of: u128::from_be_bytes(cut.basis.database_id()),
+            through: publish.through.0, frontier: publish.frontier.0, cut_version: cut.basis.version().0,
+            time: publish.t_through.0, cut_time: cut.system_time.0,
+        };
+        if !import.is_at_its_cut() {
             return Err(malformed("an imported root disagrees with its certified cut"));
         }
         check_owed(&self.owed)
@@ -540,20 +548,26 @@ impl RootObject {
         let birth = names_birth(db, key);
         let object = if birth { Self::decode_birth(db, bytes)? } else { Self::decode(bytes)? };
         let (image, root) = object.checked_root()?;
-        if Some(root.object_position()) != root_key_position(db, key) {
-            return Err(malformed("a root object is named for another database or position"));
+        let held = match &root {
+            ColdRoot::Root(own) => Held::Own {
+                named: key.as_str().rsplit('/').next() == Some(publication_name(own.root_publish.root, bytes).as_str()),
+                owned: image.is_owned_by(db),
+            },
+            ColdRoot::Empty { .. } | ColdRoot::Fork(_) | ColdRoot::Imported(_) => Held::Birth,
+        };
+        match misfiled(held, birth, Some(root.object_position()) == root_key_position(db, key)) {
+            None => Ok(image),
+            Some(why) => Err(malformed(match why {
+                Misfiled::Position => "a root object is named for another database or position",
+                Misfiled::Name => "a root object's name disagrees with its contents",
+                Misfiled::Owner => OWNED_ELSEWHERE,
+                Misfiled::Birth => "a birth image is stored under a publication key",
+            })),
         }
-        if let ColdRoot::Root(own) = &root {
-            if key.as_str().rsplit('/').next() != Some(publication_name(own.root_publish.root, bytes).as_str()) {
-                return Err(malformed("a root object's name disagrees with its contents"));
-            }
-            image.require_owner(db)?;
-        } else if !birth {
-            return Err(malformed("a birth image is stored under a publication key"));
-        }
-        Ok(image)
     }
 }
+
+const OWNED_ELSEWHERE: &str = "an owned image requires a checkpoint for this database";
 
 fn object_format(format: u8) -> Anomaly {
     Anomaly::from_code(crate::errors::ROOT_FORMAT, format!("Root object format {format} is not known to this node"))
@@ -636,11 +650,10 @@ impl ColdImage {
     }
 
     fn require_owner(&self, db: Uuid) -> Result<()> {
-        if self.basis.checkpoint().is_none_or(|cp| cp.db.db.0 != db.as_u128()) {
-            return Err(malformed("an owned image requires a checkpoint for this database"));
-        }
-        Ok(())
+        if self.is_owned_by(db) { Ok(()) } else { Err(malformed(OWNED_ELSEWHERE)) }
     }
+
+    fn is_owned_by(&self, db: Uuid) -> bool { owned_by(db.as_u128(), self.basis.checkpoint().map(|cp| cp.db.db.0)) }
 
     fn check_reference(&self, root: &ColdRoot) -> Result<()> {
         if let ColdRoot::Root(own) = root {
@@ -1312,7 +1325,7 @@ impl RootNamed<'_> {
             Self::Checkpoint(reference) => image.basis.checkpoint().is_some_and(|cp| &cp.reference() == reference),
             Self::Object(digest) => logkeeper_contract::root_digest(&image.root) == digest,
             Self::Catalog(digest) => matches!(image.decode()?, ColdRoot::Root(root)
-                if root.root_publish.through.0 == image.through.0 && root.root_publish.root == digest),
+                if stands_as((root.root_publish.through.0, root.root_publish.root), image.through.0, (image.through.0, digest))),
             Self::Publication(publish) => matches!(image.decode()?, ColdRoot::Root(root) if root.root_publish == *publish),
             Self::Checkpointed => image.basis.checkpoint().is_some(),
         })
@@ -1729,7 +1742,7 @@ fn take_u8(bytes: &mut &[u8]) -> Result<u8> {
 /// A window a database may be born with: more than zero and at most [`MAX_HISTORY_WINDOW`]. Only the absolute bound is
 /// storage's; a tier's cap is the control plane's.
 pub fn birth_window(window: Duration) -> Result<Duration> {
-    if window.is_zero() || window > MAX_HISTORY_WINDOW {
+    if !window_admitted(window.as_nanos(), MAX_HISTORY_WINDOW.as_nanos()) {
         return Err(Anomaly::from_code(
             crate::errors::HISTORY_WINDOW,
             format!("A database is born with a history window of more than zero and at most {} s", MAX_HISTORY_WINDOW.as_secs()),

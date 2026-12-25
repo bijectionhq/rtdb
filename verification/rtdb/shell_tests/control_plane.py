@@ -4806,7 +4806,7 @@ class ControlPlaneShellTests(ShellCase):
              "    Ok(Version(version))\n",
              ("    Ok(Version(fork.at))\n",)),
             ("the registered source binds the checkpoint before opening the logical frontier",
-             "checkpoint.db.db.0 != self.database.as_u128() || checkpoint.through != self.through",
+             "!ends_at(self.database.as_u128(), self.through.0, checkpoint.db.db.0, checkpoint.through.0)",
              ("checkpoint.through != self.through", "checkpoint.db.db.0 != self.database.as_u128()")),
             ("the registered source binds the checkpoint before opening the logical frontier",
              "self.at_checkpoint(image.basis.checkpoint().ok_or_else(unregistered)?)?;",

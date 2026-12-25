@@ -41,7 +41,7 @@
         "rust/crates/fold-persisted/src/durable_roots/retained.rs"
       ],
       "require": {
-        "a registered root opens its exact digest-bound catalog": "let\\s+named\\s+=\\s+match\\s+&self\\.selection\\s+\\{\\s+Selection::Catalog\\s+=>\\s+RootNamed::Catalog\\(self\\.digest\\),\\s+Selection::Object\\(digest\\)\\s+=>\\s+RootNamed::Object\\(\\*digest\\),\\s+Selection::Checkpoint\\(reference\\)\\s+=>\\s+RootNamed::Checkpoint\\(reference\\),\\s+\\};\\s+let image = object_at\\(store, self\\.database, self\\.through, named\\)\\.await\\?;\\s*let root = self\\.bind\\(&image\\)\\?;[\\s\\S]*?if let ColdRoot::Root\\(root\\) = image\\.decode\\(\\)\\?\\s*&& \\(root\\.root_publish\\.through, root\\.root_publish\\.root\\) == self\\.identity\\(\\)\\s*&& root\\.through == self\\.through"
+        "a registered root opens its exact digest-bound catalog": "let\\s+named\\s+=\\s+match\\s+&self\\.selection\\s+\\{\\s+Selection::Catalog\\s+=>\\s+RootNamed::Catalog\\(self\\.digest\\),\\s+Selection::Object\\(digest\\)\\s+=>\\s+RootNamed::Object\\(\\*digest\\),\\s+Selection::Checkpoint\\(reference\\)\\s+=>\\s+RootNamed::Checkpoint\\(reference\\),\\s+\\};\\s+let image = object_at\\(store, self\\.database, self\\.through, named\\)\\.await\\?;\\s*let root = self\\.bind\\(&image\\)\\?;[\\s\\S]*?if let ColdRoot::Root\\(root\\) = image\\.decode\\(\\)\\?\\s*&& stands_as\\(\\(root\\.root_publish\\.through\\.0, root\\.root_publish\\.root\\), root\\.through\\.0, \\(self\\.through\\.0, self\\.digest\\)\\)"
       }
     },
     {

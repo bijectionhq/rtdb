@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::catalog::{BoundedCatalog, root_ref};
 
 use super::root_evidence::{LossPath, floor_above, is_kept};
+use super::root_identity::{ends_at, stands_as};
 use super::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootNamed, RootRef, birth_object, object_at};
 
 mod selection;
@@ -151,7 +152,7 @@ impl RegisteredRetainedRoot {
 
     /// Resolve a fork by the root bytes it inherited even if a later publisher certified the same catalog.
     pub fn at_checkpoint(&self, checkpoint: &Checkpoint) -> Result<Self> {
-        if checkpoint.db.db.0 != self.database.as_u128() || checkpoint.through != self.through {
+        if !ends_at(self.database.as_u128(), self.through.0, checkpoint.db.db.0, checkpoint.through.0) {
             return Err(unregistered());
         }
         self.clone().narrow(Selection::Checkpoint(checkpoint.reference()))
@@ -171,8 +172,7 @@ impl RegisteredRetainedRoot {
     pub fn bind(&self, image: &ColdImage) -> Result<RootRef> {
         image.require_owner(self.database)?;
         if let ColdRoot::Root(root) = image.decode()?
-            && (root.root_publish.through, root.root_publish.root) == self.identity()
-            && root.through == self.through
+            && stands_as((root.root_publish.through.0, root.root_publish.root), root.through.0, (self.through.0, self.digest))
         {
             self.at_checkpoint(image.basis.checkpoint().ok_or_else(unregistered)?)?;
             return Ok(root);
