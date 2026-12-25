@@ -221,7 +221,7 @@ groups:
       - alert: RtdbErasureBehind
         expr: increase(rtdb_erasure_behind_total{job="rtdb"}[15m]) > 0
         annotations:
-          summary: The removal of erased rows from the files of a database is projected past its legal deadline. The log line names the database, the bytes left, the measured rate and each file that no build could rewrite
+          summary: The removal of erased rows from the files of a database is projected past its legal deadline, or a table could not be read. The log line names the database, the bytes left, the measured rate, each file that no build could rewrite and each unread table with the deadline
       - alert: RtdbErasureWritesRefused
         expr: increase(rtdb_erasure_throttle_total{job="rtdb"}[5m]) > 0
         annotations:

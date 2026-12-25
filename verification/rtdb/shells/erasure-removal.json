@@ -115,10 +115,10 @@
         "a file's Bloom filter is read first, and a miss reads no exact set (K11)": "if\\ bloom\\.is_empty\\(\\)\\ \\{\\ return\\ Ok\\(None\\);\\ \\}",
         "a Bloom hit the exact set does not confirm triggers no rewrite (K11)": "let\\ exact:\\ Vec<Due>\\ =\\ bloom\\.into_iter\\(\\)\\.filter\\(\\|\\(unit,\\ _\\)\\|\\ set\\.contains\\(unit_fingerprint\\(unit\\)\\)\\)\\.collect\\(\\);",
         "a file with no set is a candidate for every unit the filter hit (K11)": "let\\ Some\\(set\\)\\ =\\ set\\ else\\ \\{\\ return\\ earliest\\(\\&bloom\\)\\.map\\(\\|erase_by\\|\\ \\(erase_by,\\ false\\)\\)\\ \\};",
-        "a file whose Bloom filter is absent rules out no unit (K11)": "if\\ file\\.may_contain_units\\(\\[UnitDigest\\(unit\\)\\]\\)\\?\\ \\{\\ hits\\.push\\(\\(unit,\\ erase_by\\)\\);\\ \\}",
+        "a file whose Bloom filter is absent rules out no unit (K11)": "if\\ file\\.may_contain_units\\(\\[UnitDigest\\(unit\\)\\]\\)\\.unwrap_or\\(true\\)\\ \\{\\ hits\\.push\\(\\(unit,\\ erase_by\\)\\);\\ \\}",
         "only the erases whose rewrite deadline falls in the window are collected (K11)": "\\.filter\\(\\|\\(_,\\ erase_by\\)\\|\\ now\\.is_none_or\\(\\|now\\|\\ self\\.policy\\.collected_in_window\\(\\*erase_by,\\ now\\)\\)\\)\\.collect\\(\\);",
         "the projection runs rewrites earliest deadline first (K11)": "order\\.sort_by_key\\(\\|hit\\|\\ \\(hit\\.rewrite_deadline,\\ hit\\.erase_by\\)\\);",
-        "the projection judges each rewrite against its file's legal deadline (K11)": "finish\\ <=\\ i128::from\\(hit\\.erase_by\\.0\\)"
+        "the projection judges each rewrite against its file's legal deadline (K11)": "Owed\\ \\{\\ bytes:\\ hit\\.bytes,\\ erase_by:\\ hit\\.erase_by\\.0\\ \\}\\)\\.collect\\(\\);\\s*all_in_time\\(&order,\\ now\\.0,\\ policy\\.rewrite_throughput\\)"
       }
     },
     {
@@ -216,8 +216,8 @@
         "rust/crates/maintenance/src/jobs/domain.rs"
       ],
       "require": {
-        "the throttle is judged by the earliest-deadline-first projection of the rewrites owed (K11)": "witnessed\\.map\\(\\|now\\| behind\\.evaluate\\(hits\\.finish_within\\(now, policy\\)\\)\\)",
-        "only a reprioritized removal withholds the database's other jobs (K11)": "Ok\\(\\(hits, behind\\.reprioritized\\(\\)\\)\\)[\\s\\S]*?let \\(hits, exclusive\\) = self\\.removal_standing\\(db_id, &catalog, &erased, evaluate\\)\\.await\\?;\\s*let\\s*cold\\s*=\\s*self\\.merge_config\\.cold_tier\\.map\\(\\|policy\\|\\s*\\(policy,\\s*self\\.merge_config\\.cold_promotion_now\\)\\);\\s*let\\s+held\\s+=\\s+self\\.held_files\\(db_id,\\s+&catalog\\)\\.await\\?;\\s*(?:Ok\\()?crate::job::plan_catalog_tables\\(\\s*&catalog, self\\.head_codec, Some\\(erased\\), root\\.compaction_horizon\\(\\), &hits, exclusive,\\s*cold,\\s*&held,\\s*root\\.turn,\\s*catalog\\.tables\\(\\),\\s*\\)\\.await\\?",
+        "the throttle is judged by the earliest-deadline-first projection of the rewrites owed (K11)": "let within = judged\\(hits\\.finish_within\\(witnessed\\?, policy\\), all_read\\)\\?;\\s*Some\\(behind\\.evaluate\\(within\\)\\)",
+        "only a reprioritized removal withholds the database's other jobs (K11)": "\\(scan\\.hits, behind\\.reprioritized\\(\\)\\)[\\s\\S]*?let \\(hits, exclusive\\) = self\\.removal_standing\\(db_id, &catalog, &erased, evaluate\\)\\.await;\\s*let\\s*cold\\s*=\\s*self\\.merge_config\\.cold_tier\\.map\\(\\|policy\\|\\s*\\(policy,\\s*self\\.merge_config\\.cold_promotion_now\\)\\);\\s*let\\s+\\(held, mut unreadable\\)\\s+=\\s+self\\.held_files\\(db_id,\\s+&catalog\\)\\.await;\\s*let unread[^;]*;\\s*let planned = crate::job::plan_catalog_tables\\(\\s*&catalog, self\\.head_codec, Some\\(erased\\), root\\.compaction_horizon\\(\\), &hits, exclusive,\\s*cold,\\s*&held,\\s*root\\.turn,\\s*catalog\\.tables\\(\\)\\.filter\\(\\|table\\| !unread\\.contains\\(\\*table\\)\\),\\s*\\)\\.await\\?",
         "a planning round evaluates the removal once, and a pruning round never does (K11)": "self\\.plan_compactions\\(db_id,\\ root,\\ \\|job\\|\\ job\\.certifies_pruning,\\ false\\)\\.await"
       }
     },
@@ -275,7 +275,7 @@
         "rust/crates/maintenance/src/jobs/domain.rs"
       ],
       "require": {
-        "with no keeper witness every closed unit is due, and the window is judged on the same witness (K11, X20)": "\\.scan\\(catalog, erased, &self\\.store, &self\\.memory, witnessed\\)\\.await\\?;"
+        "with no keeper witness every closed unit is due, and the window is judged on the same witness (K11, X20)": "\\.scan\\(catalog, erased, &self\\.store, &self\\.memory, witnessed\\)\\.await;"
       }
     },
     {

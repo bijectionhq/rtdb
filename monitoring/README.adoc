@@ -408,7 +408,7 @@ The log line names the database, the erase and the descendants. The link:../dev/
 |`RtdbOwedEraseRefused`
 
 |`rtdb_erasure_behind_total`
-|The removal of erased rows from the files of a database is projected past a legal deadline, at the configured or at the measured rate. Counted when it falls behind, then once a minute while it lasts.
+|The removal of erased rows from the files of a database is projected past a legal deadline, at the configured or at the measured rate, or a table could not be read, so that nobody knows whether rows in it are late. Counted when it falls behind, then once a minute while it lasts.
 |`RtdbErasureBehind`
 
 |`rtdb_erasure_throttle_total`

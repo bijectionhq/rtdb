@@ -555,7 +555,7 @@ async fn planned_around(catalog: &BoundedCatalog, held: &crate::job::HeldFiles, 
     let hits = crate::unit_purge::UnitHits::none();
     crate::job::plan_catalog_tables(
         catalog, &rtdb_fold_persisted::BaseHead, None, None, &hits, false, None, held, turn, std::iter::once(&table),
-    ).await.unwrap()
+    ).await.unwrap().whole().unwrap()
 }
 
 fn refused_files(withheld: impl IntoIterator<Item = u64>, due: impl IntoIterator<Item = u64>) -> crate::job::HeldFiles {

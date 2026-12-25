@@ -14186,3 +14186,23 @@ verification/verus/carried_settings/laws.rs	-	verus	keep	r-w4-query	What a sessi
 verification/verus/carried_settings/laws.rs	carried_settings	verus	keep	r-w4-query	What a session keeps of the settings of a committed transaction (carried_settings)	design	active
 verification/verus/carried_settings/proof.rs	-	verus	keep	r-w4-query	What a session keeps of the settings of a committed transaction (carried_settings)	design	active
 verification/verus/carried_settings/proof.rs	carried_settings	verus	keep	r-w4-query	What a session keeps of the settings of a committed transaction (carried_settings)	design	active
+rust/crates/maintenance/src/walk.rs	table_walk	verus	keep	r-w1-core	TABLE-WALK-1..2: a table or file that fails ends no planning, removal or retirement of the others	design	active
+rust/crates/maintenance/src/job.rs	table_walk	verus	keep	r-w1-core	TABLE-WALK-1..2: a table or file that fails ends no planning, removal or retirement of the others	design	active
+rust/crates/maintenance/src/unit_purge.rs	table_walk	verus	keep	r-w1-core	TABLE-WALK-1..2: a table or file that fails ends no planning, removal or retirement of the others	design	active
+rust/crates/maintenance/src/jobs/domain.rs	table_walk	verus	keep	r-w1-core	TABLE-WALK-1..2: a table or file that fails ends no planning, removal or retirement of the others	design	active
+rust/crates/maintenance/src/jobs/domain/index_planning.rs	table_walk	verus	keep	r-w1-core	TABLE-WALK-1..2: a table or file that fails ends no planning, removal or retirement of the others	design	active
+verification/verus/table_walk/area.json	-	verus	keep	r-w1-core	TABLE-WALK-1..2: a table or file that fails ends no planning, removal or retirement of the others	design	active
+verification/verus/table_walk/area.json	table_walk	verus	keep	r-w1-core	TABLE-WALK-1..2: a table or file that fails ends no planning, removal or retirement of the others	design	active
+verification/verus/table_walk/laws.rs	-	verus	keep	r-w1-core	TABLE-WALK-1..2: a table or file that fails ends no planning, removal or retirement of the others	design	active
+verification/verus/table_walk/laws.rs	table_walk	verus	keep	r-w1-core	TABLE-WALK-1..2: a table or file that fails ends no planning, removal or retirement of the others	design	active
+verification/verus/table_walk/proof.rs	-	verus	keep	r-w1-core	TABLE-WALK-1..2: a table or file that fails ends no planning, removal or retirement of the others	design	active
+verification/verus/table_walk/proof.rs	table_walk	verus	keep	r-w1-core	TABLE-WALK-1..2: a table or file that fails ends no planning, removal or retirement of the others	design	active
+rust/crates/maintenance/src/jobs/standing_step.rs	removal_standing	verus	keep	r-w1-core	REMOVAL-STANDING-1..3: a removal is in time only if every file ends by its deadline and every table was read	design	active
+rust/crates/maintenance/src/unit_purge.rs	removal_standing	verus	keep	r-w1-core	REMOVAL-STANDING-1..3: a removal is in time only if every file ends by its deadline and every table was read	design	active
+rust/crates/maintenance/src/jobs/domain.rs	removal_standing	verus	keep	r-w1-core	REMOVAL-STANDING-1..3: a removal is in time only if every file ends by its deadline and every table was read	design	active
+verification/verus/removal_standing/area.json	-	verus	keep	r-w1-core	REMOVAL-STANDING-1..3: a removal is in time only if every file ends by its deadline and every table was read	design	active
+verification/verus/removal_standing/area.json	removal_standing	verus	keep	r-w1-core	REMOVAL-STANDING-1..3: a removal is in time only if every file ends by its deadline and every table was read	design	active
+verification/verus/removal_standing/laws.rs	-	verus	keep	r-w1-core	REMOVAL-STANDING-1..3: a removal is in time only if every file ends by its deadline and every table was read	design	active
+verification/verus/removal_standing/laws.rs	removal_standing	verus	keep	r-w1-core	REMOVAL-STANDING-1..3: a removal is in time only if every file ends by its deadline and every table was read	design	active
+verification/verus/removal_standing/proof.rs	-	verus	keep	r-w1-core	REMOVAL-STANDING-1..3: a removal is in time only if every file ends by its deadline and every table was read	design	active
+verification/verus/removal_standing/proof.rs	removal_standing	verus	keep	r-w1-core	REMOVAL-STANDING-1..3: a removal is in time only if every file ends by its deadline and every table was read	design	active

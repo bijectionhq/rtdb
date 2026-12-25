@@ -52,7 +52,9 @@ use crate::compact::offload_step::{Run, answers_for, may_leave};
 #[cfg(test)]
 use crate::job::available_jobs_purging;
 use crate::failure::{RemovalBehind, RemovalState};
-use crate::unit_purge::{UnitHits, UnitPurge};
+use crate::unit_purge::{Scan, UnitHits, UnitPurge};
+use crate::walk::{Walk, each, unless_failed};
+use super::standing_step::judged;
 use crate::{MergeConfig, SegmentCompactor, SnapshotSource, build_derived_job,
     plan_derived_jobs, uncovered_records};
 
@@ -102,22 +104,25 @@ pub trait JobWriter: Send + Sync {
     async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<bool>;
 }
 
-/// Section jobs whose table evidence opened, with the tables whose evidence still needs a retry.
+/// The jobs of one kind that a root offers, with the tables that could not be planned. Those do not hold back the others, and
+/// a later pass plans them again.
 #[derive(Default)]
-pub struct SectionPlan {
+pub struct JobPlan {
     pub requests: Vec<JobRequest>,
     pub unreadable: Vec<(TableRef, Anomaly)>,
 }
 
-impl SectionPlan {
-    pub fn complete(self) -> Result<Vec<JobRequest>> {
-        match self.unreadable.into_iter().next() {
-            Some((_, error)) => Err(error),
-            None => Ok(self.requests),
+impl JobPlan {
+    /// The jobs, for a caller that needs every table planned.
+    pub fn complete(self) -> Result<Vec<JobRequest>> { unless_failed(self.requests, self.unreadable) }
+
+    fn of<R: IntoIterator<Item = JobRequest>>(walk: Walk<&TableRef, R, Anomaly>) -> Self {
+        Self {
+            requests: walk.done.into_iter().flat_map(|(_, requests)| requests).collect(),
+            unreadable: walk.failed.into_iter().map(|(table, error)| (table.clone(), error)).collect(),
         }
     }
 }
-
 
 /// `db_id` followed by its lineage chain through the ancestors of `descent`, nearest first, declared losses included,
 /// from the birth records `store` holds. Refused where a record that must be there is not: a shorter chain would serve
@@ -159,11 +164,13 @@ pub trait ErasureTime: Send + Sync {
 /// One evaluation of `behind` against the deadlines `hits` owe, judged at `witnessed`, the keeper-witnessed time of the planning
 /// (SHARD-v2 §5.1 K11, X20): the projection starts from it and every window is the one it falls in, and nothing here reads a
 /// clock. With nothing witnessed nothing is judged and the standing holds, so the pass removes every closed unit as due, which
-/// is early and never late.
+/// is early and never late. Unless `all_read`, a table may owe more than `hits` say: nothing is judged in time then, and the
+/// standing holds.
 fn judge_standing(
-    behind: &ErasureBehind, hits: &UnitHits, witnessed: Option<rtdb_value::timestamp::Timestamp>, policy: &ErasurePolicy,
+    behind: &ErasureBehind, hits: &UnitHits, all_read: bool, witnessed: Option<rtdb_value::timestamp::Timestamp>, policy: &ErasurePolicy,
 ) -> Option<ErasureStep> {
-    witnessed.map(|now| behind.evaluate(hits.finish_within(now, policy)))
+    let within = judged(hits.finish_within(witnessed?, policy), all_read)?;
+    Some(behind.evaluate(within))
 }
 
 /// The physical removal of closed units (SHARD-v2 §5.1 K11) as one domain's jobs plan it.
@@ -365,17 +372,18 @@ impl DomainJobs {
 
     /// The refused files of `catalog` as a plan treats them now. Reports again those that are due and forgets those that
     /// are gone.
-    async fn held_files(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<crate::job::HeldFiles> {
-        let mut live = BTreeMap::new();
-        for table in self.refusals.tables(db_id) {
-            if catalog.table_catalog().entry(&table).is_some() {
-                let files = catalog.tries(&table).await?.files().iter().map(|file| file.meta.object.name).collect::<BTreeSet<_>>();
-                live.insert(table, files);
-            }
-        }
+    /// The refused files that a plan goes around, with the tables whose files could not be read. No job of those is planned, since
+    /// their refusals cannot be reviewed.
+    async fn held_files(&self, db_id: Uuid, catalog: &BoundedCatalog) -> (crate::job::HeldFiles, Vec<(TableRef, Anomaly)>) {
+        let tables = self.refusals.tables(db_id);
+        let walk = each(tables.iter().filter(|table| catalog.table_catalog().entry(table).is_some()), move |table| async move {
+            Ok(catalog.tries(table).await?.files().iter().map(|file| file.meta.object.name).collect::<BTreeSet<_>>())
+        }).await;
+        let live = walk.done.into_iter().map(|(table, files)| (table.clone(), Some(files)))
+            .chain(walk.failed.iter().map(|(table, _)| ((*table).clone(), None))).collect::<BTreeMap<_, _>>();
         let review = self.refusals.review(db_id, &live, self.monotonic.now());
         for refused in &review.reports { self.observer.refused(refused); }
-        Ok(review.held)
+        (review.held, walk.failed.into_iter().map(|(table, error)| (table.clone(), error)).collect())
     }
 
     pub fn with_merge_config(mut self, config: MergeConfig) -> Self {
@@ -481,10 +489,15 @@ impl DomainJobs {
     /// The compactions `root` of `db_id` offers, as requests a worker can build, each recording the erase ledgers of
     /// `db_id`'s lineage chain as they stand now.
     pub async fn compaction_requests(&self, db_id: Uuid, root: JobRoot) -> Result<Vec<JobRequest>> {
+        self.compaction_plan(db_id, root).await?.complete()
+    }
+
+    /// [`DomainJobs::compaction_requests`] of the tables that can be planned, with those that cannot.
+    pub async fn compaction_plan(&self, db_id: Uuid, root: JobRoot) -> Result<JobPlan> {
         self.plan_compactions(db_id, root, |_| true, true).await
     }
 
-    pub async fn pruning_requests(&self, db_id: Uuid, root: JobRoot) -> Result<Vec<JobRequest>> {
+    pub async fn pruning_plan(&self, db_id: Uuid, root: JobRoot) -> Result<JobPlan> {
         self.plan_compactions(db_id, root, |job| job.certifies_pruning, false).await
     }
 
@@ -512,29 +525,31 @@ impl DomainJobs {
     /// Evaluates the catalog owner's physical removal standing against the keeper witness.
     async fn removal_standing(
         &self, db_id: Uuid, catalog: &BoundedCatalog, erased: &LineageErasures, evaluate: bool,
-    ) -> Result<(UnitHits, bool)> {
-        let Some((registry, time)) = &self.removal.standing else { return Ok((UnitHits::none(), false)) };
+    ) -> (UnitHits, bool) {
+        let Some((registry, time)) = &self.removal.standing else { return (UnitHits::none(), false) };
         let database = db_id;
         let behind = registry.of(database);
         let witnessed = time.witnessed_lower(database).await;
-        let hits = self.removal.purge.scan(catalog, erased, &self.store, &self.memory, witnessed).await?;
+        let scan = self.removal.purge.scan(catalog, erased, &self.store, &self.memory, witnessed).await;
         // A file that is set aside stays owed and is told by name. It is still planned for its trials, and holds up nothing else.
-        let owed = hits.without(&self.refusals.aside(database));
-        if evaluate && let Some(step) = judge_standing(&behind, &owed, witnessed, self.removal.purge.policy()) {
+        let owed = scan.hits.without(&self.refusals.aside(database));
+        if evaluate && let Some(step) = judge_standing(&behind, &owed, scan.unread.is_empty(), witnessed, self.removal.purge.policy()) {
             if step == ErasureStep::Recovered { tracing::info!(database = %database, "The physical removal is inside its deadlines again"); }
         }
-        if evaluate { self.report_removal(database, &behind, &owed, witnessed); }
-        Ok((hits, behind.reprioritized()))
+        if evaluate { self.report_removal(database, &behind, &owed, &scan, witnessed); }
+        (scan.hits, behind.reprioritized())
     }
 
-    /// Tells the operator of a removal that is behind, by its standing, and of one that is behind only at the measured rate.
+    /// Tells the operator of a removal that is behind, by its standing, of one that is behind only at the measured rate, and of
+    /// the tables that `scan` could not read.
     fn report_removal(
-        &self, database: Uuid, behind: &ErasureBehind, hits: &UnitHits, witnessed: Option<rtdb_value::timestamp::Timestamp>,
+        &self, database: Uuid, behind: &ErasureBehind, hits: &UnitHits, scan: &Scan, witnessed: Option<rtdb_value::timestamp::Timestamp>,
     ) {
         let now = self.monotonic.now();
         let policy = self.removal.purge.policy();
-        // Without a witnessed time the scan names every closed unit, also those that are not due.
-        let measured = witnessed.and_then(|time| {
+        // Without a witnessed time the scan names every closed unit, also those that are not due. A file of an unread table is
+        // missing from it without having been removed.
+        let measured = witnessed.filter(|_| scan.unread.is_empty()).and_then(|time| {
             self.removal.paces.note(database, hits, now)
                 .filter(|rate| *rate < policy.rewrite_throughput)
                 .filter(|rate| !hits.finish_within(time, &ErasurePolicy { rewrite_throughput: *rate, ..*policy }))
@@ -542,6 +557,7 @@ impl DomainJobs {
         let state = match behind.stage() {
             ErasureStage::Throttled => Some(RemovalState::WritesRefused),
             ErasureStage::Reprioritized => Some(RemovalState::Late),
+            ErasureStage::OnTrack if !scan.unread.is_empty() => Some(RemovalState::Unread),
             ErasureStage::OnTrack => measured.map(|measured| RemovalState::Slow { measured }),
         };
         if !self.removal.paces.tells(database, state, now) { return; }
@@ -550,27 +566,37 @@ impl DomainJobs {
             database, state, files: hits.len(), bytes: hits.iter().map(|(_, hit)| hit.bytes).sum(),
             // No order of the rewrites helps a file that no build of this node can rewrite, so the operator is told its name.
             refused: self.refusals.owing(database, |file| hits.get(file).is_some()),
+            unread: scan.unread.iter().map(|(table, _)| table.schema_and_table()).collect(),
+            erase_by: scan.erase_by,
         });
     }
 
     async fn plan_compactions(
         &self, db_id: Uuid, root: JobRoot, includes: impl Fn(&crate::job::CompactionJob) -> bool + Send, evaluate: bool,
-    ) -> Result<Vec<JobRequest>> {
-        let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(Vec::new()); };
+    ) -> Result<JobPlan> {
+        let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(JobPlan::default()); };
         let chain = self.catalog_chain(db_id, &catalog).await?;
         let ledger = self.counted_erases(&chain).await?;
         let erasures = self.chain_erasures(&chain, &ledger).await?;
         let erased = Arc::clone(&erasures.value);
-        let (hits, exclusive) = self.removal_standing(db_id, &catalog, &erased, evaluate).await?;
+        let (hits, exclusive) = self.removal_standing(db_id, &catalog, &erased, evaluate).await;
         let cold = self.merge_config.cold_tier.map(|policy| (policy, self.merge_config.cold_promotion_now));
-        let held = self.held_files(db_id, &catalog).await?;
-        crate::job::plan_catalog_tables(
+        let (held, mut unreadable) = self.held_files(db_id, &catalog).await;
+        let unread: BTreeSet<TableRef> = unreadable.iter().map(|(table, _)| table.clone()).collect();
+        let planned = crate::job::plan_catalog_tables(
             &catalog, self.head_codec, Some(erased), root.compaction_horizon(), &hits, exclusive,
-            cold, &held, root.turn, catalog.tables(),
-        ).await?
-            .iter()
-            .filter(|job| includes(job))
-            .map(|job| JobRequest::compaction(*db_id.as_bytes(), root, ledger.clone(), job).around(&held, job)).collect()
+            cold, &held, root.turn, catalog.tables().filter(|table| !unread.contains(*table)),
+        ).await?;
+        unreadable.extend(planned.unreadable);
+        let mut requests = Vec::new();
+        for job in planned.jobs.iter().filter(|job| includes(job)) {
+            let request = JobRequest::compaction(*db_id.as_bytes(), root, ledger.clone(), job);
+            match request.around(&held, job) {
+                Ok(request) => requests.push(request),
+                Err(error) => unreadable.push((job.table().clone(), error)),
+            }
+        }
+        Ok(JobPlan { requests, unreadable })
     }
 
     /// Cold-manifest offload requests offered at `root` of `db_id`: one request per table holding
@@ -578,32 +604,39 @@ impl DomainJobs {
     /// [`rtdb_catalog::ColdManifest`]. Withheld when cold tiering is disabled, when no keeper-witnessed
     /// time is folded yet, or while closed-unit physical removal is reprioritized.
     pub async fn cold_offload_requests(&self, db_id: Uuid, root: JobRoot) -> Result<Vec<JobRequest>> {
-        let Some(policy) = self.merge_config.cold_tier else { return Ok(Vec::new()); };
+        self.cold_offload_plan(db_id, root).await?.complete()
+    }
+
+    /// [`DomainJobs::cold_offload_requests`] of the tables that can be planned, with those that cannot.
+    pub async fn cold_offload_plan(&self, db_id: Uuid, root: JobRoot) -> Result<JobPlan> {
+        let Some(policy) = self.merge_config.cold_tier else { return Ok(JobPlan::default()); };
         if rtdb_effects::buggify!("maintenance.cold.yield_before_offload_scan", 150_000) {
             self.monotonic.yield_now().await;
         }
-        let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(Vec::new()); };
+        // The worker selects over every closed unit, whether or not it is due. So does the plan, or it offers a job that the worker
+        // finds nothing for, at each pass.
+        if self.removal.standing.as_ref().is_some_and(|(registry, _)| registry.of(db_id).reprioritized()) {
+            return Ok(JobPlan::default());
+        }
+        let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(JobPlan::default()); };
         let meta = self.open_head(&catalog)?;
-        let Some(now) = self.cold_promotion_now(meta.as_ref()) else { return Ok(Vec::new()); };
+        let Some(now) = self.cold_promotion_now(meta.as_ref()) else { return Ok(JobPlan::default()); };
         let chain = self.catalog_chain(db_id, &catalog).await?;
         let ledger = self.counted_erases(&chain).await?;
         let erasures = self.chain_erasures(&chain, &ledger).await?;
         let erased = Arc::clone(&erasures.value);
-        let (hits, exclusive) = self.removal_standing(db_id, &catalog, &erased, false).await?;
-        if exclusive {
-            return Ok(Vec::new());
-        }
-        let head = head_of(&catalog, self.head_codec, Some(&[]), self.lineage_keys(db_id).await?, erased).await?;
-        let mut requests = Vec::new();
-        for table in catalog.tables() {
+        let head = head_of(&catalog, self.head_codec, Some(&[]), self.lineage_keys(db_id).await?, Arc::clone(&erased)).await?;
+        let (head, ledger, erased) = (&head, &ledger, &erased);
+        Ok(JobPlan::of(each(catalog.tables(), move |table| async move {
             if table.schema.len().saturating_add(table.table.len()).saturating_add(ledger.0.len().saturating_mul(40)) > 256 * 1024 {
-                continue;
+                return Ok(None);
             }
-            if self.select_table_cold_offload(db_id, &head, table, policy, now, &hits, root.turn).await?.is_some() {
-                requests.push(JobRequest::cold_offload(*db_id.as_bytes(), root, ledger.clone(), table.clone()));
-            }
-        }
-        Ok(requests)
+            let hits = self.removal.purge.scan_table(head.catalog(), table, erased, &self.store, &self.memory).await.whole()?;
+            // The sections that a run still owes are known only of a resident table.
+            let resident = head.make_resident(std::slice::from_ref(table)).await?;
+            let selected = self.select_table_cold_offload(db_id, &resident, table, policy, now, &hits, root.turn).await?;
+            Ok(selected.map(|_| JobRequest::cold_offload(*db_id.as_bytes(), root, ledger.clone(), table.clone())))
+        }).await))
     }
 
     /// The runs of `table` that leave for the archive ([`Self::pick_cold_offload`]), and the proof of the erases for the ones
@@ -667,6 +700,7 @@ impl DomainJobs {
         let mut runs = Vec::new();
         let mut inputs = Vec::new();
         let mut oldest: Option<rtdb_value::coord::Version> = None;
+        let mut failed = None;
         for file in crate::job::planning_order(tries.files(), turn / 2) {
             let starts = file.descriptor.summary.as_ref().and_then(|summary| summary.metadata.as_ref())
                 .and_then(|metadata| metadata.temporal_metadata.as_ref()).and_then(|temporal| temporal.min_system_from);
@@ -686,27 +720,39 @@ impl DomainJobs {
                 owes_section: file.descriptor.trie_key.as_deref().is_some_and(|trie| owing.contains(trie)),
             };
             if !may_leave(run) { continue; }
-            let trie = rtdb_catalog::CatalogTrie::published(&file.descriptor)?
-                .with_first(file.first);
-            if head.offload_awaits_settlement(trie.key.through()) { continue; }
-            if let Some(unit) = file.descriptor.cold_compartment()? {
-                let actual = self.store.seal_of(&trie.data_key()).await?;
-                if file.descriptor.data.as_ref().and_then(|data| data.sealed.as_ref()).and_then(|s| s.seal()) != Some(actual) {
-                    return Err(crate::invalid("Cold data header disagrees with published seal"));
+            // A file that cannot be read stays, and the others leave without it.
+            let selected: Result<Option<rtdb_catalog::ColdRunEntry>> = async {
+                let trie = rtdb_catalog::CatalogTrie::published(&file.descriptor)?
+                    .with_first(file.first);
+                if head.offload_awaits_settlement(trie.key.through()) { return Ok(None); }
+                if let Some(unit) = file.descriptor.cold_compartment()? {
+                    let actual = self.store.seal_of(&trie.data_key()).await?;
+                    if file.descriptor.data.as_ref().and_then(|data| data.sealed.as_ref()).and_then(|s| s.seal()) != Some(actual) {
+                        return Err(crate::invalid("Cold data header disagrees with published seal"));
+                    }
+                    compartment_units.insert(trie.key.clone(), unit);
                 }
-                compartment_units.insert(trie.key.clone(), unit);
-            }
-            let Some(mut run) = select_offloadable_cold_runs(
-                &[&trie], &policy, now, &compartment_units, erase_settled_through,
-            )?.pop() else { continue };
-            run.source = Some(rtdb_catalog::ColdSource {
-                descriptor: file.descriptor.descriptor_body(),
-                source_catalog: file.source_catalog,
-                producer: file.producer,
-                admitted: file.admitted,
-                sections_view: None,
-            });
-            if !run.fits_offload(&mut manifest)? { continue; }
+                let Some(mut run) = select_offloadable_cold_runs(
+                    &[&trie], &policy, now, &compartment_units, erase_settled_through,
+                )?.pop() else { return Ok(None) };
+                run.source = Some(rtdb_catalog::ColdSource {
+                    descriptor: file.descriptor.descriptor_body(),
+                    source_catalog: file.source_catalog,
+                    producer: file.producer,
+                    admitted: file.admitted,
+                    sections_view: None,
+                });
+                Ok(run.fits_offload(&mut manifest)?.then_some(run))
+            }.await;
+            let run = match selected {
+                Ok(Some(run)) => run,
+                Ok(None) => continue,
+                Err(error) => {
+                    tracing::warn!(%table, file = ?file.meta.object.name, code = %error.code.name, "A file cannot leave for the cold archive");
+                    failed.get_or_insert(error);
+                    continue;
+                }
+            };
             if file.tainted { oldest = Some(oldest.map_or(file.admitted, |oldest| oldest.min(file.admitted))); }
             inputs.push(file.meta.object.name);
             runs.push(run);
@@ -714,7 +760,7 @@ impl DomainJobs {
             // make a healthy run depend on the same failed group on every retry.
             if turn % 2 == 1 || runs.len() == rtdb_catalog::MAX_COLD_MANIFEST_RUNS { break; }
         }
-        if runs.is_empty() { return Ok(None); }
+        if runs.is_empty() { return failed.map_or(Ok(None), Err); }
         Ok(Some(Picked { runs, inputs, oldest, asked: None }))
     }
 
@@ -755,11 +801,12 @@ impl DomainJobs {
         held: &crate::job::HeldFiles, store: &Arc<UnitStore>, cancellation: &CancellationToken,
     ) -> Result<Option<PublishRecord>> {
         let (root, catalog) = (request.root, head.catalog());
-        let hits = self.removal.purge.scan_table(catalog, table, &erased, &self.store, &self.memory).await?;
+        let scan = self.removal.purge.scan_table(catalog, table, &erased, &self.store, &self.memory).await;
         let cold = self.merge_config.cold_tier.map(|policy| (policy, self.merge_config.cold_promotion_now));
         let Some(job) = offered_compaction_with_cold(
-            catalog, self.head_codec, Some(erased), table, output, root.compaction_horizon(), &hits, cold, held, root.turn,
-        ).await? else { return Ok(None); };
+            catalog, self.head_codec, Some(erased), table, output, root.compaction_horizon(), &scan.hits, cold, held, root.turn,
+        // Without the hits of an unread file the job can be missing here though it is owed.
+        ).await? else { return unless_failed(None, scan.unread); };
         let value = partition_at(head, root.frontier())?;
         let storage = self.section_storage();
         let projections = self.maintained(head, &storage, table).await?;
@@ -786,7 +833,7 @@ impl DomainJobs {
         let Some(now) = self.cold_promotion_now(Some(&head.meta)) else { return Ok(None); };
         let catalog = head.catalog();
         let Some(entry) = catalog.table_catalog().entry(table) else { return Ok(None); };
-        let hits = self.removal.purge.scan_table(catalog, table, &erased, &self.store, &self.memory).await?;
+        let hits = self.removal.purge.scan_table(catalog, table, &erased, &self.store, &self.memory).await.whole()?;
         let database = Uuid::from_bytes(request.database_id);
         let Some(Picked { runs, inputs, asked, .. }) = self.select_table_cold_offload(database, head, table, policy, now, &hits, request.root.turn).await? else {
             return Ok(None);
@@ -932,12 +979,22 @@ impl DomainJobs {
 
     /// The intrinsic entity-history jobs offered by the pinned root.
     pub async fn artefact_requests(&self, db_id: Uuid, root: JobRoot, _cancellation: &CancellationToken) -> Result<Vec<JobRequest>> {
-        let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(Vec::new()); };
+        self.artefact_plan(db_id, root).await?.complete()
+    }
+
+    /// [`DomainJobs::artefact_requests`] of the tables that can be planned, with those that cannot.
+    pub async fn artefact_plan(&self, db_id: Uuid, root: JobRoot) -> Result<JobPlan> {
+        let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(JobPlan::default()); };
         let chain = self.catalog_chain(db_id, &catalog).await?;
         let ledger = self.counted_erases(&chain).await?;
-        let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(Vec::new()); };
-        let jobs = plan_derived_jobs(&value);
-        Ok(jobs.iter().map(|job| JobRequest::derived(*db_id.as_bytes(), root, ledger.clone(), job)).collect())
+        let head = self.root_head(db_id, &catalog).await?;
+        let (head, ledger) = (&head, &ledger);
+        Ok(JobPlan::of(each(catalog.tables(), move |table| async move {
+            let resident = head.make_resident(std::slice::from_ref(table)).await?;
+            let value = partition_at(&resident, root.frontier())?;
+            Ok(plan_derived_jobs(&value).iter().filter(|job| job.table == *table)
+                .map(|job| JobRequest::derived(*db_id.as_bytes(), root, ledger.clone(), job)).collect::<Vec<_>>())
+        }).await))
     }
 
     /// Retires, through `db_writer`, every derived record `root` of `db_id` no longer covers: over a superseded owner
@@ -946,34 +1003,35 @@ impl DomainJobs {
     pub async fn retire_artefacts(&self, db_id: Uuid, root: JobRoot, db_writer: &dyn JobWriter,
         cancellation: &CancellationToken) -> Result<bool>
     {
-        let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(false); };
-        let head = value.head()?;
-        let base = head.catalog().at();
-        let chain = self.catalog_chain(db_id, head.catalog()).await?;
+        let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(false); };
+        let base = catalog.at();
+        let chain = self.catalog_chain(db_id, &catalog).await?;
         let ledger = self.counted_erases(&chain).await?;
-        let publisher = &Planned { writer: db_writer, root, planned: ledger };
-        let mut retirements = uncovered_records(&value);
-        for table in head.catalog().tables() {
+        let head = self.root_head(db_id, &catalog).await?;
+        let publisher = Planned { writer: db_writer, root, planned: ledger };
+        let (head, publisher) = (&head, &publisher);
+        let walk = each(catalog.tables(), move |table| async move {
             if cancellation.is_cancelled() { return Ok(true); }
-            let detached = rtdb_fold_persisted::index::sql::detached_ordered(&head.meta, table, head.cut())?;
-            if detached.is_empty() { continue; }
-            let tries = head.catalog().tries(table).await?;
-            let sections = tries.files().iter().flat_map(|file| file.descriptor.index_objects())
-                .filter_map(|(identity, name)| detached.contains(&identity).then_some(rtdb_catalog::Retirement::File(name)));
-            let names = retirements.entry(table.clone()).or_default();
-            names.extend(sections);
-            names.sort_unstable();
-            names.dedup();
+            let resident = head.make_resident(std::slice::from_ref(table)).await?;
+            let value = partition_at(&resident, root.frontier())?;
+            let mut names = uncovered_records(&value).remove(table).unwrap_or_default();
+            let detached = rtdb_fold_persisted::index::sql::detached_ordered(&resident.meta, table, resident.cut())?;
+            if !detached.is_empty() {
+                let tries = resident.catalog().tries(table).await?;
+                names.extend(tries.files().iter().flat_map(|file| file.descriptor.index_objects())
+                    .filter_map(|(identity, name)| detached.contains(&identity).then_some(rtdb_catalog::Retirement::File(name))));
+                names.sort_unstable();
+                names.dedup();
+            }
+            if names.is_empty() { return Ok(false); }
+            let entry = value.table_catalog().require_entry(table)?;
+            rtdb_catalog::io::retire_derived(publisher, entry, base, names).await?;
+            Ok(true)
+        }).await;
+        for (table, error) in &walk.failed {
+            tracing::warn!(%table, code = %error.code.name, "Could not retire the derived files of a table");
         }
-        let mut replan = false;
-        for (table, retirements) in retirements {
-            if cancellation.is_cancelled() { return Ok(true); }
-            if retirements.is_empty() { continue; }
-            replan = true;
-            let entry = value.table_catalog().require_entry(&table)?;
-            rtdb_catalog::io::retire_derived(publisher, entry, base, retirements).await?;
-        }
-        Ok(replan)
+        unless_failed(walk.done.iter().any(|(_, more)| *more), walk.failed)
     }
 
     async fn build_artefact(
@@ -1270,13 +1328,13 @@ mod tests {
         erased.close_units([closed.0], Timestamp(10 * DAY));
         erased.due_units([closed.0], Timestamp(10 * DAY));
         let erased = Arc::new(erased);
-        let hits = purge.scan(&catalog, &erased, &store, &memory, witnessed).await?;
+        let hits = purge.scan(&catalog, &erased, &store, &memory, witnessed).await.whole()?;
         assert_eq!(hits.len(), inputs.len());
-        assert_eq!(purge.scan_table(&catalog, &table, &erased, &store, &memory).await?, hits);
-        assert!(purge.scan_table(&catalog, &unrelated, &erased, &store, &memory).await?.is_empty());
+        assert_eq!(purge.scan_table(&catalog, &table, &erased, &store, &memory).await.whole()?, hits);
+        assert!(purge.scan_table(&catalog, &unrelated, &erased, &store, &memory).await.whole()?.is_empty());
         let behind = ErasureBehindRegistry::default().of(database);
         for _ in 0..2 {
-            assert_eq!(judge_standing(&behind, &hits, witnessed, purge.policy()), Some(ErasureStep::Held(ErasureStage::OnTrack)));
+            assert_eq!(judge_standing(&behind, &hits, true, witnessed, purge.policy()), Some(ErasureStep::Held(ErasureStage::OnTrack)));
             assert!(!behind.throttled());
         }
         let mut jobs = available_jobs_purging(&catalog, &rtdb_fold_persisted::BaseHead, Some(Arc::clone(&erased)),
@@ -1288,9 +1346,9 @@ mod tests {
         let rewrite = compactor.execute(&job, &CancellationToken::new()).await?;
         assert_eq!(rewrite.publication().inputs, inputs);
         let catalog = catalog.step(Version(catalog.at().0 + 1), &CatalogEvent::Publish(rewrite)).unwrap();
-        let hits = purge.scan(&catalog, &erased, &store, &memory, witnessed).await?;
+        let hits = purge.scan(&catalog, &erased, &store, &memory, witnessed).await.whole()?;
         assert!(hits.is_empty());
-        assert_eq!(judge_standing(&behind, &hits, witnessed, purge.policy()), Some(ErasureStep::Held(ErasureStage::OnTrack)));
+        assert_eq!(judge_standing(&behind, &hits, true, witnessed, purge.policy()), Some(ErasureStep::Held(ErasureStage::OnTrack)));
         assert!(!behind.throttled());
         let tries = catalog.tries(&table).await?;
         let [output] = tries.files() else { panic!("expected one live replacement") };
@@ -1416,12 +1474,12 @@ mod tests {
         let hit_files = |hits: &UnitHits| hits.iter().map(|(file, _)| *file).collect::<Vec<ObjectName>>();
 
         assert_eq!(purge.registered(&catalog, &table), (0, 0), "no erase is due before the first window, and nothing is indexed");
-        let hits = purge.scan(&catalog, &erased, &store, &memory, witnessed).await?;
+        let hits = purge.scan(&catalog, &erased, &store, &memory, witnessed).await.whole()?;
         assert_eq!(hit_files(&hits), [1, 4, 5].map(file_of), "the files whose sets hold the unit, and the unreadable set's filter hit");
         assert_eq!(purge.registered(&catalog, &table), (4, 2), "four exact sets indexed, two judged by their filters");
         assert!(hits.iter().all(|(_, hit)| hit.erase_by == Timestamp(10 * DAY) && hit.bytes > 0));
-        assert_eq!(purge.scan(&catalog, &erased, &store, &memory, witnessed).await?, hits, "a held index answers the next window alike");
-        assert_eq!(purge.scan_table(&catalog, &table, &erased, &store, &memory).await?, hits);
+        assert_eq!(purge.scan(&catalog, &erased, &store, &memory, witnessed).await.whole()?, hits, "a held index answers the next window alike");
+        assert_eq!(purge.scan_table(&catalog, &table, &erased, &store, &memory).await.whole()?, hits);
 
         let behind = ErasureBehindRegistry::default().of(database);
         let jobs = available_jobs_purging(&catalog, &rtdb_fold_persisted::BaseHead, Some(Arc::clone(&erased)),
@@ -1435,18 +1493,18 @@ mod tests {
             catalog = catalog.step(Version(catalog.at().0 + 1), &CatalogEvent::Publish(rewrite)).unwrap();
         }
         assert!([1, 4, 5].map(file_of).iter().all(|file| rewritten.contains(file)), "every file holding the unit is rewritten");
-        assert!(purge.scan(&catalog, &erased, &store, &memory, witnessed).await?.is_empty(), "the outputs hold no closed unit");
+        assert!(purge.scan(&catalog, &erased, &store, &memory, witnessed).await.whole()?.is_empty(), "the outputs hold no closed unit");
         let live = catalog.tries(&table).await?.files().len();
         let (indexed, unindexed) = purge.registered(&catalog, &table);
         assert_eq!((indexed + unindexed, unindexed), (live, 0), "the rewritten inputs are pruned and the outputs indexed by their sets");
 
-        assert_eq!(purge.scan(&prior, &erased, &store, &memory, witnessed).await?, hits);
+        assert_eq!(purge.scan(&prior, &erased, &store, &memory, witnessed).await.whole()?, hits);
         assert_eq!(purge.registered(&catalog, &table), (live, 0));
-        assert!(purge.scan(&catalog, &erased, &store, &memory, witnessed).await?.is_empty());
+        assert!(purge.scan(&catalog, &erased, &store, &memory, witnessed).await.whole()?.is_empty());
 
         let mut cleared = LineageErasures::default();
         cleared.close_units([], Timestamp(10 * DAY));
-        assert!(purge.scan(&catalog, &cleared, &store, &memory, witnessed).await?.is_empty());
+        assert!(purge.scan(&catalog, &cleared, &store, &memory, witnessed).await.whole()?.is_empty());
         assert_eq!(purge.registered(&catalog, &table), (0, 0), "with no closed unit left the index is dropped");
         Ok(())
     }
@@ -1460,28 +1518,29 @@ mod tests {
 
         let early = Witness(Some(Timestamp(0)), Default::default());
         let witnessed = early.witnessed_lower(db).await;
-        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy), Some(ErasureStep::Held(ErasureStage::OnTrack)), "five days of work by day ten, from day zero");
+        assert_eq!(judge_standing(&behind, &hits, true, witnessed, &policy), Some(ErasureStep::Held(ErasureStage::OnTrack)), "five days of work by day ten, from day zero");
 
         let late = Witness(Some(Timestamp(7 * DAY)), Default::default());
         let witnessed = late.witnessed_lower(db).await;
-        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy), Some(ErasureStep::Alerted), "from day seven the same work finishes on day twelve");
-        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy), Some(ErasureStep::Throttled), "a second evaluation still behind throttles");
+        assert_eq!(judge_standing(&behind, &hits, true, witnessed, &policy), Some(ErasureStep::Alerted), "from day seven the same work finishes on day twelve");
+        assert_eq!(judge_standing(&behind, &hits, true, witnessed, &policy), Some(ErasureStep::Throttled), "a second evaluation still behind throttles");
 
         let aside = hits.iter().map(|(file, _)| *file).collect();
         assert!(hits.without(&Default::default()) == hits && hits.without(&aside).is_empty());
         let (writes, late) = (ErasureBehind::default(), late.witnessed_lower(db).await);
-        assert_eq!(judge_standing(&writes, &hits.without(&aside), late, &policy), Some(ErasureStep::Held(ErasureStage::OnTrack)),
+        assert_eq!(judge_standing(&writes, &hits.without(&aside), true, late, &policy), Some(ErasureStep::Held(ErasureStage::OnTrack)),
             "a file that no rewrite takes holds up no write");
 
         let unwitnessed = Witness(None, Default::default());
         let witnessed = unwitnessed.witnessed_lower(db).await;
-        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy), None, "with no witness nothing is judged");
+        assert_eq!(judge_standing(&behind, &hits, true, witnessed, &policy), None, "with no witness nothing is judged");
         assert_eq!(behind.stage(), ErasureStage::Throttled, "and the standing holds as it was");
+        assert_eq!(judge_standing(&behind, &UnitHits::none(), false, Some(Timestamp(0)), &policy), None, "with a table unread nothing is in time");
         assert_eq!(unwitnessed.1.load(std::sync::atomic::Ordering::SeqCst), 1, "the port was asked once, for this database");
 
         let back = Witness(Some(Timestamp(0)), Default::default());
         let witnessed = back.witnessed_lower(db).await;
-        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy), Some(ErasureStep::Recovered), "witnessed time inside the deadlines ends the throttle");
+        assert_eq!(judge_standing(&behind, &hits, true, witnessed, &policy), Some(ErasureStep::Recovered), "witnessed time inside the deadlines ends the throttle");
     }
 
     struct NoSuccessorsFollowed;

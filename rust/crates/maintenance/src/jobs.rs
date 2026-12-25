@@ -42,9 +42,11 @@ mod receipt;
 mod refusals;
 mod renewal;
 mod removal_pace;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub(crate) mod standing_step;
 mod untaken;
 pub use dispatch::{JobDispatcher, JobWorkers};
-pub use domain::{DomainJobs, ErasureCoverage, ErasureTime, JobWriter, SectionPlan, SuccessorSource, lineage_chain};
+pub use domain::{DomainJobs, ErasureCoverage, ErasureTime, JobPlan, JobWriter, SuccessorSource, lineage_chain};
 pub use receipt::ReceiptWork;
 pub use renewal::Renewals;
 pub use untaken::UntakenJobs;
@@ -445,7 +447,7 @@ pub(crate) async fn offered_compaction_with_cold(
     cold: Option<(crate::compact::cold_tier::ColdTierPolicy, Option<Timestamp>)>,
     held: &crate::job::HeldFiles, turn: u64,
 ) -> Result<Option<CompactionJob>> {
-    Ok(crate::job::plan_catalog_tables(catalog, codec, mask, horizon, hits, false, cold, held, turn, std::iter::once(table)).await?
+    Ok(crate::job::plan_catalog_tables(catalog, codec, mask, horizon, hits, false, cold, held, turn, std::iter::once(table)).await?.whole()?
         .into_iter().find(|job| job.output.to_string() == output))
 }
 

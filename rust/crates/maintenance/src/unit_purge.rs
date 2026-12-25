@@ -12,8 +12,11 @@
 //!    the file's life, and retires every file the catalog no longer holds, which prunes it from the units it held;
 //! 2. looks each due unit up in the index, so the files it rewrites are exactly the files that hold a due unit, found at a cost
 //!    of those files rather than of every file of the database;
-//! 3. judges a file whose exact set is missing, damaged or never written by its Bloom filter, fail-safe: a filter hit, or no
-//!    filter at all, makes it a candidate.
+//! 3. judges a file whose exact set is missing, damaged or never written by its Bloom filter, fail-safe: a filter hit, no
+//!    filter at all, or one that cannot be read makes it a candidate.
+//!
+//! Each table and each file is judged by itself. What cannot be read is named beside the files found ([`Scan`]), and nothing
+//! is then said to be in time.
 //!
 //! Closing a unit writes nothing to the index, so an erase commits in constant time. The index lives while its database has a
 //! closed unit and is rebuilt from the files' sets after a restart.
@@ -44,7 +47,9 @@ pub use rtdb_unit_store::page_view::{
     RewriteReason,
 };
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
-use rtdb_value::{coord::{SpaceId, Version}, error::Result, id::TableRef, object::ObjectName, timestamp::Timestamp, unit_digest::UnitDigest};
+use rtdb_value::{coord::{SpaceId, Version}, error::{Anomaly, Result}, id::TableRef, object::ObjectName, timestamp::Timestamp, unit_digest::UnitDigest};
+
+use crate::{jobs::standing_step::{Owed, all_in_time}, walk::{each, unless_failed}};
 
 /// One live file that holds a closed unit, as the removal pass found it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,14 +94,24 @@ impl UnitHits {
     pub fn finish_within(&self, now: Timestamp, policy: &ErasurePolicy) -> bool {
         let mut order: Vec<&Hit> = self.0.values().collect();
         order.sort_by_key(|hit| (hit.rewrite_deadline, hit.erase_by));
-        let mut bytes = 0u128;
-        order.iter().all(|hit| {
-            bytes += u128::from(hit.bytes);
-            let micros = bytes.saturating_mul(1_000_000) / u128::from(policy.rewrite_throughput.max(1));
-            let finish = i128::from(now.0).saturating_add(i128::try_from(micros).unwrap_or(i128::MAX));
-            finish <= i128::from(hit.erase_by.0)
-        })
+        let order: Vec<Owed> = order.into_iter().map(|hit| Owed { bytes: hit.bytes, erase_by: hit.erase_by.0 }).collect();
+        all_in_time(&order, now.0, policy.rewrite_throughput)
     }
+}
+
+/// What a scan found, and what it could not judge.
+#[derive(Default)]
+pub struct Scan {
+    pub hits: UnitHits,
+    /// The tables with a file, or files, that could not be judged, each with the first thing that was wrong.
+    pub unread: Vec<(TableRef, Anomaly)>,
+    /// The earliest legal deadline among the units that were looked for, by which an unread table may owe a rewrite.
+    pub erase_by: Option<Timestamp>,
+}
+
+impl Scan {
+    /// The files found, for a caller that needs every file judged.
+    pub fn whole(self) -> Result<UnitHits> { unless_failed(self.hits, self.unread) }
 }
 
 /// One live file as the index last registered it.
@@ -160,7 +175,7 @@ impl TableSegments {
 
     /// Adds to `hits` each file of `live` that holds one of the `due` units, at the earliest legal deadline among them: the
     /// files the index resolves each due unit to, and the unindexed files whose fail-safe evidence admits one.
-    fn judge(&self, live: &BTreeSet<ObjectName>, due: &[Due], policy: &ErasurePolicy, hits: &mut BTreeMap<ObjectName, Hit>) -> Result<()> {
+    fn judge(&self, live: &BTreeSet<ObjectName>, due: &[Due], policy: &ErasurePolicy, hits: &mut BTreeMap<ObjectName, Hit>) {
         let mut earliest = BTreeMap::<ObjectName, Timestamp>::new();
         for &(unit, erase_by) in due {
             for file in self.units.segments_for(unit_fingerprint(&unit)).into_iter().flat_map(|files| files.iter()) {
@@ -169,7 +184,8 @@ impl TableSegments {
         }
         for (file, evidence) in self.unindexed.iter().filter(|(file, _)| live.contains(file)) {
             for &(unit, erase_by) in due {
-                if evidence.may_hold([UnitDigest(unit)])? {
+                // Evidence that cannot be read rules out nothing.
+                if evidence.may_hold([UnitDigest(unit)]).unwrap_or(true) {
                     earliest.entry(*file).and_modify(|at| *at = (*at).min(erase_by)).or_insert(erase_by);
                 }
             }
@@ -183,7 +199,6 @@ impl TableSegments {
                 previous.rewrite_deadline = previous.rewrite_deadline.min(hit.rewrite_deadline);
             }).or_insert(hit);
         }
-        Ok(())
     }
 }
 
@@ -208,41 +223,52 @@ impl UnitPurge {
     /// again over the files the writer's window may not have reached yet.
     pub async fn scan(
         &self, catalog: &BoundedCatalog, closed: &LineageErasures, store: &UnitStore, memory: &Arc<MemoryBudget>, now: Option<Timestamp>,
-    ) -> Result<UnitHits> {
+    ) -> Scan {
         let due: Vec<Due> = closed.closed_due()
             .filter(|(_, erase_by)| now.is_none_or(|now| self.policy.collected_in_window(*erase_by, now))).collect();
         if due.is_empty() {
             if closed.closed_due().next().is_none() { self.indexes().remove(&catalog.database_id()); }
-            return Ok(UnitHits::none());
+            return Scan::default();
         }
-        let mut hits = BTreeMap::new();
-        for table in catalog.tables() {
-            self.scan_table_into(catalog, table, &due, store, memory, &mut hits).await?;
-        }
+        let scan = self.scan_tables(catalog, catalog.tables(), &due, store, memory).await;
         if let Some(tables) = self.indexes().get_mut(&catalog.database_id()) {
             let named: BTreeSet<&TableRef> = catalog.tables().collect();
             tables.retain(|table, segments| named.contains(table) || segments.at.is_some_and(|at| at > catalog.at()));
         }
-        Ok(UnitHits(hits))
+        scan
     }
 
     /// Replans one table over every closed unit, without a clock.
     pub(crate) async fn scan_table(
         &self, catalog: &BoundedCatalog, table: &TableRef, closed: &LineageErasures, store: &UnitStore, memory: &Arc<MemoryBudget>,
-    ) -> Result<UnitHits> {
+    ) -> Scan {
         let due = closed.closed_due().collect::<Vec<_>>();
-        if due.is_empty() { return Ok(UnitHits::none()); }
-        let mut hits = BTreeMap::new();
-        self.scan_table_into(catalog, table, &due, store, memory, &mut hits).await?;
-        Ok(UnitHits(hits))
+        if due.is_empty() { return Scan::default(); }
+        self.scan_tables(catalog, std::iter::once(table), &due, store, memory).await
     }
 
+    async fn scan_tables<'a>(
+        &self, catalog: &BoundedCatalog, tables: impl Iterator<Item = &'a TableRef>, due: &[Due], store: &UnitStore, memory: &Arc<MemoryBudget>,
+    ) -> Scan {
+        let mut hits = BTreeMap::new();
+        let mut unread = Vec::new();
+        let walk = each(tables, move |table| self.scan_one_table(catalog, table, due, store, memory)).await;
+        for (table, (found, missed)) in walk.done {
+            hits.extend(found);
+            unread.extend(missed.map(|error| (table.clone(), error)));
+        }
+        unread.extend(walk.failed.into_iter().map(|(table, error)| (table.clone(), error)));
+        Scan { hits: UnitHits(hits), unread, erase_by: due.iter().map(|(_, erase_by)| *erase_by).min() }
+    }
+
+    /// The files of one table that hold a due unit, with the first failure to judge one of its files.
+    ///
     /// Judge cache hits before releasing the lock. A compaction or cache eviction
     /// during sidecar I/O can no longer withdraw evidence from this scan.
-    async fn scan_table_into(
+    async fn scan_one_table(
         &self, catalog: &BoundedCatalog, table: &TableRef, due: &[Due], store: &UnitStore, memory: &Arc<MemoryBudget>,
-        hits: &mut BTreeMap<ObjectName, Hit>,
-    ) -> Result<()> {
+    ) -> Result<(BTreeMap<ObjectName, Hit>, Option<Anomaly>)> {
+        let mut hits = BTreeMap::new();
         let database = catalog.database_id();
         let tries = catalog.tries(table).await?;
         let mut live = BTreeSet::new();
@@ -261,23 +287,22 @@ impl UnitPurge {
                 }
             }
             if let Some(segments) = held && !live.is_empty() {
-                segments.judge(&live, due, &self.policy, hits)?;
+                segments.judge(&live, due, &self.policy, &mut hits);
             }
         }
-        let mut registered = Vec::with_capacity(unheld.len());
-        for (file, descriptor) in unheld {
+        // A file that cannot be judged now stays unregistered, so the next scan reads it again.
+        let walk = each(unheld.iter(), move |(_, descriptor)| async move {
             descriptor.require_held_unit_evidence(table)?;
-            let standing = match descriptor.segment_evidence()? {
+            let evidence = descriptor.segment_evidence().unwrap_or_else(|_| SegmentEvidence::Unindexed(descriptor.fail_safe()));
+            Ok(match evidence {
                 SegmentEvidence::Exact(set) => match read_unit_set(store, &set, memory).await? {
                     Some(set) => Standing::Indexed(set),
                     None => Standing::Unindexed(descriptor.fail_safe()),
                 },
                 SegmentEvidence::Empty => Standing::Indexed(UnitSet::default()),
                 SegmentEvidence::Unindexed(evidence) => Standing::Unindexed(evidence),
-            };
-            let bytes = descriptor.data.as_ref().and_then(|data| data.length).unwrap_or(0);
-            registered.push((file, descriptor, bytes, standing));
-        }
+            })
+        }).await;
         let mut indexes = self.indexes();
         let segments = indexes.entry(database).or_default().entry(table.clone()).or_default();
         let mut private = TableSegments::default();
@@ -289,9 +314,12 @@ impl UnitPurge {
             segments.at = Some(catalog.at());
             segments
         };
-        for (file, descriptor, bytes, standing) in registered { target.register(file, descriptor, bytes, standing); }
-        if !missing.is_empty() { target.judge(&missing, due, &self.policy, hits)?; }
-        Ok(())
+        for ((file, descriptor), standing) in walk.done {
+            let bytes = descriptor.data.as_ref().and_then(|data| data.length).unwrap_or(0);
+            target.register(*file, Arc::clone(descriptor), bytes, standing);
+        }
+        if !missing.is_empty() { target.judge(&missing, due, &self.policy, &mut hits); }
+        Ok((hits, walk.failed.into_iter().next().map(|(_, error)| error)))
     }
 
     /// The number of files `catalog`'s index holds for `table`, indexed and unindexed: what a test of the pass's
@@ -305,13 +333,13 @@ impl UnitPurge {
 
 type Due = ([u8; 32], Timestamp);
 
-/// The `due` units `file`'s Bloom filter does not rule out: all of them for a file that carries no filter.
-fn bloom_hits(file: &rtdb_catalog::proto::publication::File, due: &[Due]) -> Result<Vec<Due>> {
+/// The `due` units `file`'s Bloom filter does not rule out: all of them for a file with no filter, or one that cannot be read.
+fn bloom_hits(file: &rtdb_catalog::proto::publication::File, due: &[Due]) -> Vec<Due> {
     let mut hits = Vec::new();
     for &(unit, erase_by) in due {
-        if file.may_contain_units([UnitDigest(unit)])? { hits.push((unit, erase_by)); }
+        if file.may_contain_units([UnitDigest(unit)]).unwrap_or(true) { hits.push((unit, erase_by)); }
     }
-    Ok(hits)
+    hits
 }
 
 /// The verdict on a file the Bloom filter hit `bloom` units of, given its exact `set`: the earliest legal deadline among the
@@ -328,7 +356,7 @@ fn confirmed(bloom: Vec<Due>, set: Option<&UnitSet>) -> Option<(Timestamp, bool)
 async fn file_hit(
     file: &rtdb_catalog::proto::publication::File, due: &[Due], store: &UnitStore, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<(Timestamp, bool)>> {
-    let bloom = bloom_hits(file, due)?;
+    let bloom = bloom_hits(file, due);
     if bloom.is_empty() { return Ok(None); }
     let set = match CatalogTrie::published(file)?.unit_set() {
         Some(set) => read_unit_set(store, set, memory).await?,
@@ -650,6 +678,20 @@ mod tests {
         let mut builder = SegmentUnits::default();
         for &seed in units { builder.observe_unit(unit(seed), &memory).unwrap(); }
         publication::File { unit_filter: Some(builder.finish().unwrap().filter), ..Default::default() }
+    }
+
+    #[test]
+    fn a_filter_that_cannot_be_read_rules_out_no_unit() {
+        let file = publication::File { unit_filter: Some(vec![0xff; 3]), ..Default::default() };
+        assert!(file.segment_evidence().is_err(), "the filter does not decode");
+        let due = [(unit(1).0, Timestamp(10 * DAY))];
+        assert_eq!(bloom_hits(&file, &due), due);
+        let mut segments = TableSegments::default();
+        let evidence = Standing::Unindexed(file.fail_safe());
+        segments.register(name(1), Arc::new(file), 7, evidence);
+        let mut hits = BTreeMap::new();
+        segments.judge(&BTreeSet::from([name(1)]), &due, &policy(), &mut hits);
+        assert_eq!(hits.get(&name(1)).map(|hit| (hit.bytes, hit.erase_by)), Some((7, Timestamp(10 * DAY))));
     }
 
     #[test]

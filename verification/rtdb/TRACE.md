@@ -1502,6 +1502,7 @@ The table says what is registered. A run record says what passed.
 | [`release_row_run`](../verus/release_row_run/area.json) | 7 | 5 | `rust/crates/reclaim-ledger/src/collection/release.rs`, `rust/crates/reclaim-ledger/src/collection/release_row_run.rs` |
 | [`release_run`](../verus/release_run/area.json) | 7 | 7 | `rust/crates/cell/src/lifecycle/region_recovery/release_run.rs` |
 | [`release_walk`](../verus/release_walk/area.json) | 8 | 10 | `rust/crates/log/src/database_scope/release_step.rs` |
+| [`removal_standing`](../verus/removal_standing/area.json) | 5 | 8 | `rust/crates/maintenance/src/jobs/standing_step.rs` |
 | [`repeat_ask`](../verus/repeat_ask/area.json) | 3 | 2 | `rust/crates/cell/src/control/repeat_ask.rs` |
 | [`replacement_run`](../verus/replacement_run/area.json) | 6 | 6 | `rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs` |
 | [`replay_run`](../verus/replay_run/area.json) | 7 | 11 | `rust/crates/cell/src/lifecycle/acts/replay_run.rs` |
@@ -1696,6 +1697,7 @@ The table says what is registered. A run record says what passed.
 | [`table_commit`](../verus/table_commit/area.json) | 5 | 3 | `rust/crates/writer/src/pipeline/flush/commit_step.rs` |
 | [`table_name`](../verus/table_name/area.json) | 51 | 31 | `rust/crates/format/src/key_number.rs`, `rust/crates/format/src/table_name.rs` |
 | [`table_names`](../verus/table_names/area.json) | 2 | 3 | `rust/crates/typed/src/model/table_names.rs` |
+| [`table_walk`](../verus/table_walk/area.json) | 6 | 6 | `rust/crates/maintenance/src/walk.rs` |
 | [`tag_marks`](../verus/tag_marks/area.json) | 7 | 4 | `rust/crates/format/src/tag_marks.rs` |
 | [`tail_sketches`](../verus/tail_sketches/area.json) | 4 | 3 | `rust/crates/fold-persisted/src/head/tail_sketches.rs` |
 | [`take_once`](../verus/take_once/area.json) | 5 | 6 | `rust/crates/query-operators/src/take_once.rs` |

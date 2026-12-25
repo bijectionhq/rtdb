@@ -1,0 +1,155 @@
+{
+  "summary": "Whether the physical removal of closed units ends in time. Each file ends after the bytes of all files before it, and by its own legal deadline. While a table could not be read nothing is called in time, and what is late by the files read is late. Premises: the files come in the order in which they are rewritten, and the scan names every table that it could not read.",
+  "caller_sources": [
+    "rust/crates/maintenance/src/unit_purge.rs",
+    "rust/crates/maintenance/src/jobs/domain.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::standing_step::all_in_time": "rust/crates/maintenance/src/jobs/standing_step.rs",
+    "proof::standing_step::judged": "rust/crates/maintenance/src/jobs/standing_step.rs",
+    "proof::laws::in_time_is_said_of_a_whole_removal": "verification/verus/removal_standing/laws.rs",
+    "proof::laws::a_verdict_is_missing_only_for_an_unread_table": "verification/verus/removal_standing/laws.rs",
+    "proof::laws::nothing_owed_is_in_time": "verification/verus/removal_standing/laws.rs"
+  },
+  "controls": {
+    "each_file_starts_at_once": {
+      "defect": "A file does not wait for the bytes before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/standing_step.rs",
+          "find": "        bytes += order[at].bytes as u128;",
+          "replace": "        bytes = order[at].bytes as u128;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/standing_step.rs",
+          "function": "all_in_time",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_file_at_its_deadline_is_late": {
+      "defect": "A rewrite that ends at the deadline counts as late.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/standing_step.rs",
+          "find": "> order[at].erase_by as i128 {",
+          "replace": ">= order[at].erase_by as i128 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/standing_step.rs",
+          "function": "all_in_time",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_late_file_is_passed_over": {
+      "defect": "A file that ends too late is taken as in time.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/standing_step.rs",
+          "find": "            return false;\n        }\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(ends(",
+          "replace": "        }\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(ends("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/standing_step.rs",
+          "function": "all_in_time",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_unread_table_is_in_time": {
+      "defect": "A removal is called in time though a table was not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/standing_step.rs",
+          "find": "if in_time && !all_read { None }",
+          "replace": "if in_time && !all_read { Some(true) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/standing_step.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_table_excuses_a_late_removal": {
+      "defect": "Nothing is judged late while a table is unread.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/standing_step.rs",
+          "find": "if in_time && !all_read { None }",
+          "replace": "if !all_read { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/standing_step.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_takes_every_table_as_read": {
+      "defect": "The caller does not look whether a table was unread.",
+      "mutate": [
+        {
+          "file": "verification/verus/removal_standing/laws.rs",
+          "find": "    judged(all_in_time(order, now, rate), all_read)\n",
+          "replace": "    let _ = all_read;\n    judged(all_in_time(order, now, rate), true)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/removal_standing/laws.rs",
+          "function": "in_time_is_said_of_a_whole_removal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_judges_nothing": {
+      "defect": "No verdict is given at all.",
+      "mutate": [
+        {
+          "file": "verification/verus/removal_standing/laws.rs",
+          "find": "    judged(in_time, all_read)\n",
+          "replace": "    let _ = judged(in_time, all_read);\n    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/removal_standing/laws.rs",
+          "function": "a_verdict_is_missing_only_for_an_unread_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_calls_an_empty_removal_late": {
+      "defect": "A removal that owes nothing is judged by a file that is late.",
+      "mutate": [
+        {
+          "file": "verification/verus/removal_standing/laws.rs",
+          "find": "    let order: Vec<Owed> = Vec::new();\n",
+          "replace": "    let mut order: Vec<Owed> = Vec::new();\n    order.push(Owed { bytes: 1, erase_by: i64::MIN });\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/removal_standing/laws.rs",
+          "function": "nothing_owed_is_in_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

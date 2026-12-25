@@ -27,7 +27,7 @@
       ],
       "require": {
         "a built job is published against the root it was planned at (SHARD-v2 §2)": "db_writer\\.publish_job\\(&request\\.root, record, request\\.ledger\\.clone\\(\\)\\)",
-        "a job pass plans at the newest Home root": "if let Some\\(root\\) = db_writer\\.job_root\\(\\)\\.await\\? \\{\\s*replan = self\\.pass_at\\(db_id, &db_writer, root, turns, cancellation\\)\\.await\\?;\\s*\\}"
+        "a job pass plans at the newest Home root": "if let Some\\(root\\) = db_writer\\.job_root\\(\\)\\.await\\? \\{\\s*passed = self\\.pass_at\\(db_id, &db_writer, root, turns, cancellation\\)\\.await;\\s*\\}"
       }
     },
     {

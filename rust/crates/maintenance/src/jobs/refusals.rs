@@ -238,11 +238,15 @@ impl Refusals {
 
     /// Forgets each refused file of `database` that is not in `live`, the files its catalog holds of each of
     /// [`Refusals::tables`], and each table or warm run that is gone or whose time is over, and gives what a plan at `now` does with the others.
-    pub(super) fn review(&self, database: Uuid, live: &BTreeMap<TableRef, BTreeSet<ObjectName>>, now: Tick) -> Review {
+    /// A table with `None` could not be read. Nothing of it is known to be gone.
+    pub(super) fn review(&self, database: Uuid, live: &BTreeMap<TableRef, Option<BTreeSet<ObjectName>>>, now: Tick) -> Review {
+        let holds = |table: &TableRef, name: &ObjectName| {
+            live.get(table).is_some_and(|files| files.as_ref().is_none_or(|files| files.contains(name)))
+        };
         let mut review = Review::default();
         let mut standings = self.standings();
         standings.files.retain(|(owner, name), standing| {
-            if *owner != database || live.get(&standing.refused.table).is_some_and(|files| files.contains(name)) { return true; }
+            if *owner != database || holds(&standing.refused.table, name) { return true; }
             tracing::info!(%database, table = %standing.refused.table, file = %standing.refused.file.file,
                 "A file a rewrite could not account for was merged or is gone");
             false
@@ -250,7 +254,7 @@ impl Refusals {
         standings.apart.retain(|(owner, table), apart| *owner != database || (now < apart.until && live.contains_key(table)));
         standings.paused.retain(|paused| now < paused.retry_at);
         standings.warm.retain(|(owner, name), warm| *owner != database
-            || (now < warm.retry_at && live.get(&warm.refused.table).is_some_and(|files| files.contains(name))));
+            || (now < warm.retry_at && holds(&warm.refused.table, name)));
         for ((_, name), warm) in standings.warm.iter_mut().filter(|((owner, _), _)| *owner == database) {
             review.held.warm.insert(*name);
             if warm.report_at <= now {
@@ -301,7 +305,9 @@ mod tests {
     fn table() -> TableRef { TableRef::new("public", "docs") }
 
     /// The catalog's files of the one table.
-    fn live(sequences: impl IntoIterator<Item = u64>) -> BTreeMap<TableRef, BTreeSet<ObjectName>> { BTreeMap::from([(table(), names(sequences))]) }
+    fn live(sequences: impl IntoIterator<Item = u64>) -> BTreeMap<TableRef, Option<BTreeSet<ObjectName>>> {
+        BTreeMap::from([(table(), Some(names(sequences)))])
+    }
 
     fn held(withheld: impl IntoIterator<Item = u64>, due: impl IntoIterator<Item = u64>) -> HeldFiles {
         HeldFiles { withheld: names(withheld), due: names(due), ..HeldFiles::default() }
@@ -309,6 +315,15 @@ mod tests {
 
     fn whole(files: impl IntoIterator<Item = u64>) -> Vec<(ObjectName, RefusedFile)> {
         files.into_iter().map(|file| refused(file, 0, None)).collect()
+    }
+
+    #[test]
+    fn a_table_that_could_not_be_read_keeps_its_refusals() {
+        let refusals = Refusals::default();
+        let now = rtdb_effects::system::monotonic().now();
+        refusals.note(DATABASE, 1, vec![refused(1, 0, Some(4))], now);
+        assert_eq!(refusals.review(DATABASE, &BTreeMap::from([(table(), None)]), now).held, held([1], []));
+        assert_eq!(refusals.review(DATABASE, &BTreeMap::new(), now), Review::default());
     }
 
     #[test]

@@ -1631,8 +1631,10 @@ impl WriterHandle {
         let Some(root) = self.job_root().await? else { return Err(no_writer()); };
         let database = Uuid::from_bytes(self.database_id);
         let cancellation = CancellationToken::new();
-        let mut failure = None;
-        for request in jobs.compaction_requests(database, root).await? {
+        let plan = jobs.compaction_plan(database, root).await?;
+        // The rewrites of the other tables run all the same.
+        let mut failure = plan.unreadable.into_iter().next().map(|(_, error)| error);
+        for request in plan.requests {
             let done: Result<()> = async {
                 let (request, reply) = jobs.build_for(self, &request, &cancellation).await;
                 let reply = match reply {

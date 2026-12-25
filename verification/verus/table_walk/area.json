@@ -1,0 +1,124 @@
+{
+  "summary": "A walk over tables, files or kinds of work ends only behind its last item. What failed is kept with its item, and holds back no item behind it. Premise: `each`, the async loop, does what `next` and `take` say; its type has no error to leave with.",
+  "caller_sources": [
+    "rust/crates/maintenance/src/job.rs",
+    "rust/crates/maintenance/src/unit_purge.rs",
+    "rust/crates/maintenance/src/jobs/domain.rs",
+    "rust/crates/maintenance/src/jobs/domain/index_planning.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::walk::Walk::over": "rust/crates/maintenance/src/walk.rs",
+    "proof::walk::Walk::next": "rust/crates/maintenance/src/walk.rs",
+    "proof::walk::Walk::take": "rust/crates/maintenance/src/walk.rs",
+    "proof::laws::a_name_stays": "verification/verus/table_walk/laws.rs",
+    "proof::laws::every_item_has_its_answer": "verification/verus/table_walk/laws.rs",
+    "proof::laws::a_failure_goes_on": "verification/verus/table_walk/laws.rs"
+  },
+  "controls": {
+    "a_failure_ends_the_walk": {
+      "defect": "The walk leaves with its first failure, as `?` in the loop did.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/walk.rs",
+          "find": "if self.at < self.items.len() { Some(self.items[self.at]) } else { None }",
+          "replace": "if self.failed.is_empty() && self.at < self.items.len() { Some(self.items[self.at]) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/walk.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failure_is_forgotten": {
+      "defect": "A table that failed is not named.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/walk.rs",
+          "find": "Err(error) => self.failed.push((item, error)),",
+          "replace": "Err(_) => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/walk.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_item_stays_in_front": {
+      "defect": "The walk stays at an item that failed, so nothing behind it is worked on.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/walk.rs",
+          "find": "        self.at += 1;\n        match answer {",
+          "replace": "        if answer.is_ok() { self.at += 1; }\n        match answer {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/walk.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_walk_begins_behind_its_first_item": {
+      "defect": "The first item is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/walk.rs",
+          "find": "Self { items, at: 0,",
+          "replace": "Self { at: if items.len() > 0 { 1 } else { 0 }, items,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/walk.rs",
+          "function": "over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_leaves_with_a_failure": {
+      "defect": "The caller ends its loop when an item failed.",
+      "mutate": [
+        {
+          "file": "verification/verus/table_walk/laws.rs",
+          "find": "                let ghost before = walk;\n                let failed = fails[walk.at];\n",
+          "replace": "                let ghost before = walk;\n                let failed = fails[walk.at];\n                if failed { return walk; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/table_walk/laws.rs",
+          "function": "every_item_has_its_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_takes_no_answer": {
+      "defect": "An item that failed is asked for again.",
+      "mutate": [
+        {
+          "file": "verification/verus/table_walk/laws.rs",
+          "find": "    walk.take(Err(()));\n    walk.next()",
+          "replace": "    walk.next()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/table_walk/laws.rs",
+          "function": "a_failure_goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -15,6 +15,7 @@ use crate::compact::cold_tier::{ColdTierPolicy, DEFAULT_TARGET_COLD_FILE_BYTES, 
 use crate::compact::decision_step::needs_cold_graduation;
 use crate::compact::neighbour_step::{merge_together, rewritten_alone};
 use crate::unit_purge::UnitHits;
+use crate::walk::{each, unless_failed};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecencyMode { Partition, Preserve }
@@ -343,8 +344,21 @@ pub async fn available_jobs_purging_with_cold(
     mask: Option<Arc<LineageErasures>>, horizon: Option<Timestamp>, hits: &UnitHits, exclusive: bool,
     cold: Option<(ColdTierPolicy, Option<Timestamp>)>,
 ) -> Result<Vec<CompactionJob>> {
-    plan_catalog_tables(catalog, codec, mask, horizon, hits, exclusive, cold, &HeldFiles::default(), 0, catalog.tables()).await
+    plan_catalog_tables(catalog, codec, mask, horizon, hits, exclusive, cold, &HeldFiles::default(), 0, catalog.tables()).await?.whole()
 }
+
+/// The jobs of the tables that could be planned, and what is wrong with each other one.
+pub(crate) struct Planned {
+    pub(crate) jobs: Vec<CompactionJob>,
+    pub(crate) unreadable: Vec<(TableRef, Anomaly)>,
+}
+
+impl Planned {
+    /// The jobs, for a caller that needs every table.
+    pub(crate) fn whole(self) -> Result<Vec<CompactionJob>> { unless_failed(self.jobs, self.unreadable) }
+}
+
+/// Plans each of `tables` by itself: one that cannot be read or planned leaves the jobs of the others as they are.
 
 #[expect(clippy::too_many_arguments, reason = "pure planning inputs from the caller and head image")]
 pub(crate) async fn plan_catalog_tables<'a>(
@@ -352,7 +366,7 @@ pub(crate) async fn plan_catalog_tables<'a>(
     mask: Option<Arc<LineageErasures>>, horizon: Option<Timestamp>, hits: &UnitHits, exclusive: bool,
     cold: Option<(ColdTierPolicy, Option<Timestamp>)>, held: &HeldFiles,
     turn: u64, tables: impl Iterator<Item = &'a TableRef>,
-) -> Result<Vec<CompactionJob>> {
+) -> Result<Planned> {
     let base = catalog.at();
     let idle = held.idle();
     let first_read = horizon;
@@ -376,11 +390,14 @@ pub(crate) async fn plan_catalog_tables<'a>(
         .filter(|floor| horizon.is_some_and(|horizon| floor.time <= horizon))
         .map(|floor| floor.time);
     let target = cold.map_or(DEFAULT_TARGET_COLD_FILE_BYTES, |(policy, _)| policy.target_cold_file_bytes);
-    let mut jobs = Vec::new();
+    let tables: Vec<&TableRef> = tables.collect();
     let mut first = BTreeSet::new();
-    for table in tables {
-        let tries = catalog.tries(table).await?;
+    for table in tables.iter().copied() {
         if meta.as_ref().is_some_and(|meta| meta.uncaps_first(table)) { first.insert(table.clone()); }
+    }
+    let (meta, mask, idle) = (&meta, &mask, &idle);
+    let walk = each(tables, move |table| async move {
+        let tries = catalog.tries(table).await?;
         let witness = match (tries.last_erase(), oldest_tainted(&tries)) {
             (Some(witness), Some(_)) if mask.as_ref().is_some_and(|erased| erased.hold_erase_at(ancestors, witness.0)) => Some(witness),
             _ => None,
@@ -441,9 +458,12 @@ pub(crate) async fn plan_catalog_tables<'a>(
                 job.dropped_below = has_older.then_some(DroppedBelow(below));
             }
         }
-        jobs.extend(planned);
-    }
-    Ok(offer(jobs, &first, exclusive))
+        Ok(planned)
+    }).await;
+    Ok(Planned {
+        jobs: offer(walk.done.into_iter().flat_map(|(_, planned)| planned).collect(), &first, exclusive),
+        unreadable: walk.failed.into_iter().map(|(table, error)| (table.clone(), error)).collect(),
+    })
 }
 
 /// The files a further job may not take: those `jobs` take, and those withheld.

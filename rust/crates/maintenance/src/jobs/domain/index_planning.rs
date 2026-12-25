@@ -19,8 +19,8 @@ use uuid::Uuid;
 /// [`rtdb_catalog::MAX_COLD_MANIFEST_RUNS`] runs' sections, so a table's archive is sectioned a few manifests at a time.
 const COLD_SECTIONS_PER_PASS: usize = 4;
 
-use super::{DomainJobs, ErasureCoverage, JobRequest, JobRoot, JobWriter, Removal, SectionPlan, SuccessorSource};
-use crate::{MergeConfig, unit_purge::UnitPurge};
+use super::{DomainJobs, ErasureCoverage, JobRequest, JobRoot, JobWriter, JobPlan, Removal, SuccessorSource};
+use crate::{MergeConfig, unit_purge::UnitPurge, walk::each};
 
 impl DomainJobs {
     /// The jobs of `domain`, over `units` as stored (the read cache applied, unconfined, so every fork family's files
@@ -111,36 +111,45 @@ impl DomainJobs {
 
     /// The missing index sections at `root`, each published independently, and the cold erase settlements cold sections
     /// wait on.
-    pub async fn section_requests(&self, db_id: Uuid, root: JobRoot) -> Result<SectionPlan> {
-        let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(SectionPlan::default()); };
+    pub async fn section_requests(&self, db_id: Uuid, root: JobRoot) -> Result<JobPlan> {
+        let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(JobPlan::default()); };
         let chain = self.catalog_chain(db_id, &catalog).await?;
         let ledger = self.counted_erases(&chain).await?;
         let head = self.root_head(db_id, &catalog).await?;
         let storage = self.section_storage();
-        let mut plan = SectionPlan::default();
-        for table in catalog.tables() {
-            let table_plan = async {
-                let resident = head.make_resident(std::slice::from_ref(table)).await?;
-                let cold = resident.cold_archive(table).is_some();
-                if !resident.snapshot().trie_catalog().has_current_tries(table) && !cold { return Ok(()); }
-                plan.requests.extend(Self::cold_erasure_requests(db_id, root, &ledger, &resident, table));
+        let (head, ledger, storage) = (&head, &ledger, &storage);
+        let walk = each(catalog.tables(), move |table| async move {
+            let resident = head.make_resident(std::slice::from_ref(table)).await?;
+            let cold = resident.cold_archive(table).is_some();
+            if !resident.snapshot().trie_catalog().has_current_tries(table) && !cold { return Ok((Vec::new(), Ok(Vec::new()))); }
+            let settlements = Self::cold_erasure_requests(db_id, root, ledger, &resident, table);
+            // A table whose sections cannot be planned still settles its cold erases.
+            let sections: Result<Vec<JobRequest>> = async {
+                let mut requests = Vec::new();
                 let maintained = self.maintained(&resident, &storage, table).await?;
                 for key in &maintained.keys {
                     for trie in unsectioned(resident.snapshot(), key) {
-                        plan.requests.push(JobRequest::sections(*db_id.as_bytes(), root, ledger.clone(), key.clone(), trie.key.to_string()));
+                        requests.push(JobRequest::sections(*db_id.as_bytes(), root, ledger.clone(), key.clone(), trie.key.to_string()));
                     }
                     for summary in Self::owed_cold_sections(&resident, key, root.turn) {
-                        plan.requests.push(JobRequest::cold_sections(
+                        requests.push(JobRequest::cold_sections(
                             *db_id.as_bytes(), root, ledger.clone(), key.clone(), summary.manifest_key.to_string(),
                         ));
                     }
                 }
-                Ok(())
+                Ok(requests)
             }.await;
-            if let Err(error) = table_plan {
-                plan.unreadable.push((table.clone(), error));
+            Ok((settlements, sections))
+        }).await;
+        let mut plan = JobPlan::default();
+        for (table, (settlements, sections)) in walk.done {
+            plan.requests.extend(settlements);
+            match sections {
+                Ok(sections) => plan.requests.extend(sections),
+                Err(error) => plan.unreadable.push((table.clone(), error)),
             }
         }
+        plan.unreadable.extend(walk.failed.into_iter().map(|(table, error)| (table.clone(), error)));
         Ok(plan)
     }
 }

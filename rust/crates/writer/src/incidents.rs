@@ -195,7 +195,7 @@ impl CompactionObserver for CompactionIncidents {
 
     fn removal_behind(&self, behind: &RemovalBehind) {
         let metric = match behind.state {
-            RemovalState::Slow { .. } | RemovalState::Late => ERASURE_BEHIND_TOTAL,
+            RemovalState::Slow { .. } | RemovalState::Late | RemovalState::Unread => ERASURE_BEHIND_TOTAL,
             RemovalState::WritesRefused => ERASURE_THROTTLE_TOTAL,
         };
         self.0.record(Incident::new(metric, rtdb_catalog::errors::ERASURE_BEHIND.name, behind.to_string())

@@ -2113,7 +2113,7 @@ class ReclamationShellTests(ShellCase):
              "rtdb_fold_persisted::catalog::database_id(db_id), rtdb_value::coord::Lsn(self.through)",
              ("rtdb_fold_persisted::catalog::database_id(Uuid::nil()), rtdb_value::coord::Lsn(self.through)",)),
             ("a job pass plans at the newest Home root",
-             "replan = self.pass_at(db_id, &db_writer, root, turns, cancellation).await?;", ("replan = false;",)),
+             "passed = self.pass_at(db_id, &db_writer, root, turns, cancellation).await;", ("passed = Ok(false);",)),
             ("a built job is published against the root it was planned at (SHARD-v2 §2)",
              "db_writer.publish_job(&request.root, record", ("db_writer.publish_job(&root_of_home, record",)),
             ("a root's catalog is installed where its owner's flush wrote it (SHARD-v2 §2)",

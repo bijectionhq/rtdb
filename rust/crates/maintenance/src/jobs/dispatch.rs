@@ -16,7 +16,8 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{RetirementOwner, DomainJobs, JobKind, JobReply, JobRequest, JobRoot, JobWriter, Renewals, UntakenJobs, renewal::build_held};
+use crate::walk::unless_failed;
+use super::{RetirementOwner, DomainJobs, JobKind, JobPlan, JobReply, JobRequest, JobRoot, JobWriter, Renewals, UntakenJobs, renewal::build_held};
 
 /// Workers available to a writer, and the ability to ask one to build a job.
 #[async_trait::async_trait]
@@ -63,15 +64,17 @@ impl JobDispatcher {
         dispatch_remote(self.workers.as_ref(), workers, request, renewals, &self.untaken, cancellation).await
     }
 
-    /// One pass over the newest Home catalog and its router maintenance.
+    /// One pass over the newest Home catalog and its router maintenance. The routers are maintained whatever failed before, and
+    /// the first failure is given at the end.
     pub async fn pass(&self, db_id: Uuid, db_writer: impl JobWriter, turns: &super::PlanningTurns, cancellation: &CancellationToken) -> Result<bool> {
-        let mut replan = false;
+        let mut passed = Ok(false);
         if let Some(root) = db_writer.job_root().await? {
-            replan = self.pass_at(db_id, &db_writer, root, turns, cancellation).await?;
+            passed = self.pass_at(db_id, &db_writer, root, turns, cancellation).await;
         }
-        if cancellation.is_cancelled() { return Ok(true); }
-        let router_work = db_writer.maintain_routers(cancellation).await?;
-        Ok(replan || router_work)
+        if cancellation.is_cancelled() { return passed.map(|_| true); }
+        let router_work = db_writer.maintain_routers(cancellation).await;
+        let replan = passed?;
+        Ok(router_work? || replan)
     }
 
     /// Settles the detached sections where each catalog is written.
@@ -109,12 +112,7 @@ impl JobDispatcher {
                 tracing::warn!(code = %error.code.name, "Retiring derived files failed; the next pass retries");
                 true
             });
-        let requests = self.jobs.compaction_requests(db_id, turns.compaction(root)).await.unwrap_or_else(|error| {
-            replan = true;
-            tracing::warn!(code = %error.code.name, "Could not plan compaction");
-            Vec::new()
-        });
-        replan |= !requests.is_empty();
+        let requests = offered("compaction", self.jobs.compaction_plan(db_id, turns.compaction(root)).await, &mut replan);
         let decisions = self.publish_requests(db_writer, requests, cancellation).await;
         let mut failure = decisions.as_ref().err().cloned();
         if cancellation.is_cancelled() { return failure.map_or(Ok(true), Err); }
@@ -122,31 +120,21 @@ impl JobDispatcher {
         if let Some(after) = db_writer.job_root().await?
             && (after.through != root.through || after.digest != root.digest || decisions.as_ref().is_ok_and(|done| !done.contains(&Decision::Applied)))
         {
-            let sections = self.jobs.section_requests(db_id, turns.sections(after)).await?;
-            replan |= !sections.requests.is_empty() || !sections.unreadable.is_empty();
-            for (table, error) in sections.unreadable {
-                tracing::warn!(%table, code = %error.code.name, "Could not plan sections for a table");
-            }
-            if let Err(error) = self.publish_requests(db_writer, sections.requests, cancellation).await {
+            let sections = offered("sections", self.jobs.section_requests(db_id, turns.sections(after)).await, &mut replan);
+            if let Err(error) = self.publish_requests(db_writer, sections, cancellation).await {
                 failure.get_or_insert(error);
             }
         }
         if cancellation.is_cancelled() { return failure.map_or(Ok(true), Err); }
         if let Some(root) = db_writer.job_root().await? {
-            let requests = self.jobs.artefact_requests(db_id, root, cancellation).await?;
-            replan |= !requests.is_empty();
+            let requests = offered("derived files", self.jobs.artefact_plan(db_id, root).await, &mut replan);
             if let Err(error) = self.publish_requests(db_writer, requests, cancellation).await {
                 failure.get_or_insert(error);
             }
         }
         if cancellation.is_cancelled() { return failure.map_or(Ok(true), Err); }
         if let Some(root) = db_writer.job_root().await? {
-            let offloads = self.jobs.cold_offload_requests(db_id, turns.offload(root)).await.unwrap_or_else(|error| {
-                replan = true;
-                tracing::warn!(code = %error.code.name, "Could not plan cold manifest offload");
-                Vec::new()
-            });
-            replan |= !offloads.is_empty();
+            let offloads = offered("cold offload", self.jobs.cold_offload_plan(db_id, turns.offload(root)).await, &mut replan);
             if let Err(error) = self.publish_requests(db_writer, offloads, cancellation).await {
                 failure.get_or_insert(error);
             }
@@ -156,12 +144,13 @@ impl JobDispatcher {
         failure.map_or(Ok(replan), Err)
     }
 
-    /// Drives the complete-table rewrites owed by an explicit floor raise.
+    /// Drives the complete-table rewrites owed by an explicit floor raise. A table that cannot be planned holds back no other, and
+    /// its failure is given once they are through.
     pub async fn prune_history(&self, db_id: Uuid, writer: impl JobWriter, cancellation: &CancellationToken) -> Result<()> {
         let Some(root) = writer.job_root().await? else { return Ok(()) };
-        let requests = self.jobs.pruning_requests(db_id, root).await?;
-        self.publish_requests(&writer, requests, cancellation).await?;
-        Ok(())
+        let plan = self.jobs.pruning_plan(db_id, root).await?;
+        self.publish_requests(&writer, plan.requests, cancellation).await?;
+        unless_failed((), plan.unreadable)
     }
 
     async fn publish_requests(
@@ -253,6 +242,20 @@ impl DomainJobs {
         let reply = build_held(self, request, &mut renewals, cancellation).await;
         (renewals.held(request), reply)
     }
+}
+
+/// The requests of `plan`, for one kind of `work`. What could not be planned is told by name and planned again by the next pass.
+fn offered(work: &str, plan: Result<JobPlan>, replan: &mut bool) -> Vec<JobRequest> {
+    let plan = plan.unwrap_or_else(|error| {
+        *replan = true;
+        tracing::warn!(work, code = %error.code.name, "Could not plan the jobs of a database");
+        JobPlan::default()
+    });
+    for (table, error) in &plan.unreadable {
+        tracing::warn!(work, %table, code = %error.code.name, "Could not plan the jobs of a table");
+    }
+    *replan |= !plan.requests.is_empty() || !plan.unreadable.is_empty();
+    plan.requests
 }
 
 async fn run_requests<F>(

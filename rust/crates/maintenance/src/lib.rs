@@ -19,6 +19,8 @@ mod merge;
 pub mod page_values;
 pub mod row_groups;
 pub mod unit_purge;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod walk;
 
 pub use compact::cold_tier::{
     ARCHIVE_COLD_ROW_GROUP_ROWS, ClusteredRow, ColdClusterPlan, ColdTableProfile,

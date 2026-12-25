@@ -474,6 +474,8 @@ pub enum RemovalState {
     Late,
     /// They ran first and still end too late, so the database's writes are refused. Its erases pass.
     WritesRefused,
+    /// All that could be read is in time, and some table could not be read.
+    Unread,
 }
 
 /// A removal that is behind, as it is reported.
@@ -486,15 +488,29 @@ pub struct RemovalBehind {
     pub bytes: u64,
     /// The store keys of those that no build of this node could rewrite.
     pub refused: Vec<String>,
+    /// The tables that could not be read whole. Each may hold rows that must be gone by `erase_by`.
+    pub unread: Vec<String>,
+    /// The earliest legal deadline among the closed units that were looked for.
+    pub erase_by: Option<rtdb_value::timestamp::Timestamp>,
 }
 
 impl std::fmt::Display for RemovalBehind {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "The removal of erased rows from {} files of {} bytes is projected past a legal deadline. ", self.files, self.bytes)?;
+        if self.state == RemovalState::Unread {
+            write!(formatter, "The removal of erased rows cannot be judged")?;
+        } else {
+            write!(formatter, "The removal of erased rows from {} files of {} bytes is projected past a legal deadline. ", self.files, self.bytes)?;
+        }
         match self.state {
+            RemovalState::Unread => {}
             RemovalState::Slow { measured } => write!(formatter, "That is at the measured {measured} bytes a second. At the configured rate it would end in time")?,
             RemovalState::Late => write!(formatter, "Its rewrites run before every other job now")?,
             RemovalState::WritesRefused => write!(formatter, "Its rewrites ran first and that did not help, so the database refuses writes")?,
+        }
+        if !self.unread.is_empty() {
+            write!(formatter, ". These tables could not be read, and rows in them may have to be gone")?;
+            if let Some(at) = self.erase_by { write!(formatter, " by {} microseconds after 1970", at.0)?; }
+            write!(formatter, ": {}", self.unread.join(", "))?;
         }
         if self.refused.is_empty() { return Ok(()); }
         write!(formatter, ". These files need a build that can rewrite them: {}", self.refused.join(", "))
@@ -541,6 +557,7 @@ impl CompactionObserver for LoggingCompactionObserver {
 
     fn removal_behind(&self, behind: &RemovalBehind) {
         tracing::error!(database = %behind.database, state = ?behind.state, files = behind.files, bytes = behind.bytes, refused = ?behind.refused,
+            unread = ?behind.unread, erase_by_micros = behind.erase_by.map(|at| at.0),
             code = rtdb_catalog::errors::ERASURE_BEHIND.name, "{behind}");
     }
 
