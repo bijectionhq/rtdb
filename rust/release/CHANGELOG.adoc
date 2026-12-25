@@ -596,6 +596,7 @@ The refusal of a retry says nothing about its first try: an earlier build may ha
 With the zone `Asia/Tokyo`, `PERIOD(DATE '2020-01-01', DATE '2020-01-02') CONTAINS TIMESTAMP '2020-01-01 23:00:00'` is true, and was false.
 * A timestamp taken to a coarser unit was rounded up before 1970 in a cast between units, a period and `CONTAINS`.
 It is now rounded down there too, so 1969-12-31T23:59:59.999999999Z in microseconds ends in `.999999`, and was 1970-01-01T00:00Z.
+* In XTQL, an operand that is a `REAL` in one row and an integer in another could give a `DOUBLE`, a type that the plan does not have. It gives a `REAL` or an integer now, as planned.
 * `CURRENT_SETTING` and `PARSE_IDENT` ignored a `NULL` second argument, and answer `NULL` for it now, as PostgreSQL does.
 * XTQL `range-bins` cut its two bounds to microseconds, so a range that ended inside a microsecond lost that part, or was empty.
 It now counts to the nanosecond: such a range has its last bin, and each `_weight` is the exact share.
@@ -693,7 +694,7 @@ XTQL's `date-bin` follows the same rule, over integers too: `(date-bin 15 -10 0)
 * A date plus or minus an interval or a duration, the difference of two intervals, of two durations and of two times, and a duration times an integer have a value. Each was planned with a type and then failed on the first row.
 * `<<` and `>>` report an overflow where their left operand is an `INTEGER`, `SMALLINT` or `TINYINT` that arithmetic took past its type. Such a row was shifted within 64 bits and its neighbours within 32.
 * `GREATEST` and `LEAST` with an untyped parameter that is NULL give the other argument. They were refused.
-* An operator or a cast that has no meaning for the types of its operands, such as `DATE '2020-01-01' * 2`, `'a' || 1`, `INTERVAL '1' DAY / 2` or `CAST(DATE '2020-01-01' AS INTEGER)`, is refused when the statement is bound, with its position. It failed on the first row that was not NULL, so a query over no rows passed.
+* An operator or a cast that has no meaning for the types of its operands, such as `DATE '2020-01-01' * 2`, `'a' || 1`, `INTERVAL '1' DAY / 2`, `CAST(DATE '2020-01-01' AS INTEGER)` or `CAST(TRUE AS INTERVAL DAY)`, is refused when the statement is bound, with its position. It failed on the first row that was not NULL, so a query over no rows passed.
 * `EXTRACT(SECOND ...)` and `EXTRACT(EPOCH ...)` keep the fraction: the second of 00:01:05.25 is `5.250000`, and was `5`.
 Their type is `DECIMAL`, and was `INTEGER` for `SECOND` and `BIGINT` for `EPOCH`. Cast to an integer type where a client needs one; the cast rounds, and `FLOOR` cuts off.
 * An integer in `GROUP BY` is the position of a selected expression, as in `ORDER BY`. `GROUP BY 1` put all rows into one group.
