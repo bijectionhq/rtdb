@@ -2,6 +2,16 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/query-scan/src/scan_parts.rs"
+      ],
+      "require": {
+        "a fragment holds the scan's own rows only until its source is chosen": "pub enum Fragment<W: ScanEvaluator> \\{\\s*Pending \\{[^}]*\\},\\s*Dispatched \\{[^}]*\\},\\s*Remote\\(VecDeque<ColumnBatch>\\),\\s*Local\\(PartitionScan<W>\\),\\s*Failed,\\s*\\}",
+        "the source that a fragment chose is the one that is read": "\\*self = match Self::answered\\(dispatch, memory, observation\\)\\.await\\? \\{\\s*Some\\(batches\\) => Self::Remote\\(batches\\),\\s*None => Self::Local\\(fallback\\),\\s*\\};",
+        "what the asked node told is judged before anything is read": "match source\\(told\\.map_err\\(\\|error\\| \\{ let says = refusal\\(&error\\); \\(error, says\\) \\}\\)\\) \\{\\s*Source::Own => Ok\\(None\\),\\s*Source::Nobody\\(error\\) => Err\\(error\\),\\s*Source::Peer\\(bytes\\) => \\{"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
       ],
       "require": {

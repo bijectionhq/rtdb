@@ -9,7 +9,8 @@
     "rust/crates/fold-persisted/src/persisted/point_routes.rs",
     "rust/crates/fold-persisted/src/persisted/cold_manifests.rs",
     "rust/crates/query-scan/src/fragment.rs",
-    "rust/crates/query-scan/src/scan_tasks.rs"
+    "rust/crates/query-scan/src/scan_tasks.rs",
+    "rust/crates/query-scan/src/iid_path.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -66,6 +67,8 @@
     "proof::iid_native::before": "rust/crates/format/src/iid_native.rs",
     "proof::page_ids::may_stand": "rust/crates/format/src/page_ids.rs",
     "proof::page_ids::joined": "rust/crates/format/src/page_ids.rs",
+    "proof::page_ids::within_both": "rust/crates/format/src/page_ids.rs",
+    "proof::laws::a_file_holds_no_id_outside_its_range": "verification/verus/iid_bounds/laws.rs",
     "proof::page_ids::selected_on": "rust/crates/format/src/page_ids.rs",
     "proof::laws::a_page_of_two_leaves_hides_no_row": "verification/verus/iid_bounds/laws.rs",
     "proof::iid_bounds::IidPrefixRange::from_prefixes": "rust/crates/format/src/iid_bounds.rs",
@@ -89,6 +92,40 @@
     "proof::laws::the_branches_share_out_a_range": "verification/verus/iid_bounds/laws.rs"
   },
   "controls": {
+    "a_file_range_starts_at_the_lower_start": {
+      "defect": "The range of a file starts at the lower of its two starts, so it admits ids that the file cannot hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_ids.rs",
+          "find": "    (Iid(first), Iid(last))\n",
+          "replace": "    (Iid(here.0.0), Iid(last))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_ids.rs",
+          "function": "within_both",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_file_range_leaves_out_its_last_rows": {
+      "defect": "The range of a file ends at its first id, and a scan passes over the other rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_ids.rs",
+          "find": "    (Iid(first), Iid(last))\n",
+          "replace": "    (Iid(first), Iid(first))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_ids.rs",
+          "function": "within_both",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_highest_row_is_not_counted": {
       "defect": "The range of a page ends at its first row.",
       "mutate": [

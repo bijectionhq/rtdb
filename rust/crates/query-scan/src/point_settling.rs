@@ -14,7 +14,7 @@ use rtdb_fold_persisted::{persisted::{file_reaches, page_reaches}, snapshot::Sna
 use rtdb_format::trie::TemporalSummary;
 use rtdb_value::{coord::Version, error::Result, id::Iid, time::{EventHeader, TemporalBounds}, timestamp::Timestamp};
 
-use crate::{point_resolver, row_stop::{self, Stand}};
+use crate::{page_round::{Turn, turn}, point_resolver, row_stop::{self, Stand}};
 
 /// The order in which a point read resolves the versions of one row: newest first.
 pub fn resolution_order(header: EventHeader) -> impl Ord { (Reverse(header.precedence()), header.valid_time.lower()) }
@@ -79,9 +79,9 @@ impl PointSettling {
             // A version that the resolver refuses stops it too. The answer raises that unless a newer version comes first.
             let found = row.held.iter().find(|header| !matches!(resolver.resolve(**header), Ok(ControlFlow::Continue(())))).copied();
             let Some(found) = found else { continue; };
-            let stop = row.stop.filter(|stop| stop.precedence() > found.precedence()).unwrap_or(found);
-            row.stop = Some(stop);
-            row.held.retain(|header| header.precedence() >= stop.precedence());
+            if !row_stop::counts(true, stand(found), row.stop.map(stand)) { continue; }
+            row.stop = Some(found);
+            row.held.retain(|header| row_stop::counts(true, stand(*header), Some(stand(found))));
         }
         Ok(())
     }
@@ -106,16 +106,20 @@ impl PointSettling {
         self.rows.range(lower..=upper).map(|(iid, _)| *iid).collect()
     }
 
-    /// Takes from `unread`, whose newest page comes first, the pages to read next: for each open row the first page that may
-    /// hold it. A page that adds to no open row is dropped, since a row that stopped stays stopped.
+    /// Takes from `unread`, whose newest page comes first, the pages to read next. No two of them may hold one open row, and
+    /// there is one as long as a page may hold an open row. A page that adds to no open row is dropped, since a row that
+    /// stopped stays stopped.
     pub fn next_round(&self, unread: &mut Vec<SoughtPage>) -> Vec<SoughtPage> {
         let mut asked = BTreeSet::new();
         let mut round = Vec::new();
         let mut later = Vec::new();
         for page in std::mem::take(unread) {
             let open: Vec<Iid> = page.iids.iter().copied().filter(|iid| page_reaches(self.stop(*iid), page.newest)).collect();
-            if open.is_empty() { continue; }
-            if open.iter().any(|iid| asked.contains(iid)) { later.push(page); } else { round.push(page); }
+            match turn(!open.is_empty(), open.iter().any(|iid| asked.contains(iid))) {
+                Turn::Dropped => continue,
+                Turn::Now => round.push(page),
+                Turn::Later => later.push(page),
+            }
             asked.extend(open);
         }
         *unread = later;

@@ -3,7 +3,9 @@
     {
       "paths": ["rust/crates/query-scan/src/point_settling.rs"],
       "require": {
-        "a point read asks the snapshot whether the cut shows a version, and not its time alone": "row_stop::counts\\(self\\.snapshot\\.admits_event_position\\(&header\\), stand\\(header\\), self\\.stop\\(header\\.iid\\)\\.map\\(stand\\)\\)"
+        "a point read asks the snapshot whether the cut shows a version, and not its time alone": "row_stop::counts\\(self\\.snapshot\\.admits_event_position\\(&header\\), stand\\(header\\), self\\.stop\\(header\\.iid\\)\\.map\\(stand\\)\\)",
+        "a point read stops at the newest version held that ends it, and keeps what counts beside it": "row\\.held\\.sort_unstable_by_key\\(\\|header\\| resolution_order\\(\\*header\\)\\);[^;]*?let found = row\\.held\\.iter\\(\\)\\.find\\(\\|header\\| !matches!\\(resolver\\.resolve\\(\\*\\*header\\), Ok\\(ControlFlow::Continue\\(\\(\\)\\)\\)\\)\\)\\.copied\\(\\);\\s*let Some\\(found\\) = found else \\{ continue; \\};\\s*if !row_stop::counts\\(true, stand\\(found\\), row\\.stop\\.map\\(stand\\)\\) \\{ continue; \\}\\s*row\\.stop = Some\\(found\\);\\s*row\\.held\\.retain\\(\\|header\\| row_stop::counts\\(true, stand\\(\\*header\\), Some\\(stand\\(found\\)\\)\\)\\);",
+        "a page of a point read is placed by the rows still read that it may hold": "filter\\(\\|iid\\| page_reaches\\(self\\.stop\\(\\*iid\\), page\\.newest\\)\\)\\.collect\\(\\);\\s*match turn\\(!open\\.is_empty\\(\\), open\\.iter\\(\\)\\.any\\(\\|iid\\| asked\\.contains\\(iid\\)\\)\\) \\{\\s*Turn::Dropped => continue,\\s*Turn::Now => round\\.push\\(page\\),\\s*Turn::Later => later\\.push\\(page\\),\\s*\\}\\s*asked\\.extend\\(open\\);"
       }
     },
     {

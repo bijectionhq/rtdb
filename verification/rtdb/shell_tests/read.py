@@ -40,6 +40,17 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("scan", law, original, (replacement,))
 
+    def test_a_fragment_gives_its_rows_from_one_source(self):
+        for law, original, replacement in (
+            ("a fragment holds the scan's own rows only until its source is chosen",
+             "    Remote(VecDeque<ColumnBatch>),", "    Remote(VecDeque<ColumnBatch>, PartitionScan<W>),"),
+            ("the source that a fragment chose is the one that is read",
+             "Some(batches) => Self::Remote(batches),", "Some(_) => Self::Local(fallback),"),
+            ("what the asked node told is judged before anything is read",
+             "Source::Nobody(error) => Err(error),", "Source::Nobody(_) => Ok(None),"),
+        ):
+            self.check_rejected_replacements("scan", law, original, (replacement,))
+
     def test_signed_slice_replacement_mutants(self):
         geometry = "a slice replacement selects the original overlapping assertions and preserves their outside fragments"
         signs = "original retractions and surviving fragments carry the source image at the replacing position"

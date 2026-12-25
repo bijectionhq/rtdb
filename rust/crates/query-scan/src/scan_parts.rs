@@ -2,9 +2,10 @@ use std::{collections::VecDeque, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::ColumnBatch;
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::{FragmentDispatch, PartitionScan, ScanCounts, ScanEvaluator, ScanFragment, ScanFragmenter, ScanObservation, invalid};
+use crate::fragment_source::{Refusal, Source, source};
 
 /// One source of a scan's rows: a partition this node reads, or a fragment of one that another node may read for it.
 pub enum ScanPart<W: ScanEvaluator> {
@@ -57,13 +58,15 @@ impl<W: ScanEvaluator> Fragment<W> {
     }
 
     async fn answered(dispatch: FragmentDispatch, memory: &Arc<MemoryBudget>, observation: &dyn ScanObservation) -> Result<Option<VecDeque<ColumnBatch>>> {
-        let bytes = match dispatch.await {
-            Ok(Some(reply)) => reply.await,
-            Ok(None) => return Ok(None),
+        let told = match dispatch.await {
+            Ok(Some(reply)) => reply.await.map(Some),
+            Ok(None) => Ok(None),
             Err(error) => Err(error),
         };
-        match bytes {
-            Ok(bytes) => {
+        match source(told.map_err(|error| { let says = refusal(&error); (error, says) })) {
+            Source::Own => Ok(None),
+            Source::Nobody(error) => Err(error),
+            Source::Peer(bytes) => {
                 let bytes = bytes.into_ipc_buffer();
                 let batches = if observation.observes_projection() {
                     let mut delta = ScanCounts::default();
@@ -75,13 +78,18 @@ impl<W: ScanEvaluator> Fragment<W> {
                 };
                 Ok(Some(batches.into()))
             }
-            Err(error) if error.code.name == rtdb_blob::error::ERASED_UNDER_VIEW.name
-                || error.code.name == rtdb_fold_persisted::errors::BASIS_RETIRED.name => Err(error),
-            Err(error) if error.category() == rtdb_value::error::AnomalyCategory::Unavailable => Ok(None),
-            // A node of an earlier build cannot read an expression that it does not know.
-            Err(error) if error.code.name == rtdb_format::errors::FRAGMENT_DECODE.name => Ok(None),
-            Err(error) => Err(error),
         }
+    }
+}
+
+/// What the error of a fragment's node says of the rows.
+fn refusal(error: &Anomaly) -> Refusal {
+    Refusal {
+        definite: error.code.name == rtdb_blob::error::ERASED_UNDER_VIEW.name
+            || error.code.name == rtdb_fold_persisted::errors::BASIS_RETIRED.name,
+        unavailable: error.category() == AnomalyCategory::Unavailable,
+        // A node of an earlier build cannot read an expression that it does not know.
+        unread: error.code.name == rtdb_format::errors::FRAGMENT_DECODE.name,
     }
 }
 

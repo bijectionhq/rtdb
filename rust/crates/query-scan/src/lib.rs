@@ -5,8 +5,10 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 mod fragment;
+mod fragment_source;
 mod observation;
 mod page_metadata;
+mod page_round;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod page_range;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

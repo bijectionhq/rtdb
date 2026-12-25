@@ -3,7 +3,7 @@ use crate::iid_block::{selected, selection_meets};
 use crate::iid_bounds::{a_branch_encloses, a_path_encloses, alike, all_paths, between, branch_ends, follows, in_path, is_path, one_path_of_each_id, page_placed, path_bounds, path_ends, records, the_ends_enclose_their_path_alone, IidPrefixRange};
 use crate::partition_step::{digit, iid_digit};
 use crate::lex;
-use crate::page_ids::{admits, joined, selected_on};
+use crate::page_ids::{admits, joined, selected_on, within_both};
 use crate::page_walk::{listed, reaches, walk, Nodes, Reached, Selects, Walker};
 use vstd::prelude::*;
 
@@ -100,6 +100,28 @@ fn a_page_of_two_leaves_hides_no_row(
         }
     }
     out
+}
+
+/// LAW IID-BOUNDS-9. The ids that a scan takes a file to hold, by its partition and by what it records, take in every row of
+/// the file. So a scan that skips a page or a file outside of them skips no row.
+fn a_file_holds_no_id_outside_its_range(part: &[u8], range: IidPrefixRange, rows: Ghost<Seq<[u8; 16]>>) -> (out: Option<(Iid, Iid)>)
+    requires
+        forall|r: int| 0 <= r < rows@.len() ==> records(Some(range), (#[trigger] rows@[r])@) && follows(rows@[r]@, part@),
+    ensures
+        out matches Some(ends) ==> forall|r: int| 0 <= r < rows@.len()
+            ==> between(ends.0.0@, (#[trigger] rows@[r])@, ends.1.0@),
+{
+    let Some((lower, upper)) = path_bounds(part) else { return None; };
+    let recorded = range.bounds();
+    let ends = within_both((Iid(lower), Iid(upper)), recorded);
+    proof {
+        assert forall|r: int| 0 <= r < rows@.len() implies between(ends.0.0@, (#[trigger] rows@[r])@, ends.1.0@) by {
+            assert(records(Some(range), rows@[r]@));
+            assert(range.encloses(rows@[r]@));
+            a_path_encloses(part@, rows@[r]@, lower@, upper@);
+        }
+    }
+    Some(ends)
 }
 
 /// LAW IID-BOUNDS-6. What a read finds out about the pages of one id holds for each id between the ends of its branch, as deep

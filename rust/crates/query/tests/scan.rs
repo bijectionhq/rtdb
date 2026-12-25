@@ -57,6 +57,37 @@ fn record_fixture_batch(write: &mut TransactionBuffer<Snapshot>, at: u64, micros
 }
 
 
+/// Two commits can share a system time, and then only the version tells which of them the cut shows, in one file and in two.
+#[tokio::test]
+async fn a_flushed_commit_of_the_same_time_above_the_cut_is_left_out_by_id_as_by_the_scan() {
+    use rtdb_fold_persisted::read::{over_bare_snapshot, read};
+    use rtdb_value::coord::{Cut, TimedCut};
+
+    let cut = |version| TimedCut { basis: Cut::new([0; 16], version), system_time: Timestamp(100) };
+    for files in [1, 2] {
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let memory = MemoryBudget::new(1 << 27);
+        let store = rtdb_unit_store::memory::writer();
+        for version in [1, 2] {
+            let mut write = tx(&state, &memory, version, 100);
+            write.put(table(), document(1, Value::I64(version)), Interval::ALL).unwrap();
+            state.apply(&write.stage().unwrap()).unwrap();
+            if files == 2 || version == 2 { persist(&state, &store).await; }
+        }
+        let head = over_bare_snapshot(state.snapshot()).into_head();
+        let meta = head.meta.advance(cut(1)).unwrap().advance(cut(2)).unwrap();
+        let head = head.with_meta(Arc::new(meta));
+        for (version, shown) in [(1, 1), (2, 2)] {
+            for by_id in [true, false] {
+                let context = query_context(read(&head, None, cut(version)).unwrap().into_snapshot(), Arc::clone(&store) as Arc<UnitStore>, false);
+                let ids = by_id.then(|| BTreeSet::from([iid(&EntityId::Integer(1))]));
+                let relation = scan(&context, &["v"], TemporalFilter::Default, TemporalFilter::Default, ids);
+                assert_eq!(collect(relation, context).await.unwrap(), [[Value::I64(shown)]], "{files} files, version {version}, by id: {by_id}");
+            }
+        }
+    }
+}
+
 #[tokio::test]
 async fn delegated_scan_refuses_a_later_erase_horizon_and_falls_back() {
     use rtdb_query_scan::{FragmentDepth, ScanFragment, ScanFragmenter};

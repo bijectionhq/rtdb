@@ -1,5 +1,5 @@
 {
-  "summary": "Which versions of a row a point read still needs. It takes files and pages in any order, so it knows some version at which it stops and leaves out what is older (counts). A version that the cut does not show counts for nothing, also where it has the system time of a version that the cut shows. So a point read and a read of the whole history stop at one version (LAW ROW-STOP-1). Read, not proved: that the snapshot says which versions the cut shows (area read_caps), that the resolver stops at the newest version that ends a read, and that the scan asks the snapshot too.",
+  "summary": "Which versions of a row a point read still needs. It takes files and pages in any order, so it knows some version at which it stops and leaves out what is older (counts). A version that the cut does not show counts for nothing, also where it has the system time of a version that the cut shows. So a point read and a read of the whole history stop at one version (LAW ROW-STOP-1). Of the versions held, newest first, the first that ends a read is the newest that does (LAW ROW-STOP-3). A page is dropped only where it can hold no row that is still read, and an earlier page is read first where both may hold one (turn). A round is empty only once no page may hold such a row (LAW ROW-STOP-4), and no two of its pages may hold the same one (LAW ROW-STOP-5). Read, not proved: that the snapshot says which versions the cut shows (area read_caps), that a version ends a read as area point_cell says, that settle sorts by resolution_order and takes the first that ends, and that the scan asks the snapshot too.",
   "caller_sources": [
     "rust/crates/query-scan/src/point_settling.rs"
   ],
@@ -9,7 +9,12 @@
   "required_functions": {
     "proof::row_stop::counts": "rust/crates/query-scan/src/row_stop.rs",
     "proof::laws::a_point_read_answers_as_a_whole_read": "verification/verus/row_stop/laws.rs",
-    "proof::laws::production_keeps_what_is_needed": "verification/verus/row_stop/laws.rs"
+    "proof::laws::production_keeps_what_is_needed": "verification/verus/row_stop/laws.rs",
+    "proof::page_round::turn": "rust/crates/query-scan/src/page_round.rs",
+    "proof::laws::the_first_that_ends_is_the_newest": "verification/verus/row_stop/laws.rs",
+    "proof::laws::the_first_open_page": "verification/verus/row_stop/laws.rs",
+    "proof::laws::an_empty_round_leaves_nothing_unread": "verification/verus/row_stop/laws.rs",
+    "proof::laws::a_round_asks_one_page_for_a_row": "verification/verus/row_stop/laws.rs"
   },
   "controls": {
     "a_version_that_the_cut_hides_counts": {
@@ -59,6 +64,57 @@
         {
           "file": "rust/crates/query-scan/src/row_stop.rs",
           "function": "counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_that_waits_is_dropped": {
+      "defect": "A page that shares a row with an earlier one is dropped, and its other rows are missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_round.rs",
+          "find": "if asked { Turn::Later }",
+          "replace": "if asked { Turn::Dropped }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_round.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_with_open_rows_is_dropped": {
+      "defect": "Only a page that nobody else was asked for is dropped, though it may hold a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_round.rs",
+          "find": "    if !open { return Turn::Dropped; }",
+          "replace": "    if !open || !asked { return Turn::Dropped; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_round.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_pages_of_one_row_are_read_at_once": {
+      "defect": "A page is read although an earlier one may answer its row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_round.rs",
+          "find": "if asked { Turn::Later } else { Turn::Now }",
+          "replace": "Turn::Now"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_round.rs",
+          "function": "turn",
           "category": "postcondition not satisfied"
         }
       ]

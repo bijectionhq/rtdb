@@ -101,6 +101,33 @@ pub fn joined(here: Option<(Iid, Iid)>, there: Option<(Iid, Iid)>) -> Option<(Ii
     out
 }
 
+/// The bounds of the ids that lie within both.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    forall|id: Seq<u8>| #[trigger] between(out.0.0@, id, out.1.0@)
+        == (between(here.0.0@, id, here.1.0@) && between(there.0.0@, id, there.1.0@)),
+))]
+pub fn within_both(here: (Iid, Iid), there: (Iid, Iid)) -> (Iid, Iid) {
+    let first = if iid_native::before(&here.0.0, &there.0.0) { there.0.0 } else { here.0.0 };
+    let last = if iid_native::before(&there.1.0, &here.1.0) { there.1.0 } else { here.1.0 };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        lex::order(here.0.0@, there.0.0@);
+        lex::order(here.1.0@, there.1.0@);
+        lex::order(first@, first@);
+        lex::order(last@, last@);
+        assert forall|id: Seq<u8>| #[trigger] between(first@, id, last@)
+            == (between(here.0.0@, id, here.1.0@) && between(there.0.0@, id, there.1.0@)) by {
+            if between(first@, id, last@) {
+                lex::chained(here.0.0@, first@, id);
+                lex::chained(there.0.0@, first@, id);
+                lex::chained(id, last@, here.1.0@);
+                lex::chained(id, last@, there.1.0@);
+            }
+        }
+    }
+    (Iid(first), Iid(last))
+}
+
 /// The place of `id` among the selected ids.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires selected(targets@),

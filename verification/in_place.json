@@ -8817,6 +8817,7 @@
         "rtdb_format::page_ids::of_column": "rust/crates/format/src/page_ids.rs",
         "rtdb_format::page_ids::place_of": "rust/crates/format/src/page_ids.rs",
         "rtdb_format::page_ids::selected_on": "rust/crates/format/src/page_ids.rs",
+        "rtdb_format::page_ids::within_both": "rust/crates/format/src/page_ids.rs",
         "rtdb_format::page_instants::LeafTimes::extent": "rust/crates/format/src/page_instants.rs",
         "rtdb_format::page_instants::LeafTimes::hold": "rust/crates/format/src/page_instants.rs",
         "rtdb_format::page_instants::LeafTimes::valid": "rust/crates/format/src/page_instants.rs",
@@ -9428,6 +9429,12 @@
           "file": "rust/crates/format/src/iid_bounds.rs",
           "find": "    if depth == 0 { return Vec::new(); }\n",
           "replace": "    if depth == 1 { return vec![0]; }\n    if depth == 0 { return Vec::new(); }\n"
+        },
+        "a_file_range_leaves_out_its_last_rows": {
+          "function": "rtdb_format::page_ids::within_both",
+          "file": "rust/crates/format/src/page_ids.rs",
+          "find": "    (Iid(first), Iid(last))\n",
+          "replace": "    (Iid(first), Iid(first))\n"
         }
       }
     },

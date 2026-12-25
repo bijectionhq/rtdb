@@ -1,0 +1,66 @@
+{
+  "summary": "Whose rows a scan gives for a fragment that it asked another node for (source). A node that answered is the source, also where it sent no row. The scan reads its own snapshot only where the node sent nothing, and never against a definite refusal: rows that are erased, or a snapshot that is not served any more. So a scan gives the rows of a fragment once, or ends with an error (LAW FRAGMENT-1). Read, not proved: that the other node reads the same cut (evaluate_fragment_batches refuses another basis), that refusal names the errors, and that the state of a fragment holds one source once it is chosen (shell scan).",
+  "caller_sources": [
+    "rust/crates/query-scan/src/scan_parts.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::fragment_source::source": "rust/crates/query-scan/src/fragment_source.rs",
+    "proof::laws::a_fragment_gives_its_rows_once": "verification/verus/fragment_source/laws.rs"
+  },
+  "controls": {
+    "an_answer_is_read_again_from_the_own_snapshot": {
+      "defect": "A node answered, and the scan reads its own snapshot as well.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/fragment_source.rs",
+          "find": "        Ok(Some(rows)) => Source::Peer(rows),",
+          "replace": "        Ok(Some(_)) => Source::Own,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/fragment_source.rs",
+          "function": "source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_falls_back_to_the_own_snapshot": {
+      "defect": "A node says that the rows are erased, and the scan shows its own copy of them.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/fragment_source.rs",
+          "find": "            if says.definite { return Source::Nobody(error); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/fragment_source.rs",
+          "function": "source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fault_falls_back_to_the_own_snapshot": {
+      "defect": "A fault of the other node is hidden by a read of the own snapshot.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/fragment_source.rs",
+          "find": "if says.unavailable || says.unread { Source::Own } else { Source::Nobody(error) }",
+          "replace": "Source::Own"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/fragment_source.rs",
+          "function": "source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
