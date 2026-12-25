@@ -14521,3 +14521,20 @@ verification/verus/replica_turn/proof.rs	replica_turn	verus	keep	r-w1-core	A fen
 rust/crates/value/src/coord/cut.rs	serving_cut	verus	keep	r-w1-core	Shared input of serving_cut: cuts and versions [rtdb-database]	design	active
 rust/crates/value/src/coord/line.rs	serving_cut	verus	keep	r-w1-core	Shared input of serving_cut: cuts and versions [rtdb-database]	design	active
 rust/crates/value/src/timestamp.rs	serving_cut	verus	keep	r-w1-core	Shared input of serving_cut: cuts and versions [rtdb-database]	design	active
+verification/verus/pool_envelope/area.json	-	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
+verification/verus/pool_envelope/area.json	pool_envelope	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
+verification/verus/pool_envelope/laws.rs	-	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
+verification/verus/pool_envelope/laws.rs	pool_envelope	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
+verification/verus/pool_envelope/proof.rs	-	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
+verification/verus/pool_envelope/proof.rs	pool_envelope	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
+rust/crates/keys/src/pool_lineage/envelope.rs	pool_envelope	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
+rust/crates/value/src/format_tag.rs	pool_envelope	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
+rust/crates/keys/src/pool_lineage.rs	pool_envelope	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
+verification/verus/ordinal_step/area.json	-	verus	keep	r-w1-core	An ordinal of a publication's keyring goes to one object (ordinal_step)	design	active
+verification/verus/ordinal_step/area.json	ordinal_step	verus	keep	r-w1-core	An ordinal of a publication's keyring goes to one object (ordinal_step)	design	active
+verification/verus/ordinal_step/laws.rs	-	verus	keep	r-w1-core	An ordinal of a publication's keyring goes to one object (ordinal_step)	design	active
+verification/verus/ordinal_step/laws.rs	ordinal_step	verus	keep	r-w1-core	An ordinal of a publication's keyring goes to one object (ordinal_step)	design	active
+verification/verus/ordinal_step/proof.rs	-	verus	keep	r-w1-core	An ordinal of a publication's keyring goes to one object (ordinal_step)	design	active
+verification/verus/ordinal_step/proof.rs	ordinal_step	verus	keep	r-w1-core	An ordinal of a publication's keyring goes to one object (ordinal_step)	design	active
+rust/crates/keys/src/keyrings/ordinal_step.rs	ordinal_step	verus	keep	r-w1-core	An ordinal of a publication's keyring goes to one object (ordinal_step)	design	active
+rust/crates/keys/src/keyrings.rs	ordinal_step	verus	keep	r-w1-core	An ordinal of a publication's keyring goes to one object (ordinal_step)	design	active

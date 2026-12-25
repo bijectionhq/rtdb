@@ -1502,8 +1502,7 @@ rust/crates/index/src/section.rs	decode_charging	shell	passes the call to decode
 rust/crates/keys/src/bucket.rs	derive	shell	one HKDF call; its error becomes an envelope error; open callees: hkdf_sha256 (crypto/src/symmetric.rs)
 rust/crates/keys/src/bucket.rs	derived_key	shell	unwraps the master through unwrap_master and passes it to derive; open callees: unwrap_master (this file)
 rust/crates/keys/src/bucket.rs	master	shell	passes the call to unwrap_master; open callees: unwrap_master (this file)
-rust/crates/keys/src/bucket.rs	read	shell	passes the call to read_stored; open callees: read_stored (this file)
-rust/crates/keys/src/bucket.rs	read_stored	shell	one read of the bucket; Stored::decode decides what the bytes hold; open callees: decode (this file)
+rust/crates/keys/src/bucket.rs	read_stored	shell	one read of the bucket; stored_key::read decides what the bytes hold
 rust/crates/keys/src/bucket.rs	unwrap	shell	fetches the master and passes it to unwrap_wrapped_key
 rust/crates/keys/src/bucket.rs	with_retirement	shell	passes the service to KeyRetirement::for_service
 rust/crates/keys/src/bucket.rs	wrap	shell	fetches the master and passes it to wrap_with_key
@@ -1557,7 +1556,7 @@ rust/crates/keys/src/family_head/recovery/witness/authority.rs	tenure	shell	pass
 rust/crates/keys/src/family_head/recovery/witness/tenure.rs	sign_cose	shell	one signature call
 rust/crates/keys/src/keyrings.rs	close_swaps	shell	passes the answer of the key home to closure_result; open callees: closure_result (this file)
 rust/crates/keys/src/keyrings.rs	has_live_lease	shell	passes the clock and the end of the lease to runs, which decides
-rust/crates/keys/src/keyrings.rs	home_refusal	shell	maps an error of the key home to the case that swap_answer decides on
+rust/crates/keys/src/keyrings.rs	home_refusal	shell	maps an error of the key home to the case that swap_answer and ring_step decide on
 rust/crates/keys/src/keyrings.rs	key_error	shell	passes the object's name and the error to home_error; open callees: home_error (this file)
 rust/crates/keys/src/keyrings.rs	keyring_error	shell	passes the ring's name and the error to home_error; open callees: home_error (this file)
 rust/crates/keys/src/keyrings.rs	lease	shell	copies the owner's handles into a lease, or drops the rest of what range_lease returns; open callees: range_lease (this file)
@@ -1593,8 +1592,7 @@ rust/crates/keys/src/keyrings/lineage_secrets.rs	create_key	shell	one conditiona
 rust/crates/keys/src/keyrings/lineage_secrets.rs	delete	shell	clears the lease under its lock and passes one retirement to the key home; open callees: slot (keys/src/bucket.rs or keys/src/keyrings/leases.rs), clear (keys/src/keyrings/leases.rs), commit (keys/src/family_head.rs)
 rust/crates/keys/src/keyrings/lineage_secrets.rs	open	shell	opens the reader of the primary region and the key home
 rust/crates/keys/src/keyrings/lineage_secrets.rs	revoke_custody	shell	passes one retirement to the key home; open callees: commit (keys/src/family_head.rs), hex (keys/src/bucket.rs)
-rust/crates/keys/src/keyrings/lineage_secrets.rs	slot	shell	names the state of a held entry for key_state
-rust/crates/keys/src/keyrings/lineage_secrets.rs	vacant	shell	reads the entry and passes its state to key_state::create, which decides
+rust/crates/keys/src/keyrings/lineage_secrets.rs	held_state	shell	names the state of a held entry for the steps that decide
 rust/crates/keys/src/keyrings/page.rs	chunk_key	shell	passes the page key and the column to expand
 rust/crates/keys/src/keyrings/page.rs	expand	shell	one HKDF call; open callees: hkdf_sha256 (crypto/src/symmetric.rs)
 rust/crates/keys/src/lineage.rs	derive	shell	derives each subkey through lineage_subkey

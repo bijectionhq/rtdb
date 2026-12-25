@@ -1,0 +1,106 @@
+{
+  "summary": "Which ordinal a publication seals an object under. No ordinal of a keyring goes to two objects, and an object that another upload stored first is named under that upload's keyring, with the publication's own ordinal given up.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/keys/src/keyrings.rs"
+  ],
+  "required_functions": {
+    "proof::ordinal_step::allot": "rust/crates/keys/src/keyrings/ordinal_step.rs",
+    "proof::ordinal_step::stored": "rust/crates/keys/src/keyrings/ordinal_step.rs",
+    "proof::laws::two_objects_have_two_ordinals": "verification/verus/ordinal_step/laws.rs",
+    "proof::laws::a_beaten_upload_is_not_its_own": "verification/verus/ordinal_step/laws.rs"
+  },
+  "controls": {
+    "the_next_object_gets_the_same_ordinal": {
+      "defect": "Two objects are sealed under one ordinal, and so under one page key.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ordinal_step.rs",
+          "find": "Some((next as u16, next + 1))",
+          "replace": "Some((next as u16, next))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ordinal_step.rs",
+          "function": "allot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_ordinal_of_the_keyring_is_its_own": {
+      "defect": "A stored object with another ordinal of this keyring counts as this upload.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ordinal_step.rs",
+          "find": "    } else if own_ordinal {\n",
+          "replace": "    } else if own_ordinal || own_ring {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ordinal_step.rs",
+          "function": "stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shared_keyring_names_the_winner_elsewhere": {
+      "defect": "A shared keyring's object is taken over from a keyring of another unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ordinal_step.rs",
+          "find": "if !family || (shared && !own_ring) {",
+          "replace": "if !family {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ordinal_step.rs",
+          "function": "stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_same_number_is_given_twice": {
+      "defect": "The law is asked of two allotments from one number.",
+      "mutate": [
+        {
+          "file": "verification/verus/ordinal_step/laws.rs",
+          "find": "allot(after)",
+          "replace": "allot(next)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ordinal_step/laws.rs",
+          "function": "two_objects_have_two_ordinals",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_winner_has_the_same_keyring": {
+      "defect": "The law is asked of an upload in the publication's own keyring.",
+      "mutate": [
+        {
+          "file": "verification/verus/ordinal_step/laws.rs",
+          "find": "stored(true, shared, false, own_ordinal)",
+          "replace": "stored(true, shared, true, own_ordinal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ordinal_step/laws.rs",
+          "function": "a_beaten_upload_is_not_its_own",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

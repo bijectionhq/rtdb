@@ -4,7 +4,6 @@ use futures::future::BoxFuture;
 use keyhome::{LeaseClock, Change, Error, Held, Key32, KeyHome, Kms, L_KEY, Result};
 use rtdb_crypto::symmetric::HmacSha256;
 use rtdb_effects::plan::{drive, lent};
-use rtdb_value::byte_reader::Reader;
 
 use crate::{
     kek_run::{self, Ask, Leased, Told},
@@ -13,7 +12,8 @@ use crate::{
 };
 use zeroize::Zeroizing;
 
-const LINEAGE_KEY_FORMAT: &[u8] = b"RLP1";
+mod envelope;
+use envelope::Envelope;
 
 /// Locally wraps a family's independently destroyable key under its birth pool's KEK.
 /// Each KEK is leased for at most L_KEY by this node. The key home's lineage leases still bound use of the family key.
@@ -157,26 +157,20 @@ fn wrapping_key(kek: &Key32, context: &[u8]) -> Key32 {
     Key32::new(tag.sign())
 }
 
-fn decode(wrapped: &[u8]) -> Result<(&str, &[u8], &[u8])> {
-    let rest = wrapped.strip_prefix(LINEAGE_KEY_FORMAT).ok_or_else(invalid_lineage_key)?;
-    let mut input = Reader::new(rest);
-    let length = input.u8().map_err(|_| invalid_lineage_key())?;
-    let pool = input.take(usize::from(length)).map_err(|_| invalid_lineage_key())?;
-    let sealed = input.left();
-    let header = wrapped.strip_suffix(sealed).ok_or_else(invalid_lineage_key)?;
-    let pool = std::str::from_utf8(pool).map_err(|_| invalid_lineage_key())?;
+/// The pool that `wrapped` names, and the parts of the envelope.
+fn decode(wrapped: &[u8]) -> Result<(&str, Envelope<'_>)> {
+    let parts = envelope::read(wrapped).ok_or_else(invalid_lineage_key)?;
+    let pool = std::str::from_utf8(parts.pool).map_err(|_| invalid_lineage_key())?;
     if !valid_pool(pool) { return Err(invalid_lineage_key()); }
-    Ok((pool, header, sealed))
+    Ok((pool, parts))
 }
 
 impl Kms for PoolLineageKms {
     fn wrap<'a>(&'a self, context: &'a [u8], key: &'a Key32) -> BoxFuture<'a, Result<Vec<u8>>> {
         Box::pin(async move {
             let held = self.kek(&self.pool, KekUse::Seal).await?;
-            let mut wrapped = Vec::from(LINEAGE_KEY_FORMAT);
-            wrapped.push(u8::try_from(self.pool.len())
-                .map_err(|_| Error::Invalid("A lineage KEK needs a cell and pool name".into()))?);
-            wrapped.extend_from_slice(self.pool.as_bytes());
+            let mut wrapped = envelope::header(self.pool.as_bytes())
+                .ok_or_else(|| Error::Invalid("A lineage KEK needs a cell and pool name".into()))?;
             let aad = [context, &wrapped].concat();
             let sealed = keyhome::seal(&wrapping_key(&held, context), &aad, key.as_bytes(), self.home.runtime().entropy.as_ref())?;
             wrapped.extend_from_slice(&sealed);
@@ -186,7 +180,7 @@ impl Kms for PoolLineageKms {
 
     fn unwrap<'a>(&'a self, context: &'a [u8], wrapped: &'a [u8]) -> BoxFuture<'a, Result<Key32>> {
         Box::pin(async move {
-            let (pool, header, sealed) = decode(wrapped)?;
+            let (pool, Envelope { header, sealed, .. }) = decode(wrapped)?;
             let held = self.kek(pool, KekUse::Open).await?;
             let aad = [context, header].concat();
             let bytes = Zeroizing::new(keyhome::open(&wrapping_key(&held, context), &aad, sealed)?);

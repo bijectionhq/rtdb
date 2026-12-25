@@ -1,0 +1,106 @@
+{
+  "summary": "Which pool's key opens a family's key. The header names the pool that wrapped it, every envelope reads as the header and the seal that it was made of, and other bytes are none.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/keys/src/pool_lineage.rs"
+  ],
+  "required_functions": {
+    "proof::envelope::header": "rust/crates/keys/src/pool_lineage/envelope.rs",
+    "proof::envelope::read": "rust/crates/keys/src/pool_lineage/envelope.rs",
+    "proof::laws::one_pool": "verification/verus/pool_envelope/laws.rs",
+    "proof::laws::the_wrapping_pool_opens": "verification/verus/pool_envelope/laws.rs"
+  },
+  "controls": {
+    "the_length_is_not_written": {
+      "defect": "The header has the name of the pool without its length.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/pool_lineage/envelope.rs",
+          "find": "    out.push(pool.len() as u8);\n",
+          "replace": "    out.push(0u8);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/pool_lineage/envelope.rs",
+          "function": "header",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_name_that_is_cut_is_none": {
+      "defect": "Whole envelopes are refused where the seal is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/pool_lineage/envelope.rs",
+          "find": "rest.len() - 1 < length {",
+          "replace": "rest.len() - 1 <= length {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/pool_lineage/envelope.rs",
+          "function": "read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_seal_is_not_bound_to_the_name": {
+      "defect": "The header that is bound to the seal ends before the name of the pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/pool_lineage/envelope.rs",
+          "find": "wrapped.split_at(wrapped.len() - sealed.len())",
+          "replace": "wrapped.split_at(wrapped.len() - sealed.len() - length)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/pool_lineage/envelope.rs",
+          "function": "read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_pool_is_that_of_any_envelope": {
+      "defect": "The law is asked of two envelopes.",
+      "mutate": [
+        {
+          "file": "verification/verus/pool_envelope/laws.rs",
+          "find": "        wraps(bytes, pool, sealed),\n        wraps(bytes, other, rest),\n",
+          "replace": "        wraps(bytes, pool, sealed),\n        wraps(heads(other) + rest, other, rest),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pool_envelope/laws.rs",
+          "function": "one_pool",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "any_bytes_are_the_envelope": {
+      "defect": "The law is asked of bytes that nobody wrapped.",
+      "mutate": [
+        {
+          "file": "verification/verus/pool_envelope/laws.rs",
+          "find": "    requires\n        wraps(wrapped@, pool, sealed),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pool_envelope/laws.rs",
+          "function": "the_wrapping_pool_opens",
+          "category": "precondition not satisfied"
+        }
+      ]
+    }
+  }
+}

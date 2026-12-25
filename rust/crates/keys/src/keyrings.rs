@@ -27,6 +27,7 @@ mod slot_users;
 pub(crate) mod leases;
 use leases::{Leases, runs};
 mod lineage_secrets;
+mod ordinal_step;
 mod page;
 mod ring_step;
 mod swap_answer;
@@ -38,6 +39,7 @@ pub(crate) use lineage_secrets::held_state;
 pub use page::PageKey;
 use edit_step::SuccessorStep;
 use keyring::{KeyringName, Keyrings, Mutation, Settled, UpdateOutcome};
+use ordinal_step::Stored;
 use ring_step::{Bind, Copies};
 use {crate::names::KeyringId, crate::names::LineageId, crate::names::UnitSeal};
 
@@ -1059,11 +1061,11 @@ impl PublicationKeys {
             let allocated = match (known, self.allocation) {
                 (Some(ordinal), _) => Some(ordinal),
                 (None, Allocation::Private) => {
-                    let next = u16::try_from(objects.next)
-                        .map_err(|_| Error::Unsent(format!("Publication keyring {} covers no more objects", hex_bytes(&ring.keyring))))?;
-                    objects.next += 1;
-                    objects.ordinals.insert(name.to_owned(), Ordinal::Owned(next));
-                    Some(next)
+                    let (ordinal, after) = ordinal_step::allot(objects.next)
+                        .ok_or_else(|| Error::Unsent(format!("Publication keyring {} covers no more objects", hex_bytes(&ring.keyring))))?;
+                    objects.next = after;
+                    objects.ordinals.insert(name.to_owned(), Ordinal::Owned(ordinal));
+                    Some(ordinal)
                 }
                 (None, Allocation::Shared) => None,
             };
@@ -1119,19 +1121,19 @@ impl PublicationKeys {
     /// accepted ownership. Keep the losing ordinal reserved across retries.
     pub async fn adopt(&self, object: &ObjectKey, original: UnitSeal) -> Result<UnitSeal> {
         let ring = self.ring()?;
-        if original.lineage != ring.lineage || (self.allocation == Allocation::Shared && original.ring() != ring) {
-            return Err(Error::ForeignKeyring { key: object.to_string() });
-        }
         let mut objects = self.objects.lock().await;
-        let ordinal = objects.ordinals.get_mut(object.as_str())
-            .ok_or_else(|| Error::UntaggedUpload { key: object.to_string() })?;
-        if original.ring() == ring {
-            if !matches!(*ordinal, Ordinal::Owned(n) if original.object == n) {
-                return Err(Error::ConflictingObject(object.to_string()));
-            }
-        } else {
+        let given = objects.ordinals.get_mut(object.as_str());
+        let own_ordinal = matches!(given.as_deref(), Some(Ordinal::Owned(n)) if original.object == *n);
+        let stored = ordinal_step::stored(
+            original.lineage == ring.lineage, self.allocation == Allocation::Shared, original.ring() == ring, own_ordinal,
+        );
+        if matches!(stored, Stored::Foreign) { return Err(Error::ForeignKeyring { key: object.to_string() }); }
+        let ordinal = given.ok_or_else(|| Error::UntaggedUpload { key: object.to_string() })?;
+        match stored {
+            Stored::Own => {}
             // Cancellation during registration must not publish the losing name.
-            *ordinal = Ordinal::Withdrawn(ordinal.number());
+            Stored::Beaten => *ordinal = Ordinal::Withdrawn(ordinal.number()),
+            Stored::Conflict | Stored::Foreign => return Err(Error::ConflictingObject(object.to_string())),
         }
         self.keyrings.register(original.ring(), Registration::Adoption { ordinal: original.object, object }).await?;
         Ok(original)
