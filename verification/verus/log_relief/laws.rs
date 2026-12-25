@@ -1,5 +1,5 @@
 // What the relief decision never asks for (`rtdb_writer` `LogLoad::relief`, Lean `RTDB.Writer.LogRelief`).
-use crate::relief_step::{LoadFacts, Relief, exhausted, next_step, pressed, relief};
+use crate::relief_step::{LoadFacts, Relief, exhausted, next_step, pressed, quiet_probe_goes, relief, relieved};
 use vstd::prelude::*;
 
 verus! {
@@ -24,6 +24,22 @@ pub fn an_exhausted_log_asks_only_for_space(load: LoadFacts) {
         let step = relief(load);
         assert(step is None || step == Some(Relief::Probe));
     }
+}
+
+/// Pressure is forgotten only once bytes went or no step could free any, and never while the keepers are full.
+pub fn pressure_stands_while_a_step_could_free_bytes(noted: u64, retained: u64, load: LoadFacts)
+    requires retained >= noted,
+{
+    let over = relieved(noted, retained, load);
+    let step = relief(load);
+    if over { assert(step is None && !load.crowded); }
+}
+
+/// The question of a quiet writer never goes ahead of a step that frees space.
+pub fn a_question_delays_no_relief(load: LoadFacts, due: bool) {
+    let step = relief(load);
+    let asks = quiet_probe_goes(step, due);
+    if asks { assert(step is None); }
 }
 
 }

@@ -112,3 +112,23 @@ pub fn relief(load: LoadFacts) -> Option<Relief> {
 pub fn exhausted(load: LoadFacts) -> bool {
     !load.cut && !load.sealed && !(load.work && (load.full || load.crowded || load.share))
 }
+
+/// Whether the pressure noted at `noted` retained bytes is over, with `retained` bytes held now. Full keepers keep it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!load.crowded && (retained < noted || (!load.cut && !load.sealed && !due(load) && !worth(load)))),
+))]
+pub fn relieved(noted: u64, retained: u64, load: LoadFacts) -> bool {
+    !load.crowded && (retained < noted || exhausted(load))
+}
+
+/// Whether the question of a quiet writer goes ahead of the step the log asks for. `due` says that its time has come.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (asked is None || (asked == Some(Relief::Measure) && due)),
+))]
+pub fn quiet_probe_goes(asked: Option<Relief>, due: bool) -> bool {
+    match asked {
+        None => true,
+        Some(Relief::Measure) => due,
+        Some(_) => false,
+    }
+}

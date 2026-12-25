@@ -1,5 +1,5 @@
 {
-  "summary": "The next step that releases retained log (relief), equal to its contract next_step, which link area log_relief proves equal to Lean RTDB.Writer.LogRelief.relief. Under pressure a segment rolls only once its rows have a root, a pending cut is published before any other step, and a log with nothing left to release asks at most for a probe.",
+  "summary": "The next step that releases retained log (relief), equal to its contract next_step, which link area log_relief proves equal to Lean RTDB.Writer.LogRelief.relief. Under pressure a segment rolls only once its rows have a root, a pending cut is published before any other step, and a log with nothing left to release asks at most for a probe. Noted pressure stands until bytes went or no step could free any, and the question of a quiet writer goes ahead of no step that frees space.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/log_pressure.rs"
   ],
@@ -11,7 +11,11 @@
     "proof::relief_step::exhausted": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
     "proof::laws::a_pressed_roll_leaves_no_row_only_in_the_log": "verification/verus/log_relief/laws.rs",
     "proof::laws::a_pending_cut_is_published_first": "verification/verus/log_relief/laws.rs",
-    "proof::laws::an_exhausted_log_asks_only_for_space": "verification/verus/log_relief/laws.rs"
+    "proof::laws::an_exhausted_log_asks_only_for_space": "verification/verus/log_relief/laws.rs",
+    "proof::relief_step::relieved": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::relief_step::quiet_probe_goes": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::laws::pressure_stands_while_a_step_could_free_bytes": "verification/verus/log_relief/laws.rs",
+    "proof::laws::a_question_delays_no_relief": "verification/verus/log_relief/laws.rs"
   },
   "controls": {
     "a_roll_skips_the_early_cut": {
@@ -62,6 +66,84 @@
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
           "function": "exhausted",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "full_keepers_are_forgotten": {
+      "defect": "The pressure of full keepers is forgotten once some bytes went.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "    !load.crowded && (retained < noted || exhausted(load))",
+          "replace": "    retained < noted || exhausted(load)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "function": "relieved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_question_waits_for_no_step": {
+      "defect": "The question of a quiet writer goes ahead of a step that frees space.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "        Some(_) => false,\n    }\n}",
+          "replace": "        Some(_) => due,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "function": "quiet_probe_goes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_forget_pressure_that_stands": {
+      "defect": "Pressure is forgotten although no byte went and a step could free some.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "(retained < noted || (!load.cut && !load.sealed && !due(load) && !worth(load)))",
+          "replace": "(retained <= noted || (!load.cut && !load.sealed && !due(load) && !worth(load)))"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "(retained < noted || exhausted(load))",
+          "replace": "(retained <= noted || exhausted(load))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/log_relief/laws.rs",
+          "function": "pressure_stands_while_a_step_could_free_bytes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "code_and_contract_ask_ahead_of_relief": {
+      "defect": "The question of a quiet writer goes ahead of any step once its time has come.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "ensures out == (asked is None || (asked == Some(Relief::Measure) && due)),",
+          "replace": "ensures out == (asked is None || due),"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "        Some(_) => false,\n    }\n}",
+          "replace": "        Some(_) => due,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/log_relief/laws.rs",
+          "function": "a_question_delays_no_relief",
+          "category": "assertion failed"
         }
       ]
     }

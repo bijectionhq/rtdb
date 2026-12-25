@@ -21,7 +21,7 @@ use logkeeper_contract::{Lsn, effects::Tick};
 use rtdb_log::roll_bytes;
 
 mod relief_step;
-use relief_step::LoadFacts;
+use relief_step::{LoadFacts, quiet_probe_goes, relieved};
 pub(super) use relief_step::Relief;
 
 /// The pressure the writer last saw, kept in the seat across the writers it installs.
@@ -78,6 +78,7 @@ impl LogLoad {
     pub(super) fn relief(&self) -> Option<Relief> { relief_step::relief(self.facts()) }
 
     /// Nothing is left that this writer could release.
+    #[cfg(test)]
     fn exhausted(&self) -> bool { relief_step::exhausted(self.facts()) }
 }
 
@@ -162,7 +163,7 @@ impl super::WriterCore {
             crowded,
             noted: pressure.noted.is_some(),
         };
-        if !crowded && pressure.noted.is_some_and(|noted| retained < noted.retained || load.exhausted()) {
+        if pressure.noted.is_some_and(|noted| relieved(noted.retained, retained, load.facts())) {
             pressure.noted = None;
             load.noted = false;
         }
@@ -213,15 +214,6 @@ impl super::WriterCore {
     /// Whether the segment rolls once the pending cut publishes, so no further cut may start ahead of it.
     pub(super) fn log_roll_next(&mut self, schedule: &ReliefSchedule, now: Tick) -> bool {
         self.log_relief(true).is_some_and(|mark| mark.step == Relief::Roll && schedule.due(mark, now) <= now)
-    }
-}
-
-/// Whether the question of a quiet writer goes ahead of the step the log asks for.
-fn quiet_probe_goes(asked: Option<Relief>, due: bool) -> bool {
-    match asked {
-        None => true,
-        Some(Relief::Measure) => due,
-        Some(_) => false,
     }
 }
 
