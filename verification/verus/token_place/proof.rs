@@ -1,0 +1,12 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/big_endian.rs"]
+pub mod big_endian;
+#[path = "../../../rust/crates/index/src/token_place.rs"]
+mod token_place;
+
+mod laws;
+
+fn main() {}

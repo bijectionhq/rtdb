@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use {
-    rtdb_index::read_token::{DerivedReadToken, TokenPayload, TokenSealer},
+    rtdb_index::{read_token::{DerivedReadToken, TokenPayload, TokenSealer}, token_place::{lasts, of_reader}},
     rtdb_index_witness::witness::WitnessEvidence,
     rtdb_keys::tokens::{TokenKeyMaterial, TokenKeyRing},
 };
@@ -217,7 +217,7 @@ pub async fn open_claim(database_id: Uuid, keys: &dyn TokenKeyRing, claim: &Clai
     let (bytes, _) = open_token::<Claim>(database_id, keys, claim.as_bytes()).await?;
     let evidence: ClaimEvidence =
         serde_json::from_slice(&bytes).map_err(|_| Claim::invalid())?;
-    if evidence.basis.database_id() != *database_id.as_bytes() {
+    if !of_reader(&evidence.basis.database_id(), database_id.as_bytes()) {
         return Err(Claim::invalid());
     }
     Ok(evidence)
@@ -275,8 +275,8 @@ pub(crate) async fn open_scoped_claim(
     let payload = payload.strip_prefix(SCOPED_CLAIM_DOMAIN).ok_or_else(|| Claim::invalid())?;
     let stored::ScopedClaim { basis, valid_at, namespace, nonce: _ } = read_image(payload).map_err(|_| Claim::invalid())?;
     let basis = Basis::from_bytes(&basis).map_err(|_| Claim::invalid())?;
-    if basis.database_id() != *database_id.as_bytes()
-        || namespace != scope.main_read_database_id(*database_id.as_bytes())
+    if !of_reader(&basis.database_id(), database_id.as_bytes())
+        || !of_reader(&namespace, &scope.main_read_database_id(*database_id.as_bytes()))
     { return Err(Claim::invalid()); }
     Ok(ClaimEvidence {
         basis, footprint: Default::default(), binding: ClaimBinding::Unbound, live_at: None,
@@ -305,12 +305,12 @@ pub async fn resume_page_in(
     let invalid = || QueryPage::invalid();
     let stored::Page { basis, clock, offset, request, erasure, sent, expires_at } =
         read_image(&bytes).map_err(|_| invalid())?;
-    if now >= Timestamp(expires_at) {
+    if !lasts(now.0, expires_at) {
         return Err(page_token_expired());
     }
     let basis = Basis::from_bytes(&basis).map_err(|_| invalid())?;
     let db = *database_id.as_bytes();
-    if basis.database_id() != scope.map_or(db, |scope| scope.main_read_database_id(db)) {
+    if !of_reader(&basis.database_id(), &scope.map_or(db, |scope| scope.main_read_database_id(db))) {
         return Err(invalid());
     }
     let page = PageToken {

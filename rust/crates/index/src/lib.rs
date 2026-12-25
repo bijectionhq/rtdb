@@ -33,5 +33,7 @@ pub mod section;
 pub mod spatial;
 pub mod ranked_sections;
 pub mod read_token;
+#[cfg(any(test, feature = "token-sealing"))]
+pub mod token_place;
 pub mod total;
 pub mod zone_map;

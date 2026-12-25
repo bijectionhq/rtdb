@@ -1,0 +1,110 @@
+{
+  "summary": "A read token belongs to one database, one key generation and one purpose. A reader takes a token only if it was written for its own database and purpose, and gets the generation that was written. A page is not resumed at or after its sealed end, and what was sealed for one reading identity is not another's. The cipher's authenticity and SHA-256 are premises.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/index/src/read_token.rs",
+    "rust/crates/unit-store/src/crypt/tokens.rs"
+  ],
+  "required_functions": {
+    "proof::token_place::parts_stand": "rust/crates/index/src/token_place.rs",
+    "proof::token_place::after": "rust/crates/index/src/token_place.rs",
+    "proof::token_place::written": "rust/crates/index/src/token_place.rs",
+    "proof::token_place::read": "rust/crates/index/src/token_place.rs",
+    "proof::token_place::lasts": "rust/crates/index/src/token_place.rs",
+    "proof::token_place::of_reader": "rust/crates/index/src/token_place.rs",
+    "proof::laws::a_token_has_one_place": "verification/verus/token_place/laws.rs"
+  },
+  "controls": {
+    "the_purpose_is_not_read": {
+      "defect": "A claim opens as a page, as far as its clear part goes.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/token_place.rs",
+          "find": "let Some(record) = after(purpose, rest) else { return None; };",
+          "replace": "let record = if rest.len() < 32 { return None; } else { &rest[32..] };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/token_place.rs",
+          "function": "read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_database_is_not_read": {
+      "defect": "The token of another database is taken for this one's.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/token_place.rs",
+          "find": "let Some(fields) = after(database, bytes) else { return None; };",
+          "replace": "let fields = if bytes.len() < 16 { return None; } else { &bytes[16..] };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/token_place.rs",
+          "function": "read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_token_does_not_say_its_generation": {
+      "defect": "A token names the first generation of its key, so it is opened under another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/token_place.rs",
+          "find": "&big_endian::encode(generation)",
+          "replace": "&big_endian::encode(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/token_place.rs",
+          "function": "written",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_page_lasts_until_its_end_and_at_it": {
+      "defect": "A page is resumed at the time at which it had ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/token_place.rs",
+          "find": "now < expires_at }",
+          "replace": "now <= expires_at }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/token_place.rs",
+          "function": "lasts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_reader_is_the_same": {
+      "defect": "A page of one label scope is resumed under another.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/token_place.rs",
+          "find": "            false\n",
+          "replace": "            true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/token_place.rs",
+          "function": "of_reader",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

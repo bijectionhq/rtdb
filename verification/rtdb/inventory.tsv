@@ -14272,3 +14272,13 @@ verification/verus/signed_link/laws.rs	-	verus	keep	r-w10-system	a statement tha
 verification/verus/signed_link/laws.rs	signed_link	verus	keep	r-w10-system	a statement that is not whole grants nothing [rtdb-trust]	design	active
 verification/verus/signed_link/proof.rs	-	verus	keep	r-w10-system	a statement that is not whole grants nothing [rtdb-trust]	design	active
 verification/verus/signed_link/proof.rs	signed_link	verus	keep	r-w10-system	a statement that is not whole grants nothing [rtdb-trust]	design	active
+rust/crates/index/src/token_place.rs	token_place	verus	keep	r-w1-core	A read token belongs to one database, one key generation and one purpose (token_place)	design	active
+rust/crates/index/src/read_token.rs	token_place	verus	keep	r-w1-core	A read token belongs to one database, one key generation and one purpose (token_place)	design	active
+rust/crates/unit-store/src/crypt/tokens.rs	token_place	verus	keep	r-w1-core	A read token belongs to one database, one key generation and one purpose (token_place)	design	active
+rust/crates/value/src/big_endian.rs	token_place	verus	keep	r-w1-core	A read token belongs to one database, one key generation and one purpose (token_place)	design	active
+verification/verus/token_place/area.json	-	verus	keep	r-w1-core	A read token belongs to one database, one key generation and one purpose (token_place)	design	active
+verification/verus/token_place/area.json	token_place	verus	keep	r-w1-core	A read token belongs to one database, one key generation and one purpose (token_place)	design	active
+verification/verus/token_place/laws.rs	-	verus	keep	r-w1-core	A read token belongs to one database, one key generation and one purpose (token_place)	design	active
+verification/verus/token_place/laws.rs	token_place	verus	keep	r-w1-core	A read token belongs to one database, one key generation and one purpose (token_place)	design	active
+verification/verus/token_place/proof.rs	-	verus	keep	r-w1-core	A read token belongs to one database, one key generation and one purpose (token_place)	design	active
+verification/verus/token_place/proof.rs	token_place	verus	keep	r-w1-core	A read token belongs to one database, one key generation and one purpose (token_place)	design	active

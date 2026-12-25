@@ -5,6 +5,8 @@ use std::marker::PhantomData;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record};
 use sha2::{Digest, Sha256};
 #[cfg(any(test, feature = "token-sealing"))]
+use crate::token_place;
+#[cfg(any(test, feature = "token-sealing"))]
 use zeroize::Zeroizing;
 
 use rtdb_value::{codec::{image, read_image}, error::{Anomaly, IncorrectKind, Kind, Result}};
@@ -12,6 +14,8 @@ use rtdb_value::{codec::{image, read_image}, error::{Anomaly, IncorrectKind, Kin
 mod stored;
 
 const LOCATOR_BYTES: usize = 16 + 8 + 32;
+#[cfg(any(test, feature = "token-sealing"))]
+const _: () = assert!(LOCATOR_BYTES == crate::token_place::PLACE_BYTES);
 /// Fixed derived-mode `Record` overhead: 5-byte magic + format + mode + 16-byte SIV tag.
 const RECORD_DERIVED_OVERHEAD: usize = 23;
 #[cfg(any(test, feature = "token-sealing"))]
@@ -123,6 +127,9 @@ impl<P: TokenPayload> Sealed<P> {
 }
 
 #[cfg(any(test, feature = "token-sealing"))]
+fn purpose<P: TokenPayload>() -> [u8; 32] { Sha256::digest(P::PURPOSE.as_bytes()).into() }
+
+#[cfg(any(test, feature = "token-sealing"))]
 pub struct TokenSealer {
     database: [u8; 16],
 }
@@ -140,12 +147,7 @@ impl TokenSealer {
         let binding = self.binding::<P>(generation);
         let sealed = Record::seal(&KeyMaterial::<ReadTokenKey>::copy_from(key), &binding, NonceMode::Derived, payload)
             .map_err(|_| P::invalid())?;
-
-        let mut bytes = Vec::with_capacity(LOCATOR_BYTES + sealed.len());
-        bytes.extend_from_slice(&self.database);
-        bytes.extend_from_slice(&generation.to_be_bytes());
-        bytes.extend_from_slice(&Sha256::digest(P::PURPOSE.as_bytes()));
-        bytes.extend_from_slice(sealed.as_bytes());
+        let bytes = token_place::written(&self.database, generation, &purpose::<P>(), sealed.as_bytes());
         Ok(Sealed { bytes, payload: PhantomData })
     }
 
@@ -163,17 +165,12 @@ impl TokenSealer {
     }
 
     fn parts<'a, P: TokenPayload>(&self, bytes: &'a [u8]) -> Result<(u64, &'a [u8])> {
-        let (locator, record) = bytes.split_at_checked(LOCATOR_BYTES).ok_or_else(P::invalid)?;
+        let (generation, record) = token_place::read(&self.database, &purpose::<P>(), bytes).ok_or_else(P::invalid)?;
         let payload_size = Record::derived_payload_size(record).ok_or_else(P::invalid)?;
         if payload_size > P::MAX_BYTES {
             return Err(P::invalid());
         }
-        let (database, fields) = locator.split_first_chunk::<16>().ok_or_else(P::invalid)?;
-        let (generation, purpose) = fields.split_first_chunk::<8>().ok_or_else(P::invalid)?;
-        if database != &self.database || purpose != Sha256::digest(P::PURPOSE.as_bytes()).as_slice() {
-            return Err(P::invalid());
-        }
-        Ok((u64::from_be_bytes(*generation), record))
+        Ok((generation, record))
     }
 
     fn binding<P: TokenPayload>(&self, generation: u64) -> Binding {

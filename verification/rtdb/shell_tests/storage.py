@@ -258,6 +258,35 @@ class StorageShellTests(ShellCase):
             "keyring-lease", "each synchronous opening rechecks at release", "keyring.current(object)?;", ("",), occurrences=3,
         )
 
+    def test_a_token_opens_only_at_its_place(self):
+        for law, original, mutant in (
+            ("a token is read only as one of the reader's database and purpose",
+             "let (generation, record) = token_place::read(&self.database, &purpose::<P>(), bytes).ok_or_else(P::invalid)?;",
+             "let (generation, record) = token_place::read(&[0; 16], &purpose::<P>(), bytes).ok_or_else(P::invalid)?;"),
+            ("the seal of a token authenticates its database and its generation",
+             "Binding::new(P::PURPOSE).with_part(&self.database).with_u64(generation)",
+             "Binding::new(P::PURPOSE).with_part(&self.database)"),
+            ("a token opens only under the generation that it names",
+             "if stored_generation != generation {",
+             "if stored_generation > generation {"),
+            ("a page token at its sealed end is refused before its contents are compared",
+             "if !lasts(now.0, expires_at) {\n        return Err(page_token_expired());",
+             "if false {\n        return Err(page_token_expired());"),
+            ("a page is resumed only by the reading identity that it was sealed for",
+             "if !of_reader(&basis.database_id(), &scope.map_or(db, |scope| scope.main_read_database_id(db))) {",
+             "if !of_reader(&basis.database_id(), &db) {"),
+            ("a scoped claim is of the reader's database and label scope",
+             "if !of_reader(&basis.database_id(), database_id.as_bytes())\n        || !of_reader(&namespace, &scope.main_read_database_id(*database_id.as_bytes()))",
+             "if !of_reader(&basis.database_id(), database_id.as_bytes())"),
+            ("an unscoped claim is of the reader's database",
+             "if !of_reader(&evidence.basis.database_id(), database_id.as_bytes()) {",
+             "if false {"),
+            ("a token key that a store returns is of the generation that was asked",
+             "if material.generation != number {\n        return Err(invalid_metadata());",
+             "if false {\n        return Err(invalid_metadata());"),
+        ):
+            self.check_rejected_replacements("keyring-lease", law, original, (mutant,))
+
     def test_a_copy_is_never_the_last_word(self):
         for law, original, mutant in (
             ("a read over the tiers believes a copy only as the proved step says",
