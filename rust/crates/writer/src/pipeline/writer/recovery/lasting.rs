@@ -2,7 +2,8 @@
 //!
 //! A writer that can't finish its recovery keeps its seat and takes no write, so nothing but this tells of it. A refusal that
 //! no later attempt changes is told at once, and one that may pass once it has lasted. A writer that hangs is told as one
-//! that may pass. All are told again while they last.
+//! that may pass. All are told again while they last. A recovery alone ends nothing: a writer that fails again soon after it goes
+//! on failing, until it has worked for a while.
 //! `verification/verus/recovery_lasting` mounts this file.
 
 #![allow(unexpected_cfgs)]
@@ -18,6 +19,9 @@ pub(super) const PASSES_WITHIN: u64 = 60_000_000_000;
 /// How long a recovery that goes on failing stays untold after it was told, in nanoseconds.
 pub(super) const TOLD_AGAIN_AFTER: u64 = 60_000_000_000;
 
+/// How long a writer works after a recovery until its next failure counts as a new one, in nanoseconds.
+pub(super) const SETTLES_AFTER: u64 = 60_000_000_000;
+
 /// The recovery of the writer at `epoch`, which has failed since `since`. All times are of one clock.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
@@ -26,14 +30,18 @@ pub(super) struct Failing {
     pub(super) since: u64,
     /// When an operator was told last.
     pub(super) told: Option<u64>,
+    /// Since when it works again, after its last recovery.
+    pub(super) serves: Option<u64>,
 }
 
 /// What is known of an attempt to recover.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(super) enum Attempt {
-    /// The writer serves again, or it gave its seat up. The next open is told of by its own incident.
+    /// The writer gave its seat up. The next open is told of by its own incident.
     Over,
+    /// The writer serves again.
+    Serves,
     /// The writer at `epoch` still recovers: its attempt was refused, or has not ended yet. `passes` says that it may still
     /// succeed by itself.
     Unfinished { epoch: u64, passes: bool },
@@ -61,14 +69,24 @@ pub(super) open spec fn may_change(kind: Kind) -> bool {
             || conflict is StandingState || conflict is Suspended || conflict is Quarantined)
 }
 
+/// The writer has worked for a while since its last recovery.
+pub(super) open spec fn settles(serves: Option<u64>, at: u64) -> bool {
+    serves matches Some(from) && from <= at && at - from >= SETTLES_AFTER
+}
+
+/// A failure at `at` belongs to what was held.
+pub(super) open spec fn goes_on(held: Option<Failing>, epoch: u64, at: u64) -> bool {
+    held is Some && held->Some_0.epoch == epoch && !settles(held->Some_0.serves, at)
+}
+
 /// Since when the writer at `epoch` has failed to recover, if it fails at `at`.
 pub(super) open spec fn failing_since(held: Option<Failing>, epoch: u64, at: u64) -> u64 {
-    if held is Some && held->Some_0.epoch == epoch { held->Some_0.since } else { at }
+    if goes_on(held, epoch, at) { held->Some_0.since } else { at }
 }
 
 /// When an operator was last told of the writer at `epoch`.
-pub(super) open spec fn last_told(held: Option<Failing>, epoch: u64) -> Option<u64> {
-    if held is Some && held->Some_0.epoch == epoch { held->Some_0.told } else { None }
+pub(super) open spec fn last_told(held: Option<Failing>, epoch: u64, at: u64) -> Option<u64> {
+    if goes_on(held, epoch, at) { held->Some_0.told } else { None }
 }
 
 pub(super) open spec fn is_due(since: u64, passes: bool, at: u64) -> bool { !passes || at - since >= PASSES_WITHIN }
@@ -93,24 +111,49 @@ pub(super) fn passes(kind: &Kind, moved: bool) -> bool {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == settles(serves, at)))]
+fn has_settled(serves: Option<u64>, at: u64) -> bool {
+    match serves {
+        Some(from) => from <= at && at - from >= SETTLES_AFTER,
+        None => false,
+    }
+}
+
 /// What follows from an attempt that stands so at `at`, after `held`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     attempt is Over ==> out.failing is None && !out.tell,
+    attempt is Serves ==> !out.tell && match held {
+        None => out.failing is None,
+        Some(failing) => out.failing == Some(Failing {
+            epoch: failing.epoch, since: failing.since, told: failing.told,
+            serves: if failing.serves is Some { failing.serves } else { Some(at) },
+        }),
+    },
     attempt matches Attempt::Unfinished { epoch, passes } ==> {
-        &&& out.tell == (is_due(failing_since(held, epoch, at), passes, at) && !is_known(last_told(held, epoch), at))
+        &&& out.tell == (is_due(failing_since(held, epoch, at), passes, at) && !is_known(last_told(held, epoch, at), at))
         &&& out.failing == Some(Failing {
-                epoch, since: failing_since(held, epoch, at), told: if out.tell { Some(at) } else { last_told(held, epoch) },
+                epoch, since: failing_since(held, epoch, at), told: if out.tell { Some(at) } else { last_told(held, epoch, at) },
+                serves: None,
             })
     },
 ))]
 pub(super) fn after(held: Option<Failing>, attempt: Attempt, at: u64) -> After {
     let (epoch, passes) = match attempt {
         Attempt::Over => return After { failing: None, tell: false },
+        Attempt::Serves => {
+            let Some(failing) = held else { return After { failing: None, tell: false } };
+            let serves = if failing.serves.is_some() { failing.serves } else { Some(at) };
+            return After { failing: Some(Failing { epoch: failing.epoch, since: failing.since, told: failing.told, serves }), tell: false };
+        }
         Attempt::Unfinished { epoch, passes } => (epoch, passes),
     };
     let mut failing = match held {
-        Some(failing) => if failing.epoch == epoch { failing } else { Failing { epoch, since: at, told: None } },
-        None => Failing { epoch, since: at, told: None },
+        Some(failing) => if failing.epoch == epoch && !has_settled(failing.serves, at) {
+            Failing { epoch, since: failing.since, told: failing.told, serves: None }
+        } else {
+            Failing { epoch, since: at, told: None, serves: None }
+        },
+        None => Failing { epoch, since: at, told: None, serves: None },
     };
     let known = match failing.told {
         Some(told) => told <= at && at - told < TOLD_AGAIN_AFTER,
@@ -156,6 +199,23 @@ mod tests {
         assert_eq!(judged_next(lasted.failing.unwrap()), 10 + PASSES_WITHIN + TOLD_AGAIN_AFTER);
         assert_eq!(after(lasted.failing, Attempt::Over, 20 + PASSES_WITHIN), After { failing: None, tell: false });
         assert!(!after(lasted.failing, Attempt::Unfinished { epoch: 5, passes: true }, 20 + PASSES_WITHIN).tell, "another writer");
+    }
+
+    #[test]
+    fn only_a_writer_that_has_worked_for_a_while_starts_anew() {
+        let failed = Attempt::Unfinished { epoch: 4, passes: true };
+        let mut held = after(None, failed, 0).failing;
+        for turn in 1..=2 {
+            let at = turn * SETTLES_AFTER / 2;
+            held = after(held, Attempt::Serves, at - 1).failing;
+            let again = after(held, failed, at);
+            assert_eq!((again.failing.unwrap().since, again.tell), (0, at >= PASSES_WITHIN), "it fails again soon after each recovery");
+            held = again.failing;
+        }
+        let serves = after(held, Attempt::Serves, 2 * SETTLES_AFTER).failing;
+        assert_eq!(after(serves, Attempt::Serves, 3 * SETTLES_AFTER - 1).failing, serves, "a repeat does not move the time");
+        let anew = after(serves, failed, 3 * SETTLES_AFTER);
+        assert_eq!((anew.failing.unwrap().since, anew.tell), (3 * SETTLES_AFTER, false));
     }
 
     #[test]

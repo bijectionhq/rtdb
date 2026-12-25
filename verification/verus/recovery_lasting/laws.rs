@@ -13,12 +13,14 @@ fn a_refusal_for_good_is_told_at_once(held: Option<Failing>, epoch: u64, at: u64
 }
 
 /// A writer that failed at `first` and still fails a bound later is known, whatever its refusals were and however often it
-/// tried between. So it is either finished by a later pass or told as an incident.
+/// tried or recovered between, as long as it never worked for a while. So it is either finished by a later pass for good or
+/// told as an incident.
 fn a_lasting_recovery_is_told(held: Failing, first: u64, at: u64, passes: bool)
     requires
         held.since <= first,
         first <= at,
         at - first >= PASSES_WITHIN,
+        !settles(held.serves, at),
 {
     let ended = after(Some(held), Attempt::Unfinished { epoch: held.epoch, passes }, at);
     assert(ended.failing matches Some(failing) && is_known(failing.told, at));
@@ -26,6 +28,8 @@ fn a_lasting_recovery_is_told(held: Failing, first: u64, at: u64, passes: bool)
 
 /// An attempt that fails never moves the time since which the writer fails, and never forgets that it was told.
 fn a_failed_attempt_restarts_nothing(held: Failing, at: u64, passes: bool)
+    requires
+        !settles(held.serves, at),
 {
     let ended = after(Some(held), Attempt::Unfinished { epoch: held.epoch, passes }, at);
     assert(ended.failing matches Some(failing) && failing.since == held.since && failing.epoch == held.epoch);
@@ -36,6 +40,8 @@ fn a_failed_attempt_restarts_nothing(held: Failing, at: u64, passes: bool)
 /// lasted for the bound, and was not told of for as long. That time is one bound after the recovery began, or after the last
 /// time that it was told.
 fn a_writer_that_hangs_is_told(held: Failing)
+    requires
+        held.serves is None,
 {
     let next = judged_next(held);
     if next < u64::MAX {
@@ -43,6 +49,18 @@ fn a_writer_that_hangs_is_told(held: Failing)
         assert(ended.tell);
     }
     assert(held.told is None ==> next <= held.since + PASSES_WITHIN);
+}
+
+/// A writer that recovers and fails again before it has worked for a while goes on failing since the same time.
+fn a_recovery_that_does_not_hold_ends_nothing(held: Failing, recovered: u64, at: u64)
+    requires
+        held.serves is None,
+        recovered <= at,
+        at - recovered < SETTLES_AFTER,
+{
+    let between = after(Some(held), Attempt::Serves, recovered);
+    let ended = after(between.failing, Attempt::Unfinished { epoch: held.epoch, passes: true }, at);
+    assert(ended.failing matches Some(failing) && failing.since == held.since);
 }
 
 /// A record that is damaged, malformed or not supported does not pass by itself.

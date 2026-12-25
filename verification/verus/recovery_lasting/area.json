@@ -19,7 +19,9 @@
     "proof::laws::a_failed_attempt_restarts_nothing": "verification/verus/recovery_lasting/laws.rs",
     "proof::laws::damage_does_not_pass": "verification/verus/recovery_lasting/laws.rs",
     "proof::lasting::judged_next": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
-    "proof::laws::a_writer_that_hangs_is_told": "verification/verus/recovery_lasting/laws.rs"
+    "proof::laws::a_writer_that_hangs_is_told": "verification/verus/recovery_lasting/laws.rs",
+    "proof::lasting::has_settled": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+    "proof::laws::a_recovery_that_does_not_hold_ends_nothing": "verification/verus/recovery_lasting/laws.rs"
   },
   "controls": {
     "damage_passes": {
@@ -27,8 +29,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
-          "find": "        _ => false,\n    }\n}\n\n/// What follows",
-          "replace": "        _ => true,\n    }\n}\n\n/// What follows"
+          "find": "        _ => false,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == settles",
+          "replace": "        _ => true,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == settles"
         }
       ],
       "expect": [
@@ -61,8 +63,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
-          "find": "if failing.epoch == epoch { failing } else {",
-          "replace": "if false { failing } else {"
+          "find": "if failing.epoch == epoch && !has_settled(failing.serves, at) {",
+          "replace": "if false {"
         }
       ],
       "expect": [
@@ -78,8 +80,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
-          "find": "if failing.epoch == epoch { failing } else {",
-          "replace": "if true { failing } else {"
+          "find": "if failing.epoch == epoch && !has_settled(failing.serves, at) {",
+          "replace": "if !has_settled(failing.serves, at) {"
         }
       ],
       "expect": [
@@ -173,8 +175,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
-          "find": "held->Some_0.epoch == epoch { held->Some_0.since }",
-          "replace": "held->Some_0.epoch == epoch { at }"
+          "find": "    if goes_on(held, epoch, at) { held->Some_0.since } else { at }",
+          "replace": "    at"
         },
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
@@ -247,6 +249,45 @@
         {
           "file": "verification/verus/recovery_lasting/laws.rs",
           "function": "a_writer_that_hangs_is_told",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_writer_never_settles": {
+      "defect": "A writer that has worked for a day goes on failing since its first failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "Some(from) => from <= at && at - from >= SETTLES_AFTER,",
+          "replace": "Some(from) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "function": "has_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_let_a_recovery_end_it": {
+      "defect": "Code and contract let each recovery end what came before, so a writer that fails again right after is never told.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "serves matches Some(from) && from <= at && at - from >= SETTLES_AFTER",
+          "replace": "serves is Some"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "Some(from) => from <= at && at - from >= SETTLES_AFTER,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/recovery_lasting/laws.rs",
+          "function": "a_recovery_that_does_not_hold_ends_nothing",
           "category": "assertion failed"
         }
       ]

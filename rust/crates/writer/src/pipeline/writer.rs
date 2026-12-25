@@ -799,8 +799,7 @@ impl Observations {
     fn publish(&self, database: &WriterCore) {
         *self.fresh.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = database.seat_status().fresh_probe();
         *self.register.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = database.seat_status().floor_register();
-        // A recovery can also end with the withdrawal of its writer.
-        if !database.seat.phase.recovering() { database.recovery_watch.over(); }
+        if database.seat.phase.writer().is_none() { database.recovery_watch.over(); }
         let next = WriterStatus::of(database);
         let wake_residency = {
             let prev = self.status.borrow();

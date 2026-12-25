@@ -14,7 +14,7 @@
       ],
       "require": {
         "a recovery that goes on failing is judged when an attempt begins and when it ends": "let watcher = self\\.database\\.recovery_watcher\\(\\);\\s*watcher\\.runs\\(epoch\\);\\s*let recovered = self\\.recover_prefix\\(\\)\\.await;\\s*watcher\\.ended\\(epoch, &recovered, self\\.database\\.seat\\.phase\\.recovering\\(\\)\\);\\s*recovered\\?;",
-        "the time of a recovery counts from where the writer stops deciding": "phase\\.recover\\(cause\\);\\s*self\\.database\\.note_recovery_began\\(\\);[\\s\\S]*?phase\\.recover\\(RecoveryCause::Other\\);\\s*self\\.database\\.note_recovery_began\\(\\);",
+        "the time of a recovery counts from where the writer stops deciding": "phase\\.recover\\(cause\\);\\s*self\\.database\\.note_recovery_began\\(Some\\(&anomaly\\)\\);[\\s\\S]*?phase\\.recover\\(RecoveryCause::Other\\);\\s*self\\.database\\.note_recovery_began\\(None\\);",
         "a timer beside all that the writer does judges its recovery": "ended = &mut turns => return ended,\\s*\\(\\) = self\\.due\\(\\) => self\\.ask\\(\\),",
         "what stops a recovery is told by its code, over the writer that still recovers": "Err\\(refused\\) if recovering => \\{\\s*self\\.judge\\(Attempt::Unfinished \\{ epoch, passes: may_pass\\(refused\\) \\}, Some\\(refused\\)\\);[\\s\\S]*?let after = lasting::after\\(watched\\.failing, attempt, at\\);\\s*watched\\.failing = after\\.failing;[\\s\\S]*?after\\.failing\\.filter\\(\\|_\\| after\\.tell\\) else \\{ return \\};[\\s\\S]*?self\\.tell\\("
       }

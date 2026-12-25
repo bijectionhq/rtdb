@@ -2514,7 +2514,7 @@ class WriterShellTests(ShellCase):
             ("a recovery that goes on failing is judged when an attempt begins and when it ends",
              "watcher.ended(epoch, &recovered, self.database.seat.phase.recovering());", ""),
             ("the time of a recovery counts from where the writer stops deciding",
-             "phase.recover(RecoveryCause::Other);\n        self.database.note_recovery_began();", "phase.recover(RecoveryCause::Other);"),
+             "phase.recover(RecoveryCause::Other);\n        self.database.note_recovery_began(None);", "phase.recover(RecoveryCause::Other);"),
             ("a timer beside all that the writer does judges its recovery",
              "() = self.due() => self.ask(),", ""),
             ("every turn of the writer runs beside that timer",

@@ -101,11 +101,19 @@ impl RecoveryWatch {
     /// What stops a recovery that an operator was told of. `None` once the writer serves again.
     pub(in crate::pipeline) fn told(&self) -> Option<Anomaly> {
         let watched = self.watched();
-        watched.failing.and_then(|failing| failing.told)?;
+        watched.failing.filter(|failing| failing.serves.is_none())?.told?;
         Some(watched.refused.clone().unwrap_or_else(unanswered))
     }
 
-    /// No recovery of this writer is under way.
+    /// The writer serves again. A failure soon after goes on where this recovery began.
+    fn serves(&self, now: logkeeper_contract::effects::Tick) {
+        let mut watched = self.watched();
+        let at = watched.at(now);
+        watched.failing = lasting::after(watched.failing, Attempt::Serves, at).failing;
+        watched.refused = None;
+    }
+
+    /// No writer is on the seat.
     pub(in crate::pipeline) fn over(&self) {
         let mut watched = self.watched();
         watched.failing = lasting::after(watched.failing, Attempt::Over, 0).failing;
@@ -138,6 +146,12 @@ pub(super) struct RecoveryWatcher {
 }
 
 impl RecoveryWatcher {
+    /// The writer at `epoch` stopped deciding, for `failure` where one is known.
+    fn began(&self, epoch: u64, failure: Option<&Anomaly>) {
+        if let Some(failure) = failure { self.watch.watched().refused = Some(failure.clone()); }
+        self.runs(epoch);
+    }
+
     /// The writer at `epoch` recovers, and no attempt that began has ended since.
     fn runs(&self, epoch: u64) {
         self.judge(Attempt::Unfinished { epoch, passes: true }, None);
@@ -150,7 +164,7 @@ impl RecoveryWatcher {
             Err(refused) if recovering => {
                 self.judge(Attempt::Unfinished { epoch, passes: may_pass(refused) }, Some(refused));
             }
-            _ => self.watch.over(),
+            _ => self.watch.serves(self.clock.now()),
         }
     }
 
@@ -168,7 +182,7 @@ impl RecoveryWatcher {
     }
 
     fn ask(&self) {
-        let failing = self.watch.watched().failing;
+        let failing = self.watch.watched().failing.filter(|failing| failing.serves.is_none());
         if let Some(failing) = failing { self.judge(Attempt::Unfinished { epoch: failing.epoch, passes: true }, None); }
     }
 
@@ -192,7 +206,8 @@ impl RecoveryWatcher {
             let due = {
                 let mut watched = self.watch.watched();
                 let origin = *watched.origin.get_or_insert(self.clock.now());
-                watched.failing.map(|failing| origin.saturating_add(std::time::Duration::from_nanos(lasting::judged_next(failing))))
+                watched.failing.filter(|failing| failing.serves.is_none())
+                    .map(|failing| origin.saturating_add(std::time::Duration::from_nanos(lasting::judged_next(failing))))
             };
             match due {
                 Some(due) => return self.clock.sleep_until(due).await,
@@ -212,9 +227,9 @@ impl RecoveryWatcher {
         };
         self.incidents.record(rtdb_observe::Incident::new(
             crate::incidents::RECOVERY_REFUSED_TOTAL, crate::errors::RECOVERY_REFUSED.name,
-            format!("{}. The writer of this database can not finish its recovery, for {} seconds now, and the database takes no \
-                write until it does. What was acknowledged stays committed, and the callers of the last writes were told \
-                that their outcome is unknown. Do not reset or drop the database, and do not declare a loss. {advice}",
+            format!("{}. The writer of this database has not recovered for {} seconds, or fails again within a minute of each \
+                recovery. The database takes no write until a recovery holds. What was acknowledged stays committed, and \
+                the callers of the last writes were told that their outcome is unknown. Do not reset or drop the database, and do not declare a loss. {advice}",
                 stopped.code.name, lasted_ns / 1_000_000_000),
         ).with_database(self.database.to_string()));
         tracing::warn!(metric = crate::incidents::RECOVERY_REFUSED_TOTAL, database = %self.database, code = %stopped.code.name,
@@ -233,8 +248,8 @@ impl WriterCore {
     }
 
     /// The writer stopped deciding until it recovers. The time counts from here, before anything is tried.
-    fn note_recovery_began(&self) {
-        if let Some(epoch) = self.recovering_epoch() { self.recovery_watcher().runs(epoch); }
+    fn note_recovery_began(&self, failure: Option<&Anomaly>) {
+        if let Some(epoch) = self.recovering_epoch() { self.recovery_watcher().began(epoch, failure); }
     }
 
     fn recovering_epoch(&self) -> Option<u64> {
@@ -361,7 +376,7 @@ impl Writes<'_> {
             });
             if let Some(cause) = failure_kind.cause_after_resume(resumed.is_some()) {
                 self.database.seat.phase.recover(cause);
-                self.database.note_recovery_began();
+                self.database.note_recovery_began(Some(&anomaly));
             }
             if let Some(acknowledged) = resumed && let Some(seat) = self.database.db_log.seat() {
                 seat.witnessed.discard_carried_above(acknowledged);
@@ -377,7 +392,7 @@ impl Writes<'_> {
     pub(in crate::pipeline) fn recover_unsettled(&mut self) {
         if let Some(writer) = self.database.seat.phase.writer_mut() { writer.pipeline.withdraw(); }
         self.database.seat.phase.recover(RecoveryCause::Other);
-        self.database.note_recovery_began();
+        self.database.note_recovery_began(None);
     }
 
     /// Recovers a writer that a failed write left recovering. The failed write keeps its own error. A recovery that
@@ -1110,8 +1125,16 @@ mod tests {
         assert_eq!(told(), 2);
         db.writes().recover_writer().await.unwrap();
         assert!(status.told().is_none());
+        assert!(hangs(30).await.is_err());
+        db.writes().recover_unsettled();
+        assert_eq!(told(), 2, "told ten seconds before the recovery");
+        assert!(hangs(30).await.is_err());
+        assert_eq!(told(), 3, "the writer failed again before it had worked for a minute");
+        db.writes().recover_writer().await.unwrap();
         assert!(hangs(300).await.is_err());
-        assert_eq!(told(), 2);
+        db.writes().recover_unsettled();
+        assert!(hangs(50).await.is_err());
+        assert_eq!(told(), 3, "a failure after five minutes of work is a new one");
     }
 
     #[tokio::test]

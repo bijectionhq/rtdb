@@ -680,7 +680,7 @@ The cell's node residency reads it only through `SeatOccupancy` in the published
 A panic that ends the writer's actor closes the status channel, so `WriterHandle::status` reads `Vacated` unless a handoff was published; `ActorDeath` wakes the residency, whose next visit releases the seat.
 `SeatOccupancy::holds` and `SeatOccupancy::releases` are the two residency verdicts; the cell keeps no predicate of its own over the serving role.
 Every failure on the seat withdraws the writer (to `Vacated` or `HandedOff`) or leaves it recovering with its background retry armed, so a held seat is serving, retrying, redirecting or released (`spec/writer.allium` Seat lifecycle, `RTDB.Writer.SeatRoll`).
-A recovery that goes on failing is told: `recovery/lasting.rs` counts `rtdb_recovery_refused_total` at once for a refusal that does not pass by itself, and after a minute for any other or for a writer that hangs while it recovers, and again each minute. The minute counts from the moment the writer stops deciding, and a timer beside its turns asks. `WriterStatus::recovery_refused` and `AttachmentHealth::WritesStopped` then show the refusal.
+A recovery that goes on failing is told: `recovery/lasting.rs` counts `rtdb_recovery_refused_total` at once for a refusal that does not pass by itself, and after a minute for any other or for a writer that hangs while it recovers, and again each minute. The minute counts from the moment the writer stops deciding, and a timer beside its turns asks. A recovery alone ends nothing: only a minute of work after it lets the next failure count as a new one. `WriterStatus::recovery_refused` and `AttachmentHealth::WritesStopped` then show the refusal.
 
 ### Staged publication
 
