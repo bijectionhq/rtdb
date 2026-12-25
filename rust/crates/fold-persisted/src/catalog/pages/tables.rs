@@ -530,8 +530,14 @@ impl BoundedCatalog {
     /// only for a table it does not hold: every other view goes through [`Self::tries`], and no sync path ever shows a
     /// descriptor an erase replaced.
     pub fn resident_tries(&self, table: &TableRef) -> Option<Arc<TableTries>> {
+        if self.tables.get(table).is_some() && !self.successors.none_apply() { return None; }
+        self.tries_as_published(table)
+    }
+
+    /// The files of `table` as they were published, whatever successors the reader follows. No read may use them where one
+    /// applies: they only say whether the table opens. `None` where the table's leaves are not resident.
+    pub(crate) fn tries_as_published(&self, table: &TableRef) -> Option<Arc<TableTries>> {
         let Some(slot) = self.tables.get(table) else { return Some(Arc::new(TableTries::of(table, None, None, self.root.database_id))); };
-        if !self.successors.none_apply() { return None; }
         let ResidentTable::Hit(body) = self.tables.lookup_resident(table, &self.store, &self.cache) else { return None; };
         Some(Arc::new(TableTries::of(table, Some(body.as_ref()), slot.scalars.last_erase, self.root.database_id)))
     }

@@ -910,7 +910,7 @@ async fn preview_tables(state: &Committed, entries: &[rtdb_history::Entry]) -> R
         at = next(at)?;
         let event = prepared_publication(entry)?;
         let resident = candidate.make_event_resident(&event).await?;
-        candidate = resident.step(state.stream.version(at)?, &event)?;
+        candidate = resident.step_opening(state.stream.version(at)?, &event)?;
     }
     Ok(())
 }
@@ -1587,11 +1587,12 @@ impl FlushWriter<'_> {
         self.drop_inherited_sketches(writer_epoch).await
     }
 
-    /// Runs or arms the erase jobs that the files of an appended root owe, and answers whether one is still owed.
+    /// Arms the erase jobs that the files of an appended root owe, and answers whether one is still owed. Commits wait for this
+    /// writer meanwhile, so it runs a job itself only where nobody can hold its due.
     async fn follow_root(&mut self, writer_epoch: AppendAuthority, root: Named) -> bool {
         if let Err(error) = self.database.erasure_work().cover_unrooted((root.through, root.root)).await {
             tracing::error!(code = %error.code, database = %self.database.options.database,
-                "An erase newer than the versions a root holds could not be run for it");
+                "An erase newer than the versions a root holds has no job for it yet");
         }
         if let Err(error) = self.log_punctures(writer_epoch).await {
             tracing::warn!(code = %error.code, database = %self.database.options.database,
@@ -2080,12 +2081,20 @@ impl FlushWriter<'_> {
     }
 
     /// Before a park cuts the root its Cold head publishes: where erase jobs are still owed, publishes a root whose
-    /// append runs them, and refuses the park while they neither ran nor are armed, since the Cold head would publish
-    /// the files they owe and their mark would go with this writer.
+    /// append arms them. No commit waits for a park, so a job that is not armed for certain runs here, and one more root names
+    /// what it left. The park is refused while a job neither ran nor is armed, since the Cold head would publish the files it
+    /// owes and the mark would go with this writer.
     pub(super) async fn cover_before_park(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let cut = &self.database.flush_cut;
         if parks_as_it_is(cut.unrooted.is_some(), cut.sketches_dropped, self.database.withheld_root().is_some()) { return Ok(()); }
         self.publish_current_root(writer_epoch).await?;
+        if let Some(root) = self.database.withheld_root() {
+            match self.database.erasure_work().cover_while_nobody_waits(root).await {
+                Ok(()) => { self.publish_current_root(writer_epoch).await?; }
+                Err(error) => tracing::error!(code = %error.code, database = %self.database.options.database,
+                    "An erase job that the newest root owes failed before the park"),
+            }
+        }
         self.require_covered_root()
     }
 
@@ -2525,7 +2534,7 @@ impl DerivedPort<'_, '_> {
         }.claimed(Claim { database, epoch: writer_epoch.epoch, expires: *upload_expires });
         // The prepared pages are pinned on this resident head, and the append takes this very encoding.
         for sections in files.named().entries() {
-            resident.step(at, &prepared_publication(sections)?)?;
+            resident.step_opening(at, &prepared_publication(sections)?)?;
         }
         self.files = DerivedFiles::Stored(files);
         Ok(true)

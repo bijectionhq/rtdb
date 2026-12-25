@@ -620,10 +620,10 @@ Every path that writes rows into files of its own follows one rule, because no e
 
 | Path | How it follows the rule |
 | --- | --- |
-| Flush and checkpoint | Resolves family erases, checks `root_erasure_current` before `RootPublish` and runs `cover_unrooted` after it |
+| Flush and checkpoint | Resolves family erases, checks `root_erasure_current` before `RootPublish` and arms the jobs after it (`cover_unrooted`) |
 | Compaction and other derived files | Plan under each ancestor's ledger through its masking mark, as reads do. `publish_derived` first resolves every pending family erase, because a file built under the masks leaves out the closed rows and their units, and a later resolution would name none of them. It refuses `rtdb/publish-ledger-overtaken` when that is no longer exactly what counts, and the next root covers the entry |
 | Writer opening over a log tail | Where the tail published files no root names, owes the chain's jobs past the mark that these files state to its next root |
-| Writerless boundary root | Masks all but the rows that a pending family erase still has to name, registers the root pending, checks `masking_current`, writes the object, runs the jobs, then publishes |
+| Writerless boundary root | Masks all but the rows that a pending family erase still has to name, registers the root pending, checks `masking_current`, writes the object, arms the jobs or runs them, then publishes |
 | Filtered fork | Masks, checks `masking_current`, and arms the jobs once the birth object is listed and before the child's head is adopted |
 | Regional import | Projects the certified image and carries the erases applied to it as `ImportedRoot::owed`, which every reader of the birth root masks by, as readers of a recovered root do by `RootRef::owed` |
 | Shared fork and loss successor | Write no row files, so the erase reaches the parent's |
@@ -643,8 +643,10 @@ The position of a root and the history it reflects say nothing about the masks i
 | A fork that joined the scope | `walks::Joins`, verified `joins::tells_later` | Does not take a birth root at or above it as clean by its position |
 
 A root is pending in the register from before its append until its `RootCovered`.
-The writer runs the jobs in between, so they judge it. Where it can only arm a job, it first records the root in the erase's progress (`EraseProgress::RootOwed`), and only then may the root be covered.
-If that record cannot be written, the root stays withheld as it does when no job can be armed: the log is not trimmed and the database does not park until a job ran.
+In between the writer records the root in the progress of each erase that it owes (`EraseProgress::RootOwed`) and then arms the job of the issuer. Only after both may the root be covered. Commits wait for the writer, so it runs a job itself only where no control plane exists.
+An error to arming says neither that the due stands nor that it does not. The root then stays withheld and the next root asks again. Before a park and for a boundary root no commit waits, so such a job runs here (Verus area `cover_step`).
+Readers hide the rows by their masks from the acknowledgement of the erase on, whenever the job runs. The armed job is the pass of the erase's own due, so it judges the deadline of the ledger entry and tells the operator of a late one.
+If the record cannot be written, the root stays withheld as well: the log is not trimmed and the database does not park until the root is recorded and the job armed, or the job ran.
 A successor that opens the database drops the pending root of the writer before it from the register, finishes the same cut, and can register the same root again.
 A pass therefore names as judged (`RootsJudged`) only the roots that each reading of its audit opened, or that a published root at or above them replaced (`AuditedRoots`, verified `joins::audit_judged`), and never the list its plan read.
 A receipt asks the pending roots of the reading that its claims passed by as well as those of a later one, and for the first it takes only what was judged before that reading.

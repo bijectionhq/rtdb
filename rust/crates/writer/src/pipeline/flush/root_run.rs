@@ -1,7 +1,7 @@
 //! The order in which a root is published, without its reads and writes.
 //!
 //! A root's object is written first. The erase ledgers are read again after it, so a root that an entry overtook is cut
-//! again and not appended. Once it is appended, the erase jobs that its files owe run or are armed, and only then does the
+//! again and not appended. Once it is appended, the erase jobs that its files owe are armed or run, and only then does the
 //! log say that the root is covered. A run that is dropped breaks no promise, so no due stands before it: it leaves an object that no
 //! root names, which the collection removes, or an appended root that the next writer goes on from. `verification/verus/root_run` mounts this file.
 
@@ -30,7 +30,7 @@ pub enum Ask<S> {
     Judge { root: Named },
     /// Append the root, unless the claim on its object could end first.
     Append(S),
-    /// Run or arm what the root's files owe, and say whether something is still owed.
+    /// Arm what the root's files owe, or run it, and say whether something is still owed.
     Follow { root: Named },
     /// Record that the root appended at `at` owes nothing.
     Cover { at: u64, root: Named },

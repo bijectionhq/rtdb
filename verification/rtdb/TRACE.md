@@ -972,6 +972,7 @@ The table says what is registered. A run record says what passed.
 | [`counted_row`](../verus/counted_row/area.json) | 3 | 2 | `rust/crates/tx/src/transact/candidate/counted_row.rs` |
 | [`counter`](../verus/counter/area.json) | 6 | 6 | `rust/crates/value/src/counter.rs` |
 | [`cover_reach`](../verus/cover_reach/area.json) | 8 | 6 | `rust/crates/geometry/src/predicates/reach.rs` |
+| [`cover_step`](../verus/cover_step/area.json) | 6 | 7 | `rust/crates/writer/src/pipeline/erasure/cover_step.rs` |
 | [`covered_drop`](../verus/covered_drop/area.json) | 3 | 4 | `rust/crates/log/src/segment_log/drop_step.rs` |
 | [`covered_drops`](../verus/covered_drops/area.json) | 3 | 4 | `rust/crates/erasure/src/passes/erasure/drops.rs` |
 | [`cow_range`](../verus/cow_range/area.json) | 7 | 7 | `rust/crates/format/src/cow_page/page_range.rs` |

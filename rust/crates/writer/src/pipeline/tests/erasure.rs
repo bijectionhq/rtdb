@@ -112,7 +112,7 @@ async fn the_resolvers_head_reads_under_the_lineage_erasures() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_descendants_root_whose_ancestors_erase_job_fails_rearms_that_job_as_a_due_item() {
+async fn a_descendants_root_is_told_to_its_ancestors_erase_and_the_job_is_armed_and_not_run_here() {
     let (cell, _parent, mut child) = erased_in_a_family().await;
     let due = Arc::new(DueItems::default());
     child.options.due_reporter = Some(due.clone());
@@ -123,13 +123,49 @@ async fn a_descendants_root_whose_ancestors_erase_job_fails_rearms_that_job_as_a
     child.flush_cut.unrooted = Some(rtdb_fold_core::erasure::LedgerMark::empty());
 
     let root = (child.state().head.0, [7; 32]);
-    assert!(child.erasure_work().cover_unrooted(root).await.is_err(), "the parent's erase job cannot read its ledger");
-    assert!(due.has(DATABASE, &crate::due::DueKey::Erase), "the parent's erase job is due again");
-    assert!(child.flush_cut.unrooted.is_none(), "the due item, not this writer's next root, carries the retry");
+    child.erasure_work().cover_unrooted(root).await.expect("a job that ran here could not read the parent's ledger");
+    assert!(due.has(DATABASE, &crate::due::DueKey::Erase), "the parent's erase job is due");
+    assert!(child.flush_cut.unrooted.is_none(), "the due item, not this writer's next root, carries the job");
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let evidence = rtdb_erasure::progress::EraseProgressRecords::new(cell.store.as_ref(), "test").evidence(DATABASE, position).await.unwrap();
     assert_eq!(evidence.owed_roots.get(&CHILD), Some(&[root].into()), "the erase knows the root before it is published");
     assert!(evidence.owes_a_root(), "and has no receipt until an audit judged it");
+}
+
+/// Unrun. An error to arming says neither that the due stands nor that it does not. The erase knows the root, the root is withheld,
+/// and the job does not run while commits wait. The next root asks again, and before a park the job runs here. Nothing that ran
+/// or was told twice does harm: the debt of a root that was never published ends with the next audit.
+#[tokio::test(start_paused = true)]
+async fn an_unknown_answer_to_arming_withholds_the_root_until_the_job_is_armed_or_nobody_waits() {
+    for parks in [false, true] {
+        let (cell, _parent, mut child) = erased_in_a_family().await;
+        child.flush_writer().flush().await.unwrap();
+        let due = Arc::new(DueItems::default());
+        due.failing.store(true, Ordering::SeqCst);
+        child.options.due_reporter = Some(due.clone());
+        child.flush_cut.unrooted = Some(rtdb_fold_core::erasure::LedgerMark::empty());
+        let root = (child.state().head.0 + 1, [7; 32]);
+        let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+        let progress = rtdb_erasure::progress::EraseProgressRecords::new(cell.store.as_ref(), "test");
+
+        let judged = progress.evidence(DATABASE, position).await.unwrap().judged_roots;
+
+        child.erasure_work().cover_unrooted(root).await.unwrap();
+        assert!(child.flush_cut.unrooted.is_some(), "the root stays withheld");
+        let evidence = progress.evidence(DATABASE, position).await.unwrap();
+        assert!(evidence.owed_roots.get(&CHILD).is_some_and(|roots| roots.contains(&root)));
+        assert_eq!(evidence.judged_roots, judged, "no job ran while commits wait");
+
+        if parks {
+            child.erasure_work().cover_while_nobody_waits(root).await.unwrap();
+            assert!(!due.has(DATABASE, &crate::due::DueKey::Erase), "the job ran here");
+        } else {
+            due.failing.store(false, Ordering::SeqCst);
+            child.erasure_work().cover_unrooted(root).await.unwrap();
+            assert!(due.has(DATABASE, &crate::due::DueKey::Erase));
+        }
+        assert!(child.flush_cut.unrooted.is_none());
+    }
 }
 
 /// The writer drops the sketches of an ancestor's erase and cuts no root after it. Its next root owes the chain's erase
@@ -150,8 +186,8 @@ async fn a_sketch_drop_owes_the_chains_erase_jobs_before_any_root_follows_it() {
     assert!(cell.reader(CHILD).await.state().holds_unrooted_publication(), "a successor finds the debt in the log");
 }
 
-/// Commits wait for a job that this writer runs, so it arms the jobs of a sketch drop, and runs them only when a pool
-/// refuses one. A job that neither ran nor was armed withholds the root.
+/// Commits wait for a job that this writer runs, so it arms the jobs of a sketch drop, and runs them only where no control
+/// plane exists. A job that neither ran nor was armed withholds the root.
 #[tokio::test(start_paused = true)]
 async fn the_jobs_of_a_sketch_drop_are_armed_and_run_here_only_when_they_cannot_be() {
     for armable in [true, false] {

@@ -849,6 +849,21 @@ impl HeadState {
         self.with_catalog_event(catalog, event)
     }
 
+    /// [`Self::step`] for an event that is not in the log yet: it refuses a publication after which its table could not be read.
+    /// The step alone leaves the table out of the view of a reader that follows successors, so the next read would be the first
+    /// to refuse, and by then the record is durable. The view is built here as [`Self::make_resident`] builds it, from the files as
+    /// published. What their successors say depends on the keyrings and not on the record, and is not read.
+    pub fn step_opening(&self, at: Version, event: &CatalogEvent) -> Result<HeadState> {
+        let next = self.step(at, event)?;
+        let CatalogEvent::Publish(record) = event else { return Ok(next) };
+        let table = next.catalog().published_table(record).map_err(|refusal|
+            Anomaly::from_code(crate::errors::HEAD_STEP, format!("The catalog folded a publication it cannot resolve: {:?}", refusal.0)))?;
+        let tries = next.catalog().tries_as_published(table).ok_or_else(||
+            Anomaly::from_code(crate::errors::HEAD_STEP, "The files of a published table are not resident, so nothing says that it opens"))?;
+        next.snapshot().trie_catalog().with_live_tries(table.clone(), scan_tries(&tries, &next.meta)?)?;
+        Ok(next)
+    }
+
     /// The catalog with the oids this head's staged transactions allocated, which the database's one allocator gave in
     /// transaction order: what a flush names its tables' oids from.
     pub fn with_staged_allocations(&self) -> Result<BoundedCatalog> {
@@ -1647,6 +1662,27 @@ mod tests {
         let metadata = &trie.metadata_file;
         assert!(metadata.view.is_none());
         assert_eq!(trie.owner_view(), rtdb_format::derived::OwnerView::Patched { metadata_key: metadata.key.to_string() });
+    }
+
+    /// The fold keeps a descriptor without the length of its data, and only the view asks for it. Before, a head that follows
+    /// successors folded such a record, and the next read of the table was the first to refuse.
+    #[tokio::test]
+    async fn a_publication_that_no_read_could_open_is_refused_before_it_is_logged() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let empty = empty(&store);
+        let catalog = empty.catalog().with_allocations_of(&registry()).unwrap().with_successors(Arc::new(Followed));
+        let head = HeadState::from_parts(catalog, Arc::clone(&empty.meta), LiveIndex::new(None, TrieConfig::default()),
+            rtdb_keys::memory::lineage_keys()).unwrap();
+        for sized in [true, false] {
+            let (output, mut descriptor) = file(1, 10);
+            if !sized { descriptor.data.as_mut().unwrap().length = None; }
+            let publication = Publication { table_oid: registry().entry(&docs()).unwrap().oid, base: rtdb_value::coord::Lsn(0), inputs: vec![],
+                tail: Some((Version(0), Version(1))), outputs: vec![output], drop_markers_below: None, absorbs_erase: None, horizon: None };
+            let event = CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![descriptor]).unwrap());
+            let folded = head.step(Version(3), &event).unwrap();
+            assert_eq!(folded.make_resident(&[docs()]).await.is_ok(), sized);
+            assert_eq!(head.step_opening(Version(3), &event).is_ok(), sized);
+        }
     }
 
     #[tokio::test]

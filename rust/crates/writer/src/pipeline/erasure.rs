@@ -9,9 +9,11 @@ use rtdb_value::{coord::{DatabaseId, Lsn, Version}, error::{Anomaly, Result}, ti
 use uuid::Uuid;
 
 use super::{AppendAuthority, HeadState, WriterCore};
+use cover_step::{Arming, Job};
 use owed_run::{Ask, Refusal, Told};
 
 mod adoption;
+mod cover_step;
 mod finish_run;
 pub(super) use adoption::{ProbeProgress, ProbeRound};
 mod held_copies;
@@ -169,22 +171,28 @@ impl ErasureWork<'_> {
     }
 
     /// Covers this database's newest root for every erase of its chain newer than what its unrooted versions were
-    /// masked under: an entry written while a cut uploaded, or after a job was planned, is run by this writer for its
-    /// own new root, since the issuer's Erasure timer does not know the root exists.
+    /// masked under: an entry written while a cut uploaded, or after a job was planned, has a job that did not see the files
+    /// of the root, and the issuer's Erasure timer does not know that the root exists.
     ///
-    /// An issuer whose run fails gets an Erasure due item, due now, so that its job runs again without waiting for the
-    /// issuer's own next pass; where none can be armed, the mark is kept, and the root it covers stays unpublished in
-    /// the register until a later root's run ([`FlushWriter::append_root`](super::flush::FlushWriter)). The mark stays
-    /// in place while the jobs run, so a run cut short covers nothing.
+    /// Commits wait for what this writer does, so it runs no job that somebody else can. Each erase is first told that `root`
+    /// owes it a job ([`WriterReclaim::owe_root`](crate::reclaim::WriterReclaim::owe_root)): once the root is published nothing
+    /// else says that its files can hold their rows, and an erase could end before the job ran. Then the job is armed as an
+    /// Erasure due item of its issuer, due now. A debt whose root is never published does no harm: the next audit judges it by the
+    /// root that replaced it. Rows are hidden by the masks from the acknowledgement of the erase on, whenever the job runs.
     ///
-    /// `root` is still pending here, and a run judges it as such. A root whose job is only armed is told to the erases it
-    /// owes first ([`WriterReclaim::owe_root`](crate::reclaim::WriterReclaim::owe_root)): once it is published nothing else
-    /// says that its files can hold their rows, and an erase could end before the armed job ran.
+    /// A process without a control plane runs the job here. Where the answer to arming is an error, the due may stand or not. The
+    /// root then stays withheld with the mark in place, and the next root asks again (`cover_step::job_of`). `root` is still
+    /// pending here, and a run judges it as such. The mark stays while a job runs, so a run cut short covers nothing.
     ///
-    /// Sketch pages after a drop hold no erased value, so their jobs only have to pass once more, and a due item is enough:
-    /// commits wait while a job runs here. Where one cannot be armed, neither the log shrinks nor the database parks until
-    /// the jobs ran, so this writer runs them, as a successor does.
-    pub async fn cover_unrooted(&mut self, root: (u64, [u8; 32])) -> Result<()> {
+    /// Sketch pages after a drop hold no erased value, so their jobs only have to pass once more, and a due item is enough.
+    /// Where one cannot be armed, they are owed like any other.
+    pub async fn cover_unrooted(&mut self, root: (u64, [u8; 32])) -> Result<()> { self.cover(root, true).await }
+
+    /// [`Self::cover_unrooted`] where no commit waits: before a park, and for a boundary root, whose database does not serve. A
+    /// job that is not armed for certain runs here.
+    pub(super) async fn cover_while_nobody_waits(&mut self, root: (u64, [u8; 32])) -> Result<()> { self.cover(root, false).await }
+
+    async fn cover(&mut self, root: (u64, [u8; 32]), commits_wait: bool) -> Result<()> {
         if self.database.flush_cut.sketches_dropped {
             if !self.arm_chain().await? { self.masked_under(&rtdb_fold_core::erasure::LedgerMark::empty()); }
             self.database.flush_cut.sketches_dropped = false;
@@ -193,24 +201,29 @@ impl ErasureWork<'_> {
         let descent = self.database.require_prefix()?.transactions.head().meta.descent();
         let chain = self.database.chain_of(descent).await?;
         let mut failed = None;
-        let mut armed = true;
+        let mut settled = true;
         for issuer in chain {
-            let ran = async {
-                let newest = rtdb_erase_ledger::erase_ledger::listed(self.database.store.as_ref(), &self.database.options.domain, issuer).await?.last().copied();
-                if rtdb_reclaim::needs_masking(newest, mark.newest(*issuer.as_bytes())) {
-                    let time = self.database.keeper_time_source().ok_or_else(rtdb_log::no_writer)?;
-                    self.database.options.reclaim.run_erasures(&time, issuer).await?;
-                }
-                Ok::<_, Anomaly>(())
-            }.await;
-            if let Err(error) = ran {
-                let told = self.owe_root(issuer, root, mark.newest(*issuer.as_bytes())).await;
-                armed &= self.database.erasure().arm_erasure(issuer).await && told;
-                failed.get_or_insert(error);
-            }
+            let masked = mark.newest(*issuer.as_bytes());
+            // A ledger that cannot be listed can hold an erase past the mark.
+            let entries = rtdb_erase_ledger::erase_ledger::listed(self.database.store.as_ref(), &self.database.options.domain, issuer).await;
+            if let Ok(entries) = &entries && !rtdb_reclaim::needs_masking(entries.last().copied(), masked) { continue; }
+            let told = self.owe_root(issuer, root, masked).await;
+            let arming = self.database.erasure().arm_erasure(issuer).await;
+            let job = cover_step::job_of(told, arming, commits_wait);
+            let ran = match job {
+                Job::RunHere => self.run_here(issuer).await,
+                Job::Carried | Job::Withheld => Ok(()),
+            };
+            settled &= cover_step::is_settled(job, ran.is_ok());
+            if let Err(error) = ran { failed.get_or_insert(error); }
         }
-        if armed { self.database.flush_cut.unrooted = None; }
+        if settled { self.database.flush_cut.unrooted = None; }
         failed.map_or(Ok(()), Err)
+    }
+
+    async fn run_here(&self, issuer: Uuid) -> Result<()> {
+        let time = self.database.keeper_time_source().ok_or_else(rtdb_log::no_writer)?;
+        self.database.options.reclaim.run_erasures(&time, issuer).await
     }
 
     /// Tells the erases of `issuer` past `masked` that `root` owes them a job, and answers whether each one is told.
@@ -219,7 +232,7 @@ impl ErasureWork<'_> {
         let told = self.database.options.reclaim.owe_root(issuer, database, root, masked).await;
         if let Err(error) = &told {
             tracing::warn!(%database, %issuer, code = %error.code,
-                "A root could not be recorded as owing an erase job, so it stays unpublished until the job ran for it");
+                "A root could not be recorded as owing an erase job, so it stays unpublished until it is or the job ran for it");
         }
         told.is_ok()
     }
@@ -228,7 +241,7 @@ impl ErasureWork<'_> {
     async fn arm_chain(&self) -> Result<bool> {
         let descent = self.database.require_prefix()?.transactions.head().meta.descent();
         let mut armed = true;
-        for issuer in self.database.chain_of(descent).await? { armed &= self.database.erasure().arm_erasure(issuer).await; }
+        for issuer in self.database.chain_of(descent).await? { armed &= self.database.erasure().arm_erasure(issuer).await == Arming::Armed; }
         Ok(armed)
     }
 
@@ -1308,15 +1321,16 @@ impl ErasureView<'_> {
     }
 
     /// Reports an immediate Erase due item for `issuer` through Pass C's [`crate::due::DueReporter`]
-    /// via [`rtdb_reclaim::due_items`]. Answers whether the control plane accepted it.
-    pub(super) async fn arm_erasure(&self, issuer: Uuid) -> bool {
-        let Some(reporter) = self.database.options.due_reporter.clone() else { return false };
+    /// via [`rtdb_reclaim::due_items`]. Arming it again arms the same due, and one that fires meanwhile fires again. It runs the
+    /// same pass as the due of the erase itself, which judges its deadline by the ledger entry and tells the operator of a late one.
+    async fn arm_erasure(&self, issuer: Uuid) -> Arming {
+        let Some(reporter) = self.database.options.due_reporter.clone() else { return Arming::Nobody };
         match reporter.arm_erase(issuer, self.database.options.database).await {
-            Ok(()) => true,
+            Ok(()) => Arming::Armed,
             Err(error) => {
                 tracing::error!(code = %error.code, %issuer, database = %self.database.options.database,
-                    "An erase job that failed for this database's root could not be re-armed");
-                false
+                    "The erase job that this database's root owes may not be armed; the root is withheld until it is or the job ran");
+                Arming::Unknown
             }
         }
     }

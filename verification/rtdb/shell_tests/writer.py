@@ -1199,7 +1199,11 @@ class WriterShellTests(ShellCase):
             ("an erase commits only once the one before it was told",
              "self.database.erasure().require_predecessor_told().await?;", ""),
             ("a new ledger entry over the unrooted mark requires a pass",
-             "rtdb_reclaim::needs_masking(newest, mark.newest(*issuer.as_bytes()))", "false"),
+             "!rtdb_reclaim::needs_masking(entries.last().copied(), masked)", "true"),
+            ("the erases are told of the root before a job is armed, and the unrooted mark goes only once each job is armed or ran",
+             "let told = self.owe_root(issuer, root, masked).await;", "let told = true;"),
+            ("the erases are told of the root before a job is armed, and the unrooted mark goes only once each job is armed or ran",
+             "if settled { self.database.flush_cut.unrooted = None; }", "self.database.flush_cut.unrooted = None;"),
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
 

@@ -5982,7 +5982,7 @@ async fn a_failover_never_publishes_the_unpublished_root_it_opened_from() {
     second.flush_writer().flush().await.unwrap();
     let (point, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
     assert!(point.through() > staged.through, "the claim's own root replaces the withheld one");
-    assert!(second.flush_cut.unrooted.is_none(), "the chain's erase jobs ran for the root that replaced it");
+    assert!(second.flush_cut.unrooted.is_none(), "the chain's erase jobs ran or are armed for the root that replaced it");
     assert_eq!(super::visible_docs(&second).await, 0, "the erased row stays absent");
 }
 
@@ -6194,7 +6194,7 @@ async fn a_successor_owes_the_erase_jobs_over_files_its_predecessor_published_an
         assert_eq!(second.withheld_root().is_none(), rooted || armable, "a root over files a job may have missed is not published");
         let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
         let progress = rtdb_erasure::progress::EraseProgressRecords::new(cell.store.as_ref(), "test");
-        assert_eq!(progress.evidence(DATABASE, position).await.unwrap().owes_a_root(), armable, "an armed job is owed by name");
+        assert_eq!(progress.evidence(DATABASE, position).await.unwrap().owes_a_root(), !rooted, "the erase is told of the root before anything runs");
 
         second.options.reclaim = jobs;
         if armable {
@@ -6205,6 +6205,9 @@ async fn a_successor_owes_the_erase_jobs_over_files_its_predecessor_published_an
         }
         second.erasure_work().reclaim_keys().await.unwrap();
         assert!(second.withheld_root().is_none());
+        let time = second.keeper_time_source().unwrap();
+        second.options.reclaim.run_erasures(&time, DATABASE).await.unwrap();
+        assert!(!progress.evidence(DATABASE, position).await.unwrap().owes_a_root(), "nor does a root that was never published hold the erase open");
         assert_eq!(still_holding_subject(&cell, &holding).await, Vec::<String>::new());
         assert_eq!(super::visible_docs(&second).await, 2, "the rows no erase hides are kept");
     }

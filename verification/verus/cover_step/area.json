@@ -1,0 +1,138 @@
+{
+  "summary": "Who runs the erase job that a new root owes. The root is covered only once the erase was told of it and the job is armed, or once the job ran. An unknown answer to arming counts as neither. While commits wait the writer runs a job only where no control plane exists.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/erasure.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::cover_step::job_of": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
+    "proof::cover_step::is_settled": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
+    "proof::laws::a_covered_root_has_a_told_and_armed_job_or_one_that_ran": "verification/verus/cover_step/laws.rs",
+    "proof::laws::an_unknown_answer_is_neither_armed_nor_refused": "verification/verus/cover_step/laws.rs",
+    "proof::laws::a_park_leaves_no_job_open": "verification/verus/cover_step/laws.rs",
+    "proof::cover_step::left_open": "rust/crates/writer/src/pipeline/erasure/cover_step.rs"
+  },
+  "controls": {
+    "an_untold_root_is_covered": {
+      "defect": "A root is covered over an armed job although the erase was not told of it, so the erase can end before the job.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
+          "find": "if told { Job::Carried } else { left_open(commits_wait) }",
+          "replace": "Job::Carried"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
+          "function": "job_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_answer_is_armed": {
+      "defect": "A root is covered over a due that may not stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
+          "find": "Arming::Unknown => left_open(commits_wait)",
+          "replace": "Arming::Unknown => Job::Carried"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
+          "function": "job_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "commits_wait_for_a_job": {
+      "defect": "The writer runs a job while commits wait for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
+          "find": "{ if commits_wait { Job::Withheld } else { Job::RunHere } }",
+          "replace": "{ Job::RunHere }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
+          "function": "left_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_run_settles": {
+      "defect": "A root is covered although the job that ran for it failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
+          "find": "Job::RunHere => ran,",
+          "replace": "Job::RunHere => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
+          "function": "is_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_counts_an_unknown_answer": {
+      "defect": "An unknown answer is asked about as if the due stood.",
+      "mutate": [
+        {
+          "file": "verification/verus/cover_step/laws.rs",
+          "find": "job_of(told, Arming::Unknown, true)",
+          "replace": "job_of(told, Arming::Armed, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cover_step/laws.rs",
+          "function": "an_unknown_answer_is_neither_armed_nor_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_covers_a_withheld_root": {
+      "defect": "A withheld root counts as covered.",
+      "mutate": [
+        {
+          "file": "verification/verus/cover_step/laws.rs",
+          "find": "    is_settled(job_of(told, arming, commits_wait), ran)\n",
+          "replace": "    !is_settled(job_of(told, arming, commits_wait), ran)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cover_step/laws.rs",
+          "function": "a_covered_root_has_a_told_and_armed_job_or_one_that_ran",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_park_waits_for_an_answer": {
+      "defect": "A park leaves a job to the next root, and none follows it.",
+      "mutate": [
+        {
+          "file": "verification/verus/cover_step/laws.rs",
+          "find": "is_settled(job_of(told, arming, false), true)",
+          "replace": "is_settled(job_of(told, arming, true), true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cover_step/laws.rs",
+          "function": "a_park_leaves_no_job_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
