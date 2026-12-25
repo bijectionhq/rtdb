@@ -17,7 +17,8 @@ pub enum Ask<T, D> {
     Lookup,
     /// A decision stands. Finish the erasure that it owes, and retire the payload keys that no root holds.
     Settle,
-    /// Nothing was decided. Check the caller's order, and assemble the staged parts.
+    /// This log holds no decision. Check that none was lost with an earlier history, then the caller's order, and assemble the
+    /// staged parts.
     Prepare(T),
     /// Append the decision.
     Decide(D),
@@ -73,6 +74,8 @@ verus! {
 
 /// A send of this publication before this run's was applied.
 pub uninterp spec fn earlier() -> bool;
+/// The database continues a lost history, so the lookup of this log finds nothing of a send that was applied there.
+pub uninterp spec fn lost() -> bool;
 /// The decision that this run sent was applied.
 pub uninterp spec fn applied() -> bool;
 /// The receipt is the answer to this publication: what the log recorded, or a refusal that no record needs.
@@ -91,10 +94,13 @@ pub open spec fn answered<T, R, D, E>(ask: Ask<T, D>, told: Told<R, D, E>) -> bo
     match (ask, told) {
         (Ask::Lookup, Told::Found(outcome)) => {
             &&& outcome matches Outcome::Done(Some(receipt)) ==> answer_of(receipt) && earlier()
-            &&& outcome matches Outcome::Done(None) ==> !earlier()
+            &&& outcome matches Outcome::Done(None) ==> !earlier() || lost()
             &&& excluded(outcome) ==> !earlier()
         }
-        (Ask::Prepare(_), Told::Prepared(outcome)) => outcome matches Outcome::Done(decision) ==> admitted(decision),
+        (Ask::Prepare(_), Told::Prepared(outcome)) => {
+            &&& outcome matches Outcome::Done(decision) ==> admitted(decision) && !earlier()
+            &&& excluded(outcome) ==> !earlier()
+        }
         (Ask::Decide(_), Told::Decided(outcome)) => {
             &&& outcome matches Outcome::Done(decided) ==> if decided.again { judged(decided.receipt) } else { answer_of(decided.receipt) }
             &&& excluded(outcome) ==> !applied()
@@ -110,7 +116,7 @@ impl<T, R> PublishRun<T, R> {
     pub open spec fn asks<D>(self, ask: Ask<T, D>) -> bool {
         match (self, ask) {
             (PublishRun::Looking { .. }, Ask::Lookup) => true,
-            (PublishRun::Preparing, Ask::Prepare(_)) => !earlier(),
+            (PublishRun::Preparing, Ask::Prepare(_)) => !earlier() || lost(),
             (PublishRun::Deciding, Ask::Decide(decision)) => !earlier() && admitted(decision),
             (PublishRun::Settling { receipt, fresh }, Ask::Settle) => !fresh && answer_of(receipt),
             (PublishRun::Settling { receipt, fresh }, Ask::Retire) => fresh && answer_of(receipt),

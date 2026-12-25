@@ -366,7 +366,7 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "an acknowledged abandonment retires keys from the installed root even on retry": "(?s)if let Some\\(prior\\) = directory\\.release_for\\(meta, id, ReleaseSlot::Abandon, retention\\)\\.await\\? \\{.*?self\\.retire_staged_payload_keys\\(\\)\\.await\\?;\\s*return Ok\\(prior\\.released_bytes\\.get\\(\\)\\);.*?self\\.commit_staging_root\\(admission, id, edit\\.at_stage_decision\\(at, None\\)\\?, StagingRootInstall::Abandon\\)\\.await\\?;\\s*self\\.retire_staged_payload_keys\\(\\)\\.await\\?;\\s*Ok\\(released\\)",
+        "an acknowledged abandonment retires keys from the installed root even on retry": "(?s)Ask::Retire => db\\.retire_staged_payload_keys\\(\\)\\.await\\.map\\(\\|\\(\\)\\| Told::Done\\),\\s*\\};\\s*Ok::<_, Infallible>\\(\\(told\\.unwrap_or_else\\(Told::Failed\\), db\\)\\).*?Refusal::Unsettled\\(error\\) => error\\.with_prior_use_unknown\\(\\),\\s*Refusal::Stray => super::order_error\\(\\\"A step of the Abandon",
         "a unit erase retires closed staging before it publishes its ledger entry": "(?s)self\\.retire_staged_payload_keys\\(\\)\\.await\\?;\\s*self\\.erasure\\(\\)\\.write_owed_ledger_entry"
       }
     },
@@ -490,7 +490,7 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "an Abandon retry compares the retained manifest and returns the original release": "(?s)if let Some\\(prior\\) = directory\\.release_for\\(meta, id, ReleaseSlot::Abandon, retention\\)\\.await\\? \\{\\s*if prior\\.manifest != manifest \\{\\s*let kind = Kind::Conflict\\(ConflictKind::KeyConflict\\);.*?return Ok\\(prior\\.released_bytes\\.get\\(\\)\\);"
+        "an Abandon retry compares the retained manifest and returns the original release": "(?s)Refusal::Foreign => \\{\\s*let kind = Kind::Conflict\\(ConflictKind::KeyConflict\\);.*?let prior = self\\.publication_release\\(id, ReleaseSlot::Abandon\\)\\.await\\?;\\s*Ok\\(prior\\.map\\(\\|prior\\| abandon_run::Prior \\{ same: prior\\.manifest == manifest, bytes: prior\\.released_bytes\\.get\\(\\) \\}\\)\\)"
       }
     },
     {

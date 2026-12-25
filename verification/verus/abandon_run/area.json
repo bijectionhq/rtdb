@@ -1,0 +1,157 @@
+{
+  "summary": "The order of one Abandon. A run looks first for the release of an earlier one, and releases parts only of a key that no Publish and no discard ended. A failure after the release is told as such.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer/publication.rs"
+  ],
+  "required_functions": {
+    "proof::abandon_run::begin": "rust/crates/writer/src/pipeline/writer/abandon_run.rs",
+    "proof::abandon_run::AbandonRun::step": "rust/crates/writer/src/pipeline/writer/abandon_run.rs",
+    "proof::laws::only_an_open_key_is_released": "verification/verus/abandon_run/laws.rs",
+    "proof::laws::an_answer_stands_on_a_release": "verification/verus/abandon_run/laws.rs"
+  },
+  "controls": {
+    "an_abandon_begins_with_its_release": {
+      "defect": "A run releases the parts before it looks for an earlier release.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/abandon_run.rs",
+          "find": "Next::Ask(Ask::Prior, AbandonRun::Looking) }",
+          "replace": "Next::Ask(Ask::Release, AbandonRun::Releasing) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/abandon_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_used_key_is_released": {
+      "defect": "The parts of a key are released although nobody looked whether a Publish used it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/abandon_run.rs",
+          "find": "Told::Prior(None)) => Next::Ask(Ask::Unused, AbandonRun::Checking),",
+          "replace": "Told::Prior(None)) => Next::Ask(Ask::Release, AbandonRun::Releasing),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/abandon_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_manifest_answers": {
+      "defect": "The release of another manifest answers the caller.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/abandon_run.rs",
+          "find": "Prior { same: false, .. }))) => Next::Done(Err(Refusal::Foreign)),",
+          "replace": "Prior { same: false, bytes }))) => Next::Ask(Ask::Retire, AbandonRun::Settling { bytes }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/abandon_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_answer_before_the_cleanup": {
+      "defect": "The caller gets its answer while released payload keys still stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/abandon_run.rs",
+          "find": "Outcome::Done(bytes) => Next::Ask(Ask::Retire, AbandonRun::Settling { bytes }),",
+          "replace": "Outcome::Done(bytes) => Next::Done(Ok(bytes)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/abandon_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_cleanup_says_that_nothing_was_released": {
+      "defect": "The writer fails to clean up behind a release, and the caller hears that nothing was released.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/abandon_run.rs",
+          "find": "Told::Failed(why)) => Next::Done(Err(Refusal::Unsettled(why))),",
+          "replace": "Told::Failed(why)) => Next::Done(Err(Refusal::Failed(why))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/abandon_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_release_says_that_nothing_was_released": {
+      "defect": "No answer comes to a release that was sent, and the caller hears that nothing was released.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/abandon_run.rs",
+          "find": "Outcome::Unknown(why) => Next::Done(Err(Refusal::Open(why))),",
+          "replace": "Outcome::Unknown(why) => Next::Done(Err(Refusal::Failed(why))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/abandon_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_forgets_the_used_key": {
+      "defect": "The plan's law lets the parts of a used key go.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/abandon_run.rs",
+          "find": "Ask::Release) => !abandoned() && !used(),",
+          "replace": "Ask::Release) => !abandoned(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/abandon_run/laws.rs",
+          "function": "only_an_open_key_is_released",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_forgets_the_cleanup": {
+      "defect": "The plan's law asks for no cleanup before the answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/abandon_run.rs",
+          "find": "Ok(bytes) => freed(bytes) && retired(),",
+          "replace": "Ok(bytes) => freed(bytes),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/abandon_run/laws.rs",
+          "function": "an_answer_stands_on_a_release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

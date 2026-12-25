@@ -958,6 +958,8 @@ A submit or a publication without one says `any_incarnation`, and a request that
 Publication assembly requires all supplied incarnations to agree, and the deciding writer checks the agreed incarnation and folded predecessor.
 The exact retained retry checks the manifest and terminal intent before reopening any staged body.
 Abandon returns the released bytes and preserves the visible row cut.
+It runs as a proved plan (`abandon_run`), and a retry gets the bytes of the recorded release.
+A Stage or an Abandon whose record is in the log can still fail while the writer retires old payload keys. Its caller hears that the outcome is unknown, and the same call again gives the answer.
 Hosted single-log Stage accepts protected payloads under retirable staged keys.
 An erase belongs to the terminal transaction.
 

@@ -13135,3 +13135,13 @@ verification/verus/merge_target/laws.rs	-	verus	keep	r-w1-core	where the merge o
 verification/verus/merge_target/laws.rs	merge_target	verus	keep	r-w1-core	where the merge of neighbours ends: a full file is merged with no neighbour, and is rewritten alone for an erase	design	active
 verification/verus/merge_target/proof.rs	-	verus	keep	r-w1-core	where the merge of neighbours ends: a full file is merged with no neighbour, and is rewritten alone for an erase	design	active
 verification/verus/merge_target/proof.rs	merge_target	verus	keep	r-w1-core	where the merge of neighbours ends: a full file is merged with no neighbour, and is rewritten alone for an erase	design	active
+verification/verus/abandon_run/area.json	-	verus	keep	r-w1-core	A publication's parts are released once, and a failure after that is told as open (abandon_run)	design	active
+verification/verus/abandon_run/area.json	abandon_run	verus	keep	r-w1-core	A publication's parts are released once, and a failure after that is told as open (abandon_run)	design	active
+verification/verus/abandon_run/laws.rs	-	verus	keep	r-w1-core	A publication's parts are released once, and a failure after that is told as open (abandon_run)	design	active
+verification/verus/abandon_run/laws.rs	abandon_run	verus	keep	r-w1-core	A publication's parts are released once, and a failure after that is told as open (abandon_run)	design	active
+verification/verus/abandon_run/proof.rs	-	verus	keep	r-w1-core	A publication's parts are released once, and a failure after that is told as open (abandon_run)	design	active
+verification/verus/abandon_run/proof.rs	abandon_run	verus	keep	r-w1-core	A publication's parts are released once, and a failure after that is told as open (abandon_run)	design	active
+rust/crates/effects/src/plan/contract.rs	abandon_run	verus	keep	r-w1-core	A publication's parts are released once, and a failure after that is told as open (abandon_run)	design	active
+rust/crates/effects/src/plan/outcome.rs	abandon_run	verus	keep	r-w1-core	A publication's parts are released once, and a failure after that is told as open (abandon_run)	design	active
+rust/crates/writer/src/pipeline/writer/abandon_run.rs	abandon_run	verus	keep	r-w1-core	A publication's parts are released once, and a failure after that is told as open (abandon_run)	design	active
+rust/crates/writer/src/pipeline/writer/publication.rs	abandon_run	verus	keep	r-w1-core	A publication's parts are released once, and a failure after that is told as open (abandon_run)	design	active

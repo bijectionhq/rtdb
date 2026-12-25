@@ -4,7 +4,7 @@ use bytes::Bytes;
 use logkeeper_contract::Lsn;
 use rtdb_blob::key::ObjectKey;
 use rtdb_cow_tree::{AllocatedPageStore, PageReader};
-use rtdb_fold_persisted::history::{StagingDisposition, StagingPageReader, StagingRoot, StagingRootEdit};
+use rtdb_fold_persisted::history::{StagingDisposition, StagingPageReader, StagingRelease, StagingRoot, StagingRootEdit};
 use rtdb_format::cow_page::{PageDescriptor, RootRef};
 use rtdb_unit_store::{allocation::ObjectAllocator, unit_name::UnitName, unit_store::UnitStore};
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::StagedPayloadKey};
@@ -16,6 +16,7 @@ use uuid::Uuid;
 use crate::publication::{Directory, ReleaseSlot, permits, release_refusal};
 
 use super::super::{flush::Publication, receipt_evidence::{ReceiptsNow, Recorded}};
+use super::abandon_run;
 use super::publication_step::{KeyAnswer, Lapse, Released, closed_for, is_over, key_answer, lapse, lets_payload_go, may_lease, within_longest};
 use super::publication_told::{after_order, after_release_lookup, failed};
 use super::publish_run::{self, Ask, Decided, Refusal, Told};
@@ -358,7 +359,8 @@ impl WriterCore {
         let install = StagingRootInstall::Stage { units: &staged_units, staging_limit, manifest: staged.manifest, lease_until: until, lease_cutoff };
         self.install_stage(admission, id, &pages, &staged_units, edit, install).await?;
         if expected.is_some() {
-            self.retire_staged_payload_keys().await?;
+            // The Stage is applied.
+            self.retire_staged_payload_keys().await.map_err(Anomaly::with_prior_use_unknown)?;
         }
         Ok(staged)
     }
@@ -412,33 +414,64 @@ impl WriterCore {
     pub(super) async fn abandon_publication(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId, manifest: [u8; 32],
     ) -> Result<u64> {
-        self.begin_publication(admission, id).await?;
-        let pages = self.publication_pages().await?;
-        let directory = crate::publication::Directory::new(&pages, &self.options.memory);
-        let meta = &self.require_prefix()?.transactions.head().meta;
-        let retention = self.publication_release_retention()?;
-        if let Some(prior) = directory.release_for(meta, id, ReleaseSlot::Abandon, retention).await? {
-            if prior.manifest != manifest {
+        use abandon_run::{Ask, Refusal, Told};
+        let Ok((end, _)) = drive(lent(abandon_run::begin(), self), |(ask, db)| async move {
+            let told = match ask {
+                Ask::Prior => db.prior_abandon(admission, id, manifest).await.map(Told::Prior),
+                Ask::Unused => db.require_unused_publication(id).await.map(|()| Told::Done),
+                Ask::Release => Ok(Told::Released(heard(db.release_parts(admission, id, manifest).await))),
+                Ask::Retire => db.retire_staged_payload_keys().await.map(|()| Told::Done),
+            };
+            Ok::<_, Infallible>((told.unwrap_or_else(Told::Failed), db))
+        }).await;
+        end.map_err(|refusal| match refusal {
+            Refusal::Failed(error) | Refusal::Open(error) => error,
+            Refusal::Foreign => {
                 let kind = Kind::Conflict(ConflictKind::KeyConflict);
-                return Err(Anomaly::from_code(kind.code(), "The Abandon key names a different manifest"));
+                Anomaly::from_code(kind.code(), "The Abandon key names a different manifest")
             }
-            self.retire_staged_payload_keys().await?;
-            return Ok(prior.released_bytes.get());
-        }
+            Refusal::Unsettled(error) => error.with_prior_use_unknown(),
+            Refusal::Stray => super::order_error("A step of the Abandon answered another one").with_prior_use_unknown(),
+        })
+    }
+
+    async fn prior_abandon(
+        &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId, manifest: [u8; 32],
+    ) -> Result<Option<abandon_run::Prior>> {
+        self.begin_publication(admission, id).await?;
+        let prior = self.publication_release(id, ReleaseSlot::Abandon).await?;
+        Ok(prior.map(|prior| abandon_run::Prior { same: prior.manifest == manifest, bytes: prior.released_bytes.get() }))
+    }
+
+    async fn require_unused_publication(&self, id: &rtdb_tx::publication::PublicationId) -> Result<()> {
         let key = id.receipt_key();
         self.write_view().durable_lookup(BTreeSet::new(), |state, reads| {
             state.require_unconsumed_publication(reads, &key)
         }).await?;
-        if let Some(prior) = directory.release_for(meta, id, ReleaseSlot::Discard, retention).await? {
-            return Err(release_refusal(prior));
-        }
+        self.publication_release(id, ReleaseSlot::Discard).await?.map_or(Ok(()), |prior| Err(release_refusal(prior)))
+    }
+
+    /// The release in `slot` that stands for the key in the durable head.
+    async fn publication_release(
+        &self, id: &rtdb_tx::publication::PublicationId, slot: ReleaseSlot,
+    ) -> Result<Option<StagingRelease>> {
+        let pages = self.publication_pages().await?;
+        let directory = Directory::new(&pages, &self.options.memory);
+        directory.release_for(&self.durable_transactions()?.head().meta, id, slot, self.publication_release_retention()?).await
+    }
+
+    async fn release_parts(
+        &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId, manifest: [u8; 32],
+    ) -> Result<u64> {
+        let pages = self.publication_pages().await?;
+        let directory = Directory::new(&pages, &self.options.memory);
+        let meta = &self.require_prefix()?.transactions.head().meta;
         let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
         let at = self.publication_decision_time(witnessed.upper())?;
         let position = self.require_prefix()?.stream.version(pages.next)?.0;
         let (released, edit) = directory.abandon(meta.staging_root(), id, manifest, position, at).await?;
         pages.finish().await?;
         self.commit_staging_root(admission, id, edit.at_stage_decision(at, None)?, StagingRootInstall::Abandon).await?;
-        self.retire_staged_payload_keys().await?;
         Ok(released)
     }
 
@@ -598,7 +631,8 @@ impl WriterCore {
         self.retire_staged_payload_keys().await
     }
 
-    /// Checks the order of a publication that has no decision, and assembles its staged parts.
+    /// Checks the order of a publication that has no decision, and assembles its staged parts. A decision in a history that was
+    /// lost is excluded only by a release of the key or by a part that is staged here, so every other failure before that is open.
     async fn prepare_decision(
         &mut self, call: &PublishCall<'_>, terms: PublishTerms,
     ) -> Result<(GuardedWrite, TransactionOrder<'static>)> {
@@ -612,11 +646,11 @@ impl WriterCore {
             self.require_dedicated_turn().map_err(Anomaly::with_prior_use_unknown)?;
         }
         self.require_keyed_turn(&turn).map_err(Anomaly::with_prior_use_unknown)?;
-        let pages = self.publication_pages().await?;
+        let pages = self.publication_pages().await.map_err(Anomaly::with_prior_use_unknown)?;
         self.erasure_work().refresh_ledgers_now().await.map_err(Anomaly::with_prior_use_unknown)?;
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let read = self.erasure_reader.require_reading().map_err(Anomaly::with_prior_use_unknown)?;
-        let current = self.require_prefix()?.transactions.head().with_lineage_erasures(Arc::clone(read.erasures()));
+        let current = self.require_prefix().map_err(Anomaly::with_prior_use_unknown)?.transactions.head().with_lineage_erasures(Arc::clone(read.erasures()));
         let current = looked_up.as_ref().map_or_else(|| current.clone(), |own| current.asking(own));
         // A successor of a declared loss starts with no staged part. A publication it holds neither a receipt nor a part of
         // may have been published in the history that was lost, so its absence does not say that nothing applied.
