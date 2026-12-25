@@ -9,7 +9,7 @@ use rtdb_columnar::FundedBatch;
 use rtdb_columnar::IidView;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{batch::EventBatch, metadata::MetadataNode, trie::TemporalSummary};
-use rtdb_fold_persisted::persisted::{DataProjection, PageReader, RoutedPages, page_buffer, read_metadata, read_point_directory, route_pages};
+use rtdb_fold_persisted::persisted::{DataProjection, PageReader, RoutedPages, page_buffer, read_metadata, read_point_directory, refuse_uncleared, route_pages};
 use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_query_scan::{OpenedRange, RangeMetadata, POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointRowRead, PointSettling, PointVisitor, ScanSource, SoughtPage, share_a_row, visit_buffered_pages};
@@ -244,6 +244,10 @@ async fn decode_point_page(
     let bound = opened.layout.page_decode_bound(page, &wire, true).map_err(|error| file.told(error))?;
     let charged = memory.reserve(bound)?;
     let batch = page_buffer(reader, page, wire).and_then(|wire| reader.decode_event_page(page, wire, put_columns))
+        .and_then(|batch| {
+            refuse_uncleared(rtdb_columnar::page_holds_only_rows(&batch)?, memory)?;
+            Ok(batch)
+        })
         .map_err(|error| file.told(error))?;
     Ok((file.events(batch)?, charged))
 }

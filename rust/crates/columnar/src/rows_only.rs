@@ -74,6 +74,14 @@ fn clear_copy(column: &dyn Array) -> Result<ArrayRef> {
 /// The rows in front of a slice are not looked at. Each writer cuts them off.
 pub fn holds_only_rows(column: &ArrayData) -> Result<bool> { holds_only(column, None) }
 
+/// [`holds_only_rows`] for each column of a page.
+pub fn page_holds_only_rows(page: &RecordBatch) -> Result<bool> {
+    for column in page.columns() {
+        if !holds_only_rows(&column.to_data())? { return Ok(false); }
+    }
+    Ok(true)
+}
+
 fn with_columns(page: &RecordBatch, columns: Vec<ArrayRef>) -> Result<RecordBatch> {
     let options = RecordBatchOptions::new().with_row_count(Some(page.num_rows()));
     RecordBatch::try_new_with_options(page.schema(), columns, &options).map_err(crate::arrow_error)

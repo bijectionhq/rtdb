@@ -56,6 +56,7 @@ struct ArrowArray {
  * Values cross solely via the Arrow C Data Interface.
  * Until a call returns, an input pointer is null or readable for the length beside it, and an output pointer is null
  * or writable, aligned and disjoint from every other argument. An Arrow structure is valid as that interface says.
+ * What an array that the engine hands out has under a null is undefined: never show it and never store it.
  * session_open and session_open_as require non-empty database and application_name strings.
  * Authentication mode 0 uses the configured in-process development owner.
  * Modes 2 and 3 authenticate by password and OAuth client credentials, respectively.

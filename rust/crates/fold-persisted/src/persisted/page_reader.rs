@@ -85,6 +85,15 @@ struct CachedEventPage {
     batch: Arc<arrow_array::RecordBatch>,
     events: Option<Arc<EventBatch>>,
     iids_sorted: bool,
+    /// [`rtdb_columnar::page_holds_only_rows`] of `batch`. A page that an erase read stays here for the next query.
+    rows_only: bool,
+}
+
+/// Refuses a page that has something beside its rows, except for a read that no state of a page may stop: that of an erase,
+/// which clears it. A merge does not read here.
+pub fn refuse_uncleared(rows_only: bool, memory: &MemoryBudget) -> Result<()> {
+    if rows_only || memory.may_go_beyond() { return Ok(()); }
+    Err(crate::errors::UNCLEARED_PAGE.because("A stored page has bytes under a null or beside its rows"))
 }
 
 fn event_batch_iids_sorted(events: &EventBatch) -> bool {
@@ -741,6 +750,7 @@ impl PageReader {
             },
         ) {
             self.storage.record_decoded_hit();
+            refuse_uncleared(cached.entry.rows_only, memory)?;
             let bound = layout.with_builder_bound(cached.bound, include_builder_bound)?;
             return Ok((Arc::clone(&cached.entry), memory.reserve(bound)?));
         }
@@ -766,6 +776,8 @@ impl PageReader {
             DataProjection::PutColumns(columns) => reader.decode_event_page(page, owned, columns)?,
         };
         self.storage.record_page_decode();
+        let rows_only = rtdb_columnar::page_holds_only_rows(&batch)?;
+        refuse_uncleared(rows_only, memory)?;
         let size_bytes = unique_batch_memory_size(&batch)
             .max(1)
             .saturating_add(std::mem::size_of::<ResidentPage>())
@@ -776,6 +788,7 @@ impl PageReader {
             batch: Arc::new(batch),
             events,
             iids_sorted,
+            rows_only,
         });
         if reusable && let Some(lease) = lease {
             lease.publish(&self.storage, &self.key, || {
@@ -843,6 +856,7 @@ impl PageReader {
     }
 
     /// Decodes an event page bypassing the decoded hot-batch cache so erasure audits verify live keys.
+    /// Only an erase reads here, so a page that has something beside its rows is not refused: the erase clears it.
     async fn decode_event_page_uncached(
         &mut self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
     ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
@@ -916,6 +930,7 @@ impl PageReader {
             self.storage.record_page_decode();
             (batch, charged)
         };
+        refuse_uncleared(rtdb_columnar::page_holds_only_rows(&batch)?, memory)?;
         IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory)
     }
 
@@ -2938,60 +2953,20 @@ pub(in crate::persisted) mod zone_map_tests {
         assert_eq!(memory.used_bytes(), 0);
     }
 
-    #[tokio::test]
-    async fn repeated_scans_hit_decoded_cache_with_one_decode_and_purge_on_erasure() {
-        use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-
+    /// A file of one page, written as `data_bytes`, with its metadata.
+    async fn published_page(
+        units: &rtdb_unit_store::memory::MemoryUnits, batch: &arrow_array::RecordBatch, data_bytes: Vec<u8>, memory: &Arc<MemoryBudget>,
+    ) -> (CatalogTrie, rtdb_unit_store::StoredUnit) {
         use rtdb_catalog::{proto::publication, sealed_under};
-        use rtdb_format::{
-            batch::build_event_batch,
-            event::{StoredEvent, StoredOperation},
-            ipc::{pages::ARROW_FILE, write_file},
-            metadata::MetadataBuilder,
-            page_directory::PageDirectory,
-            table_keys::TrieKey,
-        };
-        use rtdb_unit_store::{memory::MemoryUnits, unit_name::UnitName};
-        use rtdb_value::{
-            id::StatsSeed,
-            object::PhysicalObjectName,
-            ordered::StructFields,
-            time::Interval,
-            value::Value,
-        };
-
-        let units = MemoryUnits::new();
-        let memory = MemoryBudget::new(16 << 20);
-        let cancel = tokio_util::sync::CancellationToken::new();
-        let slug = TableSlug::for_oid(7);
-
-        let fields = StructFields::from([
-            ("_id".into(), Value::Binary(Vec::new()).logical_type()),
-            ("payload".into(), Value::Binary(Vec::new()).logical_type()),
-        ]);
-        let ev = StoredEvent {
-            admission: None,
-            position: None,
-            origin: None,
-            commit_position: 0,
-            entity_key: None,
-            iid: Iid([0x22; 16]),
-            system_from: Timestamp(10),
-            valid_time: Interval::new(Timestamp(100), Timestamp(200)).unwrap(),
-            operation: StoredOperation::Put(StructFields::from([
-                ("_id".into(), Value::Binary(b"hot-key".to_vec())),
-                ("payload".into(), Value::Binary(vec![0xAB; 512])),
-            ])),
-            recency: None,
-        };
-        let batch = build_event_batch(&[ev], Some(fields), None).unwrap();
-        let data_bytes = write_file(&batch.schema(), std::slice::from_ref(&batch)).unwrap();
+        use rtdb_format::{ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, table_keys::TrieKey};
+        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_value::{id::StatsSeed, object::PhysicalObjectName};
 
         let mut meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
-        let leaf = meta_builder.write_leaf(&batch).unwrap();
+        let leaf = meta_builder.write_leaf(batch).unwrap();
         meta_builder.write_iid_branch([Some(leaf), None, None, None]).unwrap();
         let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
-        let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &[0x33; 32], None, &memory).unwrap();
+        let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &[0x33; 32], None, memory).unwrap();
         let meta_bytes = metadata.with_page_directory(&dir).unwrap().write().unwrap();
         drop(dir);
 
@@ -3021,6 +2996,89 @@ pub(in crate::persisted) mod zone_map_tests {
             trie_key: Some(TrieKey::l0(rtdb_value::coord::Version(1)).unwrap().to_string()),
             ..Default::default()
         }).unwrap();
+        (trie, stored_data)
+    }
+
+    /// A sum with a null left its other operand in the file, as our writers did before they cleared their pages.
+    #[tokio::test]
+    async fn a_page_with_a_value_under_a_null_refuses_a_query_and_no_erase() {
+        use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, ipc::write_file};
+        use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
+
+        const NEXT: i64 = 0x1122_3344_5566_7788;
+        let memory = MemoryBudget::new(16 << 20);
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let slug = TableSlug::for_oid(7);
+        let event = |id: u8, sum: Value| StoredEvent {
+            admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([id; 16]),
+            system_from: Timestamp(10), valid_time: Interval::new(Timestamp(100), Timestamp(200)).unwrap(),
+            operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::Binary(vec![id])), ("sum".into(), sum)])),
+            recency: None,
+        };
+        let batch = build_event_batch(&[event(1, Value::Null), event(2, Value::I64(NEXT))], None, None).unwrap();
+        let clear = write_file(&batch.schema(), std::slice::from_ref(&batch)).unwrap();
+        let slots = [0, NEXT].map(i64::to_le_bytes).concat();
+        let slot = clear.windows(slots.len()).position(|window| window == slots).unwrap();
+        for hidden in [0u8, 9] {
+            let mut data = clear.clone();
+            data[slot] = hidden;
+            let units = rtdb_unit_store::memory::MemoryUnits::new();
+            let (trie, _) = published_page(&units, &batch, data, &memory).await;
+            let storage = Arc::new(BufferPool::new(Arc::new(units.reader(|inner| inner)), 16 << 20, rtdb_effects::system::monotonic()));
+            let mut file = route_pages(&storage, &memory, || Ok(()), &slug, &trie, |_, _| true).await.unwrap().file;
+            let refused = (hidden != 0).then(|| crate::errors::UNCLEARED_PAGE.code());
+            for _ in 0..2 {
+                let scanned = visit_full_trie_events(&storage, &memory, &cancel, &slug, &trie, |_| Ok(())).await;
+                assert_eq!(scanned.err().map(|error| error.code), refused);
+                let indexed = file.decode_scan_page(0, &memory, None, || vec!["_id".into(), "sum".into()]).await;
+                assert_eq!(indexed.err().map(|error| error.code), refused);
+                // The erase leaves the page in the cache, where the next query is refused as well.
+                let erase = memory.overdraft();
+                file.decode_opened_event_batch(0, &erase, DataProjection::Full, true).await.unwrap();
+                file.decode_event_page_uncached(0, &memory, DataProjection::Full, true).await.unwrap();
+            }
+            file.decode_scan_page(0, &memory, None, || vec!["_id".into()]).await.unwrap();
+        }
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn repeated_scans_hit_decoded_cache_with_one_decode_and_purge_on_erasure() {
+        use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+
+        use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, ipc::write_file};
+        use rtdb_unit_store::memory::MemoryUnits;
+        use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
+
+        let units = MemoryUnits::new();
+        let memory = MemoryBudget::new(16 << 20);
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let slug = TableSlug::for_oid(7);
+
+        let fields = StructFields::from([
+            ("_id".into(), Value::Binary(Vec::new()).logical_type()),
+            ("payload".into(), Value::Binary(Vec::new()).logical_type()),
+        ]);
+        let ev = StoredEvent {
+            admission: None,
+            position: None,
+            origin: None,
+            commit_position: 0,
+            entity_key: None,
+            iid: Iid([0x22; 16]),
+            system_from: Timestamp(10),
+            valid_time: Interval::new(Timestamp(100), Timestamp(200)).unwrap(),
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::Binary(b"hot-key".to_vec())),
+                ("payload".into(), Value::Binary(vec![0xAB; 512])),
+            ])),
+            recency: None,
+        };
+        let batch = build_event_batch(&[ev], Some(fields), None).unwrap();
+        let data_bytes = write_file(&batch.schema(), std::slice::from_ref(&batch)).unwrap();
+
+        let (trie, stored_data) = published_page(&units, &batch, data_bytes, &memory).await;
+        let data_key = trie.data_key();
 
         let data_reads = Arc::new(AtomicU64::new(0));
         let reader_store = Arc::new(units.reader(|inner| {

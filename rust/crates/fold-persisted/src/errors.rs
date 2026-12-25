@@ -15,6 +15,9 @@ pub const CONSTRAINT_KEY: Code = Code::new("rtdb/constraint-key", Kind::Incorrec
 pub const LOST_FILE: &str = "file";
 /// A stored data file that is no Arrow or Parquet file, or that differs from what its metadata or its catalog entry records.
 pub const CORRUPT_DATA_FILE: rtdb_format::errors::Damage = rtdb_format::errors::Damage::of("rtdb.query/corrupt-data-file");
+/// A page of a data file that has something under a null or beside its rows, where a value that was taken away can still
+/// lie. Our writers have cleared their pages since. A merge and an erase read such a page, and what they write is clear.
+pub const UNCLEARED_PAGE: rtdb_format::errors::Damage = rtdb_format::errors::Damage::of("rtdb.query/uncleared-page");
 pub const CORRUPT_PAGE: Code = Code::new("rtdb.catalog/corrupt-page", Kind::Fault(FaultKind::CorruptObject));
 pub const CROSS_SHARD: Code = Code::new("rtdb.shard/cross-shard", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const CUT_REGRESSED: Code = Code::new("rtdb.census/cut-regressed", Kind::Fault(FaultKind::Internal));

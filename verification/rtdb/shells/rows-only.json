@@ -99,6 +99,25 @@
       "require": {
         "a copy that is still not clear is refused": "let\\s+copy\\s+=\\s+copy_rows\\(column\\)\\?;\\s+if\\s+holds_only_rows\\(\\&copy\\.to_data\\(\\)\\)\\?\\s+\\{\\s+Ok\\(copy\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(layout_error\\(\\)\\)\\s+\\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/page_reader.rs"
+      ],
+      "require": {
+        "only an erase goes past a page that is not clear": "if\\s+rows_only\\s+\\|\\|\\s+memory\\.may_go_beyond\\(\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+Err\\(crate::errors::UNCLEARED_PAGE",
+        "a page of the cache is judged for each reader": "refuse_uncleared\\(cached\\.entry\\.rows_only,\\s+memory\\)\\?;\\s+let\\s+bound",
+        "a page that a query decodes is judged": "let\\s+rows_only\\s+=\\s+rtdb_columnar::page_holds_only_rows\\(\\&batch\\)\\?;\\s+refuse_uncleared\\(rows_only,\\s+memory\\)\\?;\\s+let\\s+size_bytes",
+        "a page that a scan projects is judged": "refuse_uncleared\\(rtdb_columnar::page_holds_only_rows\\(\\&batch\\)\\?,\\s+memory\\)\\?;\\s+IndexBatch::from_funded"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/index_source.rs"
+      ],
+      "require": {
+        "a page of a point read is judged": "refuse_uncleared\\(rtdb_columnar::page_holds_only_rows\\(\\&batch\\)\\?,\\s+memory\\)\\?;\\s+Ok\\(batch\\)"
+      }
     }
   ]
 }

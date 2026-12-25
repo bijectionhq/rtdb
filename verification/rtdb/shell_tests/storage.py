@@ -703,6 +703,21 @@ class StorageShellTests(ShellCase):
             ("a copy that is still not clear is refused",
              "if holds_only_rows(&copy.to_data())? { Ok(copy) } else { Err(layout_error()) }",
              "Ok(copy)"),
+            ("only an erase goes past a page that is not clear",
+             "if rows_only || memory.may_go_beyond() {",
+             "if rows_only || !memory.may_go_beyond() {"),
+            ("a page of the cache is judged for each reader",
+             "refuse_uncleared(cached.entry.rows_only, memory)?;",
+             ""),
+            ("a page that a query decodes is judged",
+             "refuse_uncleared(rows_only, memory)?;",
+             ""),
+            ("a page that a scan projects is judged",
+             "refuse_uncleared(rtdb_columnar::page_holds_only_rows(&batch)?, memory)?;",
+             ""),
+            ("a page of a point read is judged",
+             "refuse_uncleared(rtdb_columnar::page_holds_only_rows(&batch)?, memory)?;",
+             ""),
         ):
             with self.subTest(law=law):
                 self.check_rejected_replacements("rows-only", law, original, (mutant,))

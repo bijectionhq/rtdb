@@ -161,6 +161,12 @@ impl MemoryBudget {
         Ok(Some(pages))
     }
 
+    /// Whether the reads of this budget are those of an erase, or of an ordered record that has to apply. What refuses another
+    /// read for the state of a stored page lets these through, because they are what clears it.
+    pub fn may_go_beyond(&self) -> bool {
+        matches!(self.up, Up::Beyond(..)) || self.parent().is_some_and(|parent| parent.may_go_beyond())
+    }
+
     fn reserve_turn(&self) -> Option<Arc<OwnedSemaphorePermit>> { self.root().turns().try_acquire_owned().ok().map(Arc::new) }
 
     fn overdraft_within(self: &Arc<Self>, limit_bytes: usize, beyond: Beyond) -> Arc<Self> {
@@ -530,6 +536,7 @@ fn a_large_page_of_an_erase_has_a_limit_beside_its_other_reads_and_shares_its_tu
     assert!(erase.reserve(1).is_ok());
     assert_eq!((erase.used_bytes(), other.used_bytes(), node.used_bytes()), (0, 0, 0));
     assert!(node.pages_of_erase().unwrap().is_none(), "only an erase has such pages");
+    assert!(erase.scope().may_go_beyond() && node.replay_overdraft().may_go_beyond() && !node.scope().may_go_beyond());
 }
 
 #[test]
