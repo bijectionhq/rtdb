@@ -13429,3 +13429,29 @@ verification/verus/word_run/proof.rs	word_run	verus	keep	r-w1-core	How the word 
 rust/crates/writer/src/pipeline/restore/word_run.rs	word_run	verus	keep	r-w1-core	How the word that a restore was given up is stored (word_run)	design	active
 rust/crates/effects/src/plan/contract.rs	word_run	verus	keep	r-w1-core	How the word that a restore was given up is stored (word_run)	design	active
 rust/crates/writer/src/pipeline/restore.rs	word_run	verus	keep	r-w1-core	How the word that a restore was given up is stored (word_run)	design	active
+verification/verus/shown_run/area.json	-	verus	keep	r-w1-core	Which evidence shows that a record committed (shown_run)	design	active
+verification/verus/shown_run/area.json	shown_run	verus	keep	r-w1-core	Which evidence shows that a record committed (shown_run)	design	active
+verification/verus/shown_run/laws.rs	-	verus	keep	r-w1-core	Which evidence shows that a record committed (shown_run)	design	active
+verification/verus/shown_run/laws.rs	shown_run	verus	keep	r-w1-core	Which evidence shows that a record committed (shown_run)	design	active
+verification/verus/shown_run/proof.rs	-	verus	keep	r-w1-core	Which evidence shows that a record committed (shown_run)	design	active
+verification/verus/shown_run/proof.rs	shown_run	verus	keep	r-w1-core	Which evidence shows that a record committed (shown_run)	design	active
+rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs	shown_run	verus	keep	r-w1-core	Which evidence shows that a record committed (shown_run)	design	active
+rust/crates/effects/src/plan/contract.rs	shown_run	verus	keep	r-w1-core	Which evidence shows that a record committed (shown_run)	design	active
+rust/crates/writer/src/pipeline/cut_evidence.rs	shown_run	verus	keep	r-w1-core	Which evidence shows that a record committed (shown_run)	design	active
+verification/verus/births_run/area.json	-	verus	keep	r-w1-core	Which births prove an ancestry (births_run)	design	active
+verification/verus/births_run/area.json	births_run	verus	keep	r-w1-core	Which births prove an ancestry (births_run)	design	active
+verification/verus/births_run/laws.rs	-	verus	keep	r-w1-core	Which births prove an ancestry (births_run)	design	active
+verification/verus/births_run/laws.rs	births_run	verus	keep	r-w1-core	Which births prove an ancestry (births_run)	design	active
+verification/verus/births_run/proof.rs	-	verus	keep	r-w1-core	Which births prove an ancestry (births_run)	design	active
+verification/verus/births_run/proof.rs	births_run	verus	keep	r-w1-core	Which births prove an ancestry (births_run)	design	active
+rust/crates/writer/src/pipeline/cut_evidence/births_run.rs	births_run	verus	keep	r-w1-core	Which births prove an ancestry (births_run)	design	active
+rust/crates/effects/src/plan/contract.rs	births_run	verus	keep	r-w1-core	Which births prove an ancestry (births_run)	design	active
+rust/crates/writer/src/pipeline/cut_evidence.rs	births_run	verus	keep	r-w1-core	Which births prove an ancestry (births_run)	design	active
+verification/verus/holder_step/area.json	-	verus	keep	r-w1-core	Whom an inherited position is named after (holder_step)	design	active
+verification/verus/holder_step/area.json	holder_step	verus	keep	r-w1-core	Whom an inherited position is named after (holder_step)	design	active
+verification/verus/holder_step/laws.rs	-	verus	keep	r-w1-core	Whom an inherited position is named after (holder_step)	design	active
+verification/verus/holder_step/laws.rs	holder_step	verus	keep	r-w1-core	Whom an inherited position is named after (holder_step)	design	active
+verification/verus/holder_step/proof.rs	-	verus	keep	r-w1-core	Whom an inherited position is named after (holder_step)	design	active
+verification/verus/holder_step/proof.rs	holder_step	verus	keep	r-w1-core	Whom an inherited position is named after (holder_step)	design	active
+rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs	holder_step	verus	keep	r-w1-core	Whom an inherited position is named after (holder_step)	design	active
+rust/crates/writer/src/pipeline/cut_evidence.rs	holder_step	verus	keep	r-w1-core	Whom an inherited position is named after (holder_step)	design	active

@@ -20,7 +20,9 @@ use rtdb_value::coord::{Cut, DatabaseId, Version, WriterEpoch};
 use std::sync::Arc;
 
 mod birth_run;
+mod births_run;
 mod evidence_run;
+mod holder_step;
 mod home_archive;
 mod home_step;
 mod keep_run;
@@ -32,6 +34,8 @@ mod prefix_run;
 mod pack_walk;
 mod packs;
 mod puncture_run;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod shown_run;
 pub use home_archive::{HOME_OWNER,
     CertifiedHomePage, HomeArchive, as_certificate_frame, certificate_log_end, home_certificate_extent,
     owner_certificate_required, single_log_page_cut, single_log_scope_owner,
@@ -42,6 +46,8 @@ pub(super) use packs::PACK_RECORDS;
 #[cfg(test)]
 pub(crate) use packs::{ERASURE_RESERVE_RECORDS, KEPT_EVIDENCE_QUOTAS};
 use link_step::{Link, Shown, shown_by};
+use shown_run::By;
+use holder_step::{Behind, Named};
 use own_birth::{Before, BirthCopy, BirthWord};
 use packs::{ArchivedPacks, PacksOwed};
 pub(crate) use packs::{FullEvidence, PackSpan, RolledEvidence, evidence_has_room, packs_due, spent_past_limit, takes_reserve};
@@ -154,16 +160,16 @@ impl WriteView<'_> {
     /// so the source stands for all of it.
     pub async fn position_holder(&self, position: u64) -> Result<PositionHolder> {
         let meta = Arc::clone(&self.database.require_prefix()?.transactions.head().meta);
-        let mut line = meta.ancestors().to_vec();
-        let found = Ancestor::holder(&line, position);
-        if found.map_or(0, |at| at + 1) == line.len() {
-            let birth = match line.last() {
+        let listed = meta.ancestors();
+        let found = Ancestor::holder(listed, position);
+        let mut source = None;
+        let mut behind = Behind::Nobody;
+        if holder_step::looks_behind(found, listed.len()) {
+            let birth = match listed.last() {
                 Some(oldest) => {
                     let oldest = Uuid::from_bytes(oldest.database_id);
                     let birth = self.ancestor_birth(oldest).await?;
-                    if birth.is_none() && !replaced_regions(&self.database.store, oldest).await?.is_empty() {
-                        return Ok(PositionHolder::Ancestor(None));
-                    }
+                    if birth.is_none() && !replaced_regions(&self.database.store, oldest).await?.is_empty() { behind = Behind::Unknown; }
                     birth
                 }
                 None if meta.succeeds_loss().is_some() => {
@@ -174,35 +180,37 @@ impl WriteView<'_> {
                 }
                 None => None,
             };
-            if let Some(source) = birth.map(|birth| birth.forked(self.database.db_log.facts())).transpose()?.flatten()
+            if let Some(point) = birth.map(|birth| birth.forked(self.database.db_log.facts())).transpose()?.flatten()
                 .filter(|birth| birth.import_cut().is_some()).and_then(rtdb_history::lineage::ForkedBirth::point)
             {
-                line.push(Ancestor { database_id: source.cut.basis.database_id(), forked_at: source.cut.basis.position() });
+                source = Some(DatabaseId(point.cut.basis.database_id()));
+                behind = Behind::Source { through: point.cut.basis.position() };
             }
         }
-        Ok(Ancestor::holder(&line, position).and_then(|at| line.get(at))
-            .map_or(PositionHolder::Own, |holder| PositionHolder::Ancestor(Some(DatabaseId(holder.database_id)))))
+        Ok(match holder_step::names(found, listed.len(), behind, position) {
+            Named::Own => PositionHolder::Own,
+            Named::Listed(at) => PositionHolder::Ancestor(Some(DatabaseId(listed.get(at).ok_or_else(invalid_evidence)?.database_id))),
+            Named::Source => PositionHolder::Ancestor(source),
+            Named::Unknown => PositionHolder::Ancestor(None),
+        })
     }
 
     /// The signed births that lead from this database to `issuer`, one of its ancestors, the nearest first. They prove to whoever
     /// asked this database that `issuer` wrote a part of its history. `None` where one of them is gone, or where the way leaves
     /// this cell before it reaches `issuer`: nobody can prove the ancestry then.
     pub async fn births_from(&self, issuer: DatabaseId) -> Result<Option<Vec<SealedBirth>>> {
-        let facts = self.database.db_log.facts();
         let meta = Arc::clone(&self.database.require_prefix()?.transactions.head().meta);
-        let first = birth_position(meta.birth_edge())?;
-        let mut births = Vec::new();
-        let mut found = self.own_birth(first, HomeFrameLookup::Acknowledged).await?;
-        // The source of a regional replacement can be missing in the list, so the way has one birth more than ancestors.
-        for _ in 0..=meta.ancestors().len() {
-            let Some(birth) = found else { return Ok(None) };
-            let Some(point) = birth.forked(facts)?.and_then(rtdb_history::lineage::ForkedBirth::point) else { return Ok(None) };
-            births.push(birth);
-            let source = DatabaseId(point.cut.basis.database_id());
-            if source == issuer { return Ok(Some(births)); }
-            found = self.ancestor_birth(source.uuid()).await?;
-        }
-        Ok(None)
+        let port = BirthsPort { view: self, first: birth_position(meta.birth_edge())?, births: Vec::new() };
+        let (own, ancestor) = (self.database.options.database.as_u128(), u128::from_be_bytes(issuer.0));
+        let Ok((led, port)) = drive(lent(births_run::begin(own, ancestor, meta.ancestors().len()), port), |(ask, mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(births_run::Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        let led = led.map_err(|refusal| match refusal {
+            births_run::Refusal::Failed(error) => error,
+            births_run::Refusal::Foreign => invalid_evidence(),
+        })?;
+        Ok(led.then_some(port.births))
     }
 
     /// The signed birth record of `ancestor`, from its head register or from the archive. `None` where neither has it.
@@ -313,63 +321,23 @@ impl WriteView<'_> {
     /// stored before its segment was fenced.
     /// The frame comes back as it was when no signature here reaches it.
     pub(super) async fn commit_shown(&self, mut frame: SealedFrame) -> Result<SealedFrame> {
-        use rtdb_history::{commit_proof::{CommitProof, MAX_LINKS, predecessor_end}, writer_evidence::BatchEnd};
-
         let at = frame.position()?;
         let sealed = frame.witness.seal.ok_or_else(invalid_evidence)?;
-        if sealed.commit >= at { return Ok(frame); }
-        let seat = self.database.db_log.seat();
-        if let Some(seat) = seat
-            && let Ok(fresh) = seat.writer.committed_seal_holding(at).await
-            && fresh.reseals(&sealed) && fresh.commit >= at
-        {
-            frame.witness.seal = Some(fresh);
-            return Ok(frame);
+        let port = ShownPort { view: self, genesis: &frame.witness.genesis, sealed, again: None, proof: Default::default(), end: sealed };
+        let Ok((shown, port)) = drive(lent(shown_run::begin(at.0), port), |(ask, mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(shown_run::Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        let ShownPort { again, proof, .. } = port;
+        let shown = shown.map_err(|refusal| match refusal {
+            shown_run::Refusal::Failed(error) => error,
+            shown_run::Refusal::Broken | shown_run::Refusal::Stray => invalid_evidence(),
+        })?;
+        match shown {
+            None | Some(By::Own) => {}
+            Some(By::Again) => frame.witness.seal = Some(again.ok_or_else(invalid_evidence)?),
+            Some(By::Links | By::Successor | By::Votes) => frame.commit = proof,
         }
-        let mut proof = CommitProof::default();
-        let mut links = Vec::new();
-        let mut end = sealed;
-        for later in self.seals_past(end.last, MAX_LINKS).await? {
-            let Some(seal) = later.seal.filter(|_| later.genesis == frame.witness.genesis) else { break };
-            links.push(Link { follows: seal.links_onto(&end), commit: seal.commit.0 });
-            proof.links.push(seal);
-            end = seal;
-        }
-        match shown_by(&links, at.0) {
-            Shown::By(count) => {
-                proof.links.truncate(count);
-                frame.commit = proof;
-                return Ok(frame);
-            }
-            Shown::Broken => return Err(invalid_evidence()),
-            Shown::Short => {}
-        }
-        let first = next(end.last)?;
-        let live = match seat {
-            Some(seat) => match seat.writer.committed_seal_holding(first).await {
-                Ok(seal) => seat.stand().segment_holding(first)
-                    .map(|(segment, _)| WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }),
-                Err(_) => None,
-            },
-            None => None,
-        };
-        let later = match live {
-            Some(live) => vec![live],
-            None => self.seals_past(end.last, MAX_LINKS).await?,
-        };
-        let end = BatchEnd { segment: frame.witness.genesis.id(), last: end.last, chain: end.chain };
-        proof.successor = later.into_iter().find_map(|later| {
-            let seal = later.seal?;
-            (seal.commit >= later.genesis.base && predecessor_end(&later.genesis) == Some(end))
-                .then(|| Box::new((later.genesis, seal)))
-        });
-        if proof.successor.is_none()
-            && let Some((between, votes)) = self.held_votes(&frame.witness.genesis, &sealed, &proof.links).await
-        {
-            proof.links.truncate(between);
-            proof.held = Some(votes);
-        }
-        if proof.successor.is_some() || proof.held.is_some() { frame.commit = proof; }
         Ok(frame)
     }
 
@@ -379,7 +347,8 @@ impl WriteView<'_> {
         let log = &self.database.db_log.seat()?.log;
         let segment = SegmentRef::new(genesis.clone());
         let kept = log.kept_votes(&segment).await?;
-        let between = if kept.last == seal.last { 0 } else { links.iter().position(|link| link.last == kept.last)? + 1 };
+        let ends: Vec<u64> = links.iter().map(|link| link.last.0).collect();
+        let between = shown_run::links_to_votes(kept.last.0, seal.last.0, &ends)?;
         kept.votes.check(&segment, seal, links.get(..between)?, log.verifier.as_ref())?;
         Some((between, kept.votes))
     }
@@ -1055,6 +1024,111 @@ impl ArchiveFeed {
             keep_run::Refusal::Astray | keep_run::Refusal::Stray => invalid_evidence(),
         })?;
         port.kept.ok_or_else(invalid_evidence)
+    }
+}
+
+/// The calls of [`births_run`]. Each birth on the way is kept, the nearest first.
+struct BirthsPort<'r, 'a> {
+    view: &'r WriteView<'a>,
+    /// The position of this database's own birth record.
+    first: Lsn,
+    births: Vec<SealedBirth>,
+}
+
+impl BirthsPort<'_, '_> {
+    async fn answer(&mut self, ask: births_run::Ask) -> Result<births_run::Told<Anomaly>> {
+        let database = self.view.database;
+        let found = if ask.of == database.options.database.as_u128() {
+            self.view.own_birth(self.first, HomeFrameLookup::Acknowledged).await?
+        } else {
+            self.view.ancestor_birth(Uuid::from_u128(ask.of)).await?
+        };
+        let Some(birth) = found else { return Ok(births_run::Told::Birth(None)) };
+        let Some(fork) = birth.forked(database.db_log.facts())? else { return Ok(births_run::Told::Birth(None)) };
+        let Some(point) = fork.point() else { return Ok(births_run::Told::Birth(None)) };
+        self.births.push(birth);
+        Ok(births_run::Told::Birth(Some(births_run::Birth {
+            child: u128::from_be_bytes(fork.child().0), source: u128::from_be_bytes(point.cut.basis.database_id()),
+        })))
+    }
+}
+
+/// The reads of [`shown_run`] for the record of one batch, and the evidence that they found.
+struct ShownPort<'r, 'a> {
+    view: &'r WriteView<'a>,
+    genesis: &'r SegmentGenesis,
+    /// The seal that the batch has.
+    sealed: BatchSeal,
+    /// That batch, signed again.
+    again: Option<BatchSeal>,
+    proof: rtdb_history::commit_proof::CommitProof,
+    /// The last seal that the links lead to.
+    end: BatchSeal,
+}
+
+impl ShownPort<'_, '_> {
+    async fn answer(&mut self, ask: shown_run::Ask) -> Result<shown_run::Told<Anomaly>> {
+        use rtdb_history::{commit_proof::{MAX_LINKS, predecessor_end}, writer_evidence::BatchEnd};
+        use shown_run::Told;
+
+        let seat = self.view.database.db_log.seat();
+        Ok(match ask.by {
+            By::Own => Told::Commit(Some(self.sealed.commit.0)),
+            By::Again => {
+                self.again = match seat {
+                    Some(seat) => seat.writer.committed_seal_holding(Lsn(ask.at)).await.ok().filter(|fresh| fresh.reseals(&self.sealed)),
+                    None => None,
+                };
+                Told::Commit(self.again.as_ref().map(|fresh| fresh.commit.0))
+            }
+            By::Links => {
+                let mut links = Vec::new();
+                for later in self.view.seals_past(self.end.last, MAX_LINKS).await? {
+                    let Some(seal) = later.seal.filter(|_| later.genesis == *self.genesis) else { break };
+                    links.push(Link { follows: seal.links_onto(&self.end), commit: seal.commit.0 });
+                    self.proof.links.push(seal);
+                    self.end = seal;
+                }
+                match shown_by(&links, ask.at) {
+                    Shown::By(count) => {
+                        self.proof.links.truncate(count);
+                        Told::Reaches(true)
+                    }
+                    Shown::Short => Told::Reaches(false),
+                    Shown::Broken => Told::Broken,
+                }
+            }
+            By::Successor => {
+                let first = next(self.end.last)?;
+                let live = match seat {
+                    Some(seat) => match seat.writer.committed_seal_holding(first).await {
+                        Ok(seal) => seat.stand().segment_holding(first)
+                            .map(|(segment, _)| WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }),
+                        Err(_) => None,
+                    },
+                    None => None,
+                };
+                let later = match live {
+                    Some(live) => vec![live],
+                    None => self.view.seals_past(self.end.last, MAX_LINKS).await?,
+                };
+                let end = BatchEnd { segment: self.genesis.id(), last: self.end.last, chain: self.end.chain };
+                self.proof.successor = later.into_iter().find_map(|later| {
+                    let seal = later.seal?;
+                    let onto = predecessor_end(&later.genesis) == Some(end);
+                    shown_run::fixes_the_end(seal.commit.0, later.genesis.base.0, onto).then(|| Box::new((later.genesis, seal)))
+                });
+                Told::Reaches(self.proof.successor.is_some())
+            }
+            By::Votes => {
+                let Some((between, votes)) = self.view.held_votes(self.genesis, &self.sealed, &self.proof.links).await else {
+                    return Ok(Told::Reaches(false));
+                };
+                self.proof.links.truncate(between);
+                self.proof.held = Some(votes);
+                Told::Reaches(true)
+            }
+        })
     }
 }
 

@@ -1,0 +1,141 @@
+{
+  "summary": "Which births prove that a database's history came from an ancestor. They lead from the database to the ancestor without a gap, each one the birth of the database that the one before named. That each is signed stays with the callers.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/cut_evidence.rs"
+  ],
+  "required_functions": {
+    "proof::births_run::begin": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
+    "proof::births_run::BirthsRun::step": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
+    "proof::births_run::stays": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
+    "proof::births_run::goes_on": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
+    "proof::laws::a_proved_ancestor_is_a_source": "verification/verus/births_run/laws.rs"
+  },
+  "controls": {
+    "the_way_begins_at_the_ancestor": {
+      "defect": "The way begins at the ancestor instead of the child.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
+          "find": "Next::Ask(Ask { of: child }, BirthsRun { child, issuer, at: child, more: ancestors })",
+          "replace": "Next::Ask(Ask { of: issuer }, BirthsRun { child, issuer, at: issuer, more: ancestors })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_of_another_database_counts": {
+      "defect": "A birth of another database than the one before named goes into the proof.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
+          "find": "        if birth.child != at { return Next::Done(Err(Refusal::Foreign)); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_way_that_ends_early_proves_the_ancestor": {
+      "defect": "The births run out before the ancestor, and the ancestry is told as proved.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
+          "find": "        if more == 0 { return Next::Done(Ok(false)); }\n",
+          "replace": "        if more == 0 { return Next::Done(Ok(true)); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_birth_proves_the_ancestor": {
+      "defect": "A birth is gone, and the ancestry is told as proved.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
+          "find": "            Told::Birth(None) => return Next::Done(Ok(false)),",
+          "replace": "            Told::Birth(None) => return Next::Done(Ok(true)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_database_is_reached": {
+      "defect": "The empty way leads to any database.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
+          "find": "    ensures reached(child, child),\n",
+          "replace": "    ensures forall|at: u128| reached(child, at),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
+          "function": "stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_database_is_its_own_source": {
+      "defect": "The law is asked of the database itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/births_run/laws.rs",
+          "find": "        sought.0 != sought.1,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/births_run/laws.rs",
+          "function": "a_proved_ancestor_is_a_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_way_leads_back": {
+      "defect": "A way of births is said to lead back from the source to the child.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
+          "find": "    ensures reached(child, source),\n",
+          "replace": "    ensures reached(child, source), reached(source, child),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

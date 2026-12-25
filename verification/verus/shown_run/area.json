@@ -1,0 +1,158 @@
+{
+  "summary": "Which evidence shows that a record committed. A record is told as shown only by a way that reaches it, and as not shown only after all five ways were asked. Votes count only for the batch that the links lead to. That each signature verifies stays with the callers.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/cut_evidence.rs"
+  ],
+  "required_functions": {
+    "proof::shown_run::begin": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
+    "proof::shown_run::ShownRun::step": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
+    "proof::shown_run::fixes_the_end": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
+    "proof::shown_run::links_to_votes": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
+    "proof::laws::votes_of_an_older_batch_show_nothing": "verification/verus/shown_run/laws.rs"
+  },
+  "controls": {
+    "the_first_seal_is_not_asked": {
+      "defect": "The search begins with the second way, and a miss says that all were asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
+          "find": "Next::Ask(Ask { by: By::Own, at }, ShownRun { at, by: By::Own })",
+          "replace": "Next::Ask(Ask { by: By::Again, at }, ShownRun { at, by: By::Again })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_commit_below_the_record_shows_it": {
+      "defect": "A seal that states a commit below the record shows it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
+          "find": "                Some(commit) => at <= commit,",
+          "replace": "                Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_votes_are_not_asked": {
+      "defect": "The record is told as not shown although nobody looked for votes.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
+          "find": "            By::Successor => By::Votes,\n",
+          "replace": "            By::Successor => return Next::Done(Ok(None)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_silent_way_shows_the_record": {
+      "defect": "A way that does not reach the record shows it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
+          "find": "        if shown { return Next::Done(Ok(Some(by))); }\n",
+          "replace": "        let _ = shown;\n        if let By::Votes = by { return Next::Done(Ok(Some(by))); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_later_segment_fixes_the_end": {
+      "defect": "A segment that continues another end shows this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
+          "find": "{ onto && commit >= base }",
+          "replace": "{ let _ = onto; commit >= base }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
+          "function": "fixes_the_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "votes_of_another_batch_count": {
+      "defect": "The votes count for the last link, whatever batch they were stored for.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
+          "find": "        if end == kept { return Some(passed); }\n    }\n    None\n",
+          "replace": "        if end == kept { return Some(passed); }\n    }\n    Some(passed)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
+          "function": "links_to_votes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_batch_itself_is_passed_over": {
+      "defect": "Votes for the batch itself are looked for among the links alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
+          "find": "    if kept == sealed { return Some(0); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
+          "function": "links_to_votes",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "votes_of_every_batch_show_nothing": {
+      "defect": "The law is asked of every vote.",
+      "mutate": [
+        {
+          "file": "verification/verus/shown_run/laws.rs",
+          "find": "        kept < sealed,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shown_run/laws.rs",
+          "function": "votes_of_an_older_batch_show_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

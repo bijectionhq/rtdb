@@ -1,0 +1,88 @@
+{
+  "summary": "Whom a position of an inherited history is named after. The database behind the listed ancestors is named for exactly the positions that pass all of them and lie in what was taken in, and it is told as unknown where the record that names it is gone.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/cut_evidence.rs"
+  ],
+  "required_functions": {
+    "proof::holder_step::looks_behind": "rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs",
+    "proof::holder_step::names": "rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs",
+    "proof::laws::the_name_is_that_of_the_whole_line": "verification/verus/holder_step/laws.rs"
+  },
+  "controls": {
+    "nobody_looks_behind_an_empty_list": {
+      "defect": "A database without listed ancestors is said to have written what it took in.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs",
+          "find": "        None => listed == 0,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs",
+          "function": "looks_behind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_record_names_the_last_ancestor": {
+      "defect": "The record is gone, and the last listed ancestor is named.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs",
+          "find": "            Behind::Unknown => return Named::Unknown,\n",
+          "replace": "            Behind::Unknown => {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs",
+          "function": "names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_source_holds_every_position": {
+      "defect": "The source is named for a position above what was taken in.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs",
+          "find": "if position <= through { return Named::Source; }",
+          "replace": "if position <= through || position > through { return Named::Source; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs",
+          "function": "names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_line_that_nobody_checked": {
+      "defect": "The law is asked of a list that was not searched.",
+      "mutate": [
+        {
+          "file": "verification/verus/holder_step/laws.rs",
+          "find": "        found == at_most(line, position),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/holder_step/laws.rs",
+          "function": "the_name_is_that_of_the_whole_line",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
