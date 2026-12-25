@@ -8,7 +8,7 @@ pub mod age;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod civil_date;
 #[cfg(verus_keep_ghost)]
-pub(crate) use civil_date::{day_number, in_calendar, month_days, one_date_a_day, outside_the_calendar, real};
+pub(crate) use civil_date::{day_in_calendar, day_number, in_calendar, month_days, one_date_a_day, outside_the_calendar, real, within_its_year, year_starts_rise};
 pub use civil_date::{CivilDate, MAX_CALENDAR_YEAR, MAX_EPOCH_DAY, MIN_CALENDAR_YEAR, MIN_EPOCH_DAY};
 
 pub const MILLIS_PER_DAY: i64 = 86_400_000;

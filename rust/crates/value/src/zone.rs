@@ -3,11 +3,14 @@ use std::{fmt, sync::OnceLock};
 use vstd::prelude::*;
 use crate::error::{Anomaly, Result};
 use crate::{calendar::{CivilDate, CivilDateTime}, instant_text::Instant};
-use crate::tzdb::{self, Database, Rule, Rules};
+use crate::tzdb::{self, Database, Rules};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod offsets;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod yearly;
 #[cfg(verus_keep_ghost)]
 pub use offsets::{Zone, a_later_reading_never_resolves_earlier, changes, in_gap, resolves, steady, unchanged, whole};
 
@@ -181,7 +184,7 @@ impl ZoneId {
             ZoneKind::Region(Region { rules, .. }) => {
                 if self.fixed_offset().is_some() { return Ok(FixedOffset(rules.initial)); }
                 if !(MIN_INSTANT_SECOND..=MAX_INSTANT_SECOND).contains(&epoch_second) { return Err(overflow()); }
-                rules.offset_at(epoch_second).map(FixedOffset)
+                yearly::offset_at(rules.initial, &rules.transitions, &rules.recurring, epoch_second).map(FixedOffset)
             }
         }
     }
@@ -263,36 +266,6 @@ fn database() -> Result<&'static Database> {
     })).as_ref().map_err(Clone::clone)
 }
 
-impl Rules {
-    fn offset_at(&self, second: i64) -> Result<i32> {
-        let Some(&(last, last_offset)) = self.transitions.last() else { return Ok(self.initial); };
-        if second > last && !self.recurring.is_empty() {
-            let year = CivilDate::from_epoch_day((second + i64::from(last_offset)).div_euclid(86_400))?.year();
-            let mut offset = last_offset;
-            for rule in &self.recurring {
-                if second < rule.epoch_second(year)? { return Ok(rule.before); }
-                offset = rule.after;
-            }
-            return Ok(offset);
-        }
-        Ok(offsets::in_force(&self.transitions, second).unwrap_or(self.initial))
-    }
-}
-
-impl Rule {
-    fn epoch_second(&self, year: i32) -> Result<i64> {
-        let day = if self.day < 0 { CivilDate::month_length(year, u32::from(self.month)) as i32 + 1 + i32::from(self.day) } else { i32::from(self.day) };
-        let mut date = CivilDate::from_ymd(year, u32::from(self.month), day as u32)?;
-        if self.weekday != 0 {
-            let difference = i64::from(self.weekday) - i64::from(date.iso_day_of_week());
-            date = date.plus_days(if self.day < 0 { -(-difference).rem_euclid(7) } else { difference.rem_euclid(7) })?;
-        }
-        if self.end_of_day { date = date.plus_days(1)?; }
-        let offset = match self.definition { 0 => 0, 1 => self.before, _ => self.standard };
-        Ok(date.epoch_day() * 86_400 + i64::from(self.second) - i64::from(offset))
-    }
-}
-
 include!(concat!(env!("OUT_DIR"), "/tzdb.rs"));
 
 /// Version and digest of the checked-in IANA time-zone database bundled in `rtdb-value`.
@@ -314,19 +287,13 @@ mod tests {
         assert_eq!(tzdb_version().unwrap(), TZDB_VERSION);
     }
 
-    /// The premise `offsets::steady` for the zones that ship, through one whole cycle of the calendar.
+    /// The premise of the laws in `yearly` and `offsets`, asked of each zone that ships. A new edition of the data must pass it.
     #[test]
-    fn no_zone_changes_twice_within_three_days() {
+    fn every_zone_changes_at_most_once_within_three_days() {
         let database = database().unwrap();
         for zone in &database.zones {
             let rules = &database.rules[zone.rules];
-            let mut changes: Vec<i64> = rules.transitions.iter().map(|(second, _)| *second).collect();
-            if let Some(&last) = changes.last() {
-                let year = CivilDate::from_epoch_day(last.div_euclid(86_400)).unwrap().year();
-                changes.extend((year..=year + 400).flat_map(|year| rules.recurring.iter().map(move |rule| rule.epoch_second(year).unwrap()))
-                    .filter(|second| *second > last));
-            }
-            assert!(changes.is_sorted_by(|one, next| next - one >= 259_200), "{}", zone.name);
+            assert!(yearly::is_calm(rules.initial, &rules.transitions, &rules.recurring), "{}", zone.name);
         }
     }
 }

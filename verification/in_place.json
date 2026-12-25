@@ -1119,7 +1119,37 @@
         "rtdb_value::zone::offsets::located": "rust/crates/value/src/zone/offsets.rs",
         "rtdb_value::zone::offsets::moved": "rust/crates/value/src/zone/offsets.rs",
         "rtdb_value::zone::offsets::taken_by": "rust/crates/value/src/zone/offsets.rs",
-        "rtdb_value::zone::overflow": "rust/crates/value/src/zone.rs"
+        "rtdb_value::zone::overflow": "rust/crates/value/src/zone.rs",
+        "rtdb_value::zone::yearly::new_years_rise": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::a_date_lies_in_its_year": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::a_later_year_holds": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::an_earlier_year_holds": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::a_day_has_its_year": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::the_year_is": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::a_month_lies_in_its_year": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::a_month_between": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::a_change_falls_near_its_month": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::a_change_falls_inside_its_year": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::rules_fall_in_order": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::yearly_changes_lie_apart": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::a_told_offset_is_within": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::a_listed_offset_is_within": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::a_year_turns_at_a_change": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::a_past_year_leaves_its_last_offset": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::a_list_turns_at_its_changes": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::a_new_year_turns_nothing": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::the_yearly_changes_take_over": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::a_calm_zone_turns_only_at_a_change": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::changes_lie_apart": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::a_calm_zone_is_steady": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::the_last_by_is_listed": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::before_all_that_is_listed": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::a_year_inside_the_calendar": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::falls_in": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::offset_at": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::is_calm": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::offsets::without_a_turn_one_offset": "rust/crates/value/src/zone/offsets.rs",
+        "rtdb_value::zone::offsets::apart_changes_are_steady": "rust/crates/value/src/zone/offsets.rs"
       },
       "controls": {
         "a_wide_number_ends_at_seven_bits": {
@@ -2339,6 +2369,60 @@
           "file": "rust/crates/value/src/instant_text/instant.rs",
           "find": "Self { seconds, nanos: self.nanos }",
           "replace": "{ let _ = self; Self { seconds, nanos: 0 } }"
+        },
+        "a_yearly_change_goes_by_another_clock": {
+          "function": "rtdb_value::zone::yearly::falls_in",
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "find": "1 => rule.before, _ => rule.standard",
+          "replace": "1 => rule.after, _ => rule.standard"
+        },
+        "a_yearly_change_misses_its_weekday": {
+          "function": "rtdb_value::zone::yearly::falls_in",
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "find": "(rule.weekday as u32 + 7 - on) % 7",
+          "replace": "(rule.weekday as u32 + 8 - on) % 7"
+        },
+        "a_yearly_change_at_midnight_comes_a_day_early": {
+          "function": "rtdb_value::zone::yearly::falls_in",
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "find": "if rule.end_of_day { to_weekday + 1 } else { to_weekday }",
+          "replace": "to_weekday"
+        },
+        "the_year_is_read_by_utc": {
+          "function": "rtdb_value::zone::yearly::offset_at",
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "find": "let Some(reading) = second.checked_add(lasting as i64) else { return Err(overflow()); };",
+          "replace": "let Some(reading) = second.checked_add(0) else { return Err(overflow()); };"
+        },
+        "a_yearly_change_waits_a_second": {
+          "function": "rtdb_value::zone::yearly::offset_at",
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "find": "if second < change { return Ok(rule.before); }",
+          "replace": "if second <= change { return Ok(rule.before); }"
+        },
+        "listed_changes_a_day_apart_are_calm": {
+          "function": "rtdb_value::zone::yearly::is_calm",
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "find": "(listed[at - 1].0 as i128) < 259_200",
+          "replace": "(listed[at - 1].0 as i128) < 86_400"
+        },
+        "yearly_changes_may_end_at_another_offset": {
+          "function": "rtdb_value::zone::yearly::a_new_year_turns_nothing",
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "find": "        &&& yearly.last().after == yearly[0].before\n",
+          "replace": ""
+        },
+        "changes_a_day_apart_are_steady": {
+          "function": "rtdb_value::zone::offsets::apart_changes_are_steady",
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "            ==> one + 259_200 <= other,",
+          "replace": "            ==> one + 86_400 <= other,"
+        },
+        "yearly_changes_may_start_from_another_offset": {
+          "function": "rtdb_value::zone::yearly::is_calm",
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "find": "if rule.after != yearly[0].before || rule.after != lasting { return false; }",
+          "replace": "if rule.after != yearly[0].before { return false; }"
         }
       }
     },
@@ -7068,7 +7152,6 @@
         "rtdb_columnar::ipc::message_place::stated_metadata": "rust/crates/columnar/src/ipc/message_place.rs",
         "rtdb_columnar::ipc::message_place::word": "rust/crates/columnar/src/ipc/message_place.rs",
         "rtdb_columnar::column_presence::a_count_tells_the_cells": "rust/crates/columnar/src/column_presence.rs",
-        "rtdb_columnar::column_presence::presence": "rust/crates/columnar/src/column_presence.rs",
         "rtdb_columnar::one_type::OneType::new": "rust/crates/columnar/src/one_type.rs",
         "rtdb_columnar::one_type::OneType::take": "rust/crates/columnar/src/one_type.rs",
         "rtdb_columnar::one_type::OneType::told": "rust/crates/columnar/src/one_type.rs",

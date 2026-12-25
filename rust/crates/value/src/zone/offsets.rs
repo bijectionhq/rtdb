@@ -70,7 +70,8 @@ pub open spec fn one_change(zone: Zone, from: int) -> bool {
 }
 
 /// The changes of the zone lie three days apart, and its offsets are those of a clock. Three days hold every instant at
-/// which a clock can show one of two readings that lie within 36 hours.
+/// which a clock can show one of two readings that lie within 36 hours. LAW `a_calm_zone_is_steady` in `yearly.rs` derives
+/// it from a finite check of the data, and a test makes that check of every zone. A new edition of the data must pass it.
 pub open spec fn steady(zone: Zone) -> bool {
     &&& forall|at: int| -64_800 <= #[trigger] zone(at) <= 64_800
     &&& forall|from: int| #[trigger] one_change(zone, from)
@@ -147,6 +148,42 @@ pub proof fn a_later_reading_never_resolves_earlier(
         assert forall|at: int| from <= at <= from + 259_200 implies #[trigger] zone(at) == if at < second { before } else { after } by {}
         beside_one_change(zone, one, second, before, after, offset, skipped);
         beside_one_change(zone, later, second, before, after, later_offset, later_skipped);
+    }
+}
+
+/// The offset at `second` is another one than just before.
+pub open spec fn turns(zone: Zone, second: int) -> bool { zone(second - 1) != zone(second) }
+
+proof fn without_a_turn_one_offset(zone: Zone, from: int, to: int)
+    requires from <= to, forall|at: int| from < at <= to ==> !#[trigger] turns(zone, at),
+    ensures forall|at: int| from <= at <= to ==> #[trigger] zone(at) == zone(from),
+    decreases to - from,
+{
+    if from < to {
+        without_a_turn_one_offset(zone, from, to - 1);
+        assert(!turns(zone, to));
+    }
+}
+
+// LAW: a zone whose offset turns only at instants that lie three days apart is steady.
+pub proof fn apart_changes_are_steady(zone: Zone)
+    requires
+        forall|at: int| -64_800 <= #[trigger] zone(at) <= 64_800,
+        forall|one: int, other: int| #[trigger] turns(zone, one) && #[trigger] turns(zone, other) && one < other
+            ==> one + 259_200 <= other,
+    ensures steady(zone),
+{
+    assert forall|from: int| #[trigger] one_change(zone, from) by {
+        let end = from + 259_200;
+        if exists|at: int| from < at <= end && #[trigger] turns(zone, at) {
+            let change = choose|at: int| from < at <= end && #[trigger] turns(zone, at);
+            without_a_turn_one_offset(zone, from, change - 1);
+            without_a_turn_one_offset(zone, change, end);
+            assert(one_change_at(zone, from, change, zone(from), zone(change)));
+        } else {
+            without_a_turn_one_offset(zone, from, end);
+            assert(one_change_at(zone, from, from, zone(from), zone(from)));
+        }
     }
 }
 

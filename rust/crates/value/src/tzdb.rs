@@ -23,6 +23,7 @@ pub struct Zone { pub name: String, pub rules: usize }
 pub struct Rules { pub initial: i32, pub fixed: bool, pub transitions: Vec<(i64, i32)>, pub recurring: Vec<Rule> }
 
 #[derive(Debug)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Rule { pub month: u8, pub day: i8, pub weekday: u8, pub second: u32, pub end_of_day: bool, pub definition: u8, pub standard: i32, pub before: i32, pub after: i32 }
 
 fn refused(why: Misread) -> String {
