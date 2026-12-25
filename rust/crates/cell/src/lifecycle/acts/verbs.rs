@@ -16,7 +16,7 @@ use rtdb_value::error::{Anomaly, Result};
 use super::{ActDispatch, LifecycleActs, PostSealRecord, PreparedFork, TerminalSeal};
 use rtdb_cell_due::due::{Disposition, DueSet};
 use crate::lifecycle::desk::LifecycleAct;
-use rtdb_cell_records::records::LifecycleOutcome;
+use rtdb_cell_records::records::{ForkSource, LifecycleOutcome};
 use crate::residency::{Tenancy, TenancyState};
 use rtdb_cell_records::standing::{Standing, TerminalDecision, quarantined};
 
@@ -83,7 +83,7 @@ impl LifecycleActs {
             LifecycleAct::PrepareFork { parent, child, cut, evidence, filter, feed_key, window, expires_at, custody_edep, statement, audience, purpose } => {
                 let (admitted, seed) = match self.fork_terms(parent, child, statement, audience).await {
                     Ok(terms) => terms,
-                    Err(refused) => return Err(self.refused_fork(child, parent, refused).await),
+                    Err(refused) => return Err(self.refused_fork(child, ForkSource { parent, cut }, refused).await),
                 };
                 self.prepare_fork(child, PreparedFork {
                     parent, cut, evidence, filter, feed_key, window, expires_at, custody_edep, admitted, seed, purpose,

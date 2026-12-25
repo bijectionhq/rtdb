@@ -28,9 +28,12 @@ pub ghost struct Shared {
     pub record: Record,
     pub claim: Claim,
     pub source: Source,
+    /// The head slot is fenced, so nothing is ever born under the id.
+    pub fenced: bool,
 }
 
-/// One attempt to bear a database under the id.
+/// One attempt to bear a database under the id, or to fence the id of a birth that does not come. Both take the id by the steps
+/// of a birth.
 pub ghost enum Birth {
     Idle,
     Runs(claim_run::Stage<()>),
@@ -132,7 +135,7 @@ pub open spec fn import_hears(shared: Shared, stage: import_run::Stage<()>, told
         (import_run::Stage::Taking, import_run::Told::OtherSource) => true,
         (import_run::Stage::Taking | import_run::Stage::Vouching, import_run::Told::TakenBack) => shared.claim is Back,
         (import_run::Stage::Reserving, import_run::Told::Reserved(_)) => !(shared.route is Named),
-        (import_run::Stage::Vetting, import_run::Told::Vetted { free, .. }) => free ==> shared.record is Nobody,
+        (import_run::Stage::Vetting, import_run::Told::Vetted { free, .. }) => free ==> shared.record is Nobody && !shared.fenced,
         (import_run::Stage::Vouching, import_run::Told::Vouched) => shared.claim is Open || shared.claim is Vouched,
         (import_run::Stage::Giving(_), import_run::Told::Given(how)) =>
             how is Back ==> import_does(shared, stage).claim is Back,
@@ -162,9 +165,14 @@ pub open spec fn passed(birth: Birth) -> bool {
     birth is Compares || (birth matches Birth::Runs(stage) && stage is Reading)
 }
 
-/// No birth writes in storage, and none will over the record that stands.
+/// The birth does not write in storage, and will not: it found the database that the import published.
+pub open spec fn quiet(shared: Shared, birth: Birth) -> bool {
+    !(birth is Goes) && (passed(birth) ==> shared.record is Import && shared.route is Published)
+}
+
+/// No birth writes in storage or fences the id, and none will over the record that stands.
 pub open spec fn clear(w: World) -> bool {
-    forall|n: nat| !((#[trigger] (w.births)(n)) is Goes) && (passed((w.births)(n)) ==> w.shared.record is Import)
+    forall|n: nat| quiet(w.shared, #[trigger] (w.births)(n))
 }
 
 pub open spec fn held(shared: Shared) -> bool { shared.route is Import || shared.route is Published }
@@ -181,7 +189,8 @@ pub open spec fn birth_stands(shared: Shared, birth: Birth) -> bool {
 pub open spec fn import_stands(w: World, import: Import) -> bool {
     match import {
         Import::Runs(import_run::Stage::Vetting) => w.shared.claim is Back || held(w.shared),
-        Import::Runs(import_run::Stage::Vouching) => w.shared.claim is Back || (held(w.shared) && clear(w)),
+        Import::Runs(import_run::Stage::Vouching) =>
+            w.shared.claim is Back || (held(w.shared) && clear(w) && !w.shared.fenced),
         Import::Runs(import_run::Stage::Binding) => w.shared.claim is Vouched || w.shared.source is There,
         Import::Runs(import_run::Stage::Releasing(_)) => w.shared.claim is Back,
         _ => true,
@@ -190,7 +199,7 @@ pub open spec fn import_stands(w: World, import: Import) -> bool {
 
 pub open spec fn sound(w: World) -> bool {
     &&& w.shared.source is Here ==> w.shared.claim is Vouched
-    &&& w.shared.claim is Vouched ==> held(w.shared) && clear(w)
+    &&& w.shared.claim is Vouched ==> held(w.shared) && clear(w) && !w.shared.fenced
     &&& w.shared.route is Published ==> w.shared.record is Import
     &&& w.shared.record is Import ==> w.shared.source is Here
     &&& forall|n: nat| birth_stands(w.shared, #[trigger] (w.births)(n))
@@ -198,7 +207,9 @@ pub open spec fn sound(w: World) -> bool {
 }
 
 pub open spec fn begins(w: World) -> bool {
-    &&& w.shared == Shared { route: Route::Free, record: Record::Nobody, claim: Claim::Nobody, source: Source::Nobody }
+    &&& w.shared == Shared {
+        route: Route::Free, record: Record::Nobody, claim: Claim::Nobody, source: Source::Nobody, fenced: false,
+    }
     &&& forall|n: nat| (#[trigger] (w.births)(n)) is Idle
     &&& forall|i: nat| (#[trigger] (w.imports)(i)) is Idle
 }
@@ -211,11 +222,14 @@ proof fn an_unused_id_is_sound(w: World)
 }
 
 /// **At most one of a birth and an import has the id.** An import bears a database only once the source leads to the id
-/// (`import_run`), and a birth writes in storage only once it goes on.
+/// (`import_run`), and a birth writes in storage only once it goes on. Nobody fences the id of an import that has it.
 proof fn one_of_them_has_the_id(w: World, n: nat)
     requires sound(w),
-    ensures !(w.shared.source is Here && (w.births)(n) is Goes),
+    ensures
+        !(w.shared.source is Here && (w.births)(n) is Goes),
+        !(w.shared.source is Here && w.shared.fenced),
 {
+    if w.shared.source is Here { assert(quiet(w.shared, (w.births)(n))); }
 }
 
 /// A birth begins with the look that production begins with.
@@ -262,9 +276,9 @@ proof fn a_step_of_a_birth_keeps_it(w: World, n: nat, told: BirthTold, landed: b
     }
     assert(clear(w) && held(w.shared) ==> clear(next)) by {
         if clear(w) && held(w.shared) {
-            assert forall|m: nat| !((#[trigger] (next.births)(m)) is Goes)
-                && (passed((next.births)(m)) ==> next.shared.record is Import) by {
-                assert(!((w.births)(m) is Goes) && (passed((w.births)(m)) ==> w.shared.record is Import));
+            assert forall|m: nat| quiet(next.shared, #[trigger] (next.births)(m)) by {
+                assert(quiet(w.shared, (w.births)(m)));
+                assert(birth_stands(w.shared, (w.births)(m)));
             }
         }
     }
@@ -289,9 +303,10 @@ proof fn a_birth_that_compares_keeps_it(w: World, n: nat, same: bool)
     assert(clear(w) ==> clear(next)) by {
         if clear(w) {
             assert(passed((w.births)(n)));
-            assert forall|m: nat| !((#[trigger] (next.births)(m)) is Goes)
-                && (passed((next.births)(m)) ==> next.shared.record is Import) by {
-                assert(!((w.births)(m) is Goes) && (passed((w.births)(m)) ==> w.shared.record is Import));
+            assert(quiet(w.shared, (w.births)(n)));
+            assert forall|m: nat| quiet(next.shared, #[trigger] (next.births)(m)) by {
+                assert(quiet(w.shared, (w.births)(m)));
+                assert(birth_stands(w.shared, (w.births)(m)));
             }
         }
     }
@@ -316,17 +331,15 @@ proof fn a_step_of_an_import_keeps_it(w: World, i: nat, told: ImportTold, landed
     // No act of an import touches a birth or its record.
     assert(clear(w) ==> clear(next)) by {
         if clear(w) {
-            assert forall|n: nat| !((#[trigger] (next.births)(n)) is Goes)
-                && (passed((next.births)(n)) ==> next.shared.record is Import) by {
-                assert(!((w.births)(n) is Goes) && (passed((w.births)(n)) ==> w.shared.record is Import));
+            assert forall|n: nat| quiet(next.shared, #[trigger] (next.births)(n)) by {
+                assert(quiet(w.shared, (w.births)(n)));
             }
         }
     }
     // An id without a record has no birth that passed the route, so a free one stays clear.
     assert(w.shared.record is Nobody ==> clear(next)) by {
         if w.shared.record is Nobody {
-            assert forall|n: nat| !((#[trigger] (next.births)(n)) is Goes)
-                && (passed((next.births)(n)) ==> next.shared.record is Import) by {
+            assert forall|n: nat| quiet(next.shared, #[trigger] (next.births)(n)) by {
                 assert(birth_stands(w.shared, (w.births)(n)));
             }
         }
@@ -336,7 +349,40 @@ proof fn a_step_of_an_import_keeps_it(w: World, i: nat, told: ImportTold, landed
     }
 }
 
-// The registers change in four more ways.
+// The registers change in five more ways.
+
+/// **A fence keeps the id from no import that has it.** Whoever fences the id took it like a birth: a record stood, and after
+/// that no import held the route. Where a database was published meanwhile, its head stands and the fence finds the slot taken.
+/// The fence of an import's own timer is no such step. It comes once the images have ended, and no attempt bears the database
+/// any more (`import_end`).
+proof fn a_fence_keeps_it(w: World, n: nat)
+    requires
+        sound(w),
+        (w.births)(n) is Goes || (w.births)(n) is Compares,
+    ensures sound(World {
+        shared: Shared { fenced: w.shared.fenced || !(w.shared.route is Published), ..w.shared },
+        births: put(w.births, n, Birth::Over),
+        ..w
+    }),
+{
+    let next = World {
+        shared: Shared { fenced: w.shared.fenced || !(w.shared.route is Published), ..w.shared },
+        births: put(w.births, n, Birth::Over),
+        ..w
+    };
+    if clear(w) {
+        assert(quiet(w.shared, (w.births)(n)));
+        assert forall|m: nat| quiet(next.shared, #[trigger] (next.births)(m)) by {
+            assert(quiet(w.shared, (w.births)(m)));
+        }
+    }
+    assert forall|m: nat| birth_stands(next.shared, #[trigger] (next.births)(m)) by {
+        assert(birth_stands(w.shared, (w.births)(m)));
+    }
+    assert forall|i: nat| import_stands(next, #[trigger] (next.imports)(i)) by {
+        assert(import_stands(w, (w.imports)(i)));
+    }
+}
 
 /// A birth that has the id publishes its route.
 proof fn a_named_birth_keeps_it(w: World, n: nat)
@@ -369,9 +415,13 @@ proof fn an_import_that_takes_the_record_keeps_it(w: World, record: Record)
     assert forall|n: nat| birth_stands(next.shared, #[trigger] (next.births)(n))
         && !((next.births)(n) is Goes) && !passed((next.births)(n)) by {
         assert(birth_stands(w.shared, (w.births)(n)));
-        assert(!((w.births)(n) is Goes) && (passed((w.births)(n)) ==> w.shared.record is Import));
+        assert(quiet(w.shared, (w.births)(n)));
     }
-    assert(clear(next));
+    assert(clear(next)) by {
+        assert forall|n: nat| quiet(next.shared, #[trigger] (next.births)(n)) by {
+            assert(birth_stands(next.shared, (next.births)(n)));
+        }
+    }
     assert forall|i: nat| import_stands(next, #[trigger] (next.imports)(i)) by {
         assert(import_stands(w, (w.imports)(i)));
     }
@@ -391,9 +441,8 @@ proof fn an_import_that_publishes_keeps_it(w: World)
         assert(birth_stands(w.shared, (w.births)(n)));
     }
     assert(clear(next)) by {
-        assert forall|n: nat| !((#[trigger] (next.births)(n)) is Goes)
-            && (passed((next.births)(n)) ==> next.shared.record is Import) by {
-            assert(!((w.births)(n) is Goes));
+        assert forall|n: nat| quiet(next.shared, #[trigger] (next.births)(n)) by {
+            assert(quiet(w.shared, (w.births)(n)));
         }
     }
     assert forall|i: nat| import_stands(next, #[trigger] (next.imports)(i)) by {
@@ -401,7 +450,9 @@ proof fn an_import_that_publishes_keeps_it(w: World)
     }
 }
 
-/// The timer of a birth removes its record once no attempt of it runs any more.
+/// The timer of a birth removes its record once no attempt of it runs any more. That none does is an assumption here.
+/// Production bounds the time of an attempt and of its writes, and the timer comes after that. In one pool the turn of the id
+/// orders the two as well.
 proof fn a_birth_that_ended_keeps_it(w: World)
     requires
         sound(w),

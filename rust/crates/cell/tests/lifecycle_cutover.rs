@@ -984,6 +984,36 @@ async fn a_replayed_fork_is_told_as_none_only_where_nothing_tells_of_it() {
     assert_eq!(ask(&desk, i64::MAX).await, none);
 }
 
+/// A fork whose parent forks no more spends its id, but never one that an import from a lost region holds. Once the import gave
+/// the id up, the next refusal spends it.
+#[tokio::test]
+async fn a_refused_fork_never_fences_an_id_that_an_import_holds() {
+    use rtdb_cell_records::errors::{CLAIMED_ID_TAKEN, FORK_ID_SPENT};
+
+    let (records, heads, _, _, desk) = harness();
+    let (cell, pool) = (Cell::new("c1"), Pool::new("p1"));
+    let (parent, child) = (Db(Uuid::from_u128(240)), Db(Uuid::from_u128(241)));
+    records.create_named(&cell, parent, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+    heads.closed_parents.lock().insert(parent);
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
+    let order = async |key: &str| {
+        desk.admit(&caller, &ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: key.into() }, 1_000, LifecycleRequest::PrepareFork {
+            purpose: rtdb_history::lineage::ForkPurpose::Branch,
+            statement: None, audience: None, custody_edep: None, parent: None, parent_db: parent, child, pool: pool.clone(),
+            cut: TerminalCut { position: 9, time_micros: None }, evidence: b"seal".to_vec(),
+            filter: None, feed_key: b"feed".to_vec(), history_window: None,
+        }).await.unwrap_err().code
+    };
+    let held = records.reserve_import(&cell, &pool, child).await.unwrap();
+    assert_eq!(order("while held").await, CLAIMED_ID_TAKEN);
+    assert!(heads.retired_unborn.lock().is_empty(), "the import can still bear its database");
+    assert!(records.named(&cell, child).await.unwrap().is_none());
+
+    records.release_reserved(&cell, child, &held).await.unwrap();
+    assert_eq!(order("after it").await, FORK_ID_SPENT);
+    assert!(records.named(&cell, child).await.unwrap().is_some(), "the fence took the id with a record");
+}
+
 /// The timer of an attempt that stopped ends the reservation. The move that asked for it then learns to take another id.
 #[tokio::test]
 async fn a_fork_retried_after_its_reservation_expired_learns_that_its_id_is_spent() {
@@ -1008,7 +1038,7 @@ async fn a_fork_retried_after_its_reservation_expired_learns_that_its_id_is_spen
 
     assert!(acts.expire_fork(child).await.unwrap());
     for _ in 0..2 { assert_eq!(desk.admit(&caller, &key, 1_010, request.clone()).await.unwrap_err().code, FORK_ID_SPENT); }
-    assert!(records.named(&cell, child).await.unwrap().is_none());
+    assert!(records.named(&cell, child).await.unwrap().unwrap().value.is_of_fence());
 }
 
 #[tokio::test]

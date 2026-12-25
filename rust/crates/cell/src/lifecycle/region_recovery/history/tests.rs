@@ -155,7 +155,7 @@ struct StagedNode {
 impl PartnerNode for StagedNode {
     async fn arm_import(&self, _: Uuid, _: Uuid, _: i64) -> Result<()> { Ok(()) }
 
-    async fn is_spent(&self, _: Uuid) -> Result<bool> { unreachable!("no test of the birth records frees a source") }
+    async fn is_spent(&self, _: Uuid) -> Result<bool> { Ok(false) }
 
     async fn open_writer(&self, replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: rtdb_history::lineage::BirthTerms) -> Result<rtdb_cell_records::records::ServingScope> {
         assert_eq!(source, TimedCut { basis: Cut::new(SOURCE.into_bytes(), 10), system_time: Timestamp(13) });

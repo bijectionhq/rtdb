@@ -524,6 +524,7 @@ At most one of a birth and an import writes anything under an id (`claim_run.rs`
 A birth writes its record before anything in storage, then reads the route, and goes on only if no import holds it and the record is still its own.
 An import reserves the route and then looks for a birth record.
 If each sees the other, both give way: the create or fork is refused with `rtdb.multi/claimed-id-taken`, the import gives its reservation up, and each goes on under another id.
+Whoever fences an id for good takes it with a record in the same way first (`LifecycleActs::fence_unborn`): the timer of a birth, and a fork whose parent forks no more. So nobody fences the id of an import.
 Nobody takes a record back. The timer of a refused birth ends it, and waits while an import holds the id. An import that has the id replaces a record that lost it.
 So a refused fork keeps its birth record until its reservation ends, and the same child id with another source, cut or audience is refused until then (`rtdb.multi/claimed-id-bound`).
 It bears the replacement through the `ReplacementHistory` data-plane port as the `SucceedsLoss` successor at the certified logical cut, signs the `DeclaredLossBirth` bound to the fenced generation, settles the import record and only then admits the replacement.

@@ -160,7 +160,9 @@ impl ReplacementHistory for ImportedHistory {
         // Disposal records the end before it deletes the birth record, so reading them in this order misses neither.
         Ok(self.records.named(cell, db).await?.is_none()
             && self.records.ended(cell, db).await?.is_none()
-            && self.records.unborn_birth(cell, db).await?.is_none())
+            && self.records.unborn_birth(cell, db).await?.is_none()
+            // Read last: a fence writes its record first, and a disposal that forgot the record leaves the fence.
+            && !self.partner.is_spent(replacement).await?)
     }
 
     async fn reserve(&self, intent: &ImportIntent, images_end: Timestamp) -> Result<()> {

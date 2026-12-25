@@ -392,7 +392,10 @@ impl LifecycleActs {
             self.fork_kept_by(parent, child, name, cut_position, filter, window, custody_edep, None).await
         }.await;
         match forked {
-            Err(refused) => Err(self.refused_fork(child, parent, refused).await),
+            Err(refused) => {
+                let origin = ForkSource { parent, cut: rtdb_value::coord::TerminalCut { position: cut_position, time_micros: None } };
+                Err(self.refused_fork(child, origin, refused).await)
+            }
             forked => forked,
         }
     }
@@ -472,6 +475,7 @@ impl LifecycleActs {
             }
         }
         let parent = fork.parent;
+        let origin = ForkSource { parent, cut: fork.cut };
         let prepared = async {
             let source = self.records.require_rebuildable(&self.cell, parent).await?;
             // Before the child's turn, because a restore of `parent` takes the turn of its kept fork under its own.
@@ -481,7 +485,7 @@ impl LifecycleActs {
             self.prepare_fork_under_turn(child, &tenancy, source, fork).await
         }.await;
         match prepared {
-            Err(refused) => Err(self.refused_fork(child, parent, refused).await),
+            Err(refused) => Err(self.refused_fork(child, origin, refused).await),
             prepared => prepared,
         }
     }
@@ -502,8 +506,9 @@ impl LifecycleActs {
     /// otherwise, also when that could not be settled. An id that was spent on a birth of another origin is answered as a
     /// taken one ([`Self::require_fork_of`]). The answer is read from what lasts and never from this attempt, so a retry after
     /// a crash or a lost reply gets the same one.
-    pub(super) async fn refused_fork(&self, child: Db, parent: Db, refused: Anomaly) -> Anomaly {
-        match self.spend_refused_fork(child, parent).await {
+    pub(super) async fn refused_fork(&self, child: Db, origin: ForkSource, refused: Anomaly) -> Anomaly {
+        let parent = origin.parent;
+        match self.spend_refused_fork(child, origin).await {
             Ok(true) => fork_id_spent(child),
             Err(taken) if taken.is(&Kind::Forbidden(ForbiddenKind::IdTaken)) => taken,
             Ok(false) => refused,
@@ -520,7 +525,8 @@ impl LifecycleActs {
     /// Whether `child` is spent, after fencing it when its parent forks no more. An attempt that still runs under `child`
     /// and this one compete for the create-only head slot: either it has its head and `child` is not spent, or no
     /// attempt gets one any more.
-    async fn spend_refused_fork(&self, child: Db, parent: Db) -> Result<bool> {
+    async fn spend_refused_fork(&self, child: Db, origin: ForkSource) -> Result<bool> {
+        let parent = origin.parent;
         let tenancy = self.residency.tenancy(child);
         let _turn = tenancy.lock_turn().await;
         if self.heads.fork_id_spent(child).await? {
@@ -529,15 +535,14 @@ impl LifecycleActs {
         }
         if !self.heads.forks_no_more(parent, child).await? { return Ok(false); }
         // The id may be planned for another birth, whose head slot this is.
-        if let Some(named) = self.records.named(&self.cell, child).await?
-            && (named.value.fork_source.as_ref().is_none_or(|source| source.parent != parent)
-                || named.value.fork_reservation_pool.as_ref().is_some_and(|pool| pool != &self.pool))
-        {
-            return Ok(false);
+        match self.records.named(&self.cell, child).await? {
+            Some(named) if named.value.fork_source.as_ref().is_none_or(|source| source.parent != parent)
+                || named.value.fork_reservation_pool.as_ref().is_some_and(|pool| pool != &self.pool) => return Ok(false),
+            Some(_) => {}
+            // The fence below writes a record, and this timer ends it if this call stops in between.
+            None => { self.heads.arm_unbound_birth(child).await?; }
         }
-        // An import from a lost region holds the id, and the fence would refuse the import its birth.
-        if self.records.import_reservation(&self.cell, child).await?.is_some() { return Ok(false); }
-        match self.heads.retire_abandoned_unborn(child).await? {
+        match self.fence_unborn(child, &NamedRecord { fork_source: Some(origin), ..NamedRecord::of_fence() }).await? {
             AbandonedUnborn::Occupied => Ok(false),
             // The timer of an attempt that wrote anything arms the same disposal when this one does not.
             AbandonedUnborn::Retired => {
@@ -547,14 +552,23 @@ impl LifecycleActs {
         }
     }
 
+    /// Fences the head slot of `db`, whose birth does not come any more. It takes the id as a birth does, with the record that
+    /// stands or with `lost`, so an import from a lost region that has the id is never fenced off, and one that comes later finds
+    /// the record. The caller holds the turn of `db`, and its timer ends the record.
+    pub(super) async fn fence_unborn(&self, db: Db, lost: &NamedRecord) -> Result<AbandonedUnborn> {
+        // Both outcomes say that a record stands and that no import held the route after that. A held id is an error.
+        let (CasOutcome::Applied(_) | CasOutcome::Conflict) = self.records.create_named(&self.cell, db, lost).await?;
+        self.heads.retire_abandoned_unborn(db).await
+    }
+
     /// Refuses `parent` as the origin of the ended or spent `child` when its birth record, the end that its disposal kept or
     /// its signed birth names another one: the id belongs to that birth, and its end is not for whoever asks about `parent`.
     /// When none of them names an origin, the id may have been fenced unborn, and the caller needs the final answer.
     pub(super) async fn require_fork_of(&self, child: Db, parent: Db) -> Result<()> {
         // Disposal records the end before it deletes the birth record, so reading them in this order misses neither.
         let origin = match self.records.named(&self.cell, child).await? {
-            Some(named) => Some(named.value.fork_source.map(|source| source.parent)),
-            None => match self.records.ended(&self.cell, child).await? {
+            Some(named) if !named.value.is_of_fence() => Some(named.value.fork_source.map(|source| source.parent)),
+            _ => match self.records.ended(&self.cell, child).await? {
                 Some(ended) => Some(ended.forked_from),
                 None => self.heads.signed_source(child).await?,
             },

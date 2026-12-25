@@ -131,7 +131,9 @@
       }
     },
     {
-      "paths": ["rust/crates/cell-records/src/records/quarantine.rs"],
+      "paths": [
+        "rust/crates/cell-records/src/records/quarantine.rs"
+      ],
       "require": {
         "the selected incident names the database and exact evidence": "(?s)fn read_quarantine_evidence.*?quarantine_evidence_key\\(cell, db, digest\\).*?record\\.database == db && record\\.digest\\(\\) == \\*digest"
       }
@@ -555,6 +557,14 @@
       ],
       "require": {
         "an anomaly alone never tells that another birth holds an id": "Kind::Forbidden\\(ForbiddenKind::OutOfScope \\| ForbiddenKind::IdTaken\\) => Reason::Forbidden\\(Empty \\{\\}\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/birth.rs"
+      ],
+      "require": {
+        "whoever fences an unborn id takes it with a record first, as a birth does": "async fn fence_unborn\\([^{]*\\{\\s*(?://[^\\n]*\\s*)*let \\(CasOutcome::Applied\\(_\\) \\| CasOutcome::Conflict\\) = self\\.records\\.create_named\\(&self\\.cell, db, lost\\)\\.await\\?;\\s*self\\.heads\\.retire_abandoned_unborn\\(db\\)\\.await\\s*\\}"
       }
     }
   ],

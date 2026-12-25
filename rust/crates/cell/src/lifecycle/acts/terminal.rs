@@ -997,7 +997,7 @@ impl LifecycleActs {
             Act::Began => Told::Began(
                 self.records.fork_disposition(&self.pool, db).await?.is_some() || self.heads.birth_began(db).await?,
             ),
-            Act::Fence => match self.heads.retire_abandoned_unborn(db).await? {
+            Act::Fence => match self.fence_unborn(db, &NamedRecord::of_fence()).await? {
                 super::AbandonedUnborn::Retired => Told::Fenced,
                 super::AbandonedUnborn::Occupied => Told::Occupied,
             },
@@ -1020,9 +1020,10 @@ impl LifecycleActs {
     /// Who has the id of `db`, by its birth record, the name of that record and the disposition of a reserved fork.
     async fn unbound_owner(&self, db: Db) -> Result<unbound_run::Owner<NamedRecord, (ForkDiscard, ForkDiscardTarget)>> {
         use unbound_run::Owner;
-        // A fence of the id would refuse the import its birth.
+        // The record first: an import that reserves the route after the second read finds it, and gives way.
+        let named = self.records.named(&self.cell, db).await?.map(|observed| observed.value);
         if self.records.import_reservation(&self.cell, db).await?.is_some() { return Ok(Owner::Elsewhere); }
-        let Some(named) = self.records.named(&self.cell, db).await?.map(|observed| observed.value) else { return Ok(Owner::Nobody(None)) };
+        let Some(named) = named else { return Ok(Owner::Nobody(None)) };
         if let Some(name) = named.name.as_deref()
             && self.records.name(&self.pool, name).await?.and_then(|observed| observed.value.serving()) == Some(db)
         {

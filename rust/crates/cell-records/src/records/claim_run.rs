@@ -5,6 +5,8 @@
 //! each caller hears that the id is taken, and goes on under another one. The record of the birth ends with its timer, and the
 //! import gives up the route that it reserved.
 //!
+//! Whoever fences an id for good takes it in the same way first, with the record of the birth that does not come.
+//!
 //! A birth takes nothing back. Another attempt of it may stand on the same record, which only its timer or the import that
 //! holds the id removes. The look before the write spares most losers a record. `verification/verus/id_claim` proves both sides
 //! together, over every order of their steps.

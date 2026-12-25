@@ -405,6 +405,12 @@ impl NamedRecord {
         Self::at_birth(Some(name.into()), Some(statement))
     }
 
+    /// The record with which a fence takes an id that no birth recorded. It names no birth.
+    pub fn of_fence() -> Self { Self::at_birth(None, None) }
+
+    /// Whether the record only holds an id that is fenced, and so says nothing of an origin.
+    pub fn is_of_fence(&self) -> bool { *self == Self::of_fence() }
+
     pub fn at_birth(name: Option<String>, statement: Option<BirthStatement>) -> Self {
         Self {
             ordering: rtdb_typed::reservation::DatabaseOrdering::Shared,
