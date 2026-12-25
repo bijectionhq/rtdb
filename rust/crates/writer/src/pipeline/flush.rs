@@ -1586,7 +1586,8 @@ impl FlushWriter<'_> {
 
     async fn prepare_root(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         self.database.flush_read().require_settled_root(writer_epoch)?;
-        self.drop_inherited_sketches(writer_epoch).await
+        self.drop_inherited_sketches(writer_epoch).await?;
+        self.forget_taken_files(writer_epoch).await
     }
 
     /// Arms the erase jobs that the files of an appended root owe, and answers whether one is still owed. Commits wait for this
@@ -1633,6 +1634,28 @@ impl FlushWriter<'_> {
         self.database.flush_cut.sketches_dropped = true;
         self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
         Ok(())
+    }
+
+    /// Appends a `Removed` for each of the fullest tables, naming files that a publication took at or below the newest
+    /// published root. A start from that root or a later one reads none of those publications again, and one from an older
+    /// root folds them and this record in the order of the log. Without it a table's page would keep one lifetime for every
+    /// file that was ever written. It comes before a root, which then holds the smaller page, and a database without a new
+    /// root appends none.
+    pub(super) async fn forget_taken_files(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
+        let state = self.database.require_prefix()?;
+        let Some(covered) = state.newest_root().map(|root| root.root_publish.frontier) else { return Ok(()) };
+        let mut head = state.transactions.head().clone();
+        let mut at = state.head;
+        let mut entries = Vec::new();
+        let forgettable = head.catalog().forgettable(covered).await?;
+        for (table_oid, names) in forgettable {
+            let event = CatalogEvent::Removed { table_oid, names: names.clone() };
+            at = next(at)?;
+            head = head.make_event_resident(&event).await?.step(state.stream.version(at)?, &event)?;
+            entries.push(rtdb_history::Entry::single(&rtdb_fold_persisted::sections::Removed { table_oid, names })?);
+        }
+        if entries.is_empty() { return Ok(()) }
+        self.database.writes().append_section_group(writer_epoch, entries).await.map(drop)
     }
 
     fn sketch_drops(&self) -> Result<Vec<rtdb_format::catalog::entry::DroppedSketches>> {
@@ -1709,6 +1732,7 @@ impl FlushWriter<'_> {
     pub(super) async fn prepare_cut(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<Checkpoint> {
         self.database.flush_read().require_settled_root(writer_epoch)?;
         self.drop_inherited_sketches(writer_epoch).await?;
+        self.forget_taken_files(writer_epoch).await?;
         let (now, upload_expires) = self.database.flush_read().upload_lease().await?;
         self.database.tell_time_ahead(now)?;
         self.checkpoint(writer_epoch, cut, upload_expires).await

@@ -2,6 +2,7 @@
 
 #[cfg(verus_keep_ghost)]
 use crate::publish_rule::{admitted_of, clean};
+use crate::forget_rule::{ended_lives, forgotten_through};
 use crate::publish_rule::{Claim, Extended, Named, Plan, Table, Verdict, first_version, judge_derived, judge_files, judge_successor};
 use rtdb_value::coord::Version;
 use vstd::prelude::*;
@@ -56,6 +57,36 @@ pub fn a_kept_row_is_not_passed_over(firsts: &[Version], tail: Option<Version>, 
     ensures out.0 <= row@,
 {
     first_version(firsts, tail, at, dropped)
+}
+
+/// LAW: a start finds the lifetimes that it asks for. It reads the log from above the version that its root covers, and a
+/// file that a record there took at `again` keeps its lifetime, so the start knows the record that the root's pages hold.
+pub fn a_start_finds_the_lifetimes_it_asks_for(removed: &[Option<Version>], covered: Version, most: usize, file: Ghost<int>, again: Ghost<Version>) -> (out: Vec<usize>)
+    requires 0 <= file@ < removed@.len(), removed@[file@] == Some(again@), again@.0 > covered.0,
+    ensures forall|k: int| 0 <= k < out@.len() ==> #[trigger] out@[k] != file@,
+{
+    ended_lives(removed, covered, most)
+}
+
+/// LAW: a merge that drops versions, planned while a file was live that the catalog forgot since, is not taken. The catalog
+/// could not say that the merge left the file out.
+pub fn a_merge_older_than_a_forgotten_file_is_refused(
+    table: &Table, before: Version, taken: &[Version], plan: &Plan, claim: &Claim<u64>, inputs: &[Named<u64>], outputs: &[Named<u64>], gone: Ghost<int>,
+) -> (out: Verdict<u64>)
+    requires claim.complete, 0 <= gone@ < taken@.len(), taken@[gone@].0 > plan.base.0,
+    ensures !(out is Applied),
+{
+    let forgotten = forgotten_through(before, taken);
+    let after = Table { retired: table.retired, flushed: table.flushed, last_erase: table.last_erase, floor: table.floor, forgotten };
+    judge_files(&after, plan, claim, inputs, outputs)
+}
+
+/// LAW: a publication that comes again is not applied again, though its inputs were forgotten. They are not live.
+pub fn a_forgotten_publication_is_not_applied_again(table: &Table, plan: &Plan, claim: &Claim<u64>, inputs: &[Named<u64>], outputs: &[Named<u64>], gone: Ghost<int>) -> (out: Verdict<u64>)
+    requires 0 <= gone@ < inputs@.len(), !inputs@[gone@].live,
+    ensures !(out is Applied),
+{
+    judge_files(table, plan, claim, inputs, outputs)
 }
 
 } // verus!

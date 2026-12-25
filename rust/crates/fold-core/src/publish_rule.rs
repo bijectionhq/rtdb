@@ -26,6 +26,8 @@ pub struct Table {
     pub flushed: Version,
     pub last_erase: Option<Version>,
     pub floor: Version,
+    /// Each file that the catalog forgot was taken at or below this version.
+    pub forgotten: Version,
 }
 
 /// Where a record stands, the cut it was planned at, and the erase whose mask its files carry.
@@ -72,6 +74,8 @@ pub struct Claim<T> {
     pub closes: Option<Version>,
     /// A live file that the record leaves and that may hold a row at or below `closes`.
     pub open_below: Option<T>,
+    /// The record drops versions by a horizon, so it has to name every file that was live at its base.
+    pub complete: bool,
     /// The version that the root of an offload covers.
     pub cold: Option<Version>,
     /// The record leaves out what no read from its horizon on finds, for which it has to read every live file.
@@ -110,6 +114,7 @@ pub enum Verdict<T> {
     ErasedSincePlan,
     Tainted(T),
     WrongHeldEvidence(T),
+    PlanForgotten,
     MarkerAboveFloor,
     OpenBelow(T),
     Unread(T),
@@ -181,6 +186,7 @@ pub open spec fn admissible<T>(table: Table, plan: Plan, claim: Claim<T>, inputs
             && forall|i: int| 0 <= i < inputs.len() ==> (#[trigger] inputs[i]).held
     &&& claim.closes is Some ==> claim.open_below is None
             && lower_set_can_close((claim.closes->0).0 as nat, table.floor.0 as nat, table.flushed.0 as nat)
+    &&& claim.complete ==> table.forgotten.0 <= plan.base.0
     &&& claim.prunes ==> claim.left is None
 }
 
@@ -420,6 +426,7 @@ pub fn judge_files<T: Copy>(table: &Table, plan: &Plan, claim: &Claim<T>, inputs
         if !can_close_below(bound.0, table.floor.0, table.flushed.0) { return Verdict::MarkerAboveFloor; }
         if let Some(name) = &claim.open_below { return Verdict::OpenBelow(*name); }
     }
+    if claim.complete && table.forgotten.0 > plan.base.0 { return Verdict::PlanForgotten; }
     if claim.prunes {
         if let Some(name) = &claim.left { return Verdict::Unread(*name); }
     }
@@ -547,14 +554,14 @@ mod tests {
     use super::*;
 
     fn table(last_erase: Option<u64>) -> Table {
-        Table { retired: false, flushed: Version(5), last_erase: last_erase.map(Version), floor: Version(0) }
+        Table { retired: false, flushed: Version(5), last_erase: last_erase.map(Version), floor: Version(0), forgotten: Version(0) }
     }
 
     fn plan(at: u64, base: u64) -> Plan { Plan { at: Version(at), base: Version(base), witness: None } }
 
     #[test]
     fn a_file_is_taken_once_by_one_record() {
-        let claim = Claim { tail: None, closes: None, open_below: None, cold: None, prunes: false, left: None };
+        let claim = Claim { tail: None, closes: None, open_below: None, complete: false, cold: None, prunes: false, left: None };
         let file = Named {
             name: 1, live: true, life: Some(Lifetime { admitted: Version(3), removed: None }), again: false, held: false,
         };

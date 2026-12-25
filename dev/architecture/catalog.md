@@ -9,6 +9,8 @@ The scan catalog projects the live descriptors of each table at the captured cut
 A retry can need lifetimes that no longer appear in this projection.
 After A is replaced by B and B by C, retrying A to B can still return `AlreadyApplied`.
 Once `Removed` forgets A, the same retry encounters `InputNotLive` while C is still the sole live file.
+Before each root the writer appends a `Removed` for the tables with the most lifetimes of taken files, and names only files taken at or below the newest published root.
+The table keeps the highest version at which a forgotten file was taken, and refuses a merge that drops versions and was planned below it (`Decision::PlannedBelowForgotten`).
 The bounded name check cannot authenticate a changed descriptor, settle an erase or authorize `Removed`.
 Each descriptor names its data, metadata and derived objects explicitly.
 `rtdb-fold-persisted` owns the paged root images.

@@ -29,6 +29,9 @@ pub enum Decision {
     FloorBeyondCut { floor: Version, at: Version },
     IncompleteBelow(ObjectName),
     HorizonInputMissing(ObjectName),
+    /// The record drops versions by a horizon and was planned below this version. The catalog forgot files that were taken up
+    /// to it, so it cannot tell whether the record names every file that was live at its base.
+    PlannedBelowForgotten(Version),
     /// A `Removed` record names a file that is still live.
     RemovedLive(ObjectName),
 }

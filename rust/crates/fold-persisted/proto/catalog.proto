@@ -37,9 +37,10 @@ message RemovedObject {
   optional uint64 sequence = 2;
 }
 
-// Files garbage collection deleted.
+// Files of a table that publications took and whose lifetimes its catalog forgets.
 message Removed {
   repeated RemovedObject names = 1;
+  optional uint32 table_oid = 2;
 }
 
 // Freezes the live index through `through_tx`, at the tip `tip` names: the writer's committed seal over its own tip, or

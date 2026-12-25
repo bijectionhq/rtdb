@@ -188,7 +188,7 @@ impl TableLeaves {
     }
 }
 
-/// `TableCat := { live, life, flushed, last_erase, floor, retired }`, with `live` and `life`
+/// `TableCat := { live, life, flushed, last_erase, floor, retired, forgotten }`, with `live` and `life`
 /// partitioned into leaves by IID partition prefix.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableCat {
@@ -197,6 +197,8 @@ pub struct TableCat {
     pub last_erase: Option<Version>,
     pub floor: Version,
     pub retired: Option<TableRetirement>,
+    /// Each file whose lifetime a `Removed` forgot was taken at or below this version.
+    pub forgotten: Version,
 }
 
 /// A catalog event that was not applied; the catalog is unchanged.
@@ -208,7 +210,8 @@ pub struct CatalogRefusal(pub Decision);
 #[derive(Clone, Debug, PartialEq)]
 pub enum CatalogEvent {
     Publish(PublishRecord),
-    Removed(Vec<ObjectName>),
+    /// Forgets the lifetimes of these files, which publications of this table took.
+    Removed { table_oid: u32, names: Vec<ObjectName> },
     /// Steps a table's `last_erase`; only [`super::Taint`]'s constructors build one.
     Erase(super::Taint),
     /// Advances the ordered cursor without changing any table.
@@ -227,7 +230,7 @@ impl CatalogEvent {
             Self::Publish(_) => Vec::new(),
             Self::Erase(taint) => vec![taint.table()],
             Self::TableFloor { table, .. } => vec![table],
-            Self::Removed(_) | Self::Advance | Self::Floor(_) | Self::DropSketches(_) => Vec::new(),
+            Self::Removed { .. } | Self::Advance | Self::Floor(_) | Self::DropSketches(_) => Vec::new(),
         }
     }
 }
@@ -257,7 +260,7 @@ impl TableCat {
 
     /// What the rule on publications reads of this table beside its files.
     fn stands(&self) -> rule::Table {
-        rule::Table { retired: self.retired.is_some(), flushed: self.flushed, last_erase: self.last_erase, floor: self.floor }
+        rule::Table { retired: self.retired.is_some(), flushed: self.flushed, last_erase: self.last_erase, floor: self.floor, forgotten: self.forgotten }
     }
 
     /// Each of `names` with what this catalog, that of `own`, knows of it. `held` says of a live file whether a cold manifest
@@ -287,6 +290,7 @@ impl TableCat {
             Verdict::ErasedSincePlan => Decision::ErasedSincePlan(erase),
             Verdict::Tainted(name) => Decision::TaintedInput { name, erase },
             Verdict::WrongHeldEvidence(name) => Decision::InvalidHeldEvidence(name),
+            Verdict::PlanForgotten => Decision::PlannedBelowForgotten(self.forgotten),
             Verdict::MarkerAboveFloor => Decision::MarkerAboveFloor,
             Verdict::OpenBelow(name) => Decision::IncompleteBelow(name),
             Verdict::Unread(name) => Decision::HorizonInputMissing(name),
@@ -379,7 +383,7 @@ impl TableCat {
         let left = || self.live().filter(|file| !p.inputs.contains(&file.object.name));
         let prunes = record.pruning_horizon().is_some();
         let claim = rule::Claim {
-            tail: p.tail, closes: p.drop_markers_below.map(|below| below.0), cold: cold.map(|cold| cold.root.frontier), prunes,
+            complete: p.horizon.is_some(), tail: p.tail, closes: p.drop_markers_below.map(|below| below.0), cold: cold.map(|cold| cold.root.frontier), prunes,
             open_below: p.drop_markers_below.and_then(|MarkersBelow(bound)|
                 left().filter(|file| self.might_cover_below(file, bound)).map(|file| file.object.name).min()),
             left: if prunes { left().map(|file| file.object.name).min() } else { None },
@@ -516,9 +520,17 @@ impl TableCat {
         if let Some(name) = names.iter().find(|name| self.live_file(name).is_some()) {
             return Err(CatalogRefusal(Decision::RemovedLive(*name)));
         }
+        let ended: Vec<Version> = names.iter().filter_map(|name| self.life_of(name)?.removed).collect();
         let mut next = self.clone();
         for name in names { next.leaves.edit(name, |leaf| { leaf.life.remove(name); }); }
+        next.forgotten = rule::forgotten_through(self.forgotten, &ended);
         Ok(next)
+    }
+
+    /// The files whose lifetimes a `Removed` may forget now that a published root covers `covered`, at most `most` of them.
+    pub fn forgettable(&self, covered: Version, most: usize) -> Vec<ObjectName> {
+        let (names, removed): (Vec<_>, Vec<_>) = self.life().map(|(name, life)| (*name, life.removed)).unzip();
+        rule::ended_lives(&removed, covered, most).into_iter().filter_map(|at| names.get(at).copied()).collect()
     }
 
     pub fn retire(&self, retirement: TableRetirement) -> Self {
@@ -617,8 +629,15 @@ mod tests {
         let compacted = catalog.publish(Version(10), PRODUCER, PRODUCER, &record(compact(9, &[1, 2], 3))).unwrap();
         assert_eq!(compacted.retiring(), 2);
         assert_eq!(compacted.remove(&[name(3)]), Err(CatalogRefusal(Decision::RemovedLive(name(3)))));
+        assert!(compacted.forgettable(Version(9), 8).is_empty(), "a start from a root at 9 reads the compaction at 10 again");
+        assert_eq!(compacted.forgettable(Version(10), 8), [name(1), name(2)]);
+        assert_eq!(compacted.forgettable(Version(10), 1), [name(1)]);
         let removed = compacted.remove(&[name(1), name(2)]).unwrap();
         assert_eq!(removed.retiring(), 0);
+        let late = |base| record(Publication { base: Lsn(base), horizon: Some(Timestamp(1)), ..compact(10, &[3], 4) });
+        assert_eq!(removed.decide(Version(12), PRODUCER, &late(10)), Decision::Applied);
+        assert_eq!(TableCat { forgotten: Version(11), ..removed.clone() }.decide(Version(12), PRODUCER, &late(10)),
+            Decision::PlannedBelowForgotten(Version(11)), "a file that was live at the base may be forgotten");
         assert_eq!(catalog.decide(Version(10), PRODUCER, &record(compact(9, &[1, 1], 3))), Decision::InputNotLive(name(1)),
             "a file is read once, or its rows would stand twice in the output");
         assert_eq!(removed.decide(Version(11), PRODUCER, &record(compact(9, &[1, 2], 3))), Decision::InputNotLive(name(1)),

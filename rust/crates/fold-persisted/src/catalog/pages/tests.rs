@@ -483,12 +483,13 @@ async fn retry_after_two_replacements_depends_on_retained_lifetimes() {
     let prior = retained.loaded_cat(&table()).await.unwrap();
     assert_eq!(prior.life_of(&input).unwrap().removed, Some(Version(3)));
     assert_eq!(prior.life_of(&output(101).name).unwrap().removed, Some(Version(4)));
-    let removed = retained.step_loaded(Version(5), &CatalogEvent::Removed(vec![input]), &NeverReadsSketches)
+    let removed = retained.step_loaded(Version(5), &CatalogEvent::Removed { table_oid: oid(&table()), names: vec![input] }, &NeverReadsSketches)
         .await.unwrap().unwrap();
     let root = written(&removed, &retained, &store).await;
     let released = BoundedCatalog::install(root, store, names, cold(), &crate::BaseHead).await.unwrap();
     let after = released.loaded_cat(&table()).await.unwrap();
     assert!(after.life_of(&input).is_none());
+    assert_eq!((prior.forgotten, after.forgotten), (Version(0), Version(3)), "the root carries what the table forgot");
     assert_eq!(prior.live().map(|file| file.object).collect::<Vec<_>>(), [output(102)]);
     assert_eq!(after.live().map(|file| file.object).collect::<Vec<_>>(), [output(102)]);
     for (catalog, expected) in [(&retained, Decision::AlreadyApplied), (&released, Decision::InputNotLive(input))] {
@@ -845,6 +846,26 @@ async fn catalog_history_floor_is_monotone_and_scoped_to_its_table() {
     }
 }
 
+#[tokio::test]
+async fn a_full_table_forgets_only_the_files_that_a_published_root_covers() {
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let mut catalog = BoundedCatalog::empty(database_id(), registry(), store, rtdb_keys::memory::object_name_key(),
+        PageCache::new(MemoryBudget::new(1 << 20))).step(Version(2), &flush(0, 1, 100)).unwrap();
+    for turn in 0..64 {
+        assert_eq!(catalog.forgettable(Version(99)).await.unwrap(), [], "a table with few lifetimes costs no record");
+        catalog = catalog.step(Version(3 + turn), &CatalogEvent::Publish(PublishRecord::fixture(&Publication {
+            table_oid: oid(&table()), base: Lsn(2 + turn), inputs: vec![output(100 + turn).name], tail: None,
+            outputs: vec![output(101 + turn)], drop_markers_below: None, absorbs_erase: None, horizon: None,
+        }, vec![l0(101 + turn)]).unwrap())).unwrap();
+    }
+    let forgettable = catalog.forgettable(Version(5)).await.unwrap();
+    assert_eq!(forgettable, [(oid(&table()), vec![output(100).name, output(101).name, output(102).name])]);
+    let (table_oid, names) = forgettable.into_iter().next().unwrap();
+    let kept = catalog.step(Version(67), &CatalogEvent::Removed { table_oid, names: names.clone() }).unwrap();
+    assert_eq!(kept.names_any_life(table_oid, &names), Ok(false));
+    assert_eq!(kept.names_any_life(table_oid, &[output(103).name]), Ok(true));
+}
+
 struct NeverReadsSketches;
 
 #[async_trait::async_trait]
@@ -883,26 +904,26 @@ async fn removal_checks_cold_tables_and_preserves_every_lifetime_on_refusal() {
     let retired = output(100).name;
     let visible = output(200).name;
 
-    let names = CatalogEvent::Removed(vec![retired, visible]);
+    let names = CatalogEvent::Removed { table_oid: oid(&live_table), names: vec![retired, visible] };
     let refused = installed.step_loaded(Version(5), &names, &NeverReadsSketches).await.unwrap().unwrap_err();
     assert_eq!(refused, CatalogRefusal::from(Decision::RemovedLive(visible)));
     assert_eq!(installed.top_digest(rtdb_value::coord::Lsn(0)).unwrap(), root.digest);
     let prior = installed.load_resident(&table()).await.unwrap().unwrap();
     assert!(prior.cat.life_of(&retired).is_some());
 
-    let names = CatalogEvent::Removed(vec![retired]);
+    let names = CatalogEvent::Removed { table_oid: oid(&table()), names: vec![retired] };
     let removed = installed.step_loaded(Version(5), &names, &NeverReadsSketches).await.unwrap().unwrap();
     let current = removed.load_resident(&table()).await.unwrap().unwrap();
     assert!(current.cat.life_of(&retired).is_none());
     assert!(!removed.is_resident(&live_table));
     assert_eq!(removed.at(), Version(5));
-    assert!(removed.names_any_life(&[retired]).is_err(), "a table whose leaves are not resident cannot be judged");
+    assert!(removed.names_any_life(oid(&live_table), &[visible]).is_err(), "a table whose leaves are not resident cannot be judged");
     let mut resident = removed.clone();
     for table in [table(), live_table.clone()] {
         resident.tables.get_mut(&table).unwrap().body = removed.load_resident(&table).await.unwrap();
     }
-    assert_eq!(resident.names_any_life(&[retired]), Ok(false), "a repeated removal changes nothing");
-    assert_eq!(resident.names_any_life(&[visible]), Ok(true));
+    assert_eq!(resident.names_any_life(oid(&table()), &[retired]), Ok(false), "a repeated removal changes nothing");
+    assert_eq!(resident.names_any_life(oid(&live_table), &[visible]), Ok(true));
 }
 
 #[test]
@@ -1206,7 +1227,7 @@ fn removed_refuses_a_live_name_and_leaves_the_catalog_unchanged() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let catalog = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)))
         .step(Version(2), &flush(0, 1, 100)).unwrap();
-    let refused = catalog.step(Version(3), &CatalogEvent::Removed(vec![output(100).name])).unwrap_err();
+    let refused = catalog.step(Version(3), &CatalogEvent::Removed { table_oid: oid(&table()), names: vec![output(100).name] }).unwrap_err();
     assert_eq!(refused, CatalogRefusal::from(Decision::RemovedLive(output(100).name)));
 }
 

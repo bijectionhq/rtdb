@@ -176,9 +176,10 @@ impl TryFrom<proto::RootPublish> for RootPublish {
     }
 }
 
-/// Files garbage collection deleted.
+/// Files of a table that publications took and whose lifetimes its catalog forgets.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Removed {
+    pub table_oid: u32,
     pub names: Vec<ObjectName>,
 }
 
@@ -187,13 +188,24 @@ impl Schema for Removed {
     const ID: SchemaId = REMOVED_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let names: Vec<_> = self.names.iter().map(|name| (name.space.bytes(), name.seq)).collect();
-        Ok(write_many(&names))
+        let names = self.names.iter().map(|name| proto::RemovedObject {
+            database_id: Some(name.space.bytes().to_vec()), sequence: Some(name.seq),
+        }).collect();
+        Ok(proto::Removed { names, table_oid: Some(self.table_oid) }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let names = read_many(bytes).map_err(unread)?;
-        Ok(Self { names: names.into_iter().map(|(space, seq)| ObjectName { space: ObjectSpace::from_bytes(space), seq }).collect() })
+        let wire = proto::Removed::decode(bytes).map_err(|error| invalid(error.to_string()))?;
+        let table_oid = wire.table_oid.ok_or_else(|| invalid("A removal names no table"))?;
+        let names = wire.names.into_iter().map(|name| {
+            let space = name.database_id.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| invalid("A removed file lacks its space"))?;
+            let seq = name.sequence.ok_or_else(|| invalid("A removed file lacks its number"))?;
+            Ok(ObjectName { space: ObjectSpace::from_bytes(space), seq })
+        }).collect::<Result<_>>()?;
+        let removed = Self { table_oid, names };
+        // One form for each content, as the other sections have.
+        if removed.encode()? != bytes { return Err(invalid("A removal is not in its one form")); }
+        Ok(removed)
     }
 }
 
@@ -395,8 +407,9 @@ mod tests {
             frontier: Some(8),
         }.encode_to_vec()).is_err());
 
-        let removed = Removed { names: vec![name(1), name(2)] };
+        let removed = Removed { table_oid: 7, names: vec![name(1), name(2)] };
         assert_eq!(Removed::try_decode(&removed.encode().unwrap()).unwrap(), removed);
+        assert!(Removed::try_decode(&proto::Removed { names: vec![], table_oid: None }.encode_to_vec()).is_err());
 
         let cut = FlushCut::Own { through_tx: Version(11), seal: [12; BATCH_SEAL_BYTES] };
         assert_eq!(FlushCut::try_decode(&cut.encode().unwrap()).unwrap(), cut);

@@ -760,18 +760,12 @@ impl BoundedCatalog {
                 }
                 if let Some(floor) = record.retry_floor() { next.root.fold.fold_reclaimed(floor.0); }
             }
-            CatalogEvent::Removed(names) => {
-                let mut changed = Vec::new();
-                for table in self.tables.keys() {
-                    let cat = self.tables.table_cat(table, &self.store, &self.cache)?;
-                    if let Some(name) = names.iter().find(|name| cat.live_file(name).is_some()) {
-                        return Err(Decision::RemovedLive(*name).into());
-                    }
-                    if names.iter().any(|name| cat.life_of(name).is_some()) { changed.push((table.clone(), cat)); }
-                }
-                for (table, cat) in changed {
-                    let cat = cat.remove(names)?;
-                    next.tables.put_table(&table, cat, &mut next.root, &next.store, &next.cache)?;
+            CatalogEvent::Removed { table_oid, names } => {
+                let table = self.removed_table(*table_oid)?;
+                let cat = self.tables.table_cat(table, &self.store, &self.cache)?;
+                let kept = cat.remove(names)?;
+                if names.iter().any(|name| cat.life_of(name).is_some()) {
+                    next.tables.put_table(table, kept, &mut next.root, &next.store, &next.cache)?;
                 }
             }
             CatalogEvent::Erase(taint) => {
@@ -836,7 +830,10 @@ impl BoundedCatalog {
                 Ok(table) => table,
                 Err(refusal) => return Ok(Err(refusal)),
             },
-            CatalogEvent::Removed(names) => return self.remove_loaded(at, names).await,
+            CatalogEvent::Removed { table_oid, .. } => match self.removed_table(*table_oid) {
+                Ok(table) => table,
+                Err(refusal) => return Ok(Err(refusal)),
+            },
             _ => return self.resident_step(at, event),
         };
         let mut candidate = self.with_absorbed_sketches(event, reader).await?;
@@ -892,17 +889,15 @@ impl BoundedCatalog {
         Self { absorbed: None, ..self.clone() }
     }
 
-    /// The table's first ordered retirement, available without reading its file pages.
-    /// Whether any table's file lifetimes still name one of `names`, as a `Removed` step reads them: a `Removed`
-    /// naming none changes no table. Every table must be resident, as a `Removed` makes them.
-    pub fn names_any_life(&self, names: &[ObjectName]) -> std::result::Result<bool, CatalogRefusal> {
-        for table in self.tables.keys() {
-            let cat = self.tables.table_cat(table, &self.store, &self.cache)?;
-            if names.iter().any(|name| cat.life_of(name).is_some()) {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+    /// Whether the table's file lifetimes still name one of `names`, as a `Removed` step reads them: a `Removed` naming none
+    /// changes no table. The table must be resident, as a `Removed` makes it.
+    pub fn names_any_life(&self, table_oid: u32, names: &[ObjectName]) -> std::result::Result<bool, CatalogRefusal> {
+        let cat = self.tables.table_cat(self.removed_table(table_oid)?, &self.store, &self.cache)?;
+        Ok(names.iter().any(|name| cat.life_of(name).is_some()))
+    }
+
+    fn removed_table(&self, oid: u32) -> std::result::Result<&TableRef, CatalogRefusal> {
+        self.schema.table_of(oid).ok_or(CatalogRefusal(BoundedCatalogDecision::UnregisteredOid(oid)))
     }
 
     #[cfg(test)]
@@ -912,33 +907,6 @@ impl BoundedCatalog {
             self.tables.put_table(table, cat, &mut self.root, &self.store, &self.cache)?;
         }
         Ok(())
-    }
-
-    #[cfg(test)]
-    async fn remove_loaded(
-        &self,
-        at: Version,
-        names: &[ObjectName],
-    ) -> Result<std::result::Result<Self, CatalogRefusal>> {
-        let mut next = self.clone();
-        for table in self.tables.keys() {
-            let Some(body) = self.load_resident(table).await? else { continue };
-            if !names.iter().any(|name| {
-                body.cat.life_of(name).is_some() || body.cat.live_file(name).is_some()
-            }) {
-                continue;
-            }
-            let cat = match body.cat.remove(names) {
-                Ok(cat) => cat,
-                Err(refusal) => return Ok(Err(refusal.into())),
-            };
-            let slot = next.tables.get_mut(table).ok_or_else(|| corrupt("A loaded table is absent from its catalog"))?;
-            let Scalars { flushed, last_erase, floor, retired, .. } = slot.scalars;
-            slot.body = Some(body);
-            next.tables.put_table(table, TableCat { flushed, last_erase, floor, retired, ..cat }, &mut next.root, &next.store, &next.cache)?;
-        }
-        next.root.at = at;
-        Ok(Ok(next))
     }
 
     /// Resolve the oid and require a cold replacement or a cold manifest's successor to agree with the registry and catalog space.

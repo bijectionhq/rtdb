@@ -110,10 +110,12 @@ rust/crates/fold-core/src/codec.rs	codec	verus	retire	r-w2-fold	moved to verific
 rust/crates/fold-core/src/cover.rs	fold	verus	retire	r-w2-fold	classic replication stub retired in rtdb-fold-endgame: production replay orders through log/src/segment_log/replay_order.rs and recovery opens the newest published root object	design	retired
 rust/crates/fold-core/src/cursor_decision.rs	fold	verus	retire	r-w2-fold	classic replication stub retired in rtdb-fold-endgame: production replay orders through log/src/segment_log/replay_order.rs and recovery opens the newest published root object	design	retired
 rust/crates/fold-core/src/kafka/fence.rs	replica_admission	verus	retire	r-w2-fold	Classic term and barrier area archived at RTDB 96296767365; current authority is the won Logkeeper head	design	retired
+rust/crates/fold-core/src/forget_rule.rs	publication_rule	verus	keep	r-w5-compaction	RTDB.Repr.Catalog (publication_rule)	design	active
 rust/crates/fold-core/src/publish_rule.rs	publication_rule	verus	keep	r-w5-compaction	RTDB.Repr.Catalog (publication_rule)	design	active
 rust/crates/fold-core/src/publish_step.rs	publication_rule	verus	keep	r-w5-compaction	RTDB.Repr.Catalog (publication_rule)	design	active
 rust/crates/value/src/coord/line.rs	publication_rule	verus	keep	r-w5-compaction	RTDB.Repr.Catalog (publication_rule)	design	active
 rust/crates/catalog/src/publish.rs	publication_rule	verus	keep	r-w5-compaction	RTDB.Repr.Catalog (publication_rule)	inferred	active
+rust/crates/writer/src/pipeline/flush.rs	publication_rule	verus	keep	r-w5-compaction	RTDB.Repr.Catalog (publication_rule)	inferred	active
 verification/verus/publication_rule/area.json	-	verus	keep	r-w5-compaction	RTDB.Repr.Catalog (publication_rule)	design	active
 verification/verus/publication_rule/area.json	publication_rule	verus	keep	r-w5-compaction	RTDB.Repr.Catalog (publication_rule)	design	active
 verification/verus/publication_rule/laws.rs	-	verus	keep	r-w5-compaction	RTDB.Repr.Catalog (publication_rule)	design	active

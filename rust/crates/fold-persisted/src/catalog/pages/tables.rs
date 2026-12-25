@@ -12,6 +12,16 @@ use super::{
 use rtdb_catalog::TableCatalog;
 use crate::catalog::decision::PageAllocation;
 
+/// The lifetimes of taken files that a table holds before a root forgets any. A small table is left alone, or each root of a
+/// quiet database would cost a record.
+const FORGOTTEN_FROM: u64 = 64;
+
+/// The most tables of which one root forgets lifetimes.
+const FORGETTING_TABLES: usize = 8;
+
+/// The most files that one `Removed` names, about 200 KB. More of them wait for the next root.
+const FORGOTTEN_NAMES: usize = 4096;
+
 /// What the top page says of a table's leaves, so that no leaf is loaded to answer it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct LeafCounts {
@@ -33,6 +43,7 @@ pub(super) struct Scalars {
     pub(super) retired: Option<TableRetirement>,
     pub(super) counts: LeafCounts,
     pub(super) pruned_through: Option<Timestamp>,
+    pub(super) forgotten: Version,
 }
 
 /// A table's resident leaves: the fold state and the page each leaf is stored as.
@@ -141,6 +152,7 @@ impl TopTables {
                 flushed: Version(wire.flushed), last_erase: wire.last_erase.map(Version),
                 floor: Version(wire.floor), retired: wire.retired.map(|(at, as_of)| TableRetirement { at: Version(at), as_of }),
                 counts: LeafCounts { l0: wire.l0, retiring: wire.retiring }, pruned_through: None,
+                forgotten: Version(wire.forgotten),
             };
             Ok((table, TableSlot { scalars, page: wire.page, body: None }))
         }).collect::<Result<_>>()?;
@@ -155,7 +167,7 @@ impl TopTables {
             last_erase: slot.scalars.last_erase.map(|pos| pos.0), floor: slot.scalars.floor.0,
             retired: slot.scalars.retired.map(|retirement| (retirement.at.0, retirement.as_of)),
             l0: slot.scalars.counts.l0, retiring: slot.scalars.counts.retiring,
-            page: slot.page,
+            page: slot.page, forgotten: slot.scalars.forgotten.0,
         })).collect()
     }
 
@@ -268,8 +280,8 @@ impl TopTables {
     pub(super) fn table_cat(&self, table: &TableRef, store: &PageStore, cache: &PageCache) -> std::result::Result<TableCat, CatalogRefusal> {
         let Some(slot) = self.slots.get(table) else { return Ok(TableCat::default()); };
         let leaves = self.resident(table, store, cache)?.map(|body| body.cat.leaves.clone()).unwrap_or_default();
-        let Scalars { flushed, last_erase, floor, retired, .. } = slot.scalars;
-        Ok(TableCat { leaves, flushed, last_erase, floor, retired })
+        let Scalars { flushed, last_erase, floor, retired, forgotten, .. } = slot.scalars;
+        Ok(TableCat { leaves, flushed, last_erase, floor, retired, forgotten })
     }
 
     pub(super) fn ensure_table(&mut self, table: &TableRef, root: &mut RootImage) -> PageAllocation<()> {
@@ -309,8 +321,8 @@ impl TopTables {
         // On first publication only the final table page is addressable.
         let pruned_through = self.slots.get(table).and_then(|slot| slot.scalars.pruned_through);
         let body = Arc::new(TableBody::indexed(cat, leaves, previous.as_deref()));
-        let TableCat { flushed, last_erase, floor, retired, .. } = body.cat;
-        let scalars = Scalars { flushed, last_erase, floor, retired, counts: body.counts, pruned_through };
+        let TableCat { flushed, last_erase, floor, retired, forgotten, .. } = body.cat;
+        let scalars = Scalars { flushed, last_erase, floor, retired, counts: body.counts, pruned_through, forgotten };
         self.slots.insert(table.clone(), TableSlot { scalars, page, body: Some(body) });
         Ok(())
     }
@@ -459,6 +471,23 @@ impl BoundedCatalog {
         Ok(next)
     }
 
+    /// For each of the tables that hold the most lifetimes of taken files, its oid and the files that it may forget now that a
+    /// published root covers `covered`. The rest waits for the next root.
+    pub async fn forgettable(&self, covered: Version) -> Result<Vec<(u32, Vec<ObjectName>)>> {
+        let mut full: Vec<_> = self.tables.slots.iter()
+            .filter(|(_, slot)| slot.scalars.counts.retiring >= FORGOTTEN_FROM)
+            .map(|(table, slot)| (std::cmp::Reverse(slot.scalars.counts.retiring), table)).collect();
+        full.sort_unstable();
+        let mut found = Vec::new();
+        for (_, table) in full.into_iter().take(FORGETTING_TABLES) {
+            let Some(oid) = self.schema.entry(table).map(|entry| entry.oid) else { continue };
+            let Some(body) = self.load_resident(table).await? else { continue };
+            let names = body.cat.forgettable(covered, FORGOTTEN_NAMES);
+            if !names.is_empty() { found.push((oid, names)); }
+        }
+        Ok(found)
+    }
+
     pub(super) async fn load_resident(&self, table: &TableRef) -> Result<Option<Arc<TableBody>>> {
         match self.tables.lookup_resident(table, &self.store, &self.cache) {
             ResidentTable::Absent => Ok(None),
@@ -472,8 +501,8 @@ impl BoundedCatalog {
     pub(super) async fn loaded_cat(&self, table: &TableRef) -> Result<TableCat> {
         let Some(slot) = self.tables.get(table) else { return Ok(TableCat::default()) };
         let leaves = self.load_resident(table).await?.map(|body| body.cat.leaves.clone()).unwrap_or_default();
-        let Scalars { flushed, last_erase, floor, retired, .. } = slot.scalars;
-        Ok(TableCat { leaves, flushed, last_erase, floor, retired })
+        let Scalars { flushed, last_erase, floor, retired, forgotten, .. } = slot.scalars;
+        Ok(TableCat { leaves, flushed, last_erase, floor, retired, forgotten })
     }
 
     /// Physical erase walks include the original source of each offloaded file.
@@ -553,4 +582,5 @@ pub(super) struct TopTable {
     pub(super) l0: u32,
     pub(super) retiring: u64,
     pub(super) page: PageRef,
+    forgotten: u64,
 }

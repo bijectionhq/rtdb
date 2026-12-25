@@ -1849,7 +1849,7 @@ impl Committed {
         let already_applied = || matches!(catalog.step(version, event),
             Err(CatalogRefusal(BoundedCatalogDecision::Table(rtdb_catalog::Decision::AlreadyApplied))));
         Ok(match event {
-            CatalogEvent::Removed(names) => !catalog.names_any_life(names)
+            CatalogEvent::Removed { table_oid, names } => !catalog.names_any_life(*table_oid, names)
                 .map_err(|refusal| Anomaly::from_code(crate::errors::REPLAY_REMOVED, format!("The catalog refused a removal: {:?}", refusal.0)))?,
             // A drop the root folded records its own position on each table it named that holds statistics.
             CatalogEvent::DropSketches(tables) => {
@@ -2326,7 +2326,7 @@ impl Committed {
                 }
                 SectionFamily::Removed => {
                     let removed: rtdb_fold_persisted::sections::Removed = section.decode()?;
-                    let event = CatalogEvent::Removed(removed.names);
+                    let event = CatalogEvent::Removed { table_oid: removed.table_oid, names: removed.names };
                     if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(frame_version, &event)? {
                         self.step_catalog(frame_version, event)?;
                     }

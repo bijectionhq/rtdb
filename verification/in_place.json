@@ -7817,6 +7817,8 @@
         "rtdb_fold_core::erasure::mask_step::admits": "rust/crates/fold-core/src/erasure/mask_step.rs",
         "rtdb_fold_core::erasure::mask_step::reaches": "rust/crates/fold-core/src/erasure/mask_step.rs",
         "rtdb_fold_core::erasure::posting_step::under_erase": "rust/crates/fold-core/src/erasure/posting_step.rs",
+        "rtdb_fold_core::forget_rule::ended_lives": "rust/crates/fold-core/src/forget_rule.rs",
+        "rtdb_fold_core::forget_rule::forgotten_through": "rust/crates/fold-core/src/forget_rule.rs",
         "rtdb_fold_core::publish_rule::admissions": "rust/crates/fold-core/src/publish_rule.rs",
         "rtdb_fold_core::publish_rule::first_known": "rust/crates/fold-core/src/publish_rule.rs",
         "rtdb_fold_core::publish_rule::first_unheld": "rust/crates/fold-core/src/publish_rule.rs",

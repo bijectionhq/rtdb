@@ -61,7 +61,7 @@ impl PageStore {
         let cat = TableCat {
             leaves: super::TableLeaves::from_pages(partitions)?,
             flushed: slot.scalars.flushed, last_erase: slot.scalars.last_erase,
-            floor: slot.scalars.floor, retired: slot.scalars.retired,
+            floor: slot.scalars.floor, retired: slot.scalars.retired, forgotten: slot.scalars.forgotten,
         };
         let body = Arc::new(TableBody::indexed(cat, leaves, None));
         if body.counts != slot.scalars.counts {

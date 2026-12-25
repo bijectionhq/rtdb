@@ -18,6 +18,7 @@ pub fn covers_cut(open: Version, close: Option<Version>, cut: Version) -> bool {
     publish_step::covers_cut(open.0, close.map(|close| close.0), cut.0)
 }
 
+pub use crate::forget_rule::{ended_lives, forgotten_through};
 pub use crate::publish_rule::{
     Claim, Extended, Lifetime, Named, Plan, Table, Verdict, first_version, judge_derived, judge_files, judge_successor,
 };

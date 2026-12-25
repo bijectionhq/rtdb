@@ -1,7 +1,8 @@
 {
-  "summary": "A publication joins the catalog of its table only where the table still stands as it was planned: each file is read once and written once, no gap is left between flushes, and no row that an erase took is copied.",
+  "summary": "A publication joins the catalog of its table only where the table still stands as it was planned: each file is read once and written once, no gap is left between flushes, and no row that an erase took is copied. The catalog forgets a taken file only where a published root covers its end, and then takes no merge that is older.",
   "caller_sources": [
-    "rust/crates/catalog/src/publish.rs"
+    "rust/crates/catalog/src/publish.rs",
+    "rust/crates/writer/src/pipeline/flush.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -18,12 +19,17 @@
     "proof::publish_rule::judge_derived": "rust/crates/fold-core/src/publish_rule.rs",
     "proof::publish_rule::judge_successor": "rust/crates/fold-core/src/publish_rule.rs",
     "proof::publish_rule::first_version": "rust/crates/fold-core/src/publish_rule.rs",
+    "proof::forget_rule::ended_lives": "rust/crates/fold-core/src/forget_rule.rs",
+    "proof::forget_rule::forgotten_through": "rust/crates/fold-core/src/forget_rule.rs",
     "proof::laws::a_file_is_read_once": "verification/verus/publication_rule/laws.rs",
     "proof::laws::no_row_is_left_between_flushes": "verification/verus/publication_rule/laws.rs",
     "proof::laws::no_erased_row_is_copied": "verification/verus/publication_rule/laws.rs",
     "proof::laws::a_derived_file_has_a_name_of_its_own": "verification/verus/publication_rule/laws.rs",
     "proof::laws::sections_wait_for_the_erase": "verification/verus/publication_rule/laws.rs",
-    "proof::laws::a_kept_row_is_not_passed_over": "verification/verus/publication_rule/laws.rs"
+    "proof::laws::a_kept_row_is_not_passed_over": "verification/verus/publication_rule/laws.rs",
+    "proof::laws::a_start_finds_the_lifetimes_it_asks_for": "verification/verus/publication_rule/laws.rs",
+    "proof::laws::a_merge_older_than_a_forgotten_file_is_refused": "verification/verus/publication_rule/laws.rs",
+    "proof::laws::a_forgotten_publication_is_not_applied_again": "verification/verus/publication_rule/laws.rs"
   },
   "controls": {
     "reads_a_file_twice": {
@@ -370,6 +376,140 @@
         {
           "file": "rust/crates/fold-core/src/publish_rule.rs",
           "function": "first_version",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "forgets_what_a_start_reads_again": {
+      "defect": "A lifetime may go whenever it ended, up to the head, by the rule and by its check.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/forget_rule.rs",
+          "find": "    removed is Some && (removed->0).0 <= covered.0\n",
+          "replace": "    removed is Some\n"
+        },
+        {
+          "file": "rust/crates/fold-core/src/forget_rule.rs",
+          "find": "Some(ended) => ended.0 <= covered.0, None => false };",
+          "replace": "Some(_) => true, None => false };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/publication_rule/laws.rs",
+          "function": "a_start_finds_the_lifetimes_it_asks_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "takes_a_merge_older_than_a_forgotten_file": {
+      "defect": "A merge that drops versions may be older than a forgotten file, by the rule and by its check.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "    &&& claim.complete ==> table.forgotten.0 <= plan.base.0\n",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "    if claim.complete && table.forgotten.0 > plan.base.0 { return Verdict::PlanForgotten; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/publication_rule/laws.rs",
+          "function": "a_merge_older_than_a_forgotten_file_is_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reads_a_file_that_is_gone": {
+      "defect": "An input need not be live, by the rule and by its check.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "    &&& input.live && !input.again\n",
+          "replace": "    &&& !input.again\n"
+        },
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "input_available(input.live, stands)",
+          "replace": "input_available(true, stands)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/publication_rule/laws.rs",
+          "function": "a_forgotten_publication_is_not_applied_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refuses_a_merge_planned_at_the_bound": {
+      "defect": "A merge planned where the last forgotten file was taken is refused, though the file was not live there.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "table.forgotten.0 > plan.base.0 {",
+          "replace": "table.forgotten.0 >= plan.base.0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "function": "judge_files",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "leaves_what_the_root_just_covers": {
+      "defect": "A lifetime that ended at the version that the root covers never goes.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/forget_rule.rs",
+          "find": "Some(ended) => ended.0 <= covered.0,",
+          "replace": "Some(ended) => ended.0 < covered.0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/forget_rule.rs",
+          "function": "ended_lives",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "names_more_than_one_record_holds": {
+      "defect": "A record names every lifetime that may go, however many they are.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/forget_rule.rs",
+          "find": "    while at < removed.len() && out.len() < most {",
+          "replace": "    while at < removed.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/forget_rule.rs",
+          "function": "ended_lives",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "remembers_the_last_and_not_the_highest": {
+      "defect": "The table keeps the version of the last forgotten file in place of the highest.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/forget_rule.rs",
+          "find": "        if ended.0 > out.0 { out = ended; }\n",
+          "replace": "        out = ended;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/forget_rule.rs",
+          "function": "forgotten_through",
           "category": "invariant not satisfied at end of loop body"
         }
       ]

@@ -483,7 +483,7 @@ pub fn catalog_event(sections: &rtdb_history::Entry) -> Result<Option<CatalogEve
         return Ok(Some(CatalogEvent::Publish(publish.0)));
     }
     if let Some(removed) = sections.decode_section::<crate::sections::Removed>()? {
-        return Ok(Some(CatalogEvent::Removed(removed.names)));
+        return Ok(Some(CatalogEvent::Removed { table_oid: removed.table_oid, names: removed.names }));
     }
     if let Some(dropped) = sections.decode_section::<crate::sections::SketchesDropped>()? {
         return Ok(Some(CatalogEvent::DropSketches(dropped.tables)));

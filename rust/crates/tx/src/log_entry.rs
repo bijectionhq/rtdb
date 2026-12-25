@@ -1109,7 +1109,7 @@ mod tests {
 
         for entry in [
             section_entry(&rtdb_fold_persisted::sections::FlushCut::Own { through_tx: Version(1), seal: [0; BATCH_SEAL_BYTES] }),
-            section_entry(&rtdb_fold_persisted::sections::Removed { names: Vec::new() }),
+            section_entry(&rtdb_fold_persisted::sections::Removed { table_oid: 1, names: Vec::new() }),
             section_entry(&root_publish()),
         ] {
             assert!(!sections_masking(&entry.sections).unwrap(), "{:?}", entry.sections);

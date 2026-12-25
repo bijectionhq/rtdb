@@ -822,7 +822,8 @@ impl HeadState {
         match event {
             CatalogEvent::Publish(record) =>
                 self.snapshot().table_catalog().table_of(record.publication().table_oid).cloned().into_iter().collect(),
-            CatalogEvent::Removed(_) => self.catalog().tables().cloned().collect(),
+            CatalogEvent::Removed { table_oid, .. } =>
+                self.snapshot().table_catalog().table_of(*table_oid).cloned().into_iter().collect(),
             CatalogEvent::Erase(_) | CatalogEvent::Floor(_) | CatalogEvent::TableFloor { .. }
             | CatalogEvent::Advance | CatalogEvent::DropSketches(_) => Vec::new(),
         }
@@ -1711,7 +1712,7 @@ mod tests {
         let install = || HeadState::install(delta.root().unwrap(), &store, Arc::clone(&cache), LiveIndex::new(None, TrieConfig::default()), rtdb_keys::memory::lineage_keys());
         let head = install().await.unwrap();
         let head = head.captured_at(Version(7), Some(Default::default())).unwrap();
-        let event = CatalogEvent::Removed(Vec::new());
+        let event = CatalogEvent::Removed { table_oid: head.catalog().table_catalog().entry(&docs()).unwrap().oid, names: Vec::new() };
         let resident = head.make_event_resident(&event).await.unwrap();
         assert_eq!(resident.applied_version(), Version(7));
         assert_eq!(resident.basis_head(), head.basis_head());

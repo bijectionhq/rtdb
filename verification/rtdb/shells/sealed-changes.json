@@ -191,11 +191,28 @@
     },
     {
       "paths": [
+        "rust/crates/catalog/src/publish.rs"
+      ],
+      "require": {
+        "a catalog refuses to forget a live file": "pub fn remove\\([^{]*\\{\\s*if let Some\\(name\\) = names\\.iter\\(\\)\\.find\\(\\|name\\| self\\.live_file\\(name\\)\\.is_some\\(\\)\\) \\{\\s*return Err\\(CatalogRefusal\\(Decision::RemovedLive\\(\\*name\\)\\)\\);\\s*\\}",
+        "a table keeps the highest version at which a forgotten file was taken": "next\\.forgotten = rule::forgotten_through\\(self\\.forgotten, &ended\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
+      "require": {
+        "a writer forgets only what its newest published root covers": "let Some\\(covered\\) = state\\.newest_root\\(\\)\\.map\\(\\|root\\| root\\.root_publish\\.frontier\\) else \\{ return Ok\\(\\(\\)\\) \\};[\\s\\S]*?head\\.catalog\\(\\)\\.forgettable\\(covered\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/catalog/pages.rs"
       ],
       "require": {
         "a rebuilt catalog takes the fold of its source, and no other crate installs one": "pub fn with_history_of\\(&self, source: &BoundedCatalog\\) -> Self \\{ self\\.with_fold\\(source\\.root\\.fold\\.clone\\(\\)\\) \\}\\s*pub\\(crate\\) fn with_fold\\(",
-        "a catalog refuses to forget a live file": "if let Some\\(name\\) = names\\.iter\\(\\)\\.find\\(\\|name\\| cat\\.live_file\\(name\\)\\.is_some\\(\\)\\) \\{\\s*return Err\\(Decision::RemovedLive\\(\\*name\\)\\.into\\(\\)\\);\\s*\\}",
+        "the fold of a removal takes what the table's catalog answers": "let kept = cat\\.remove\\(names\\)\\?;\\s*if names\\.iter\\(\\)\\.any\\(\\|name\\| cat\\.life_of\\(name\\)\\.is_some\\(\\)\\) \\{\\s*next\\.tables\\.put_table\\(table, kept,",
         "no production step retires a table": "#\\[cfg\\(test\\)\\]\\s*fn retire_table\\("
       },
       "forbid": {
