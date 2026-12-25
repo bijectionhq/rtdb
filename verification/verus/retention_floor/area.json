@@ -1,8 +1,9 @@
 {
-  "summary": "The restorable floor that one applied prefix allows, for an awake writer and for a parked database. kept_floor takes the lowest of the readable version and every hold, then the floor the owner raised where that is higher, so only a raise passes a hold. lowest_lane is one of those holds: the lowest of the reaction lane and the birth cuts of linked fork children after which nothing was decided. fenced_lane lowers that lane to the fence of a standing suspension, until an ordered raise passes the fence. past_opening says whether the log has a frame of its own at that position. holds_opening says that the floor stays at the commit that stood as the history window opened, so every state that stood at some moment of the window can be read, and what a deletion ended goes as soon as the window opens at or after it.",
+  "summary": "The restorable floor that one applied prefix allows, for an awake writer and for a parked database. kept_floor takes the lowest of the readable version and every hold, then the floor the owner raised where that is higher, so only a raise passes a hold. lowest_lane is one of those holds: the lowest of the reaction lane and the birth cuts of linked fork children after which nothing was decided. fenced_lane lowers that lane to the fence of a standing suspension, until an ordered raise passes the fence. past_opening says whether the log has a frame of its own at that position. holds_opening says that the floor stays at the commit that stood as the history window opened, so every state that stood at some moment of the window can be read, and what a deletion ended goes as soon as the window opens at or after it. holds_stand says whether a projected floor may still be used: only while no hold, window, raise or restore changed since.",
   "caller_sources": [
     "rust/crates/writer/src/retention.rs",
-    "rust/crates/writer/src/pipeline/flush.rs"
+    "rust/crates/writer/src/pipeline/flush.rs",
+    "rust/crates/writer/src/pipeline/fork.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -24,7 +25,10 @@
     "proof::laws::a_leap_keeps_the_state_before_it": "verification/verus/retention_floor/laws.rs",
     "proof::laws::a_leap_is_forgotten_a_window_later": "verification/verus/retention_floor/laws.rs",
     "proof::laws::a_standing_commit_lowers_no_floor": "verification/verus/retention_floor/laws.rs",
-    "proof::floor_step::held_time": "rust/crates/writer/src/retention/floor_step.rs"
+    "proof::floor_step::held_time": "rust/crates/writer/src/retention/floor_step.rs",
+    "proof::floor_step::holds_stand": "rust/crates/writer/src/retention/floor_step.rs",
+    "proof::laws::a_floor_is_dropped_when_any_hold_changed": "verification/verus/retention_floor/laws.rs",
+    "proof::laws::more_records_alone_drop_no_floor": "verification/verus/retention_floor/laws.rs"
   },
   "controls": {
     "a_birth_cut_never_ends": {
@@ -228,6 +232,67 @@
           "file": "rust/crates/writer/src/retention/floor_step.rs",
           "function": "held_time",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_fork_child_is_not_seen": {
+      "defect": "A floor that was projected before a fork child came goes on the head, over the cut of that child.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "        && frozen.same_pins && frozen.same_scoped && frozen.same_forks\n}",
+          "replace": "        && frozen.same_pins && frozen.same_scoped\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "function": "holds_stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_miss_a_new_pin": {
+      "defect": "A floor that was projected before a pin came goes on the head, over what the pin reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "frozen.same_fence && frozen.same_pins && frozen.same_scoped && frozen.same_forks\n}",
+          "replace": "frozen.same_fence && frozen.same_scoped && frozen.same_forks\n}"
+        },
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "        && frozen.same_pins && frozen.same_scoped && frozen.same_forks\n}",
+          "replace": "        && frozen.same_scoped && frozen.same_forks\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retention_floor/laws.rs",
+          "function": "a_floor_is_dropped_when_any_hold_changed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "code_and_contract_want_a_quiet_log": {
+      "defect": "Any later record drops the projected floor, so a busy writer never raises it and its history grows.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "frozen.same_log && frozen.end <= frozen.now &&",
+          "replace": "frozen.same_log && frozen.end == frozen.now &&"
+        },
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "frozen.same_log && frozen.now >= frozen.end &&",
+          "replace": "frozen.same_log && frozen.now == frozen.end &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retention_floor/laws.rs",
+          "function": "more_records_alone_drop_no_floor",
+          "category": "assertion failed"
         }
       ]
     }

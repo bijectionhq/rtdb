@@ -9,8 +9,31 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// What a projected floor was judged under, compared with what is in force now.
+#[derive(Clone, Copy)]
+pub struct Frozen {
+    /// The log and its positions are those of the projection, and so is the birth of the database.
+    pub same_log: bool,
+    /// The last position that the projection saw, and the last one now.
+    pub end: u64,
+    pub now: u64,
+    /// No restore changed which versions survive.
+    pub same_line: bool,
+    pub same_window: bool,
+    pub same_raise: bool,
+    pub same_fence: bool,
+    pub same_pins: bool,
+    pub same_scoped: bool,
+    pub same_forks: bool,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+/// Everything that can keep the floor lower is as it was.
+pub open spec fn same_holds(frozen: Frozen) -> bool {
+    frozen.same_window && frozen.same_raise && frozen.same_fence && frozen.same_pins && frozen.same_scoped && frozen.same_forks
+}
 
 /// The lowest of `readable` and the first `n` holds.
 pub open spec fn lowest(readable: u64, holds: Seq<u64>, n: int) -> u64
@@ -75,6 +98,17 @@ pub open spec fn opening_held(floor: i64, opening: i64, recorded: Option<i64>) -
 }
 
 } // verus!
+
+/// Whether a projected floor still holds. Later records only extend the time index that it was read from, but a changed hold,
+/// window or raise can call for another floor, and a restore for another version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (frozen.same_log && frozen.end <= frozen.now && frozen.same_line && same_holds(frozen)),
+))]
+pub fn holds_stand(frozen: Frozen) -> bool {
+    frozen.same_log && frozen.now >= frozen.end && frozen.same_line
+        && frozen.same_window && frozen.same_raise && frozen.same_fence
+        && frozen.same_pins && frozen.same_scoped && frozen.same_forks
+}
 
 /// The floor for a history readable from `readable` on, under `holds` and the floor that was `raised`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == kept(readable, holds@, raised)))]

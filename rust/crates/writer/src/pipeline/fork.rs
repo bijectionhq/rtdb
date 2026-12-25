@@ -27,7 +27,7 @@ use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_catalog:
 use uuid::Uuid;
 
 use super::{Lsn, WriterCore};
-use crate::retention::RetentionSnapshot;
+use crate::retention::{RetentionSnapshot, floor_step::{Frozen, holds_stand}};
 use rtdb_fold_persisted::history::{inherited_bound, settlement::Settlement};
 use rtdb_fold_persisted::durable_roots::{CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot};
 use rtdb_keys::family_head::recovery::image::AppliedClosure;
@@ -458,16 +458,19 @@ impl RetentionSnapshot {
         let Ok(state) = database.require_prefix() else { return false };
         let current = &state.transactions.head().meta;
         let prior = &self.head.meta;
-        state.stream == self.stream && state.head >= self.end
-            && database.suspension_fence() == self.fence
-            && current.placed() == prior.placed()
-            && current.inherited_birth_version() == prior.inherited_birth_version()
-            && current.restore_links().eq(prior.restore_links())
-            && current.readable_window() == prior.readable_window()
-            && current.raised_floor() == prior.raised_floor()
-            && current.live_pins(None).eq(prior.live_pins(None))
-            && current.live_scoped_hold_floor(None) == prior.live_scoped_hold_floor(None)
-            && current.fork_pins().eq(prior.fork_pins())
+        holds_stand(Frozen {
+            same_log: state.stream == self.stream && current.placed() == prior.placed()
+                && current.inherited_birth_version() == prior.inherited_birth_version(),
+            end: self.end.0,
+            now: state.head.0,
+            same_line: current.restore_links().eq(prior.restore_links()),
+            same_window: current.readable_window() == prior.readable_window(),
+            same_raise: current.raised_floor() == prior.raised_floor(),
+            same_fence: database.suspension_fence() == self.fence,
+            same_pins: current.live_pins(None).eq(prior.live_pins(None)),
+            same_scoped: current.live_scoped_hold_floor(None) == prior.live_scoped_hold_floor(None),
+            same_forks: current.fork_pins().eq(prior.fork_pins()),
+        })
     }
 }
 

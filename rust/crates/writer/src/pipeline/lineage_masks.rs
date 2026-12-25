@@ -11,7 +11,7 @@ use rtdb_log::deadline::RowDeadlineHead;
 use rtdb_store::register::Db;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
-use super::{WriterCore, writer::row_deadlines::reactions::MaskedPlaces};
+use super::{WriterCore, writer::{fewer_rows, row_deadlines::reactions::MaskedPlaces}};
 
 /// About how many bytes of row evidence one mask record carries, where the erases it names can be divided.
 const EVIDENCE_BYTES: u64 = 1 << 20;
@@ -204,10 +204,12 @@ impl WriterCore {
 
     /// About half of `erases`, and none where they are one ledger entry.
     fn shorter_prefix(&self, head: &HeadState, erases: &[([u8; 16], u64)]) -> Result<Option<Vec<([u8; 16], u64)>>> {
-        let [(database, through)] = erases else { return Ok(erases.get(..erases.len() / 2).map(<[_]>::to_vec)); };
+        let [(database, through)] = erases else {
+            return Ok(fewer_rows(erases.len()).and_then(|kept| erases.get(..kept)).map(<[_]>::to_vec));
+        };
         let after = head.reflected_erase_prefix(*database);
         let entries = self.erasure_reader.inherited_positions(uuid::Uuid::from_bytes(*database), after, *through)?;
-        Ok(entries.get(..entries.len() / 2).and_then(<[_]>::last).map(|through| vec![(*database, *through)]))
+        Ok(fewer_rows(entries.len()).and_then(|kept| entries.get(..kept)?.last()).map(|through| vec![(*database, *through)]))
     }
 
     async fn lineage_text_subjects(&self, head: &HeadState, erases: &[([u8; 16], u64)]) -> Result<MaskedTextSubjects> {

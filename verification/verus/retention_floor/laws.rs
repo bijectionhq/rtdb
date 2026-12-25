@@ -1,8 +1,23 @@
 // What a projected restorable floor keeps (`rtdb_writer` `RetentionSnapshot::project`).
-use crate::floor_step::{fence_stands, fenced, kept, lane, lowest, opening_held, stands_over};
+use crate::floor_step::{Frozen, fence_stands, fenced, holds_stand, kept, lane, lowest, opening_held, stands_over};
 use vstd::prelude::*;
 
 verus! {
+
+/// No floor goes on the head that was projected before a pin, a hold, a fork child or a fence came or went.
+fn a_floor_is_dropped_when_any_hold_changed(frozen: Frozen)
+{
+    let stands = holds_stand(frozen);
+    assert(!frozen.same_pins || !frozen.same_scoped || !frozen.same_forks || !frozen.same_fence ==> !stands);
+}
+
+/// Records that only extend the log leave the projection as it is, so a busy writer can raise its floor.
+fn more_records_alone_drop_no_floor(frozen: Frozen)
+    requires frozen.same_log, frozen.same_line, frozen.end <= frozen.now, crate::floor_step::same_holds(frozen),
+{
+    let stands = holds_stand(frozen);
+    assert(stands);
+}
 
 proof fn the_lowest_is_below_each(readable: u64, holds: Seq<u64>, n: int, j: int)
     requires 0 <= j < n <= holds.len(),
