@@ -11905,3 +11905,12 @@ verification/verus/box_tree/laws.rs	-	verus	keep	r-w4-query	No box that meets th
 verification/verus/box_tree/laws.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 verification/verus/box_tree/proof.rs	-	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 verification/verus/box_tree/proof.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
+verification/verus/settle_run/area.json	-	verus	keep	r-w1-core	How a restore ends on the parked head: over the judged head only, and with its timers (settle_run)	design	active
+verification/verus/settle_run/area.json	settle_run	verus	keep	r-w1-core	How a restore ends on the parked head: over the judged head only, and with its timers (settle_run)	design	active
+verification/verus/settle_run/laws.rs	-	verus	keep	r-w1-core	How a restore ends on the parked head: over the judged head only, and with its timers (settle_run)	design	active
+verification/verus/settle_run/laws.rs	settle_run	verus	keep	r-w1-core	How a restore ends on the parked head: over the judged head only, and with its timers (settle_run)	design	active
+verification/verus/settle_run/proof.rs	-	verus	keep	r-w1-core	How a restore ends on the parked head: over the judged head only, and with its timers (settle_run)	design	active
+verification/verus/settle_run/proof.rs	settle_run	verus	keep	r-w1-core	How a restore ends on the parked head: over the judged head only, and with its timers (settle_run)	design	active
+rust/crates/effects/src/plan/contract.rs	settle_run	verus	keep	r-w1-core	How a restore ends on the parked head: over the judged head only, and with its timers (settle_run)	design	active
+rust/crates/cell/src/lifecycle/seats/restore/settle_run.rs	settle_run	verus	keep	r-w1-core	How a restore ends on the parked head: over the judged head only, and with its timers (settle_run)	design	active
+rust/crates/cell/src/lifecycle/seats/restore.rs	settle_run	verus	keep	r-w1-core	How a restore ends on the parked head: over the judged head only, and with its timers (settle_run)	design	active

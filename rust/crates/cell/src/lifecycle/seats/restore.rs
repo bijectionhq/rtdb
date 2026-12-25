@@ -2,7 +2,130 @@
 
 use super::*;
 use crate::lifecycle::desk::HeadView;
+use rtdb_effects::plan::{drive, lent};
 use rtdb_value::counter::next_u64;
+use std::convert::Infallible;
+
+mod settle_run;
+
+use settle_run::{Ask, Job, Refusal as Unsettled, Told};
+
+/// An admitted order over the head at `version`.
+struct Ordered {
+    version: u64,
+    target: TerminalCut,
+    admitted: AdmittedRestore,
+    retry_digest: [u8; 32],
+    kept: Option<Db>,
+    custody_edep: Option<u64>,
+}
+
+/// Acts for [`settle_run`] on one parked head, under the caller's turn.
+struct SettlePort<'a> {
+    seats: &'a Seats,
+    db: Db,
+    log: DatabaseLog,
+    /// The order of a new restore. `None` settles what another caller left.
+    order: Option<Ordered>,
+    /// The head that the restore replaces.
+    observed: Option<HeadObservation>,
+    standing: Option<JudgedStanding>,
+    last_commit: Version,
+    /// The restored head and the epoch that serves it.
+    sealed: Option<(Versioned<Head>, WriterEpoch)>,
+}
+
+impl SettlePort<'_> {
+    fn order(&self) -> Result<&Ordered> { self.order.as_ref().ok_or_else(astray) }
+
+    fn observed(&self) -> Result<&HeadObservation> { self.observed.as_ref().ok_or_else(astray) }
+
+    async fn answer(&mut self, ask: Ask) -> Result<Told<Anomaly>> {
+        let Self { seats, db, .. } = *self;
+        Ok(match ask {
+            Ask::Pending => {
+                let log = &self.log;
+                if log.standing_retry().await?.is_none() { return Ok(Told::Pending(false)); }
+                let base = match &log.scoped_heads {
+                    Some(registers) => registers.observe_restore_basis(&log.db).await,
+                    None => log.observe_head().await,
+                }.map_err(log_error)?;
+                self.observed = Some(base);
+                Told::Pending(true)
+            }
+            Ask::Head => {
+                let observed = seats.observe(db).await?.ok_or_else(no_head)?;
+                let (version, parked) = (observed.head.version.0, matches!(observed.head.value, Head::Cold(..)));
+                self.observed = Some(observed);
+                Told::Head { version, parked }
+            }
+            Ask::Standing => {
+                let base = self.observed()?;
+                let standing = restored_standing(&self.log, &base.head, base.writer_epoch).await?;
+                let ends = standing.next.is_some();
+                self.standing = Some(standing);
+                Told::Standing { same_database: self.order.as_ref().is_none_or(|order| order.admitted.database() == db.0.as_u128()), ends }
+            }
+            Ask::Commits => {
+                let Ordered { version, admitted, .. } = *self.order()?;
+                let ends = self.standing.as_ref().ok_or_else(astray)?.next.is_some();
+                // The writer committed until its park, so the commits are judged again on the head that the restore replaces.
+                self.last_commit = seats.restore_frontier(db, HeadVersion(version)).await?.last_commit;
+                Told::Covered(admitted.covers(db.0.as_u128(), ends, self.last_commit.0))
+            }
+            Ask::Time => {
+                let position = self.order()?.target.position;
+                let time_micros = seats.cut_time(db, Version(position)).await?;
+                self.order.as_mut().ok_or_else(astray)?.target.time_micros = time_micros;
+                Told::Done
+            }
+            Ask::Write => Told::Shown(self.write().await?),
+            Ask::Timers => {
+                seats.reconcile_restored_row_deadlines(db).await?;
+                Told::Done
+            }
+            Ask::Outcome => {
+                let after = seats.observe(db).await?.ok_or_else(no_head)?;
+                self.sealed.as_mut().ok_or_else(astray)?.1 = after.writer_epoch;
+                Told::Done
+            }
+        })
+    }
+
+    /// Whether the writer shows a restored head now.
+    async fn write(&mut self) -> Result<bool> {
+        let Self { seats, db, .. } = *self;
+        let standing = self.standing.take().ok_or_else(astray)?;
+        let Some(order) = &self.order else {
+            let reader = seats.databases.reader_database(DatabaseId::from(db.0)).await?;
+            return Ok(reader.settle_standing_restore(&self.log, Some(standing)).await?.is_some());
+        };
+        let Ordered { version, target, retry_digest, kept, custody_edep, .. } = *order;
+        let predecessor = self.observed()?.writer_epoch;
+        let successor_epoch = next_u64(version,
+            || Anomaly::from_code(rtdb_cell_records::errors::RESTORE_EPOCH, "The restore head version is exhausted"))?;
+        let scope_change = RestoreScopeChange {
+            database: db.0.into_bytes(),
+            retry_digest,
+            predecessor_epoch: predecessor.0,
+            successor_epoch,
+            pool: seats.pool.to_string(),
+            cell: seats.cell.to_string(),
+            cut_time_micros: None,
+            proof: None,
+            kept_database: kept.map(|k| k.0.into_bytes()),
+        };
+        let reader = seats.databases.reader_database(DatabaseId::from(db.0)).await?;
+        let (head, restored) = reader.restore_cold_cut(&self.log, target, HeadVersion(version), scope_change, custody_edep, Some(standing)).await?;
+        self.sealed = Some((head, predecessor));
+        Ok(restored.is_some())
+    }
+}
+
+/// A step of a restore met another step's answer. The contract of [`settle_run`] rules it out.
+fn astray() -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::RESTORE_SCOPE, "The restore lost its place; repeat it under its key")
+}
 
 impl Seats {
     pub(in crate::lifecycle) async fn restore_frontier(&self, db: Db, expected: HeadVersion) -> Result<RestoreFrontier> {
@@ -60,67 +183,41 @@ impl Seats {
         kept: Option<Db>,
         custody_edep: Option<u64>,
     ) -> Result<SealOutcome> {
-        let observed = self.observe(db).await?.ok_or_else(no_head)?;
-        if observed.head.version.0 != version {
-            return Err(head_moved(db, format!("expected version {version}, found {}", observed.head.version.0)));
-        }
-        if !matches!(observed.head.value, Head::Cold(..)) {
-            return Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it first")));
-        }
-        let log = self.log(db);
-        let standing = restored_standing(&log, &observed.head, observed.writer_epoch).await?;
-        if admitted.database() != db.0.as_u128() || admitted.ends_suspension() != standing.next.is_some() {
-            return Err(head_moved(db, "the standing that admitted the restore changed"));
-        }
-        // The writer committed until its park, so the commits are judged again on the head that the restore replaces.
-        let last_commit = self.restore_frontier(db, HeadVersion(version)).await?.last_commit;
-        if !admitted.covers(db.0.as_u128(), standing.next.is_some(), last_commit.0) {
-            return Err(later_commit(db, last_commit));
-        }
         // The writer compares a named time with the recorded one before it writes the restore record.
-        let time_micros = match target.time_micros {
-            Some(named) => Some(named),
-            None => self.cut_time(db, Version(target.position)).await?,
+        let job = Job::New { expected: version, ends: admitted.ends_suspension(), timed: target.time_micros.is_some() };
+        let order = Ordered { version, target, admitted, retry_digest, kept, custody_edep };
+        let (head, writer_epoch) = self.settle(db, job, Some(order)).await?.ok_or_else(astray)?;
+        Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: writer_epoch.0 })
+    }
+
+    /// Ends one restore on `db`'s parked head as [`settle_run`] says, and returns the head of a new one.
+    async fn settle(&self, db: Db, job: Job, order: Option<Ordered>) -> Result<Option<(Versioned<Head>, WriterEpoch)>> {
+        let port = SettlePort {
+            seats: self, db, log: self.log(db), order, observed: None, standing: None, last_commit: Version(0), sealed: None,
         };
-        let to = TerminalCut { time_micros, ..target };
-        let successor_epoch = next_u64(version,
-            || Anomaly::from_code(rtdb_cell_records::errors::RESTORE_EPOCH, "The restore head version is exhausted"))?;
-        let scope_change = RestoreScopeChange {
-            database: db.0.into_bytes(),
-            retry_digest,
-            predecessor_epoch: observed.writer_epoch.0,
-            successor_epoch,
-            pool: self.pool.to_string(),
-            cell: self.cell.to_string(),
-            cut_time_micros: None,
-            proof: None,
-            kept_database: kept.map(|k| k.0.into_bytes()),
-        };
-        let reader = self.databases.reader_database(DatabaseId::from(db.0)).await?;
-        let (head, restored) = reader.restore_cold_cut(&log, to, HeadVersion(version), scope_change, custody_edep, Some(standing)).await?;
-        if restored.is_some() {
-            self.reconcile_restored_row_deadlines(db).await?;
-        }
-        let after = self.observe(db).await?.ok_or_else(no_head)?;
-        Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: after.writer_epoch.0 })
+        let Ok((end, port)) = drive(lent(settle_run::begin(job), port), |(ask, mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        Err(match end {
+            Ok(()) => return Ok(port.sealed),
+            Err(Unsettled::Failed(error)) => error,
+            Err(Unsettled::Moved) => {
+                head_moved(db, format!("expected version {}, found {}", port.order()?.version, port.observed()?.head.version.0))
+            }
+            Err(Unsettled::NotParked) => {
+                Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it first"))
+            }
+            Err(Unsettled::OtherStanding) => head_moved(db, "the standing that admitted the restore changed"),
+            Err(Unsettled::LaterCommit) => later_commit(db, port.last_commit),
+            Err(Unsettled::Stray) => astray(),
+        })
     }
 
     /// Ends a restore that another caller left pending on `db`'s parked head, under the caller's turn. A head without a mark
     /// costs one register read. The writer decides every mark, because a stored receipt decides one whose keepers are gone.
     pub async fn settle_standing_restore(&self, db: Db) -> Result<()> {
-        let log = self.log(db);
-        if log.standing_retry().await?.is_none() { return Ok(()); }
-        // The order was admitted before its record. Its parked base alone says whether the restored head ends a suspension.
-        let base = match &log.scoped_heads {
-            Some(registers) => registers.observe_restore_basis(&log.db).await,
-            None => log.observe_head().await,
-        }.map_err(log_error)?;
-        let standing = restored_standing(&log, &base.head, base.writer_epoch).await?;
-        let reader = self.databases.reader_database(DatabaseId::from(db.0)).await?;
-        if reader.settle_standing_restore(&log, Some(standing)).await?.is_some() {
-            self.reconcile_restored_row_deadlines(db).await?;
-        }
-        Ok(())
+        self.settle(db, Job::Left, None).await.map(|_| ())
     }
 
     /// Gives up the restore that hides `db`'s parked head, whose own segment `evidence` shows lost, under the caller's turn.
