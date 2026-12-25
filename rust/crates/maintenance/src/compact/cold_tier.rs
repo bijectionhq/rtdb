@@ -61,7 +61,8 @@ pub enum ColdTableProfile {
 pub struct ColdTierPolicy {
     /// Duration historical `r<date>` runs remain in the warm Arrow IPC tier before cold Parquet promotion.
     pub warm_window: Duration,
-    /// Target size in bytes for cold Parquet files (128–256 MiB).
+    /// Target size in bytes for cold Parquet files (128–256 MiB). Neighbours of one date merge until they have reached it
+    /// (`neighbour_step`).
     pub target_cold_file_bytes: u64,
     /// Maximum share of patched pages in basis points (`0..=10_000`; default `2_500` = 25%) allowed
     /// before Row-Group `PageView` redaction falls back to a full-file rewrite.

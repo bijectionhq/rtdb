@@ -1,0 +1,155 @@
+{
+  "summary": "Where the merge of neighbours of one date ends. Four files become one only while none has reached the target size and none has more than twice the bytes of another, so a merged file stays below four targets. A full cold file that an erase named rows of is rewritten alone, because no merge takes it any more.",
+  "caller_sources": [
+    "rust/crates/maintenance/src/job.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::neighbour_step::merge_together": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+    "proof::neighbour_step::rewritten_alone": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+    "proof::laws::four_merged_stay_below_four_targets": "verification/verus/merge_target/laws.rs",
+    "proof::laws::a_full_file_is_left_alone": "verification/verus/merge_target/laws.rs",
+    "proof::laws::small_neighbours_merge": "verification/verus/merge_target/laws.rs",
+    "proof::laws::no_erased_row_stays_because_its_file_is_full": "verification/verus/merge_target/laws.rs"
+  },
+  "controls": {
+    "a_full_file_merges_again": {
+      "defect": "Neighbours merge again and again, until one file holds all rows of its date.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+          "find": "largest < target && largest - smallest <= smallest",
+          "replace": "largest - smallest <= smallest"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+          "function": "merge_together",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_file_at_the_target_merges": {
+      "defect": "A file that has just reached the target merges once more.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+          "find": "largest < target &&",
+          "replace": "largest <= target &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+          "function": "merge_together",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_growing_file_is_written_with_every_small_one": {
+      "defect": "A large file is written again with each small neighbour.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+          "find": "largest < target && largest - smallest <= smallest",
+          "replace": "largest < target"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+          "function": "merge_together",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erased_row_stays_in_a_full_file": {
+      "defect": "The rows of an erase stay in a full cold file, which can then never leave the hot catalog.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+          "find": "    tainted && cold && size >= target\n",
+          "replace": "    tainted && cold && size > target\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+          "function": "rewritten_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_forgets_the_size_of_the_merged_file": {
+      "defect": "A merge of files that are not held to the target is taken to be bounded.",
+      "mutate": [
+        {
+          "file": "verification/verus/merge_target/laws.rs",
+          "find": "    let out = neighbour_step::merge_together(sizes, target);\n",
+          "replace": "    let out = true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/merge_target/laws.rs",
+          "function": "four_merged_stay_below_four_targets",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_full_file_is_said_to_merge": {
+      "defect": "A full file is taken into a merge.",
+      "mutate": [
+        {
+          "file": "verification/verus/merge_target/laws.rs",
+          "find": "    ensures !out,\n{\n    neighbour_step::merge_together(sizes, target)",
+          "replace": "    ensures !out,\n{\n    !neighbour_step::merge_together(sizes, target)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/merge_target/laws.rs",
+          "function": "a_full_file_is_left_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "small_neighbours_stay_apart": {
+      "defect": "Small files of one size pile up.",
+      "mutate": [
+        {
+          "file": "verification/verus/merge_target/laws.rs",
+          "find": "    ensures out,\n{\n    neighbour_step::merge_together(sizes, target)",
+          "replace": "    ensures out,\n{\n    !neighbour_step::merge_together(sizes, target)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/merge_target/laws.rs",
+          "function": "small_neighbours_merge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_file_is_not_rewritten": {
+      "defect": "A full file with erased rows is given to nobody.",
+      "mutate": [
+        {
+          "file": "verification/verus/merge_target/laws.rs",
+          "find": "neighbour_step::rewritten_alone(true, true, sizes[at], target)",
+          "replace": "neighbour_step::rewritten_alone(true, false, sizes[at], target)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/merge_target/laws.rs",
+          "function": "no_erased_row_stays_because_its_file_is_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

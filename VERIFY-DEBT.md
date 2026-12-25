@@ -9768,3 +9768,4 @@ the tests of rtdb-columnar, rtdb-format, rtdb-value and rtdb-query-operators. `s
   Owes the area `restore_floor` with its controls, the shell `inherited-restore` with its planted errors, and the build and tests of `rtdb-writer` (`pipeline::restore`).
 - **The packs of a segment (writer, 2026-12-25, by reading).** `cut_evidence/keep_run.rs` decides `ArchiveFeed::keep_packs`, whose pack is now built by `sealed_pack`.
   Owes the area `keep_run` with its controls, the shells `restorable-floor`, `seal-evidence` and `reverse-birth` with their planted errors, and the build and tests of `rtdb-writer` (`pipeline::cut_evidence`).
+- **Neighbours merge only until one of them has the target size (maintenance, 2026-12-25, by reading).** Owes a build, the area `merge_target` with its 8 controls, and the tests `neighbours_merge_until_one_of_them_is_full` and `a_full_cold_file_with_erased_rows_is_rewritten_alone_and_once`.

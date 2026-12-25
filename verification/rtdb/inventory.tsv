@@ -13127,3 +13127,11 @@ verification/verus/keep_run/proof.rs	keep_run	verus	keep	r-w1-core	In which orde
 rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs	keep_run	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
 rust/crates/effects/src/plan/contract.rs	keep_run	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	keep_run	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
+rust/crates/maintenance/src/compact/neighbour_step.rs	merge_target	verus	keep	r-w1-core	where the merge of neighbours ends: a full file is merged with no neighbour, and is rewritten alone for an erase	design	active
+rust/crates/maintenance/src/job.rs	merge_target	verus	keep	r-w1-core	where the merge of neighbours ends: a full file is merged with no neighbour, and is rewritten alone for an erase	design	active
+verification/verus/merge_target/area.json	-	verus	keep	r-w1-core	where the merge of neighbours ends: a full file is merged with no neighbour, and is rewritten alone for an erase	design	active
+verification/verus/merge_target/area.json	merge_target	verus	keep	r-w1-core	where the merge of neighbours ends: a full file is merged with no neighbour, and is rewritten alone for an erase	design	active
+verification/verus/merge_target/laws.rs	-	verus	keep	r-w1-core	where the merge of neighbours ends: a full file is merged with no neighbour, and is rewritten alone for an erase	design	active
+verification/verus/merge_target/laws.rs	merge_target	verus	keep	r-w1-core	where the merge of neighbours ends: a full file is merged with no neighbour, and is rewritten alone for an erase	design	active
+verification/verus/merge_target/proof.rs	-	verus	keep	r-w1-core	where the merge of neighbours ends: a full file is merged with no neighbour, and is rewritten alone for an erase	design	active
+verification/verus/merge_target/proof.rs	merge_target	verus	keep	r-w1-core	where the merge of neighbours ends: a full file is merged with no neighbour, and is rewritten alone for an erase	design	active
