@@ -211,6 +211,9 @@ pub struct CertificateBody {
     /// The logical version of the source database at `through`, in its own version space: equal to the keeper position
     /// only on an aligned stream with no offset, so consumers compare versions with versions.
     pub through_version: u64,
+    /// The version of the newest erase of whole rows that the image names as open. No family head holds such an erase, so no
+    /// import accepts the image.
+    pub open_erase: Option<u64>,
     pub through_time: Timestamp,
     /// Witnessed capture time that selects the encryption bucket.
     pub bucket_time: Timestamp,
@@ -224,6 +227,9 @@ impl CertificateBody {
         self.bucket.check(window, self.bucket_time)?;
         if self.through_time > self.bucket_time {
             return Err(fault("A recovery cut is later than its bucket admission time"));
+        }
+        if self.open_erase.is_some_and(|erase| erase == 0 || erase > self.through_version) {
+            return Err(fault("A recovery certificate names an open erase outside its cut"));
         }
         if self.base.first != self.base.last || self.certified.revision == 0 {
             return Err(fault("Recovery certificate has an invalid base or family identity"));

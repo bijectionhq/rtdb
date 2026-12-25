@@ -178,6 +178,7 @@ impl WitnessBarriers {
         let view = self.witness.view(self.cell.as_str(), &[db.0]).await?;
         if let Some(cut) = self.reusable_park(db, &head, &view).await?
             && !rotation_due(&cut, &view)
+            && !self.uncovering_erase_ended(db, &cut).await?
         {
             return Ok(cut);
         }
@@ -201,6 +202,15 @@ impl WitnessBarriers {
         }
         refresh?;
         Err(uncertifiable(db, Uncertifiable::Parked))
+    }
+
+    /// Whether the park image names an open erase of whole rows that has its receipt now. No import accepts that image, and one
+    /// made now covers the database again. A park is not woken for an erase that is still open.
+    async fn uncovering_erase_ended(&self, db: Db, cut: &DatabaseCut) -> Result<bool> {
+        match cut.open_erase {
+            Some(erase) => self.databases.opener().erase_has_receipt(db.0, erase).await,
+            None => Ok(false),
+        }
     }
 
     /// The certified image of this exact parked checkpoint, while its bucket lives, its family head stands and no floor passed it.
@@ -327,6 +337,7 @@ mod tests {
         let old = schedule.covering(database, founder, Timestamp(10)).unwrap();
         let next = schedule.covering(database, founder, Timestamp(20)).unwrap();
         let cut = DatabaseCut {
+            open_erase: None,
             bucket: old.clone(),
             writer_epoch: NonZeroU64::MIN,
             covered_position: 5,

@@ -27,7 +27,7 @@ use sha2::{Digest, Sha256};
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64};
 use uuid::Uuid;
 
-const MANIFEST: &[u8] = b"rtdb.cell-recovery-manifest/v3\0";
+const MANIFEST: &[u8] = b"rtdb.cell-recovery-manifest/v4\0";
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -39,6 +39,9 @@ pub struct DatabaseCut {
     /// The source database's logical version at `covered_position`, in its own version space. It equals the position
     /// only on an aligned stream with no offset; consumers compare cuts by version, never by keeper position.
     pub covered_version: u64,
+    /// The version of the newest erase of whole rows that was open when the image was made. No import accepts the image then,
+    /// so the data is copied and a loss of the region brings nothing of it back.
+    pub open_erase: Option<u64>,
     pub covered_time: Timestamp,
     pub bucket_time: Timestamp,
     pub certificate_locator: String,

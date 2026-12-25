@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
+      ],
+      "require": {
+        "an operator reads no coverage that a loss would not leave": "let \\(covered, census_us\\) = coverage\\.recoverable\\(\\);\\s*let covered = covered\\.unwrap_or_else\\("
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {

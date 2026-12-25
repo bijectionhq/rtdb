@@ -112,7 +112,7 @@ async fn the_region_loss_enrollment_must_hold_as_well() {
         fn region(&self) -> Option<RegionAnswer> { Some(RegionAnswer::Replaced) }
 
         fn coverage(&self, _: uuid::Uuid) -> Option<RegionCoverage> {
-            Some(RegionCoverage { covered: Some(7), census_us: Some(1), limit: None })
+            Some(RegionCoverage { covered: Some(7), open_erase: None, census_us: Some(1), limit: None })
         }
     }
 

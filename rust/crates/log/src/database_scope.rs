@@ -568,12 +568,22 @@ pub trait SegmentKeyReconciliation: Send + Sync {
 /// covers more, so an old observation overstates what a loss costs and never understates it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RegionCoverage {
-    /// The covered version. `None` when no certified cut holds the database.
+    /// The covered version. `None` when no certified cut holds the database. The limit counts from it also while an erase
+    /// keeps the image from being imported, since an erase never stops the writes.
     pub covered: Option<u64>,
+    /// The version of an erase of whole rows that keeps every import from accepting the image. A loss then brings nothing back.
+    pub open_erase: Option<u64>,
     /// The covered cut holds whatever was committed by this time of the keepers. `None` when no certified cut holds the database.
     pub census_us: Option<i64>,
     /// How many versions above the covered one a user write may take. `None` admits every write.
     pub limit: Option<std::num::NonZeroU64>,
+}
+
+impl RegionCoverage {
+    /// The version and the census time that a loss of the region leaves, each `None` where it leaves nothing of the database.
+    pub fn recoverable(&self) -> (Option<u64>, Option<i64>) {
+        if self.open_erase.is_some() { (None, None) } else { (self.covered, self.census_us) }
+    }
 }
 
 /// Whether the local process may still write in its cell.

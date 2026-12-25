@@ -80,6 +80,7 @@ fn family() -> FamilyAddress {
 
 fn cut(database: u128, position: u64) -> DatabaseCut {
     DatabaseCut {
+        open_erase: None,
         bucket: bucket(database),
         writer_epoch: NonZeroU64::new(4).unwrap(),
         covered_position: position,

@@ -84,18 +84,20 @@ fn bucket() -> Bucket {
     }
 }
 
-/// The cuts as one node reads them: the covered version and the witness time, or no answer while cut off.
-struct Cuts(Mutex<Option<Option<(u64, i64)>>>);
+/// The cuts as one node reads them: the covered version, the witness time and the open erase of whole rows, or no answer
+/// while cut off.
+struct Cuts(Mutex<Option<Option<(u64, i64, Option<u64>)>>>);
 
 #[async_trait]
 impl CellCoverageRead for Cuts {
     async fn latest(&self, cell: &str) -> Result<Option<(CellCertificate, CellRecoveryView)>> {
         let answer = self.0.lock().ok_or_else(|| Anomaly::from_code(rtdb_keys::errors::KEY_HOME, "The witness cannot be reached"))?;
-        let Some((covered_version, now)) = answer else { return Ok(None) };
+        let Some((covered_version, now, open_erase)) = answer else { return Ok(None) };
         let manifest = CellManifest {
             cell: cell.into(), source_region: "east".into(), partner_region: "west".into(), prefix: "recovery/cell/19".into(),
             barrier: ONE, census: Timestamp(19),
             databases: vec![DatabaseCut {
+                open_erase,
                 bucket: bucket(), writer_epoch: ONE, covered_position: covered_version, covered_version,
                 covered_time: Timestamp(18), bucket_time: Timestamp(18),
                 certificate_locator: "recovery/cell/19/1/certificate".into(), certificate_digest: [7; 32],
@@ -126,7 +128,7 @@ async fn a_node_knows_what_its_newest_valid_cut_covers_and_keeps_it_while_the_wi
     assert_eq!(seen(), (None, None), "nothing is certified yet");
     assert_eq!(coverage.of(DATABASE).limit, NonZeroU64::new(5));
 
-    *cuts.0.lock() = Some(Some((12, 25)));
+    *cuts.0.lock() = Some(Some((12, 25, None)));
     coverage.observe().await.unwrap();
     assert_eq!(seen(), (Some(12), Some(19)));
     let other = coverage.of(uuid::Uuid::from_u128(2));
@@ -136,7 +138,12 @@ async fn a_node_knows_what_its_newest_valid_cut_covers_and_keeps_it_while_the_wi
     coverage.observe().await.unwrap_err();
     assert_eq!(seen(), (Some(12), Some(19)));
 
-    *cuts.0.lock() = Some(Some((12, 41)));
+    *cuts.0.lock() = Some(Some((12, 25, Some(11))));
+    coverage.observe().await.unwrap();
+    assert_eq!(seen(), (Some(12), Some(19)), "the limit goes on counting from the cut, so an erase stops no write");
+    assert_eq!(coverage.of(DATABASE).recoverable(), (None, None), "a loss brings nothing back while the erase is open");
+
+    *cuts.0.lock() = Some(Some((12, 41, None)));
     coverage.observe().await.unwrap();
     assert_eq!(seen(), (None, None), "an image whose bucket expired restores nothing");
 }

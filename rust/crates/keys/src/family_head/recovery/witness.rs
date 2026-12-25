@@ -68,7 +68,7 @@ pub const MAX_RECORD_BYTES: usize = 350 * 1024;
 const ATTEMPTS: usize = 16;
 /// How many bucket pages are read at once.
 const PAGE_READS: usize = 32;
-const RECORD: &[u8] = b"rtdb.recovery-witness-record/v2\0";
+const RECORD: &[u8] = b"rtdb.recovery-witness-record/v3\0";
 const PARTS: &[u8] = b"rtdb.recovery-witness-parts/v1\0";
 const CHANGE: &[u8] = b"rtdb.recovery-witness-change/v1\0";
 

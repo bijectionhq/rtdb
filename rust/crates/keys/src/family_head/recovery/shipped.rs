@@ -51,6 +51,7 @@ fn certified_cut(body: &CertificateBody, locator: &str, signed: &[u8]) -> Databa
         writer_epoch: body.writer_epoch,
         covered_position: body.through,
         covered_version: body.through_version,
+        open_erase: body.open_erase,
         covered_time: body.through_time,
         bucket_time: body.bucket_time,
         certificate_locator: locator.to_owned(),
@@ -113,13 +114,15 @@ pub async fn confirm_shipped_cut(
 
 /// Confirm the cut of an earlier pass for a census that found its database at the same commit, so no new image is made.
 ///
-/// `None` if a new image has to be made: the bucket of the cut does not cover `time`, or the family head moved since the
-/// certificate, and a restore refuses an image without the effects that a later head retired.
+/// `None` if a new image has to be made: the image names an open erase of whole rows, so that no import accepts it and only
+/// one made after the receipt covers the database again, or the bucket of the cut does not cover `time`, or the family head
+/// moved since the certificate, and a restore refuses an image without the effects that a later head retired.
 /// Only the certificate is read back, not the objects that it names.
 pub async fn confirm_unchanged_cut(
     active: &RecoveryActivation, cut: DatabaseCut, time: Timestamp, families: &dyn FamilyWitnessRead,
     custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority,
 ) -> Result<Option<ShippedDatabaseCut>> {
+    if cut.open_erase.is_some() { return Ok(None); }
     let bucket = &cut.bucket;
     let window = authority.eligible_bucket(bucket).await?.window();
     if bucket.check(window, time).is_err() {

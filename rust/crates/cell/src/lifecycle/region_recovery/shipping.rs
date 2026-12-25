@@ -410,6 +410,7 @@ mod tests {
         let database = Uuid::from_u128(database);
         let generation = |number| Generation { database, number };
         DatabaseCut {
+            open_erase: None,
             bucket: Bucket {
                 domain: "domain".into(),
                 database,

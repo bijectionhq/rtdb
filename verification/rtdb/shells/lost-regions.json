@@ -118,8 +118,8 @@
         "rust/crates/writer/src/image_export.rs"
       ],
       "require": {
-        "an image that no import accepts is told to an operator when it is made": "if let Some\\(incident\\) = not_covered\\(database, at, &open\\.whole_rows\\) \\{ self\\.incidents\\(\\)\\.record\\(incident\\); \\}\\s*Ok\\(Zeroizing::new\\(open\\.encoded\\)\\)",
-        "an image names the open erases of its source at its own cut, or is not made": "let open_erases = self\\.export_open_erases\\(database, version\\)\\.await\\?;\\s*let history = ExportedHistory \\{[\\s\\S]*?let open_erases = self\\.export_open_erases\\(database, publish\\.frontier\\)\\.await\\?;"
+        "an image that no import accepts is told to an operator when it is made": "if let Some\\(incident\\) = not_covered\\(database, at, &open\\.whole_rows\\) \\{ self\\.incidents\\(\\)\\.record\\(incident\\); \\}\\s*Ok\\(\\(Zeroizing::new\\(open\\.encoded\\), open\\.whole_rows\\.last\\(\\)\\.map\\(\\|erase\\| erase\\.position\\)\\)\\)",
+        "an image names the open erases of its source at its own cut, or is not made": "let \\(open_erases, open_erase\\) = self\\.export_open_erases\\(database, version\\)\\.await\\?;\\s*let history = ExportedHistory \\{[\\s\\S]*?let \\(open_erases, open_erase\\) = self\\.export_open_erases\\(database, publish\\.frontier\\)\\.await\\?;"
       }
     },
     {

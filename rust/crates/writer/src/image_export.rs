@@ -19,7 +19,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_keys::family_head::recovery::image::{CertifiedImage, ImageRecord, ImageSuffix, ImageUnit};
 use rtdb_blob::key::ObjectKey;
-use rtdb_erase_ledger::carried::{CarriedErase, ImageErases, Unmasked};
+use rtdb_erase_ledger::carried::{CarriedErase, ImageErases, Unmasked, WholeRows};
 use rtdb_log::{DatabaseLog, segment_log::{ScanError, SegmentLog}};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_value::{
@@ -74,6 +74,8 @@ pub struct ExportedHistory {
     pub deadlines: Zeroizing<Vec<u8>>,
     /// The erases that the source committed or resolved at or below the cut and that have no receipt yet, as [`rtdb_erase_ledger::carried`] encodes them.
     pub open_erases: Zeroizing<Vec<u8>>,
+    /// The version of the newest erase of whole rows among them ([`rtdb_keys::family_head::recovery::CertificateBody::open_erase`]).
+    pub open_erase: Option<u64>,
 }
 
 impl ExportedHistory {
@@ -132,8 +134,8 @@ impl DatabaseOpener {
 
         let base = self.export_base(database, &root, published, roots).await?;
         let deadlines = self.export_deadlines(&log, &head, version).await?;
-        let open_erases = self.export_open_erases(database, version).await?;
-        let history = ExportedHistory { base, suffix: split(database, records), deadlines, open_erases };
+        let (open_erases, open_erase) = self.export_open_erases(database, version).await?;
+        let history = ExportedHistory { base, suffix: split(database, records), deadlines, open_erases, open_erase };
         if history.through() != (at.position.0, at.recorded_time) {
             return Err(unreachable_cut(ScanError::Gap));
         }
@@ -157,19 +159,26 @@ impl DatabaseOpener {
         let base = self.export_base(database, root, Published::default(), roots).await?;
         let head = log.head().await.map_err(rtdb_log::log_error)?;
         let deadlines = self.export_deadlines(log, &head, publish.frontier).await?;
-        let open_erases = self.export_open_erases(database, publish.frontier).await?;
-        Ok(ExportedHistory { base, suffix: Vec::new(), deadlines, open_erases })
+        let (open_erases, open_erase) = self.export_open_erases(database, publish.frontier).await?;
+        Ok(ExportedHistory { base, suffix: Vec::new(), deadlines, open_erases, open_erase })
     }
 
     /// The database's open erases through `at`. No list is longer than the memory that the database's own ledger may take, and
     /// an image that cannot name them all is refused here, while the source still has them. An image that no import will accept
-    /// is made all the same, since the one before it lacks the erase and would show its rows. An operator is told of it.
-    async fn export_open_erases(&self, database: Uuid, at: Version) -> Result<Zeroizing<Vec<u8>>> {
+    /// is made all the same, since the one before it lacks the erase and would show its rows. An operator is told of it, and
+    /// the certificate says it with the version of the newest such erase.
+    async fn export_open_erases(&self, database: Uuid, at: Version) -> Result<(Zeroizing<Vec<u8>>, Option<u64>)> {
         let open = rtdb_erase_ledger::carried::open_erases(
             self.store(), self.domain_name(), self.masking_marks(), database, at, self.settings().erase_ledger_bytes,
         ).await?;
         if let Some(incident) = not_covered(database, at, &open.whole_rows) { self.incidents().record(incident); }
-        Ok(Zeroizing::new(open.encoded))
+        Ok((Zeroizing::new(open.encoded), open.whole_rows.last().map(|erase| erase.position)))
+    }
+
+    /// Whether the erase that `database` committed at `position` has its receipt, so that a new image names it no more.
+    pub async fn erase_has_receipt(&self, database: Uuid, position: u64) -> Result<bool> {
+        let Some(marks) = self.masking_marks() else { return Ok(false) };
+        Ok(marks.purge_archive(self.store()).read(database, position).await?.is_some())
     }
 
     /// What `log`'s slots at the observed `head` hold for a replacement born at `at`. The head was observed at or after
@@ -321,15 +330,16 @@ fn collect_publications(
 }
 
 /// What an operator is told of an image at `at` that names the open erases of whole rows at `whole_rows`.
-fn not_covered(database: Uuid, at: Version, whole_rows: &[u64]) -> Option<rtdb_observe::Incident> {
-    let newest = whole_rows.last()?;
-    tracing::error!(metric = crate::incidents::RECOVERY_IMAGE_NOT_COVERED_TOTAL, %database, at = at.0, open = whole_rows.len(), newest,
+fn not_covered(database: Uuid, at: Version, whole_rows: &[WholeRows]) -> Option<rtdb_observe::Incident> {
+    let newest = whole_rows.last()?.position;
+    let ends = whole_rows.iter().map(|erase| erase.erase_by).max()?;
+    tracing::error!(metric = crate::incidents::RECOVERY_IMAGE_NOT_COVERED_TOTAL, %database, at = at.0, open = whole_rows.len(), newest, erase_by = ends.0,
         "No import accepts the recovery image of this database, because an erase of whole rows is open");
     Some(rtdb_observe::Incident::new(
         crate::incidents::RECOVERY_IMAGE_NOT_COVERED_TOTAL, crate::errors::RECOVERY_ERASE_UNSEALED.name,
-        format!("The recovery image at version {} is not covered: {} erases of whole rows have no receipt yet, the newest at version \
-            {newest}. If the region is lost now, this database does not come back. The next image after their receipts covers it again",
-            at.0, whole_rows.len()),
+        format!("The data is copied through version {}, but a loss of the region now can't be recovered until {} erases of whole rows \
+            have ended, the newest at version {newest}. The last of them has to end by {} (microseconds since 1970), unless a hold \
+            keeps it. The first image after their receipts covers this database again", at.0, whole_rows.len(), ends.0),
     ).with_database(database.to_string()))
 }
 

@@ -1073,10 +1073,11 @@ impl WriterHandle {
     pub fn region_exposure(&self) -> Option<RegionExposure> {
         let snapshot = self.snapshot.borrow().clone()?;
         let coverage = snapshot.seat.log.region_coverage()?;
-        let covered = coverage.covered.unwrap_or_else(|| super::decisions::inherited(snapshot.decision.acknowledged_meta()));
+        let (covered, census_us) = coverage.recoverable();
+        let covered = covered.unwrap_or_else(|| super::decisions::inherited(snapshot.decision.acknowledged_meta()));
         Some(RegionExposure {
             versions: snapshot.decision.acknowledged_cut().basis.version().0.saturating_sub(covered),
-            census_us: coverage.census_us,
+            census_us,
         })
     }
 

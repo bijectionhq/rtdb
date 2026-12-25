@@ -693,8 +693,8 @@ pub struct RegionExposure {
     /// The acknowledged versions above the newest certified cut. RTDB's own records take versions too, so at most this
     /// many commits would be lost.
     pub versions: u64,
-    /// That cut holds whatever was committed by this time of the keepers. `None` when no certified cut holds the
-    /// database.
+    /// That cut holds whatever was committed by this time of the keepers. `None` when no certified cut brings the
+    /// database back: none holds it, or an open erase of whole rows keeps every import from accepting the image.
     pub census_us: Option<i64>,
 }
 

@@ -141,8 +141,15 @@ impl ImageErases {
 /// The list of an image, with what its source has to be told about it.
 pub struct OpenErases {
     pub encoded: Vec<u8>,
-    /// The positions of the erases of whole rows. No family head holds one, so no import accepts the image.
-    pub whole_rows: Vec<u64>,
+    /// The erases of whole rows, in the order of their positions. No family head holds one, so no import accepts the image.
+    pub whole_rows: Vec<WholeRows>,
+}
+
+/// An open erase of whole rows: its position, and the time by which it has to end. A hold can keep it open past that.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WholeRows {
+    pub position: u64,
+    pub erase_by: Timestamp,
 }
 
 /// The erases that `issuer` committed or resolved at or below `through` and that have no receipt, encoded for its image. An image that
@@ -175,7 +182,7 @@ pub async fn open_erases(
         }
         // An entry for another member's erase has no receipt of its own.
         if entry.erase_ordinals.is_empty() || !entry.resolves.is_empty() || entry.part_of.is_some() { continue; }
-        if entry.units.is_empty() { whole_rows.push(position); }
+        if entry.units.is_empty() { whole_rows.push(WholeRows { position, erase_by: entry.erase_by }); }
         open.own.push(ImagedErase::of(issuer, position, entry));
     }
     let encoded = open.encode()?;

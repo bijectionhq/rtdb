@@ -1128,6 +1128,8 @@ A successor of such a database also keeps the imported files until it has a root
 A node of a cell that ships recovery images exports `rtdb_region_uncovered_commits` for each database it writes, and `rtdb_region_covered_timestamp_seconds`.
 `recoveryShipping.maxUncoveredCommits` is new and optional.
 With it a user write is refused with `rtdb/region-uncovered` while the loss of the region would cost more commits than that.
+While an erase of whole rows has no receipt, both show the database as not covered, and `recovery_coverage` is absent: its data is copied, but no import accepts the copy.
+The forms of the signed certificate, the Cell manifest (v4) and the witness record (v3) changed with it, and no older form is read.
 No shipped build makes a recovery image, so neither shows anything yet.
 
 One database without a recovery image no longer holds back the images of its cell.

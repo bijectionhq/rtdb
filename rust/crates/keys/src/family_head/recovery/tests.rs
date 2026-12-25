@@ -2,7 +2,7 @@ use super::*;
 use rtdb_value::coord::{Cut, Version};
 
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair as _};
-use rtdb_crypto::SignatureAlgorithm;
+use rtdb_crypto::{SignatureAlgorithm, signed::Signable as _};
 
 /// A segment writer key lent for writer-tenure statements: it signs `logkeeper/tenure/v1\0 || message`, as
 /// `logkeeper_contract::TenureSigner` does.
@@ -78,6 +78,7 @@ fn the_unqualified_recovery_gate_cannot_be_opened() {
 #[test]
 fn exact_inventory_covers_one_bucket_and_rejects_a_gap_or_expiry_change() {
     let mut body = CertificateBody {
+        open_erase: None,
         bucket: bucket(), writer_epoch: NonZeroU64::MIN, through: 7, through_version: 45, through_time: Timestamp(19),
         bucket_time: Timestamp(19),
         base: object("recovery/family/window/base", 2, 2, b"base"),
@@ -85,6 +86,11 @@ fn exact_inventory_covers_one_bucket_and_rejects_a_gap_or_expiry_change() {
         certified: HeadIdentity { revision: 3, digest: [3; 32] },
     };
     assert!(body.check(window(), CERTIFICATE_LOCATOR).is_ok());
+    for (open_erase, admitted) in [(None, true), (Some(1), true), (Some(45), true), (Some(0), false), (Some(46), false)] {
+        let named = CertificateBody { open_erase, ..body.clone() };
+        assert_eq!(named.check(window(), CERTIFICATE_LOCATOR).is_ok(), admitted, "an open erase lies in the certified cut: {open_erase:?}");
+        assert_eq!(CertificateBody::decode_cbor(&named.encode_cbor()), Some(named));
+    }
     body.suffix[1].first = 7;
     assert!(body.check(window(), CERTIFICATE_LOCATOR).is_err());
     body.suffix[1].first = 6;
@@ -138,6 +144,7 @@ async fn recovery_image_requires_the_exact_log_cut_and_retirement_coverage_at_th
     let family = FamilyAddress { domain: StorageDomain::new(bucket.domain.as_str()).unwrap(), founder: bucket.founder };
     let revision = FamilyHeader::successor(family, None, [3; 32], [4; 32]).unwrap();
     let body = CertificateBody {
+        open_erase: None,
         bucket,
         writer_epoch: NonZeroU64::MIN,
         through: 7,
@@ -171,6 +178,7 @@ async fn recovery_image_requires_the_exact_log_cut_and_retirement_coverage_at_th
 #[test]
 fn recovery_inventory_rejects_objects_outside_its_readable_prefix() {
     let mut body = CertificateBody {
+        open_erase: None,
         bucket: bucket(), writer_epoch: NonZeroU64::MIN, through: 3, through_version: 45, through_time: Timestamp(19),
         bucket_time: Timestamp(19),
         base: object("recovery/family/window/base", 2, 2, b"base"),
@@ -281,6 +289,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
     let header = FamilyHeader::successor(family.clone(), None, [3; 32], [4; 32]).unwrap();
     let sealed_base = seal_object(&active, &bucket, PUBLISHED_BASE, &regional_key("east"), b"base").unwrap();
     let body = CertificateBody {
+        open_erase: None,
         bucket, writer_epoch: NonZeroU64::MIN, through: 7, through_version: 45, through_time: Timestamp(18),
         bucket_time: Timestamp(18),
         base: object(PUBLISHED_BASE, 7, 7, b"base"), suffix: vec![], certified: header.identity(),
@@ -336,6 +345,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
         cell::DatabaseCut { certificate_digest: [9; 32], ..settled.clone() },
         cell::DatabaseCut { covered_time: Timestamp(19), ..settled.clone() },
         cell::DatabaseCut { covered_version: 46, ..settled.clone() },
+        cell::DatabaseCut { open_erase: Some(3), ..settled.clone() },
         cell::DatabaseCut { writer_epoch: NonZeroU64::new(2).unwrap(), ..settled.clone() },
     ] {
         assert!(confirm_shipped_cut(&active, altered, &custody, &authority).await.is_err(),
@@ -357,6 +367,9 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
         assert_eq!(confirmed.map(cell::ShippedDatabaseCut::into_cut), kept.then(|| settled.clone()),
             "an image is kept in the width of its bucket and under its family head");
     }
+    let open = cell::DatabaseCut { open_erase: Some(3), ..settled.clone() };
+    assert!(confirm_unchanged_cut(&active, open, Timestamp(19), &same, &custody, &authority).await.unwrap().is_none(),
+        "an image that no import accepts is made anew, so that the first one after the receipt covers the database");
     let altered = cell::DatabaseCut { certificate_digest: [9; 32], ..settled.clone() };
     assert!(confirm_unchanged_cut(&active, altered, Timestamp(19), &same, &custody, &authority).await.is_err());
 
@@ -539,6 +552,7 @@ async fn check_read_of_shipped_certificate(
 fn keeper_tenure_covers_only_its_database_domain_and_half_open_cut() {
     let bucket = bucket();
     let mut body = CertificateBody {
+        open_erase: None,
         writer_epoch: NonZeroU64::MIN, through: 7, through_version: 45, through_time: Timestamp(19),
         bucket_time: Timestamp(19),
         base: object("base", 7, 7, b"base"), suffix: vec![],
@@ -572,6 +586,7 @@ fn a_sealed_certificate_checks_cose_signer_tenure_and_inventory() {
         signer: writer.public.clone(),
     };
     let mut body = CertificateBody {
+        open_erase: None,
         bucket: bucket.clone(), writer_epoch: NonZeroU64::MIN, through: 3, through_version: 45, through_time: bucket.start,
         bucket_time: bucket.start,
         base: object("recovery/family/window/base", 2, 2, b"base"),
@@ -621,6 +636,7 @@ fn a_certificate_opens_only_as_the_segment_keys_tenure_statement() {
         signer: writer.public.clone(),
     };
     let body = CertificateBody {
+        open_erase: None,
         bucket: bucket.clone(), writer_epoch: NonZeroU64::MIN, through: 3, through_version: 45, through_time: bucket.start,
         bucket_time: bucket.start,
         base: object("recovery/family/window/base", 2, 2, b"base"),
@@ -786,6 +802,7 @@ async fn a_pass_certifies_only_cuts_of_its_barrier_and_names_the_databases_that_
         for key in &mut bucket.regional_keys { key.generation.database = database; }
         bucket.escrow.database = database;
         DatabaseCut {
+            open_erase: None,
             bucket, writer_epoch: NonZeroU64::MIN, covered_position: 7, covered_version: 45, covered_time: Timestamp(19),
             bucket_time: Timestamp(19),
             certificate_locator: format!("recovery/east/{:020}/{id}/certificate", 7), certificate_digest: [7; 32],
@@ -847,6 +864,7 @@ fn a_stale_cell_certificate_is_refused_for_recovery() {
         barrier: NonZeroU64::new(7).unwrap(),
         census: Timestamp(19),
         databases: vec![DatabaseCut {
+            open_erase: None,
             bucket: bucket.clone(), writer_epoch: NonZeroU64::MIN, covered_position: 7, covered_version: 45, covered_time: Timestamp(19),
             bucket_time: Timestamp(19),
             certificate_locator: "recovery/east/7/1/certificate".into(), certificate_digest: [7; 32],

@@ -111,7 +111,15 @@ pub struct ShippedCuts {
 /// The version that one certified cut covers of each database that it can restore, and when the census that certified it had
 /// ended.
 #[derive(Default)]
-struct Covered(HashMap<uuid::Uuid, (u64, Timestamp)>);
+struct Covered(HashMap<uuid::Uuid, CoveredDatabase>);
+
+#[derive(Clone, Copy)]
+struct CoveredDatabase {
+    version: u64,
+    census: Timestamp,
+    /// [`DatabaseCut::open_erase`](rtdb_keys::family_head::recovery::cell::DatabaseCut::open_erase).
+    open_erase: Option<u64>,
+}
 
 /// Monitor: the newest certified cut of the cell, shared by every database of the node.
 struct ObservedCoverage {
@@ -135,7 +143,7 @@ impl ObservedCoverage {
             Some((certificate, view)) => match verify_latest_cell_cut(&certificate, self.cell.as_str(), &view) {
                 Ok(verified) => {
                     let living = verified.cut().living();
-                    Covered(living.map(|(cut, census)| (cut.bucket.database, (cut.covered_version, census))).collect())
+                    Covered(living.map(|(cut, census)| (cut.bucket.database, CoveredDatabase { version: cut.covered_version, census, open_erase: cut.open_erase })).collect())
                 }
                 Err(error) => {
                     tracing::warn!(code = %error.code.name, "The newest certified cut restores nothing, so a region loss would cost every commit");
@@ -150,8 +158,9 @@ impl ObservedCoverage {
     fn of(&self, database: uuid::Uuid) -> RegionCoverage {
         let observed = self.observed.lock().0.get(&database).copied();
         RegionCoverage {
-            covered: observed.map(|(version, _)| version),
-            census_us: observed.map(|(_, census)| census.0),
+            covered: observed.map(|cut| cut.version),
+            open_erase: observed.and_then(|cut| cut.open_erase),
+            census_us: observed.map(|cut| cut.census.0),
             limit: self.shipped.max_uncovered_commits,
         }
     }

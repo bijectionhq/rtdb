@@ -4313,6 +4313,9 @@ class ControlPlaneShellTests(ShellCase):
             ("a cut that does not verify covers nothing",
              "a region loss would cost every commit\");\n                    Covered::default()",
              ("a region loss would cost every commit\");\n                    return Ok(())",)),
+            ("an operator reads no coverage that a loss would not leave",
+             "let (covered, census_us) = coverage.recoverable();",
+             ("let (covered, census_us) = (coverage.covered, coverage.census_us);",)),
             ("the node's fence passes the coverage on",
              "enrollment.coverage(database)", ("None",)),
         ):
@@ -4323,8 +4326,10 @@ class ControlPlaneShellTests(ShellCase):
         for law, original, mutants in (
             ("an image that no import accepts is told to an operator when it is made",
              "if let Some(incident) = not_covered(database, at, &open.whole_rows) { self.incidents().record(incident); }", ("",)),
+            ("an image that no import accepts is told to an operator when it is made",
+             "open.whole_rows.last().map(|erase| erase.position)))", ("None))",)),
             ("an image names the open erases of its source at its own cut, or is not made",
-             "self.export_open_erases(database, publish.frontier).await?", ("Zeroizing::new(Vec::new())",)),
+             "self.export_open_erases(database, publish.frontier).await?", ("(Zeroizing::new(Vec::new()), None)",)),
             ("the open erases of an image are all of them, up to the room of the ledger",
              "    if let Some(short) = short { return Err(short); }\n", ("",)),
             ("an import refuses an open erase that its family head does not hold, before it writes",

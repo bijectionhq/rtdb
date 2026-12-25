@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-api/src/evidence/recovery_certificate.rs"
+      ],
+      "require": {
+        "no caller is told of a coverage, and none proves one, while an open erase keeps the image from an import": "(?s)pub fn verify_covered_cut\\([^{]*\\{\\s*let cut = coverage\\.cut\\(\\);\\s*let expected = recoverable\\(cut, database\\)\\?;.*?fn recoverable<'a>\\([^{]*\\{\\s*let entry = cut\\.database\\(database\\)\\?;\\s*if entry\\.open_erase\\.is_some\\(\\) \\{\\s*return Err\\(.*?pub fn covered_cut\\([^{]*\\{\\s*let cut = coverage\\.cut\\(\\);\\s*let entry = recoverable\\(cut, database\\)\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/keys/src/family_head/recovery/verified.rs"
       ],
       "require": {
@@ -13,6 +21,8 @@
         "rust/crates/keys/src/family_head/recovery/shipped.rs"
       ],
       "require": {
+        "a cut says of its image what the certificate says of the open erases": "(?s)fn certified_cut\\(body: &CertificateBody,.*?covered_version: body\\.through_version,\\s*open_erase: body\\.open_erase,",
+        "an image that no import accepts is never kept for a later pass": "(?s)pub async fn confirm_unchanged_cut\\([^{]*\\{\\s*if cut\\.open_erase\\.is_some\\(\\) \\{ return Ok\\(None\\); \\}",
         "certificate publication checks the signed floor before both regional writes": "(?s)pub async fn publish\\(.*?let at = Version\\(self\\.body\\.through_version\\);\\s*authority\\.eligible_bucket\\(bucket\\)\\.await\\?\\.check_cut\\(bucket, at\\)\\?;.*?let live = authority\\.open_regional_bucket\\(bucket, first\\)\\.await\\?;\\s*live\\.check_cut\\(bucket, at\\)\\?;\\s*let sealed = seal_object\\(.*?custody\\.create\\(RegisteredDestination \\{ bucket, regional: first, locator: &self\\.locator \\}, &sealed\\).*?let live = authority\\.open_regional_bucket\\(bucket, first\\)\\.await\\?;\\s*live\\.check_cut\\(bucket, at\\)\\?;.*?let destination = RegisteredDestination \\{ bucket, regional: partner, locator: &self\\.locator \\};\\s*ship_regional\\(active, custody, authority, destination, at, &signed\\)\\.await\\?;",
         "certificate publication checks eligibility again after the exact partner readback": "(?s)let destination = RegisteredDestination \\{ bucket, regional: partner, locator: &self\\.locator \\};\\s*ship_regional\\(active, custody, authority, destination, at, &signed\\)\\.await\\?;\\s*authority\\.eligible_bucket\\(bucket\\)\\.await\\?\\.check_cut\\(bucket, at\\)\\?;\\s*Ok\\(ShippedDatabaseCut",
         "the first region's authenticated certificate bytes decide the partner copy and coverage digest": "(?s)let \\[first, partner\\] = &bucket\\.regional_keys;.*?custody\\.create\\(RegisteredDestination \\{ bucket, regional: first, locator: &self\\.locator \\}, &sealed\\)\\.await;.*?custody\\.read_sealed\\(bucket, &first\\.region, &self\\.locator\\)\\.await.*?let \\(winner, signed\\) = open_certificate\\(active, bucket, &live, &tenure, &self\\.locator, &stored\\)\\?;\\s*drop\\(live\\);\\s*if winner != self\\.body \\{\\s*return Err\\(fault\\([^;]*;\\s*\\}\\s*let destination = RegisteredDestination \\{ bucket, regional: partner, locator: &self\\.locator \\};\\s*ship_regional\\(active, custody, authority, destination, at, &signed\\)\\.await\\?;.*?Ok\\(ShippedDatabaseCut \\{\\s*cut: certified_cut\\(&self\\.body, &self\\.locator, &signed\\), certified: self\\.body\\.certified,\\s*\\}\\)",

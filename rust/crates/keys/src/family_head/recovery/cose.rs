@@ -24,12 +24,16 @@ impl Signable for CertificateBody {
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut input = Reader::new(bytes);
-        array(&mut input, 9)?;
+        array(&mut input, 10)?;
         let decoded = Self {
             bucket: decode_bucket(&mut input)?,
             writer_epoch: nonzero(&mut input)?,
             through: input.u64()?,
             through_version: input.u64()?,
+            open_erase: match input.absent()? {
+                true => None,
+                false => Some(input.u64()?),
+            },
             through_time: Timestamp(input.i64()?),
             bucket_time: Timestamp(input.i64()?),
             base: decode_object(&mut input)?,
@@ -48,12 +52,16 @@ impl Signable for CertificateBody {
 
 impl CertificateBody {
     fn encode(&self, out: &mut Writer) {
-        out.array(9);
+        out.array(10);
         encode_bucket(out, &self.bucket);
         out.u64(self.writer_epoch.get())
             .u64(self.through)
-            .u64(self.through_version)
-            .i64(self.through_time.0)
+            .u64(self.through_version);
+        match self.open_erase {
+            Some(erase) => out.u64(erase),
+            None => out.null(),
+        };
+        out.i64(self.through_time.0)
             .i64(self.bucket_time.0);
         encode_object(out, &self.base);
         out.array(self.suffix.len() as u64);

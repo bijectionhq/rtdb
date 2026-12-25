@@ -42,6 +42,7 @@ fn certificate() -> CellCertificate {
         barrier: NonZeroU64::new(7).unwrap(),
         census: Timestamp(14),
         databases: vec![DatabaseCut {
+            open_erase: None,
             bucket: bucket(),
             writer_epoch: NonZeroU64::MIN,
             covered_position: 6,

@@ -118,6 +118,9 @@ message RecoveryDatabaseCut {
   // The source's logical version at covered_position, in its own version space; compare cuts by this, not the position.
   uint64 covered_version = 7;
   int64 bucket_time_micros = 8;
+  // The version of the newest erase of whole rows that was open when the image was made. While it is set, the data is copied
+  // and no import accepts the image, so the loss of the region would bring nothing of the database back.
+  optional uint64 open_erase = 9;
 }
 
 message CellRecoveryManifest {

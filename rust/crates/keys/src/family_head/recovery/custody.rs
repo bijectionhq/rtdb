@@ -15,7 +15,7 @@ use super::{
 };
 
 pub(super) const REGISTRATION_PREFIX: &str = "custody/v1/";
-const REGISTRATION: &[u8] = b"rtdb.recovery-shipment-registration/v1\0";
+const REGISTRATION: &[u8] = b"rtdb.recovery-shipment-registration/v2\0";
 
 pub struct RegionalCustody {
     /// Strictly ordered by region.
@@ -99,6 +99,7 @@ mod tests {
     fn body(through: u64) -> CertificateBody {
         let database = Uuid::from_u128(1);
         CertificateBody {
+            open_erase: None,
             bucket: Bucket {
                 domain: "domain".into(), database, founder: Uuid::from_u128(2), class: "standard".into(),
                 epoch: NonZeroU64::MIN, start: Timestamp(0), expires_at: Timestamp(40),

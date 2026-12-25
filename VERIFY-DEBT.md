@@ -8904,3 +8904,7 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - **The division of an exact sum, the reading of its limbs and membership in a list are proved bodies (value, typed, 2026-12-25, by reading).** `ratio::divided`, `ratio::of_limbs` and `meaning::one_ties` have the contracts that stand-ins gave before.
   Owes the areas `exact_sum` (3 new controls) and `filter_meaning` (1 new control), and the build and tests of `rtdb-value` (`exact_sum`) and `rtdb-typed` (`filter`).
   Still trusted: the arithmetic of `num_bigint`, the Arrow kernels of a filter and the reader of a filter's columns.
+- **A database whose image no import accepts is shown as not covered (keys, writer, cell, adapter-api, 2026-12-25, by reading).** `CertificateBody::open_erase`, `DatabaseCut::open_erase`, `RegionCoverage::recoverable`, `recoverable` of the certificate evidence.
+  Owes the build of the four crates and of `rtdb-log`, the generated protocol code of `RecoveryDatabaseCut.open_erase`, their tests, and the shells `recovery-certificate`, `region-exposure` and `lost-regions` with their planted errors.
+  New tests: `a_database_with_an_open_erase_of_whole_rows_is_advertised_as_not_covered`, and new cases in `exact_inventory_covers_one_bucket_and_rejects_a_gap_or_expiry_change`, in the test of a shipped certificate and in `a_node_knows_what_its_newest_valid_cut_covers_and_keeps_it_while_the_witness_is_away`.
+  Read, not tested: that a parked database gets a new image after the receipt.

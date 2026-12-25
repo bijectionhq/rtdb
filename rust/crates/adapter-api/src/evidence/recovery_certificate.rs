@@ -177,7 +177,7 @@ pub fn encode(certificate: &CellCertificate) -> wire::CellRecoveryCertificate {
 /// the independent view has its own.
 pub fn verify_covered_cut(wire: &wire::CoveredCut, coverage: &VerifiedCoverage<'_>, database: Uuid) -> Result<u64> {
     let cut = coverage.cut();
-    let expected = cut.database(database)?;
+    let expected = recoverable(cut, database)?;
     if wire.manifest_digest.as_ref() != cut.digest()
         || wire.covered_position != expected.covered_position
         || wire.covered_version != expected.covered_version
@@ -189,14 +189,26 @@ pub fn verify_covered_cut(wire: &wire::CoveredCut, coverage: &VerifiedCoverage<'
     Ok(expected.covered_position)
 }
 
+fn recoverable<'a>(cut: &VerifiedCellCut<'a>, database: Uuid) -> Result<&'a DatabaseCut> {
+    let entry = cut.database(database)?;
+    if entry.open_erase.is_some() {
+        return Err(Anomaly::from_code(
+            Kind::NotFound(NotFoundKind::IncompleteHistory).code(), "An open erase of whole rows keeps the image of the database from being imported",
+        ));
+    }
+    Ok(entry)
+}
+
 /// The census time of the pass that certified the cut of `database`. The cut holds whatever was committed by then.
 fn census_micros(cut: &VerifiedCellCut<'_>, database: Uuid) -> Result<i64> {
     cut.manifest().census_of(database).map(|census| census.0).ok_or_else(invalid)
 }
 
+/// What a loss of the region leaves of `database`. Refused while an open erase of whole rows keeps its image from being
+/// imported: the data is copied, and a loss brings none of it back.
 pub fn covered_cut(coverage: &VerifiedCoverage<'_>, database: Uuid) -> Result<wire::CoveredCut> {
     let cut = coverage.cut();
-    let entry = cut.database(database)?;
+    let entry = recoverable(cut, database)?;
     Ok(wire::CoveredCut {
         covered_position: entry.covered_position,
         covered_version: entry.covered_version,
@@ -344,6 +356,7 @@ fn database_cut(wire: &wire::RecoveryDatabaseCut) -> Result<DatabaseCut> {
         writer_epoch: nonzero(wire.writer_epoch)?,
         covered_position: wire.covered_position,
         covered_version: wire.covered_version,
+        open_erase: wire.open_erase,
         covered_time: Timestamp(wire.covered_time_micros),
         bucket_time: Timestamp(wire.bucket_time_micros),
         certificate_locator: wire.certificate_locator.clone(),
@@ -378,6 +391,7 @@ fn encode_database_cut(cut: &DatabaseCut) -> wire::RecoveryDatabaseCut {
         writer_epoch: cut.writer_epoch.get(),
         covered_position: cut.covered_position,
         covered_version: cut.covered_version,
+        open_erase: cut.open_erase,
         covered_time_micros: cut.covered_time.0,
         bucket_time_micros: cut.bucket_time.0,
         certificate_locator: cut.certificate_locator.clone(),
@@ -517,6 +531,7 @@ mod tests {
     fn cut(database: u128) -> DatabaseCut {
         let id = Uuid::from_u128(database);
         DatabaseCut {
+            open_erase: None,
             bucket: Bucket {
                 database: id,
                 domain: "source".into(),
@@ -541,7 +556,9 @@ mod tests {
         }
     }
 
-    fn observed() -> (CellCertificate, CellRecoveryView) {
+    fn observed() -> (CellCertificate, CellRecoveryView) { observed_of(vec![cut(1), cut(2)]) }
+
+    fn observed_of(databases: Vec<DatabaseCut>) -> (CellCertificate, CellRecoveryView) {
         let manifest = CellManifest {
             cell: "source".into(),
             source_region: "east".into(),
@@ -549,7 +566,7 @@ mod tests {
             prefix: "recovery/source/1".into(),
             barrier: NonZeroU64::MIN,
             census: Timestamp(19),
-            databases: vec![cut(1), cut(2)],
+            databases,
             behind: BTreeMap::new(),
         };
         let before = IssuerMark { issuer: Uuid::from_u128(88), position: 100, chain: [5; 32] };
@@ -637,6 +654,21 @@ mod tests {
         let mut unborn = encode_view(&view);
         unborn.writer = Some(wire::cell_recovery_view::Writer::ServingWriter(wire::RecoveryServingWriter { generation: 0, admitted_loss: None }));
         assert!(decode_view(&unborn).is_err());
+    }
+
+    #[test]
+    fn a_database_with_an_open_erase_of_whole_rows_is_advertised_as_not_covered() {
+        let (certificate, view) = observed_of(vec![cut(1), DatabaseCut { open_erase: Some(5), ..cut(2) }]);
+        let reopened = wire::CellRecoveryCertificate::decode(encode(&certificate).encode_to_vec().as_slice()).unwrap();
+        let decoded = decode(&reopened).unwrap();
+        assert_eq!(decoded, certificate, "the wire form keeps the open erase");
+        let cut = verify_latest_cell_cut(&decoded, "source", &view).unwrap();
+        let (covered, open) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let advert = covered_cut(&cut, covered).unwrap();
+        assert!(verify_covered_cut(&advert, &cut, covered).is_ok());
+        assert!(matches!(covered_cut(&cut, open), Err(error) if error.kind == Kind::NotFound(NotFoundKind::IncompleteHistory)));
+        let claimed = wire::CoveredCut { covered_position: 12, covered_version: 12, ..advert };
+        assert!(verify_covered_cut(&claimed, &cut, open).is_err(), "nobody can claim the coverage of a cut that no import accepts");
     }
 
     #[test]

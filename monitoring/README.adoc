@@ -439,7 +439,7 @@ RTDB does not do this by itself: `dev/architecture/damaged-object-repair-proposa
 |`RtdbRecoveryShipStalled`
 
 |`rtdb_recovery_image_not_covered_total`
-|The recovery image of a database names an erase of whole rows that has no receipt yet, and no import accepts such an image. If the region is lost now, the database does not come back, although `rtdb_region_uncovered_commits` counts its commits as covered. Counted once for each such image, so about once in each shipping period.
+|The recovery image of a database names an erase of whole rows that has no receipt yet, and no import accepts such an image. The data is copied, but if the region is lost now, the database does not come back. Until the receipt `rtdb_region_uncovered_commits` counts every commit of it and `rtdb_region_covered_timestamp_seconds` is absent. The log line says by when the erase has to end. A hold can keep it open longer. The limit `recoveryShipping.maxUncoveredCommits` goes on counting from the copied version, so the erase stops no write. Counted once for each such image, so about once in each shipping period.
 What to do: look at the status of the erases that the log line counts, and end what they wait for. The first image after the last of their receipts covers the database again. An erase by unit does not cause this.
 |`RtdbRecoveryImageNotCovered`
 

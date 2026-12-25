@@ -1846,7 +1846,7 @@ pub(super) mod tests {
 
         fn coverage(&self, _: Uuid) -> Option<rtdb_log::database_scope::RegionCoverage> {
             Some(rtdb_log::database_scope::RegionCoverage {
-                covered: *self.covered.lock().unwrap(), census_us: None, limit: std::num::NonZeroU64::new(self.limit),
+                covered: *self.covered.lock().unwrap(), open_erase: None, census_us: None, limit: std::num::NonZeroU64::new(self.limit),
             })
         }
     }

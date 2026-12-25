@@ -79,6 +79,7 @@ fn entry(locator: &str, first: u64, last: u64, plain: &[u8]) -> Object {
 
 fn certified_cut(position: u64, time: i64) -> DatabaseCut {
     DatabaseCut {
+        open_erase: None,
         bucket: bucket(),
         writer_epoch: NonZeroU64::MIN,
         covered_position: position,

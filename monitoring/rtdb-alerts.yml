@@ -258,7 +258,7 @@ groups:
       - alert: RtdbRecoveryImageNotCovered
         expr: increase(rtdb_recovery_image_not_covered_total{job="rtdb"}[1h]) > 0
         annotations:
-          summary: No import accepts the recovery image of a database, because an erase of whole rows has no receipt yet. If the region is lost now, the database does not come back. The log line names the database and its newest such erase
+          summary: No import accepts the recovery image of a database, because an erase of whole rows has no receipt yet. The data is copied, but a loss of the region now can't be recovered until this erase has ended. The log line names the database, its newest such erase and the time by which the last one has to end
       - alert: RtdbCommitTimeAhead
         # Counted with each root, about once a minute while the database takes writes. A database that takes none is told of once.
         expr: increase(rtdb_commit_time_ahead_total{job="rtdb"}[1h]) > 0
@@ -344,7 +344,7 @@ groups:
         expr: max by (rtdb_cell, database) (rtdb_region_uncovered_commits{job="rtdb"}) > 0 unless on (rtdb_cell, database) rtdb_region_covered_timestamp_seconds{job="rtdb"}
         for: 30m
         annotations:
-          summary: The cell ships recovery images but has no valid certified cut of this database, so a region loss would cost every commit of it
+          summary: The cell ships recovery images but has no valid certified cut of this database, or an open erase of whole rows keeps its copy from being restored (RtdbRecoveryImageNotCovered), so a region loss would cost every commit of it
   - name: rtdb-keepers
     rules:
       - alert: RtdbKeeperSilent
