@@ -1,0 +1,8 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/format/src/trie_place.rs"]
+mod trie_place;
+
+mod laws;
+
+fn main() {}

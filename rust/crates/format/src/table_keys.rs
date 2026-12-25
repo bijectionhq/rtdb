@@ -12,7 +12,7 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::derived::{BuildId, DerivedOrigin, FormatGeneration, KindId, OwnerView};
+use crate::{derived::{BuildId, DerivedOrigin, FormatGeneration, KindId, OwnerView}, trie_place};
 
 fn nonnegative(value: i64, name: &str) -> Result<u64> {
     u64::try_from(value).map_err(|_| Anomaly::from_code(crate::errors::NEGATIVE_POSITION, format!("{name} must be non-negative")))
@@ -167,7 +167,7 @@ pub struct TrieKey {
 impl TrieKey {
     pub fn new(level: i64, recency: Option<CivilDate>, part: Vec<u8>, through: Version) -> Result<Self> {
         nonnegative(level, "trie level")?;
-        if part.iter().any(|bucket| *bucket > 3) || recency.is_some_and(|date| date.year() < 0) {
+        if !trie_place::in_buckets(&part) || recency.is_some_and(|date| date.year() < 0) {
             return Err(Anomaly::from_code(crate::errors::INVALID_TRIE_KEY, "Trie partitions use base-four buckets and recency years must be non-negative"));
         }
         Ok(Self { level, recency, part, through, ordinal: 0, epoch: 0 })
@@ -176,7 +176,8 @@ impl TrieKey {
     /// The key of a compaction output at `level` over `inputs`: its `through` is the highest of theirs, so it is at least
     /// the position of every row it holds, and a reader resuming after a position never skips it while it holds a later row.
     pub fn compacted<'a>(level: i64, recency: Option<CivilDate>, part: Vec<u8>, inputs: impl IntoIterator<Item = &'a TrieKey>) -> Result<Self> {
-        let through = inputs.into_iter().map(TrieKey::through).max()
+        let throughs: Vec<u64> = inputs.into_iter().map(|input| input.through.0).collect();
+        let through = trie_place::last_of(&throughs).map(Version)
             .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_TRIE_KEY, "A compaction output has no input"))?;
         if level < 1 {
             return Err(Anomaly::from_code(crate::errors::INVALID_TRIE_KEY, "A compaction output is above level 0"));
@@ -189,7 +190,7 @@ impl TrieKey {
 
     /// The same position planned in the epoch after `epoch`. A name holds an epoch up to `i64::MAX`.
     pub fn after_epoch(self, epoch: u64) -> Result<Self> {
-        let epoch = epoch.checked_add(1).filter(|epoch| *epoch <= i64::MAX as u64)
+        let epoch = trie_place::epoch_after(epoch)
             .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_TRIE_KEY, "The naming epoch is at its limit"))?;
         Ok(Self { epoch, ..self })
     }
@@ -236,14 +237,13 @@ impl TrieKey {
     /// The partition group of a tiered trie: a current trie at level 2 and up, or a historical one at level 3 and up (trie-cat.allium: InsertTrie_General).
     /// Level 0, level 1 and the levelled level-2 historical tries belong to none.
     pub fn part_group(&self) -> Option<PartGroup> {
-        let tiered = self.level >= 3 || (self.level == 2 && self.recency.is_none());
-        let (_, parent) = self.part.split_last().filter(|_| tiered)?;
-        Some(PartGroup { parent: Self { part: parent.to_vec(), ..self.clone() } })
+        let part = trie_place::shared_part(self.level, self.recency.is_some(), &self.part)?;
+        Some(PartGroup { parent: Self { part, ..self.clone() } })
     }
 }
 
 /// How many sibling tries complete a tiered partition group, one per IID bucket under their parent part.
-pub const BRANCH_FACTOR: u8 = 4;
+pub const BRANCH_FACTOR: u8 = trie_place::BUCKETS;
 
 /// The sibling outputs of tiered compaction at one block: the same level, recency and parent part, one per bucket.
 /// They become live together; each is superseded on its own.
@@ -257,11 +257,7 @@ impl PartGroup {
     pub fn through(&self) -> Version { self.parent.through }
     /// In bucket order.
     pub fn members(&self) -> Vec<TrieKey> {
-        (0..BRANCH_FACTOR).map(|bucket| {
-            let mut part = self.parent.part.clone();
-            part.push(bucket);
-            TrieKey { part, ..self.parent.clone() }
-        }).collect()
+        trie_place::siblings(&self.parent.part).into_iter().map(|part| TrieKey { part, ..self.parent.clone() }).collect()
     }
 }
 
@@ -299,7 +295,7 @@ impl ArtefactPack {
         let length = members.iter().map(|key| key.to_string().len() + 1).sum::<usize>();
         if !(2..=Self::MAX_MEMBERS).contains(&members.len()) || length > 512
             || members.iter().any(|key| key.level() == 0 || Some(key.recency()) != recency)
-            || members.iter().zip(members.iter().skip(1)).any(|(key, next)| next.part().starts_with(key.part())) {
+            || !trie_place::all_apart(&members.iter().map(TrieKey::part).collect::<Vec<_>>()) {
             return Err(Anomaly::from_code(crate::errors::INVALID_ARTEFACT_PACK, "An artefact pack needs bounded, disjoint primary members with a shared recency"));
         }
         Ok(Self(members))

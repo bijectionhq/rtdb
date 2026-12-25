@@ -1,0 +1,215 @@
+{
+  "summary": "The place of a trie file. A merge names the last commit of its inputs, a new name has a later epoch, a trie is one of the four siblings of its group and each names that group, and no row belongs to two members of a pack. A list of rows is copied within the memory reserved for it. Read, not proved: the spelling of a key, which its reader spells again and compares.",
+  "caller_sources": [
+    "rust/crates/format/src/lib.rs",
+    "rust/crates/format/src/table_keys.rs",
+    "rust/crates/format/src/trie/memory.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::trie_place::apart_goes_on": "rust/crates/format/src/trie_place.rs",
+    "proof::trie_place::in_buckets": "rust/crates/format/src/trie_place.rs",
+    "proof::trie_place::last_of": "rust/crates/format/src/trie_place.rs",
+    "proof::trie_place::epoch_after": "rust/crates/format/src/trie_place.rs",
+    "proof::trie_place::first_steps": "rust/crates/format/src/trie_place.rs",
+    "proof::trie_place::shared_part": "rust/crates/format/src/trie_place.rs",
+    "proof::trie_place::siblings": "rust/crates/format/src/trie_place.rs",
+    "proof::trie_place::stand_apart": "rust/crates/format/src/trie_place.rs",
+    "proof::trie_place::all_apart": "rust/crates/format/src/trie_place.rs",
+    "proof::trie_place::list_room": "rust/crates/format/src/trie_place.rs",
+    "proof::laws::a_trie_is_one_of_its_siblings": "verification/verus/trie_place/laws.rs",
+    "proof::laws::a_row_has_one_member": "verification/verus/trie_place/laws.rs",
+    "proof::laws::a_merge_that_is_passed_over_was_seen": "verification/verus/trie_place/laws.rs"
+  },
+  "controls": {
+    "a_fifth_bucket_is_taken": {
+      "defect": "A part may name a bucket that no id leads to.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "find": "if part[at] >= BUCKETS",
+          "replace": "if part[at] > BUCKETS"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "function": "in_buckets",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_merge_is_named_after_an_early_input": {
+      "defect": "A merge names the earliest commit of its inputs, and a reader that resumes passes over its later rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "find": "if throughs[at] > last {",
+          "replace": "if throughs[at] < last {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "function": "last_of",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_epoch_past_the_limit_is_named": {
+      "defect": "A name gets an epoch that no reader accepts.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "find": "if epoch < i64::MAX as u64 {",
+          "replace": "if epoch <= i64::MAX as u64 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "function": "epoch_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_name_is_given_twice": {
+      "defect": "The epoch after a reset is the one before it, so a name is published twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "find": "{ Some(epoch + 1) }",
+          "replace": "{ Some(epoch) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "function": "epoch_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_starts_at_its_first_step_again": {
+      "defect": "A copy of a part repeats its first step.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "find": "let step = part[steps.len()];",
+          "replace": "let step = part[0];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "function": "first_steps",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_dated_file_of_level_two_has_a_group": {
+      "defect": "A historical file of level 2 waits for siblings that no merge writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "find": "(level == 2 && !dated)) || part.is_empty()",
+          "replace": "level == 2) || part.is_empty()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "function": "shared_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_group_of_the_next_sibling": {
+      "defect": "The third sibling is named twice and the first one never.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "find": "        part.push(bucket);",
+          "replace": "        part.push(if bucket == 0 { 2 } else { bucket });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "function": "siblings",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_part_within_another_stands_apart": {
+      "defect": "A part and one that lies within it count as apart, so a row has two members.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "find": "    false\n}\n\n/// Whether the parts ascend",
+          "replace": "    true\n}\n\n/// Whether the parts ascend"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "function": "stand_apart",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_order_of_parts_is_not_seen": {
+      "defect": "Two parts out of order count as ascending, and then two that are not neighbours may share rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "find": "return left[at] < right[at];",
+          "replace": "return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "function": "stand_apart",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "neighbours_are_not_compared": {
+      "defect": "A pack takes parts that share rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "find": "        if !stand_apart(parts[at - 1], parts[at]) {",
+          "replace": "        if false && !stand_apart(parts[at - 1], parts[at]) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "function": "all_apart",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_list_gets_room_for_one_entry": {
+      "defect": "The memory for a list is reserved for its number of rows and not their bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "find": "rows.checked_mul(width)",
+          "replace": "rows.checked_add(width)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "function": "list_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

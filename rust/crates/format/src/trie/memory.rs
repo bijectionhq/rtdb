@@ -9,6 +9,7 @@ use super::leaf_sort_step::{merge_pending_rows, KeyedRow};
 use super::leaf_split_step::SplitContents;
 use super::node::{self, stored};
 use super::walk_step::{next_leaf, nodes_of, Listed};
+use crate::trie_place::list_room;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TrieConfig { log_limit: usize, page_limit: usize }
@@ -61,12 +62,10 @@ impl Leaf {
     /// Copies and orders rows in the caller's budget without consulting or populating the shared leaf cache.
     pub fn sorted_rows_in<R: IidReader + ?Sized>(&self, reader: &R, memory: &Arc<MemoryBudget>) -> Result<(Vec<u32>, Arc<MemoryReservation>)> {
         let overflow = || Anomaly::from_code(crate::errors::TRIE_SORT_ALLOCATION, "Trie sorting allocation exceeds addressable memory");
-        let bytes = self.len().checked_mul(std::mem::size_of::<u32>()).and_then(|bytes| bytes.checked_add(256))
-            .ok_or_else(overflow)?;
+        let bytes = list_room(self.len(), std::mem::size_of::<u32>()).ok_or_else(overflow)?;
         let retained = memory.reserve(bytes)?;
         if self.log.is_empty() { return Ok((self.data.to_vec(), retained)); }
-        let scratch = self.log.len().checked_mul(std::mem::size_of::<KeyedRow>() + std::mem::size_of::<u32>())
-            .and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?;
+        let scratch = list_room(self.log.len(), std::mem::size_of::<KeyedRow>() + std::mem::size_of::<u32>()).ok_or_else(overflow)?;
         let _scratch = memory.reserve(scratch)?;
         Ok((self.merge_rows(reader)?, retained))
     }
