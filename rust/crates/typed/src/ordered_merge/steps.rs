@@ -7,15 +7,11 @@
 use rtdb_index::section::{ScanDirection, front::Reading};
 use rtdb_value::{error::Result, index_key::KeyRange};
 
-use super::{disordered, observed::OrderedRun, page, selection::ordered_position, suffix_of};
+use super::{disordered, observed::OrderedRun, step_parts::{LAST_KEYS, grown, nearest, parts, share}, suffix_of};
 
 /// The first step of a page keeps about as many row keys as the page wants, and at least these. Each further one keeps four
-/// times as many as the one before, up to the last count.
+/// times as many as the one before, up to [`LAST_KEYS`].
 const FIRST_KEYS: usize = 64;
-const LAST_KEYS: usize = 1 << 12;
-
-/// Every range of a step keeps at least this many.
-const RANGE_KEYS: usize = 16;
 
 /// The ranges that a page still has to read.
 pub struct Steps<'a> {
@@ -40,7 +36,7 @@ impl<'a> Steps<'a> {
     pub fn reading(&self) -> Reading {
         Reading {
             direction: if self.reverse { ScanDirection::Reverse } else { ScanDirection::Forward },
-            keys: (self.keys / self.rest.len().max(1)).max(RANGE_KEYS),
+            keys: share(self.keys, self.rest.len()),
             sliced: self.sliced,
         }
     }
@@ -48,26 +44,20 @@ impl<'a> Steps<'a> {
     /// The parts that the opened fronts answer, each with the number of its front. `stops` says of each front where it stopped.
     pub fn answered(&mut self, stops: &[Option<&[u8]>]) -> Result<Vec<(usize, OrderedRun<'a>)>> {
         if stops.len() != self.rest.len() { return Err(disordered()); }
-        let mut nearest: Option<(&[u8], &[u8])> = None;
-        for (run, stop) in self.rest.iter().zip(stops) {
-            let Some(stop) = stop else { continue };
-            let (suffix, place) = (suffix_of(stop, run.suffix_start)?, run.place);
-            if nearest.is_none_or(|held| ordered_position(self.reverse, suffix, place, held.0, held.1).is_lt()) {
-                nearest = Some((suffix, place));
-            }
-        }
+        let positions = self.rest.iter().zip(stops)
+            .map(|(run, stop)| stop.map(|stop| Ok((suffix_of(stop, run.suffix_start)?, run.place))).transpose())
+            .collect::<Result<Vec<_>>>()?;
+        let last = nearest(&positions, self.reverse);
         let runs = std::mem::take(&mut self.rest);
-        let Some(last) = nearest else { return Ok(runs.into_iter().enumerate().collect()) };
+        let Some(last) = last else { return Ok(runs.into_iter().enumerate().collect()) };
         let mut answered = Vec::with_capacity(runs.len());
         for (index, run) in runs.into_iter().enumerate() {
-            let OrderedRun { range, suffix_start, place } = run;
-            let prefix = range.0.get(..suffix_start).ok_or_else(disordered)?;
-            let looked_at = page::through(range.clone(), prefix, place, self.reverse, last);
-            let left = page::after(range.clone(), prefix, place, self.reverse, (last.0, Some(last.1)), false);
-            if looked_at.0 < looked_at.1 { answered.push((index, OrderedRun { range: looked_at, suffix_start, place })); }
-            if left.0 < left.1 { self.rest.push(OrderedRun { range: left, suffix_start, place }); }
+            let (looked_at, left) = parts(&run, self.reverse, last).ok_or_else(disordered)?;
+            let part = |range| OrderedRun { range, suffix_start: run.suffix_start, place: run.place };
+            answered.extend(looked_at.map(|range| (index, part(range))));
+            self.rest.extend(left.map(part));
         }
-        self.keys = self.keys.saturating_mul(4).min(LAST_KEYS);
+        self.keys = grown(self.keys);
         Ok(answered)
     }
 }

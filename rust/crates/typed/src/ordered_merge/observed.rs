@@ -10,23 +10,24 @@ use std::cmp::Ordering;
 use rtdb_value::lex;
 
 use super::page::through;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use super::page::{apart, entry};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use super::selection::{Position, position_before};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use rtdb_value::index_key::within;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// A planned key range at one place. Its keys share the first `suffix_start` bytes of its lower end.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct OrderedRun<'a> {
     pub range: (Vec<u8>, Vec<u8>),
     pub suffix_start: usize,
     pub place: &'a [u8],
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 pub open spec fn fixed(run: OrderedRun<'_>) -> Seq<u8> { run.range.0@.take(run.suffix_start as int) }
@@ -50,17 +51,17 @@ pub open spec fn held(ranges: Seq<(Vec<u8>, Vec<u8>)>, key: Seq<u8>) -> bool {
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out@ == bytes@))]
-fn copied(bytes: &[u8]) -> Vec<u8> {
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == bytes@))]
+pub(super) fn copied(bytes: &[u8]) -> Vec<u8> {
     let mut copy = Vec::with_capacity(bytes.len());
     copy.extend_from_slice(bytes);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { assert(copy@ =~= bytes@); }
     copy
 }
 
 /// The part of one run that a page ending at `end` looked at.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         forall|suffix: Seq<u8>, tail: Seq<u8>| looked_for(*run, reverse, position(end), suffix, tail) ==>
             within(out, #[trigger] entry(fixed(*run), suffix, tail)),
@@ -72,14 +73,14 @@ fn part(run: &OrderedRun<'_>, reverse: bool, end: Option<(&[u8], &[u8])>) -> (Ve
     if run.suffix_start > run.range.0.len() { return whole; }
     let mut prefix = copied(&run.range.0);
     prefix.truncate(run.suffix_start);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { assert(prefix@ =~= fixed(*run)); }
     through(whole, &prefix, run.place, reverse, last)
 }
 
 /// The keys that a page over `runs` depends on. `end` is the first candidate that the page did not deliver, or `None` where
 /// the page read its runs to their ends or paused.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         forall|i: int, suffix: Seq<u8>, tail: Seq<u8>| 0 <= i < runs@.len()
             && looked_for(runs@[i], reverse, position(end), suffix, tail) ==>
@@ -88,7 +89,7 @@ fn part(run: &OrderedRun<'_>, reverse: bool, end: Option<(&[u8], &[u8])>) -> (Ve
 pub fn observed(runs: &[OrderedRun<'_>], reverse: bool, end: Option<(&[u8], &[u8])>) -> Vec<(Vec<u8>, Vec<u8>)> {
     let mut out: Vec<(Vec<u8>, Vec<u8>)> = Vec::with_capacity(runs.len());
     let mut next = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             next <= runs@.len(),
             forall|i: int, suffix: Seq<u8>, tail: Seq<u8>| 0 <= i < next
@@ -98,7 +99,7 @@ pub fn observed(runs: &[OrderedRun<'_>], reverse: bool, end: Option<(&[u8], &[u8
     ))]
     while next < runs.len() {
         let range = part(&runs[next], reverse, end);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof_decl! {
             let ghost before = out@;
             let ghost kept = range;
@@ -109,7 +110,7 @@ pub fn observed(runs: &[OrderedRun<'_>], reverse: bool, end: Option<(&[u8], &[u8
             _ => false,
         };
         if open { out.push(range); }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|i: int, suffix: Seq<u8>, tail: Seq<u8>| 0 <= i < next + 1
                 && looked_for(runs@[i], reverse, position(end), suffix, tail) implies

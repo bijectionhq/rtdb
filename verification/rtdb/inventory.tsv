@@ -11914,3 +11914,15 @@ verification/verus/settle_run/proof.rs	settle_run	verus	keep	r-w1-core	How a res
 rust/crates/effects/src/plan/contract.rs	settle_run	verus	keep	r-w1-core	How a restore ends on the parked head: over the judged head only, and with its timers (settle_run)	design	active
 rust/crates/cell/src/lifecycle/seats/restore/settle_run.rs	settle_run	verus	keep	r-w1-core	How a restore ends on the parked head: over the judged head only, and with its timers (settle_run)	design	active
 rust/crates/cell/src/lifecycle/seats/restore.rs	settle_run	verus	keep	r-w1-core	How a restore ends on the parked head: over the judged head only, and with its timers (settle_run)	design	active
+rust/crates/typed/src/ordered_merge/step_parts.rs	page_steps	verus	keep	r-w4-query	PAGE-STEPS-1: the steps of a page miss no entry of its ranges and give none twice	design	active
+rust/crates/typed/src/ordered_merge/selection.rs	page_steps	verus	keep	r-w4-query	PAGE-STEPS-1: the steps of a page miss no entry of its ranges and give none twice	design	active
+rust/crates/typed/src/ordered_merge/page.rs	page_steps	verus	keep	r-w4-query	PAGE-STEPS-1: the steps of a page miss no entry of its ranges and give none twice	design	active
+rust/crates/typed/src/ordered_merge/observed.rs	page_steps	verus	keep	r-w4-query	PAGE-STEPS-1: the steps of a page miss no entry of its ranges and give none twice	design	active
+rust/crates/value/src/lex.rs	page_steps	verus	keep	r-w4-query	PAGE-STEPS-1: the steps of a page miss no entry of its ranges and give none twice	design	active
+rust/crates/value/src/index_key/bound.rs	page_steps	verus	keep	r-w4-query	PAGE-STEPS-1: the steps of a page miss no entry of its ranges and give none twice	design	active
+rust/crates/value/src/algebra/heap.rs	page_steps	verus	keep	r-w4-query	PAGE-STEPS-1: the steps of a page miss no entry of its ranges and give none twice	design	active
+rust/crates/typed/src/ordered_merge/steps.rs	page_steps	verus	keep	r-w4-query	PAGE-STEPS-1: the steps of a page miss no entry of its ranges and give none twice	design	active
+verification/verus/page_steps/area.json	-	verus	keep	r-w4-query	PAGE-STEPS-1: the steps of a page miss no entry of its ranges and give none twice	design	active
+verification/verus/page_steps/area.json	page_steps	verus	keep	r-w4-query	PAGE-STEPS-1: the steps of a page miss no entry of its ranges and give none twice	design	active
+verification/verus/page_steps/proof.rs	-	verus	keep	r-w4-query	PAGE-STEPS-1: the steps of a page miss no entry of its ranges and give none twice	design	active
+verification/verus/page_steps/proof.rs	page_steps	verus	keep	r-w4-query	PAGE-STEPS-1: the steps of a page miss no entry of its ranges and give none twice	design	active

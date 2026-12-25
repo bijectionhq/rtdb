@@ -1269,6 +1269,7 @@ The table says what is registered. A run record says what passed.
 | [`page_room`](../verus/page_room/area.json) | 13 | 11 | `rust/crates/typed/src/read/page_room.rs`, `rust/crates/typed/src/read/row_page.rs` |
 | [`page_skip`](../verus/page_skip/area.json) | 12 | 12 | `rust/crates/query-scan/src/page_skip.rs` |
 | [`page_step`](../verus/page_step/area.json) | 4 | 4 | `rust/crates/tx/src/transact/adapter_resolve/page_step.rs` |
+| [`page_steps`](../verus/page_steps/area.json) | 5 | 7 | `rust/crates/typed/src/ordered_merge/step_parts.rs`, `rust/crates/typed/src/ordered_merge/selection.rs`, `rust/crates/typed/src/ordered_merge/page.rs`, `rust/crates/typed/src/ordered_merge/observed.rs`, `rust/crates/value/src/lex.rs`, `rust/crates/value/src/index_key/bound.rs`, `rust/crates/value/src/algebra/heap.rs` |
 | [`page_summary`](../verus/page_summary/area.json) | 3 | 7 | `rust/crates/format/src/trie/summary_step.rs` |
 | [`page_times`](../verus/page_times/area.json) | 6 | 8 | `rust/crates/fold-persisted/src/persisted/page_times.rs` |
 | [`page_windows`](../verus/page_windows/area.json) | 2 | 6 | `rust/crates/typed/src/read/after_window.rs` |

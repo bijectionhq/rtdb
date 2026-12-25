@@ -1,0 +1,137 @@
+{
+  "summary": "A page reads its ranges in steps. A step answers up to the nearest place where the front of a range stopped, and leaves the rest of each range for the next one. Each entry lies in the part that is answered or in the part that is left, and never in both, so the steps give the candidates of the whole ranges. The keys of a step are bounded.",
+  "caller_sources": [
+    "rust/crates/typed/src/ordered_merge/steps.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::step_parts::nearest": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+    "proof::step_parts::unless_empty": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+    "proof::step_parts::parts": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+    "proof::step_parts::share": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+    "proof::step_parts::grown": "rust/crates/typed/src/ordered_merge/step_parts.rs"
+  },
+  "controls": {
+    "a_later_stop_is_taken": {
+      "defect": "A step answers up to the first stop that it meets, though another range stopped before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+          "find": "                    Ordering::Less => true,",
+          "replace": "                    Ordering::Less => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+          "function": "nearest",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_rest_skips_the_places_of_the_last_entry": {
+      "defect": "The next step skips the entries of the later places that share the suffix of the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+          "find": "(last.0, Some(last.1)), false)",
+          "replace": "(last.0, None), false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+          "function": "parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_entry_is_read_twice": {
+      "defect": "The next step reads the last entry again.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+          "find": "(last.0, Some(last.1)), false)",
+          "replace": "(last.0, Some(last.1)), true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+          "function": "parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reverse_step_answers_the_other_side": {
+      "defect": "A reverse step answers the entries that it did not look at.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+          "find": "run.place, reverse, last);",
+          "replace": "run.place, false, last);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+          "function": "parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_with_keys_is_dropped": {
+      "defect": "A part that holds keys is dropped as an empty one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+          "find": "if open { Some(range) }",
+          "replace": "if !open { Some(range) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+          "function": "unless_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_front_keeps_no_key": {
+      "defect": "A step over many ranges keeps no key of any, so it never gets on.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+          "find": "if each < RANGE_KEYS { RANGE_KEYS }",
+          "replace": "if each < RANGE_KEYS { each }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+          "function": "share",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_step_does_not_grow": {
+      "defect": "A step keeps no more keys than the one before.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+          "find": "{ keys * 4 }",
+          "replace": "{ keys }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+          "function": "grown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

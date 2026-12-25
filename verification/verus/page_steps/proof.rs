@@ -1,0 +1,27 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/lex.rs"]
+pub mod lex;
+#[path = "../../../rust/crates/value/src/index_key/bound.rs"]
+pub mod bound;
+
+pub mod index_key {
+    pub use crate::bound::*;
+}
+
+#[path = "../../../rust/crates/value/src/algebra/heap.rs"]
+pub mod algebra_heap;
+pub mod algebra { pub use crate::algebra_heap as heap; }
+
+#[path = "../../../rust/crates/typed/src/ordered_merge/selection.rs"]
+mod selection;
+#[path = "../../../rust/crates/typed/src/ordered_merge/page.rs"]
+mod page;
+#[path = "../../../rust/crates/typed/src/ordered_merge/observed.rs"]
+mod observed;
+#[path = "../../../rust/crates/typed/src/ordered_merge/step_parts.rs"]
+mod step_parts;
+
+fn main() {}

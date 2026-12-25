@@ -36,6 +36,8 @@ mod span;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod value;
 pub use bound::{prefix_range, successor};
+#[cfg(verus_keep_ghost)]
+pub use bound::{below_successor, extends, extension_is_not_before, successor_spec, within};
 pub use comparison::{Comparison, compared_range};
 pub use cut::{RangeCut, lower_cut, upper_cut};
 pub use field::{Scalar, append_scalar, ordered_instant, signed_order, split_instant};
