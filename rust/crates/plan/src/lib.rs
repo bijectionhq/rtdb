@@ -53,6 +53,8 @@ mod apply_push;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod apply_shapes;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod bound_reach;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod column_need;
 mod constants;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

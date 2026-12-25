@@ -1,0 +1,102 @@
+{
+  "summary": "A bounded sort tells an index how many first rows it wants: the rows before the page and those of the page, and no number beneath an operator that drops rows. That the operators given are those between the sort and the scan, and that the index orders by the key of the sort, is read.",
+  "caller_sources": [
+    "rust/crates/plan/src/side_index.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::bound_reach::rows_wanted": "rust/crates/plan/src/bound_reach.rs",
+    "proof::bound_reach::beneath": "rust/crates/plan/src/bound_reach.rs",
+    "proof::laws::a_page_reads_no_later_row": "verification/verus/bound_reach/laws.rs",
+    "proof::laws::a_filter_wants_every_row": "verification/verus/bound_reach/laws.rs"
+  },
+  "controls": {
+    "the_offset_is_forgotten": {
+      "defect": "`LIMIT 3 OFFSET 2` wants three rows, so the page lacks two.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "Some(offset + fetch)",
+          "replace": "Some(fetch)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "function": "rows_wanted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_filter_keeps_the_number": {
+      "defect": "An index stops at the first k rows, and a filter above it drops some of them.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "Step::Filter => None,\n        Step::Scan { narrowed } => if",
+          "replace": "Step::Filter => wanted,\n        Step::Scan { narrowed } => if"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "function": "beneath",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_narrowed_scan_keeps_the_number": {
+      "defect": "An index stops at the first k rows, and the scan's own test drops some of them.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "if narrowed { None } else { wanted }",
+          "replace": "wanted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "function": "beneath",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_wants_its_rows_alone": {
+      "defect": "The law holds for a page without the rows before it.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_reach/laws.rs",
+          "find": "first(rows, offset + fetch).map_values(copy)",
+          "replace": "first(rows, fetch).map_values(copy)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_reach/laws.rs",
+          "function": "a_page_reads_no_later_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_projection_wants_every_row": {
+      "defect": "The law holds for an operator that keeps its rows.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_reach/laws.rs",
+          "find": "beneath(Step::Filter, wanted)",
+          "replace": "beneath(Step::Computes, wanted)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_reach/laws.rs",
+          "function": "a_filter_wants_every_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

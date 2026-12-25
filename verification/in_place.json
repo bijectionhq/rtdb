@@ -8298,6 +8298,8 @@
         "rtdb_plan::backfill_span::BackfillSpan::bytes": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::the_lower_version_comes_first": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::versions_stand_as_their_bytes": "rust/crates/plan/src/backfill_span.rs",
+        "rtdb_plan::bound_reach::beneath": "rust/crates/plan/src/bound_reach.rs",
+        "rtdb_plan::bound_reach::rows_wanted": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::column_need::asked": "rust/crates/plan/src/column_need.rs",
         "rtdb_plan::column_need::stays": "rust/crates/plan/src/column_need.rs",
         "rtdb_plan::equal_columns::classes": "rust/crates/plan/src/equal_columns.rs",

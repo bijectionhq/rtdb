@@ -4,6 +4,7 @@ use rtdb_format::derived::{IndexDeclaration, KindId};
 use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
+use crate::bound_reach::{Step, beneath, rows_wanted};
 use crate::{ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, SortExpr, TableBinding};
 
 /// The shape of a side-index access claim placed on a `Scan`.
@@ -100,7 +101,7 @@ fn literal_top_k(offset: Option<&Expr>, fetch: Option<&Expr>) -> Option<usize> {
         _ => None,
     };
     let offset = match offset { Some(offset) => rows(offset)?, None => 0 };
-    offset.checked_add(rows(fetch?)?)
+    rows_wanted(offset, rows(fetch?)?)
 }
 
 fn attach_claims_inner(
@@ -154,7 +155,7 @@ fn attach_claims_inner(
                 providers,
                 declarations,
                 enclosing_order,
-                None,
+                beneath(Step::Filter, top_k),
             )?;
             if Arc::ptr_eq(&next, input) {
                 return Ok(relation);
@@ -171,7 +172,7 @@ fn attach_claims_inner(
                 providers,
                 declarations,
                 translated.as_deref(),
-                top_k,
+                beneath(Step::Computes, top_k),
             )?;
             if Arc::ptr_eq(&next, input) {
                 return Ok(relation);
@@ -188,7 +189,7 @@ fn attach_claims_inner(
                 providers,
                 declarations,
                 translated.as_deref(),
-                top_k,
+                beneath(Step::Computes, top_k),
             )?;
             if Arc::ptr_eq(&next, input) {
                 return Ok(relation);
@@ -205,7 +206,7 @@ fn attach_claims_inner(
                 providers,
                 declarations,
                 translated.as_deref(),
-                top_k,
+                beneath(Step::Computes, top_k),
             )?;
             if Arc::ptr_eq(&next, input) {
                 return Ok(relation);
@@ -225,7 +226,7 @@ fn attach_claims_inner(
                 columns: &scan.columns,
                 predicates: &scan.predicates,
                 order_by: enclosing_order,
-                top_k: top_k.filter(|_| scan.predicates.is_empty() && scan.access.points().is_none()),
+                top_k: beneath(Step::Scan { narrowed: !scan.predicates.is_empty() || scan.access.points().is_some() }, top_k),
                 declarations: declarations.get(&scan.table.name).map(Vec::as_slice).unwrap_or_default(),
             };
             let next_claim = if context.declarations.is_empty() { None } else { select_claim(providers, &context) };

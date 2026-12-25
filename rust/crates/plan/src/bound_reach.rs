@@ -1,0 +1,75 @@
+//! How many first rows a bounded sort wants of the operators beneath it.
+//!
+//! An index that knows the number stops once it has found so many rows for certain. A number that is too small loses rows,
+//! and so does one that is handed beneath an operator that drops rows: the index would stop at rows that no page shows.
+//! [`rows_wanted`] gives the number and [`beneath`] says where it still holds. Verus area `bound_reach` checks the code.
+//! `side_index` reads the plan.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// An operator between the sort and the index.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Step {
+    /// A projection, an extension or a rename. Each row of the input gives one row in its place.
+    Computes,
+    Filter,
+    /// `narrowed` says that the scan has a test of its own or reads chosen keys only.
+    Scan { narrowed: bool },
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Each row that goes into the operator comes out of it.
+pub open spec fn keeps_rows(step: Step) -> bool {
+    match step {
+        Step::Computes => true,
+        Step::Filter => false,
+        Step::Scan { narrowed } => !narrowed,
+    }
+}
+
+}
+
+/// The first rows that hold the page of `fetch` rows after `offset`, or `None` where their number is too large.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some == (offset + fetch <= usize::MAX),
+        out matches Some(rows) ==> rows == offset + fetch,
+))]
+pub fn rows_wanted(offset: usize, fetch: usize) -> Option<usize> {
+    if fetch > usize::MAX - offset { None } else { Some(offset + fetch) }
+}
+
+/// How many first rows are wanted of the input of `step`, when `wanted` are of its output. `None` is every row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if keeps_rows(step) { wanted } else { None::<usize> }),
+))]
+pub fn beneath(step: Step, wanted: Option<usize>) -> Option<usize> {
+    match step {
+        Step::Computes => wanted,
+        Step::Filter => None,
+        Step::Scan { narrowed } => if narrowed { None } else { wanted },
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_wants_the_rows_before_it_too() {
+        assert_eq!((rows_wanted(2, 3), rows_wanted(usize::MAX, 1), rows_wanted(usize::MAX, 0)), (Some(5), None, Some(usize::MAX)));
+    }
+
+    #[test]
+    fn an_operator_that_drops_rows_wants_every_row() {
+        assert_eq!(beneath(Step::Computes, Some(5)), Some(5));
+        assert_eq!(beneath(Step::Scan { narrowed: false }, Some(5)), Some(5));
+        assert_eq!((beneath(Step::Filter, Some(5)), beneath(Step::Scan { narrowed: true }, Some(5))), (None, None));
+    }
+}
