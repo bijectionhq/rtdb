@@ -13894,3 +13894,30 @@ verification/verus/bound_erases/laws.rs	-	verus	keep	r-w2-fold	A walk over the l
 verification/verus/bound_erases/laws.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 verification/verus/bound_erases/proof.rs	-	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 verification/verus/bound_erases/proof.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/fold-core/src/erasure/closed_bounds.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/value/src/lex.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/value/src/byte_order_keys.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/value/src/text_order.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/value/src/timestamp.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/value/src/coord/line.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/value/src/coord/cut.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/value/src/id/table.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/value/src/id/placed.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/value/src/id/iid.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/value/src/iid_order.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/value/src/unit_digest/stored.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/value/src/lawful_keys.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/value/src/timestamp_order.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/fold-core/src/erasure/mark_step.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/fold-core/src/erasure/mark_compare.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/fold-core/src/erasure/join_step.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/fold-core/src/erasure/posting_step.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/fold-core/src/erasure/bind_step.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/fold-core/src/erasure/dependency_step.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/fold-core/src/erasure/mask.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+verification/verus/closed_bounds/area.json	-	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+verification/verus/closed_bounds/area.json	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+verification/verus/closed_bounds/laws.rs	-	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+verification/verus/closed_bounds/laws.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+verification/verus/closed_bounds/proof.rs	-	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+verification/verus/closed_bounds/proof.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active

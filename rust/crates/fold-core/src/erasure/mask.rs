@@ -25,7 +25,7 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync
 use rtdb_value::{coord::Version, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 
 use crate::ancestry::Ancestor;
-use super::{bind_step::{Binding, ErasedIids, LedgerBoundary, LedgerTarget, RowBoundaries, Standing}, closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, dependency_step::{self, Dependency}, held_step::Held, join_step::{admitted_before, earlier, further, join, lacks, later, note, sooner, wider}, mark_step::EraseMark, mask_step::{Slot, reaches}};
+use super::{bind_step::{Binding, ErasedIids, LedgerBoundary, LedgerTarget, RowBoundaries, Standing}, closed_bounds::{ClosedDependencies, row_bound}, closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, dependency_step::{self, Dependency}, held_step::Held, join_step::{admitted_before, earlier, further, join, lacks, later, note, sooner, wider}, mark_step::EraseMark, mask_step::{Slot, reaches}};
 
 /// The subjects of one erase: per table, the `iid`s it erased, each with the event ordinal its erase took at the
 /// admission time `t_e`, and the exact versions it erased. Every version of a subject ordered at or below
@@ -247,31 +247,6 @@ struct LeftOut {
 /// What receipt dependencies these masks close ([`dependency`]), derived on first use and dropped by every change.
 #[derive(Debug, Default)]
 struct Dependents(std::sync::OnceLock<ClosedDependencies>);
-
-/// Each bound is a version of the receiving history: receipts below it are closed. A history orders its receipts by
-/// version alone, since a member may decide after an erase's admission time and before it reflects the erase.
-#[derive(Debug, Default)]
-struct ClosedDependencies {
-    /// The bound of the latest erase, whatever it named.
-    any: u64,
-    /// The rows the erases named and the tables those rows lie in, each by its entry's digest.
-    named: BTreeMap<[u8; 32], u64>,
-}
-
-impl ClosedDependencies {
-    fn name(&mut self, table: &TableRef, iids: impl IntoIterator<Item = (Iid, u64)>) {
-        let mut latest = None;
-        for (iid, bound) in iids {
-            let held = self.named.entry(dependency::subject_digest(table, iid)).or_default();
-            *held = (*held).max(bound);
-            latest = latest.max(Some(bound));
-        }
-        let Some(latest) = latest else { return };
-        let held = self.named.entry(dependency::aggregate_digest(table)).or_default();
-        *held = (*held).max(latest);
-        self.any = self.any.max(latest);
-    }
-}
 
 // A derived index: a copy derives its own, and two masks are equal by what they mask.
 impl Clone for Dependents {
@@ -629,22 +604,15 @@ impl LineageErasures {
             Some(entries) => entries.get(&(issuer, version)).copied().unwrap_or(Standing { below: u64::MAX, shared: None }),
         };
         let mut closed = ClosedDependencies::default();
-        for &(issuer, version) in &self.entries { closed.any = closed.any.max(standing(issuer, version).below); }
+        for &(issuer, version) in &self.entries { closed.close_any(standing(issuer, version).below); }
         for (table, rows) in &self.boundaries {
-            closed.name(table, rows.iter().flat_map(|(iid, boundaries)| boundaries.iter().filter_map(|boundary| {
-                let standing = standing(boundary.issuer, boundary.version);
-                let named = match &boundary.target {
-                    LedgerTarget::Whole { .. } => true,
-                    LedgerTarget::Exact(sources) => standing.shared
-                        .is_some_and(|through| sources.iter().any(|source| source.version <= through)),
-                };
-                named.then_some((*iid, standing.below))
-            })));
+            closed.close(dependency::aggregate_digest(table), rows, |iid| dependency::subject_digest(table, *iid), |_, row| row_bound(row, &standing));
         }
         // An erase the receiving history authored itself is at its own coordinate.
         for (table, rows) in &self.local {
-            closed.name(table, rows.marks().map(|(iid, mark)| (iid, mark.version))
-                .chain(rows.exact().map(|(iid, _, (_, version))| (iid, version))));
+            let aggregate = dependency::aggregate_digest(table);
+            closed.close(aggregate, &rows.erased, |iid| dependency::subject_digest(table, *iid), |_, mark| Some(mark.version));
+            closed.close(aggregate, &rows.versions, |(iid, _)| dependency::subject_digest(table, *iid), |_, &(_, version)| Some(version));
         }
         closed
     }

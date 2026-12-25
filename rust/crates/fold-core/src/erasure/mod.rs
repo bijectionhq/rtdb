@@ -6,6 +6,9 @@
 mod bind_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bound_step;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod closed_bounds;
 mod closed_runs;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod closes_step;

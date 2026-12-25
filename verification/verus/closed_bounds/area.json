@@ -1,0 +1,212 @@
+{
+  "summary": "The receipts that the erases of a table close. Under each erased row and under the table stands the version of the last erase, so no older receipt is shown again and no other one is withheld.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-core/src/erasure/mask.rs"
+  ],
+  "required_functions": {
+    "proof::closed_bounds::any_in": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+    "proof::closed_bounds::row_bound": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+    "proof::closed_bounds::ClosedDependencies::close_any": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+    "proof::closed_bounds::ClosedDependencies::close": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+    "proof::laws::is_closed": "verification/verus/closed_bounds/laws.rs",
+    "proof::laws::no_receipt_outlives_an_erase": "verification/verus/closed_bounds/laws.rs",
+    "proof::laws::an_answer_that_no_erase_reached_stands": "verification/verus/closed_bounds/laws.rs",
+    "proof::laws::a_receipt_after_the_last_erase_stands": "verification/verus/closed_bounds/laws.rs"
+  },
+  "controls": {
+    "the_first_source_is_passed_over": {
+      "defect": "An erase that names one shared version counts as one that names none.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+          "find": "-> bool {\n    let mut next = 0;",
+          "replace": "-> bool {\n    let mut next = 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+          "function": "any_in",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_foreign_source_reaches_the_row": {
+      "defect": "An erase of versions that this history never had closes its receipts.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+          "find": "any_in(&**sources, stood.shared),",
+          "replace": "true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+          "function": "row_bound",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_first_erase_of_a_row_decides": {
+      "defect": "A later erase of the row does not move its bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+          "find": "let further_on = match latest { Some(held) => stood.below > held, None => true };",
+          "replace": "let further_on = match latest { Some(_) => false, None => true };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+          "function": "row_bound",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_lineage_keeps_its_old_bound": {
+      "defect": "The bound of the lineage does not move.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+          "find": "if self.any < below { self.any = below; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+          "function": "close_any",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erased_row_is_passed_over": {
+      "defect": "The walk takes up no erased row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+          "find": "if let Some(below) = bound(key, value) {",
+          "replace": "if let (Some(below), Some(_)) = (bound(key, value), latest) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+          "function": "close",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_row_forgets_its_last_erase": {
+      "defect": "The bound of a row is the first that came.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+          "find": "note(&mut self.named, row, below, further);",
+          "replace": "note(&mut self.named, row, below, |_, _| false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+          "function": "close",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_table_is_not_closed": {
+      "defect": "A receipt that read the whole table is shown after an erase of a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+          "find": "            note(&mut self.named, table, below, further);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+          "function": "close",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_asks_at_the_erase_itself": {
+      "defect": "The law counts a receipt of the erase's own version as older.",
+      "mutate": [
+        {
+          "file": "verification/verus/closed_bounds/laws.rs",
+          "find": "== Some(below), version < below,",
+          "replace": "== Some(below), version <= below,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/closed_bounds/laws.rs",
+          "function": "no_receipt_outlives_an_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_asks_about_the_table": {
+      "defect": "The law lets the receipt name the table.",
+      "mutate": [
+        {
+          "file": "verification/verus/closed_bounds/laws.rs",
+          "find": "is None, row != table,",
+          "replace": "is None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/closed_bounds/laws.rs",
+          "function": "an_answer_that_no_erase_reached_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_asks_before_the_last_erase": {
+      "defect": "The law lets an erase lie one version after the receipt.",
+      "mutate": [
+        {
+          "file": "verification/verus/closed_bounds/laws.rs",
+          "find": "==> below <= version,",
+          "replace": "==> below <= version + 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/closed_bounds/laws.rs",
+          "function": "a_receipt_after_the_last_erase_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closed_receipt_needs_no_bound": {
+      "defect": "The law reads a missing bound as closed.",
+      "mutate": [
+        {
+          "file": "verification/verus/closed_bounds/laws.rs",
+          "find": "Some(below) => Some(*below), None => None };",
+          "replace": "Some(below) => Some(*below), None => Some(u64::MAX) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/closed_bounds/laws.rs",
+          "function": "is_closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

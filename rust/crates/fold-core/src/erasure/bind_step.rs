@@ -20,7 +20,7 @@ use super::{
     join_step::{admitted_before, later, note, wider}, mark_step::{EraseMark, takes_effect_at}, posting_step::{Posting, under_erase},
 };
 #[cfg(verus_keep_ghost)]
-use super::{join_step::{at, met, one_more_is_met, pairs_walk, picked, sound, walks}, mark_step::takes, posting_step::decided_here};
+use super::{join_step::{at, met, one_more_is_met, pairs_walk, sound, walks}, mark_step::takes, posting_step::decided_here};
 
 /// A ledger erase keeps its issuer and source coordinate until it is projected onto a receiving history.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord))]
@@ -321,7 +321,7 @@ impl<S: Fn([u8; 16]) -> Option<u64>, R: Fn([u8; 16], u64) -> Option<Version>> Bi
 
 /// Whether the version at `position` lies in the part that ends at `through`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == decided_here(through, position)))]
-fn lies_in(position: u64, through: Option<u64>) -> bool {
+pub(super) fn lies_in(position: u64, through: Option<u64>) -> bool {
     match through {
         Some(through) => position <= through,
         None => false,
