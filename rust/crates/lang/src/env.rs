@@ -75,6 +75,9 @@ impl Asker {
         Self { user: user.map(str::to_owned), search_path: vec!["public".to_owned()] }
     }
 
+    /// The same user, whose names are looked up on `search_path`.
+    pub fn looking_in(self, search_path: &[String]) -> Self { Self { user: self.user, search_path: search_path.to_vec() } }
+
     /// The node's own work. A statement that asks for its user or its search path is refused there.
     pub fn nobody() -> Self { Self { user: None, search_path: Vec::new() } }
 }

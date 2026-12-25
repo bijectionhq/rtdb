@@ -115,6 +115,12 @@ impl StatementAdmission {
         self
     }
 
+    /// The same read for a statement that was described on `search_path`, whatever the session has set since.
+    pub fn with_search_path(mut self, search_path: &[String]) -> Self {
+        self.read = self.read.with_search_path(search_path);
+        self
+    }
+
     pub fn with_default_valid_time(mut self, valid_at: Option<Timestamp>) -> Result<Self> {
         self.read = self.read.with_default_valid_time(valid_at)?;
         Ok(self)

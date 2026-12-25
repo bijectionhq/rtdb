@@ -145,6 +145,12 @@ impl QueryAdmission {
         }
     }
 
+    /// The same read for a statement that was prepared on `search_path`.
+    pub fn with_search_path(mut self, search_path: &[String]) -> Self {
+        self.settings.asker = self.settings.asker.looking_in(search_path);
+        self
+    }
+
     pub fn with_default_valid_time(mut self, valid_at: Option<rtdb_value::timestamp::Timestamp>) -> Result<Self> {
         if let Some(ts) = valid_at {
             if self.settings.default_valid_time_range.is_some() {

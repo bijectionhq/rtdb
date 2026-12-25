@@ -881,6 +881,7 @@ impl Service {
             (Ticket::Transaction(query), None) => {
                 self.transaction(call, &query.transaction)?;
                 let context = Box::pin(native.admit_statement_read(&token)).await.map_err(status)?
+                    .with_search_path(search_path)
                     .with_default_valid_time(query.valid_at).map_err(status)?
                     .with_narrowed_reader_scope(query.member_scope.as_ref()).map_err(status)?
                     .under_trace_parent(call.trace_parent);

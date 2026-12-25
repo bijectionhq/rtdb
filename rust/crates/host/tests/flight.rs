@@ -786,6 +786,23 @@ async fn a_session_keeps_what_its_committed_transaction_set_and_nothing_of_one_t
     running.stop().await;
 }
 
+/// A query that was described on one search path is answered on it, though the transaction has set another one since.
+#[tokio::test]
+async fn a_query_keeps_the_search_path_that_it_was_described_with() {
+    let running = Running::start(None, FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let transaction = client.begin().await;
+    let described = client.info("SELECT current_schema() AS name", Some(transaction.clone())).await;
+    client.update("SET search_path = 'app'", Some(transaction.clone())).await;
+    let after = client.info("SELECT current_schema() AS name", Some(transaction.clone())).await;
+    for (info, schema) in [(described, "public"), (after, "app")] {
+        let told = client.redeem(&info).await;
+        assert_eq!(told[0].column(0).as_any().downcast_ref::<StringArray>().unwrap().value(0), schema);
+    }
+    client.end(transaction, false).await.unwrap();
+    running.stop().await;
+}
+
 /// A write reaches the table that its session's search path names, as a read of the same session does.
 #[tokio::test]
 async fn a_write_reaches_the_table_that_the_search_path_names() {
