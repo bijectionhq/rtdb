@@ -27,14 +27,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-core/src/erasure/ledger_mark.rs"
-      ],
-      "require": {
-        "earliest is the issuer-wise min of two marks, None lowest": "pub\\s+fn\\s+earliest\\(&self,\\s*other:\\s*&Self\\)\\s*->\\s*Self\\s*\\{[\\s\\S]*?Self\\(issuers\\.into_iter\\(\\)\\.map\\(\\|db\\|\\s*\\(db,\\s*self\\.newest\\(db\\)\\.min\\(other\\.newest\\(db\\)\\)\\)\\)\\.collect\\(\\)\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/reclaim/src/physical.rs"
       ],
       "require": {

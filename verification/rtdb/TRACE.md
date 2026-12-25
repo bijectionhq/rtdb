@@ -1222,6 +1222,7 @@ The table says what is registered. A run record says what passed.
 | [`lease_edit_run`](../verus/lease_edit_run/area.json) | 6 | 7 | `rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs` |
 | [`lease_step`](../verus/lease_step/area.json) | 3 | 1 | `rust/crates/keys/src/keyrings/lease_step.rs` |
 | [`ledger_held`](../verus/ledger_held/area.json) | 4 | 3 | `rust/crates/fold-core/src/erasure/held_step.rs` |
+| [`ledger_mark`](../verus/ledger_mark/area.json) | 11 | 12 | `rust/crates/fold-core/src/erasure/ledger_mark.rs` |
 | [`ledger_marks`](../verus/ledger_marks/area.json) | 15 | 11 | `rust/crates/erase-ledger/src/masking_mark/ledger.rs`, `rust/crates/erase-ledger/src/retirement/record.rs` |
 | [`lifecycle_access`](../verus/lifecycle_access/area.json) | 15 | 16 | `rust/crates/trust/src/access_step.rs` |
 | [`limit_bounds`](../verus/limit_bounds/area.json) | 2 | 3 | `rust/crates/query/src/limit_bounds.rs` |
@@ -1249,7 +1250,7 @@ The table says what is registered. A run record says what passed.
 | [`maintained_total`](../verus/maintained_total/area.json) | 48 | 38 | `rust/crates/typed/src/maintained/counts.rs`, `rust/crates/typed/src/maintained/publication.rs`, `rust/crates/typed/src/maintained/signed384.rs`, `rust/crates/value/src/limbs.rs`, `rust/crates/value/src/tens.rs` |
 | [`map_lookup`](../verus/map_lookup/area.json) | 2 | 2 | `rust/crates/value/src/lookup.rs` |
 | [`mark_age`](../verus/mark_age/area.json) | 3 | 4 | `rust/crates/erase-ledger/src/mark_age.rs` |
-| [`mark_order`](../verus/mark_order/area.json) | 6 | 9 | `rust/crates/fold-core/src/erasure/mark_step.rs` |
+| [`mark_order`](../verus/mark_order/area.json) | 7 | 10 | `rust/crates/fold-core/src/erasure/mark_step.rs` |
 | [`mark_pairs`](../verus/mark_pairs/area.json) | 2 | 3 | `rust/crates/query-operators/src/mark_pairs.rs` |
 | [`mark_register`](../verus/mark_register/area.json) | 6 | 5 | `rust/crates/erase-ledger/src/masking_mark/register_step.rs` |
 | [`mark_run`](../verus/mark_run/area.json) | 4 | 7 | `rust/crates/writer/src/pipeline/restore/mark_run.rs` |

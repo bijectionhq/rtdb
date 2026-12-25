@@ -12876,3 +12876,14 @@ verification/verus/named_keys/proof.rs	named_keys	verus	keep	r-w1-core	The order
 rust/crates/typed/src/bound/timeline/span.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
 rust/crates/typed/src/bound/timeline/scan.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
 rust/crates/typed/src/bound/timeline/at_order.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/fold-core/src/erasure/ledger_mark.rs	ledger_mark	verus	keep	r-w2-fold	A mark claims only erases that were applied everywhere it speaks for, and a rewrite is admitted under exactly what counts	design	active
+rust/crates/fold-core/src/erasure/mask_step.rs	ledger_mark	verus	keep	r-w2-fold	A mark claims only erases that were applied everywhere it speaks for, and a rewrite is admitted under exactly what counts	design	active
+rust/crates/erase-ledger/src/erase_ledger.rs	ledger_mark	verus	keep	r-w2-fold	A mark claims only erases that were applied everywhere it speaks for, and a rewrite is admitted under exactly what counts	design	active
+rust/crates/tx/src/replay.rs	ledger_mark	verus	keep	r-w2-fold	A mark claims only erases that were applied everywhere it speaks for, and a rewrite is admitted under exactly what counts	design	active
+rust/crates/writer/src/pipeline/restore.rs	ledger_mark	verus	keep	r-w2-fold	A mark claims only erases that were applied everywhere it speaks for, and a rewrite is admitted under exactly what counts	design	active
+verification/verus/ledger_mark/area.json	-	verus	keep	r-w2-fold	A mark claims only erases that were applied everywhere it speaks for, and a rewrite is admitted under exactly what counts	design	active
+verification/verus/ledger_mark/area.json	ledger_mark	verus	keep	r-w2-fold	A mark claims only erases that were applied everywhere it speaks for, and a rewrite is admitted under exactly what counts	design	active
+verification/verus/ledger_mark/laws.rs	-	verus	keep	r-w2-fold	A mark claims only erases that were applied everywhere it speaks for, and a rewrite is admitted under exactly what counts	design	active
+verification/verus/ledger_mark/laws.rs	ledger_mark	verus	keep	r-w2-fold	A mark claims only erases that were applied everywhere it speaks for, and a rewrite is admitted under exactly what counts	design	active
+verification/verus/ledger_mark/proof.rs	-	verus	keep	r-w2-fold	A mark claims only erases that were applied everywhere it speaks for, and a rewrite is admitted under exactly what counts	design	active
+verification/verus/ledger_mark/proof.rs	ledger_mark	verus	keep	r-w2-fold	A mark claims only erases that were applied everywhere it speaks for, and a rewrite is admitted under exactly what counts	design	active

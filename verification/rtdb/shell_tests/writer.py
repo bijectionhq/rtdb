@@ -1980,8 +1980,6 @@ class WriterShellTests(ShellCase):
              "self.database.erasure_work().refresh_ledgers_now().await?;\n        let tables"),
             ("masked_under merges a mark into the database's unrooted mark by its earliest",
              "Some(unrooted) => unrooted.earliest(mark),", "Some(_) => mark.clone(),"),
-            ("earliest is the issuer-wise min of two marks, None lowest",
-             "self.newest(db).min(other.newest(db))", "self.newest(db).max(other.newest(db))"),
             ("an erase needs masking past a mark iff its newest entry is above it",
              "newest_entry > masked_through", "newest_entry > masked_through && false"),
             ("at N = 1 today's cut masks its upload under the ledgers it read and holds their mark",

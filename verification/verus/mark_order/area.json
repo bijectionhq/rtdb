@@ -17,7 +17,8 @@
     "proof::mark_step::EraseMark::is_since": "rust/crates/fold-core/src/erasure/mark_step.rs",
     "proof::mark_step::takes_effect_at": "rust/crates/fold-core/src/erasure/mark_step.rs",
     "proof::laws::only_what_stood_before_the_erase_is_taken": "verification/verus/mark_order/laws.rs",
-    "proof::laws::the_place_tells_what_a_cut_had_not_seen": "verification/verus/mark_order/laws.rs"
+    "proof::laws::the_place_tells_what_a_cut_had_not_seen": "verification/verus/mark_order/laws.rs",
+    "proof::laws::an_erase_beyond_the_shared_prefix_takes_all_of_it": "verification/verus/mark_order/laws.rs"
   },
   "controls": {
     "an_erase_misses_its_own_last_version": {
@@ -169,6 +170,23 @@
         {
           "file": "verification/verus/mark_order/laws.rs",
           "function": "the_place_tells_what_a_cut_had_not_seen",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_record_reflects_at_the_last_shared_version": {
+      "defect": "The premise lets the reflecting record stand at the last shared version, whose rows would then be shown.",
+      "mutate": [
+        {
+          "file": "verification/verus/mark_order/laws.rs",
+          "find": "==> through < at }",
+          "replace": "==> through <= at }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/mark_order/laws.rs",
+          "function": "an_erase_beyond_the_shared_prefix_takes_all_of_it",
           "category": "assertion failed"
         }
       ]

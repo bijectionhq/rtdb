@@ -44,4 +44,27 @@ fn the_place_tells_what_a_cut_had_not_seen(
     }
 }
 
+/// The premise `reflects_above`. `through` is the last version that the reader's history shares with the issuer of an erase, and
+/// `reflected` the version of the reader's record that first reflected the erase. Such a record is folded on a line that already
+/// left the issuer's, so it stands above every shared version. It is read, not proved: `record_lineage_masks` gets the version of
+/// the record that is being folded, and a fork takes over only the reflections at or below its birth cut (`fork_child.rs`), each
+/// of which was made on a line that had left the issuer's before.
+spec fn reflects_above(through: u64, reflected: Option<u64>) -> bool { reflected matches Some(at) ==> through < at }
+
+/// MARK-ORDER-3: an erase that the reader's history doesn't share takes every version of its time that the two histories do share.
+/// So a guard that asks whether the version or the erase is shared, and a read that asks for the erase alone, answer the same.
+fn an_erase_beyond_the_shared_prefix_takes_all_of_it(
+    t_e: Timestamp, position: u64, last: u64, through: u64, reflected: Option<u64>, version: u64, ordinal: u64,
+)
+    requires reflects_above(through, reflected), through < position, version <= through,
+{
+    let mark = EraseMark::of_row(t_e, position, last, false, reflected);
+    assert(takes(t_e, position, last, false, reflected, t_e, version, ordinal));
+    assert(mark is Some);
+    if let Some(mark) = mark {
+        let taken = mark.covers(t_e, version, ordinal);
+        assert(taken);
+    }
+}
+
 }

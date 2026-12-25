@@ -1,0 +1,234 @@
+{
+  "summary": "What a mark says of the erase ledgers of a chain. One mark covers another only where it reaches every ledger of it, the older of two marks claims no erase that one of them lacked, and a rewrite is admitted only if it applied exactly what counts in every ledger.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/erase-ledger/src/erase_ledger.rs",
+    "rust/crates/tx/src/replay.rs",
+    "rust/crates/writer/src/pipeline/restore.rs"
+  ],
+  "required_functions": {
+    "proof::ledger_mark::older_of": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+    "proof::ledger_mark::name_once": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+    "proof::ledger_mark::name_all": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+    "proof::ledger_mark::LedgerMark::empty": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+    "proof::ledger_mark::LedgerMark::entry": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+    "proof::ledger_mark::LedgerMark::newest": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+    "proof::ledger_mark::LedgerMark::covers": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+    "proof::ledger_mark::LedgerMark::earliest": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+    "proof::ledger_mark::admit_publication": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+    "proof::laws::the_older_mark_claims_only_what_both_applied": "verification/verus/ledger_mark/laws.rs",
+    "proof::laws::an_admitted_rewrite_applied_what_counts": "verification/verus/ledger_mark/laws.rs"
+  },
+  "controls": {
+    "the_newer_of_two_marks_is_kept": {
+      "defect": "A root claims the newer mark, so an erase that some of its versions lack counts as applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "if x <= y { Some(x) } else { Some(y) },",
+          "replace": "if x <= y { Some(y) } else { Some(x) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "function": "older_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ledger_without_an_entry_counts_as_the_other": {
+      "defect": "A mark without an entry of a ledger takes that of the other mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "        _ => None,\n    }\n}\n\n/// Puts `issuer`",
+          "replace": "        _ => a,\n    }\n}\n\n/// Puts `issuer`"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "function": "older_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_issuer_is_not_named": {
+      "defect": "A ledger that only one mark names is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "    list.insert(at, issuer);\n",
+          "replace": "    let _ = at;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "function": "name_once",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_line_is_not_named": {
+      "defect": "The last ledger of a mark is left out of the older one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "    while at < rows.len() {",
+          "replace": "    while at + 1 < rows.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "function": "name_all",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ledger_that_is_read_is_not_named": {
+      "defect": "A mark answers that it names no ledger, though it does.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "                return Some(newest);\n",
+          "replace": "                return None;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "function": "entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_ledger_in_reach_is_enough": {
+      "defect": "A mark covers another one of which it lacks a ledger's newest erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "                return false;\n            }\n            at += 1;",
+          "replace": "                return true;\n            }\n            at += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_first_ledger_is_compared": {
+      "defect": "A rewrite is admitted though a later ledger moved on.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "            PublicationAdmission::Admit => {}\n",
+          "replace": "            PublicationAdmission::Admit => return PublicationAdmission::Admit,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "function": "admit_publication",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_overtaken_rewrite_goes_on": {
+      "defect": "A rewrite that lacks an erase is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "            PublicationAdmission::Overtaken => return PublicationAdmission::Overtaken,\n",
+          "replace": "            PublicationAdmission::Overtaken => {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "function": "admit_publication",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_uncounted_erase_is_forgiven": {
+      "defect": "A rewrite that removed rows for an erase that nobody acknowledged is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "            PublicationAdmission::Uncounted => return PublicationAdmission::Uncounted,\n",
+          "replace": "            PublicationAdmission::Uncounted => {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "function": "admit_publication",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "one_mark_is_read_twice": {
+      "defect": "The older of two marks looks at one of them alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "older_of(self.newest(issuer), other.newest(issuer))",
+          "replace": "older_of(self.newest(issuer), self.newest(issuer))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "function": "earliest",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_law_claims_the_first_mark": {
+      "defect": "The law lets the root claim the mark of one of its parts.",
+      "mutate": [
+        {
+          "file": "verification/verus/ledger_mark/laws.rs",
+          "find": "one.earliest(other)",
+          "replace": "one.earliest(one)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ledger_mark/laws.rs",
+          "function": "the_older_mark_claims_only_what_both_applied",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_asks_nothing_of_the_admission": {
+      "defect": "The law speaks of every rewrite and not of an admitted one.",
+      "mutate": [
+        {
+          "file": "verification/verus/ledger_mark/laws.rs",
+          "find": "    if let PublicationAdmission::Admit = admit_publication(planned, current) {",
+          "replace": "    if let _ = admit_publication(planned, current) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ledger_mark/laws.rs",
+          "function": "an_admitted_rewrite_applied_what_counts",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
