@@ -101,9 +101,11 @@ impl LifecycleActs {
             self.release_locked(db, tenancy).await;
         }
         let value = acted?;
-        match parked? {
+        // The act took effect, so no failure of the park says otherwise.
+        match parked.map_err(Anomaly::with_prior_use_unknown)? {
             SealOutcome::Sealed { .. } => Ok(value),
-            SealOutcome::Equivocated(_) => Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("{db}'s writer equivocated while parking after an act on it; database quarantined"))),
+            SealOutcome::Equivocated(_) => Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("{db}'s writer equivocated while parking after an act on it; database quarantined"))
+                .with_prior_use_unknown()),
         }
     }
 

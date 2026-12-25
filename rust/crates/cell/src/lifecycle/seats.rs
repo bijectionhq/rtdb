@@ -482,7 +482,8 @@ impl Seats {
     pub async fn append_history_window(&self, db: Db, window: Duration) -> Result<u64> {
         let serving = self.writer_for(db)?;
         serving.writer().set_history_window(window).await?;
-        Ok(serving.writer().applied_frontier().await?.cut.basis.position())
+        let applied = serving.writer().applied_frontier().await.map_err(Anomaly::with_prior_use_unknown)?;
+        Ok(applied.cut.basis.position())
     }
 
     /// Edits the census register on the writer this node holds.

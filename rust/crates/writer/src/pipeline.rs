@@ -514,7 +514,8 @@ impl WriterCore {
         let meta = &self.require_prefix()?.transactions.head().meta;
         meta.fold_control(&section, meta.head().basis.position())?;
         self.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
-        self.flush_read().advance_history_floor(writer_epoch).await.map(drop)
+        // The window is recorded, so an error behind it does not undo it.
+        self.flush_read().advance_history_floor(writer_epoch).await.map(drop).map_err(Anomaly::with_prior_use_unknown)
     }
 
     /// Writes `census`, the state the record at `at` leaves, for that record to name. Hands claim custody from the
@@ -617,8 +618,9 @@ impl WriterCore {
             tracing::warn!(database = %self.options.database, code = %error.code.name,
                 "Could not claim a census register edit at its version");
         }
-        self.flush_writer().flush().await?;
-        self.flush_writer().publish_catalog(epoch).await?;
+        // The edit is recorded, so an error behind it does not undo it.
+        self.flush_writer().flush().await.map_err(Anomaly::with_prior_use_unknown)?;
+        self.flush_writer().publish_catalog(epoch).await.map_err(Anomaly::with_prior_use_unknown)?;
         Ok(())
     }
 
