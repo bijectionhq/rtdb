@@ -1223,7 +1223,7 @@ The table says what is registered. A run record says what passed.
 | [`log_relief`](../verus/log_relief/area.json) | 5 | 3 | `rust/crates/writer/src/pipeline/log_pressure/relief_step.rs` |
 | [`lose_run`](../verus/lose_run/area.json) | 11 | 12 | `rust/crates/cell/src/lifecycle/seats/lose_run.rs`, `rust/crates/lineage/src/lineage/hold_fence/drain_step.rs` |
 | [`loss_accounting`](../verus/loss_accounting/area.json) | 12 | 8 | `rust/crates/log/src/unread/accounting.rs`, `rust/crates/log/src/unread/descent.rs` |
-| [`loss_evidence`](../verus/loss_evidence/area.json) | 15 | 19 | `rust/crates/log/src/lost_end/evidence.rs`, `rust/crates/log/src/lost_end/link.rs` |
+| [`loss_evidence`](../verus/loss_evidence/area.json) | 17 | 21 | `rust/crates/log/src/lost_end/evidence.rs`, `rust/crates/log/src/lost_end/link.rs` |
 | [`loss_run`](../verus/loss_run/area.json) | 12 | 13 | `rust/crates/cell/src/lifecycle/acts/loss_run.rs`, `rust/crates/cell/src/lifecycle/succession.rs` |
 | [`loss_step`](../verus/loss_step/area.json) | 13 | 16 | `rust/crates/reclaim-ledger/src/collection/loss_step.rs` |
 | [`maintained_total`](../verus/maintained_total/area.json) | 48 | 38 | `rust/crates/typed/src/maintained/counts.rs`, `rust/crates/typed/src/maintained/publication.rs`, `rust/crates/typed/src/maintained/signed384.rs`, `rust/crates/value/src/limbs.rs`, `rust/crates/value/src/tens.rs` |

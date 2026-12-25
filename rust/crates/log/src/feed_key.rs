@@ -29,14 +29,6 @@ impl PartialOrd for FeedInterval {
 }
 
 impl FeedInterval {
-    pub fn root(shard: u8) -> Self {
-        match shard {
-            0 => Self { start: Vec::new(), end: Some(vec![1]) },
-            u8::MAX => Self { start: vec![u8::MAX], end: None },
-            byte => Self { start: vec![byte], end: Some(vec![byte + 1]) },
-        }
-    }
-
     /// The interval as the verified [`KeyBounds`] read it.
     fn bounds(&self) -> KeyBounds<'_> { KeyBounds { low: &self.start, high: self.end.as_deref() } }
 
@@ -61,18 +53,6 @@ impl FeedInterval {
         let shared = self.bounds().shared(other.bounds())?;
         Some(Self { start: shared.low.to_vec(), end: shared.high.map(<[u8]>::to_vec) })
     }
-
-    pub fn split(&self, mid: &[u8]) -> Option<[Self; 2]> {
-        if !self.valid() || mid.len() > MAX_FEED_KEY || mid <= self.start.as_slice()
-            || self.end.as_deref().is_some_and(|end| mid >= end)
-        {
-            return None;
-        }
-        Some([
-            Self { start: self.start.clone(), end: Some(mid.to_vec()) },
-            Self { start: mid.to_vec(), end: self.end.clone() },
-        ])
-    }
 }
 
 #[cfg(test)]
@@ -80,22 +60,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn feed_interval_roots_split_and_intersect_cleanly() {
-        assert!(FeedInterval::root(0).contains(b""));
-        assert!(FeedInterval::root(0).contains(b"\x00z"));
-        assert!(!FeedInterval::root(0).contains(b"\x01"));
-        assert!(FeedInterval::root(255).contains(&[0xff, 0xff]));
-
-        let root_a = FeedInterval::root(b'a');
-        assert!(root_a.split(b"a").is_none());
-        assert!(root_a.split(b"b").is_none());
-        let [left, right] = root_a.split(b"am").unwrap();
+    fn feed_intervals_intersect_and_are_ordered() {
+        let left = FeedInterval { start: b"a".to_vec(), end: Some(b"am".to_vec()) };
+        let right = FeedInterval { start: b"am".to_vec(), end: Some(b"b".to_vec()) };
         assert!(!left.intersects(&right));
-        assert!(left.contains(b"a"));
-        assert!(left.contains(b"al"));
-        assert!(!left.contains(b"am"));
-        assert!(right.contains(b"am"));
-        assert!(right.contains(b"az"));
+        assert!(left.contains(b"al") && !left.contains(b"am"));
+        assert!(right.contains(b"am") && right.contains(b"az"));
 
         let wide = FeedInterval { start: b"a".to_vec(), end: Some(b"c".to_vec()) };
         assert_eq!(wide.intersect(&right), Some(right.clone()));

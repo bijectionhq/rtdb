@@ -61,3 +61,20 @@ pub fn extends(durable: Option<u64>, succeeds_itself: bool, named_before: bool) 
         None => false,
     }
 }
+
+/// How far the history of a lost database survives. `durable` is the end that its loss recorded, and `unrooted` says that
+/// this is the end of a segment that was lost as well: no image reaches it, so nothing survives there.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if unrooted { None::<u64> } else { Some(durable) }))]
+pub fn survives_to(unrooted: bool, durable: u64) -> Option<u64> {
+    if unrooted { None } else { Some(durable) }
+}
+
+/// Whether nothing was acknowledged above the end of a loss, so that its holds may go. Only a fence of the lost segment
+/// itself shows it. `fenced` is the segment that the durable point fenced, if it fenced one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (fenced == Some(lost))))]
+pub fn nothing_above(fenced: Option<u128>, lost: u128) -> bool {
+    match fenced {
+        Some(segment) => segment == lost,
+        None => false,
+    }
+}

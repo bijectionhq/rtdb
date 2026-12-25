@@ -39,9 +39,7 @@ impl LostEnd {
             Head::End { end, basis, cause: EndCause::Lost { successor: Some(successor) }, last_masking, .. } => {
                 // The durable point comes only from the checked head's loss evidence; any other basis names none.
                 let durable = match basis {
-                    // The recorded end of a segment that was lost as well. No image reaches it, so nothing survives there.
-                    RootBasis::Lost { .. } if head.unrooted_segment().is_some() => None,
-                    RootBasis::Lost { durable, .. } => Some(durable.through().0),
+                    RootBasis::Lost { durable, .. } => evidence::survives_to(head.unrooted_segment().is_some(), durable.through().0),
                     _ => None,
                 };
                 let sealed_at_end = matches!(basis, RootBasis::Lost { durable, certificate } if seals(durable, certificate.segment));
@@ -284,8 +282,12 @@ impl LossRecord {
 }
 
 fn seals(durable: &DurablePoint, lost: SegmentId) -> bool {
-    matches!(durable, DurablePoint::Checkpoint(checkpoint)
-        if matches!(checkpoint.evidence, CheckpointEvidence::Sealed { .. }) && checkpoint.genesis().id() == lost)
+    let fenced = match durable {
+        DurablePoint::Checkpoint(checkpoint) if matches!(checkpoint.evidence, CheckpointEvidence::Sealed { .. }) =>
+            Some(checkpoint.genesis().id().0),
+        _ => None,
+    };
+    evidence::nothing_above(fenced, lost.0)
 }
 
 #[cfg(test)]

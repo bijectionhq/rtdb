@@ -478,9 +478,9 @@ class LogShellTests(ShellCase):
     def test_the_remains_of_a_loss_wait_for_a_decision_about_exactly_that_loss(self):
         for law, original, replacement in (
             ("only a fence of the lost segment itself says that nothing was acknowledged above the end",
-             " && checkpoint.genesis().id() == lost)", ")"),
+             "evidence::nothing_above(fenced, lost.0)", "fenced.is_some()"),
             ("only a fence of the lost segment itself says that nothing was acknowledged above the end",
-             "if matches!(checkpoint.evidence, CheckpointEvidence::Sealed { .. }) && ", "if "),
+             "DurablePoint::Checkpoint(checkpoint) if matches!(checkpoint.evidence, CheckpointEvidence::Sealed { .. }) =>", "DurablePoint::Checkpoint(checkpoint) =>"),
             ("a loss whose start nobody can read is told by each pass",
              "self.read_loss(log.database(), log.surviving(head, lost).await) {", "log.surviving(head, lost).await {"),
             ("a loss whose start nobody can read is told by each pass",

@@ -22,7 +22,9 @@
     "proof::laws::a_loss_has_one_successor": "verification/verus/loss_evidence/laws.rs",
     "proof::laws::the_successor_starts_where_the_history_ends": "verification/verus/loss_evidence/laws.rs",
     "proof::link::cut_told": "rust/crates/log/src/lost_end/link.rs",
-    "proof::laws::an_end_above_every_image_links_only_by_its_record": "verification/verus/loss_evidence/laws.rs"
+    "proof::laws::an_end_above_every_image_links_only_by_its_record": "verification/verus/loss_evidence/laws.rs",
+    "proof::evidence::survives_to": "rust/crates/log/src/lost_end/evidence.rs",
+    "proof::evidence::nothing_above": "rust/crates/log/src/lost_end/evidence.rs"
   },
   "controls": {
     "two_other_chains_link": {
@@ -344,6 +346,40 @@
         {
           "file": "verification/verus/loss_evidence/laws.rs",
           "function": "an_end_above_every_image_links_only_by_its_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_without_an_image_survives": {
+      "defect": "The end of a segment that was lost as well counts as history that survives.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end/evidence.rs",
+          "find": "if unrooted { None } else { Some(durable) }\n}",
+          "replace": "Some(durable)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end/evidence.rs",
+          "function": "survives_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fence_of_another_segment_releases_the_holds": {
+      "defect": "A fence of any segment shows that nothing was acknowledged above the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end/evidence.rs",
+          "find": "Some(segment) => segment == lost,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end/evidence.rs",
+          "function": "nothing_above",
           "category": "postcondition not satisfied"
         }
       ]

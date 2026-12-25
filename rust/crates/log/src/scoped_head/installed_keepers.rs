@@ -79,12 +79,29 @@ impl InstalledKeepers {
         }
     }
 
-    fn forget(&mut self, segments: &[SegmentId]) -> bool {
+    fn forget(&mut self, HandedOver(segments): &HandedOver) -> bool {
         let before = self.segments.len();
         for segment in segments {
             self.segments.remove(&Uuid::from_u128(segment.0));
         }
         self.segments.len() != before
+    }
+}
+
+/// Segments whose keepers another record now owes. Only [`HandedOver::owe`] adds one, after that record is stored, and an entry
+/// is forgotten for no other reason.
+#[derive(Default)]
+struct HandedOver(Vec<SegmentId>);
+
+impl HandedOver {
+    async fn owe<F>(&mut self, kept: SegmentKeepers, owe: impl FnOnce(SegmentKeepers) -> F) -> rtdb_value::error::Result<()>
+    where
+        F: Future<Output = rtdb_value::error::Result<()>>,
+    {
+        let segment = kept.segment;
+        owe(kept).await?;
+        self.0.push(segment);
+        Ok(())
     }
 }
 
@@ -168,14 +185,12 @@ impl ScopedHeadRegisters {
     where
         F: Future<Output = rtdb_value::error::Result<()>>,
     {
-        let mut owed = Vec::new();
+        let mut owed = HandedOver::default();
         for kept in self.installed_keepers(db).await.map_err(crate::log_error)? {
             if only.is_some_and(|only| only != kept.segment) { continue; }
-            let segment = kept.segment;
-            owe(kept).await?;
-            owed.push(segment);
+            owed.owe(kept, &owe).await?;
         }
-        if owed.is_empty() { return Ok(()); }
+        if owed.0.is_empty() { return Ok(()); }
         self.update_installed_keepers(db, |installed| Ok(installed.forget(&owed))).await
             .map_err(|error| crate::log_error(read_error(error)))
     }

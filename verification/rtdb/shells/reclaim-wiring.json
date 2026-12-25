@@ -78,7 +78,7 @@
         "rust/crates/log/src/lost_end.rs"
       ],
       "require": {
-        "a loss durable point comes only from the checked head RootBasis::Lost": "let\\s+durable\\s+=\\s+match\\s+basis\\s+\\{\\s+(?://[^\\n]*\\s+)*RootBasis::Lost\\s+\\{\\s+\\.\\.\\s+\\}\\s+if\\s+head\\.unrooted_segment\\(\\)\\.is_some\\(\\)\\s+=>\\s+None,\\s+RootBasis::Lost\\s+\\{\\s+durable,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(durable\\.through\\(\\)\\.0\\),\\s+_\\s+=>\\s+None,\\s+\\};"
+        "a loss durable point comes only from the checked head RootBasis::Lost": "let\\s*durable\\s*=\\s*match\\s*basis\\s*\\{\\s*RootBasis::Lost\\s*\\{\\s*durable,\\s*\\.\\.\\s*\\}\\s*=>\\s*evidence::survives_to\\(head\\.unrooted_segment\\(\\)\\.is_some\\(\\),\\s*durable\\.through\\(\\)\\.0\\),\\s*_\\s*=>\\s*None,\\s*\\};"
       }
     },
     {
