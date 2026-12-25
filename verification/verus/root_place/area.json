@@ -74,8 +74,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
-          "find": "Ask::Put(ticket)) => in_force() && outlasts() && protects(ticket),",
-          "replace": "Ask::Put(ticket)) => in_force() && outlasts(),"
+          "find": "Ask::Put(ticket)) => floor_stands() && outlasts() && protects(ticket),",
+          "replace": "Ask::Put(ticket)) => floor_stands() && outlasts(),"
         },
         {
           "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
@@ -96,18 +96,18 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
-          "find": "(Stage::Registering, Ask::Register(_)) => in_force() && outlasts(),",
-          "replace": "(Stage::Registering, Ask::Register(_)) => in_force(),"
+          "find": "(Stage::Registering, Ask::Register(_)) => floor_stands() && outlasts(),",
+          "replace": "(Stage::Registering, Ask::Register(_)) => floor_stands(),"
         },
         {
           "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
-          "find": "in_force() && outlasts() && protects(ticket),",
-          "replace": "in_force() && protects(ticket),"
+          "find": "floor_stands() && outlasts() && protects(ticket),",
+          "replace": "floor_stands() && protects(ticket),"
         },
         {
           "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
-          "find": "=> in_force() && outlasts() && guarded(stored),",
-          "replace": "=> in_force() && guarded(stored),"
+          "find": "=> floor_stands() && outlasts() && guarded(stored),",
+          "replace": "=> floor_stands() && guarded(stored),"
         }
       ],
       "expect": [
@@ -123,8 +123,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
-          "find": "=> in_force() && outlasts() && guarded(stored),",
-          "replace": "=> in_force() && outlasts(),"
+          "find": "=> floor_stands() && outlasts() && guarded(stored),",
+          "replace": "=> floor_stands() && outlasts(),"
         }
       ],
       "expect": [

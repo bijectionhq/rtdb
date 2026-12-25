@@ -68,7 +68,7 @@ verus! {
 // every history.
 
 /// The head has the floor that the root's policy calls for.
-pub uninterp spec fn in_force() -> bool;
+pub uninterp spec fn floor_stands() -> bool;
 /// The claim on the root's pages outlasted the commit margin, asked after the floor.
 pub uninterp spec fn outlasts() -> bool;
 /// The register holds the root of `ticket`.
@@ -79,7 +79,7 @@ pub uninterp spec fn guarded<S>(stored: S) -> bool;
 pub open spec fn answered<W, T, S, E>(ask: Ask<W, T>, told: Told<T, S, E>) -> bool {
     match (ask, told) {
         (_, Told::Failed(_)) => true,
-        (Ask::Floor, Told::Floored(stands)) => stands ==> in_force(),
+        (Ask::Floor, Told::Floored(stands)) => stands ==> floor_stands(),
         (Ask::Lease, Told::Outlasts(lasts)) => lasts ==> outlasts(),
         (Ask::Register(_), Told::Registered(ticket)) => protects(ticket),
         (Ask::Put(ticket), Told::Stored(stored)) => protects(ticket) ==> guarded(stored),
@@ -92,9 +92,9 @@ impl<W> PlaceRun<W> {
     pub closed spec fn asks<T>(self, ask: Ask<W, T>) -> bool {
         match (self.stage, ask) {
             (Stage::Flooring { .. }, Ask::Floor) => true,
-            (Stage::Leasing { .. }, Ask::Lease) => in_force(),
-            (Stage::Registering, Ask::Register(_)) => in_force() && outlasts(),
-            (Stage::Putting, Ask::Put(ticket)) => in_force() && outlasts() && protects(ticket),
+            (Stage::Leasing { .. }, Ask::Lease) => floor_stands(),
+            (Stage::Registering, Ask::Register(_)) => floor_stands() && outlasts(),
+            (Stage::Putting, Ask::Put(ticket)) => floor_stands() && outlasts() && protects(ticket),
             _ => false,
         }
     }
@@ -120,7 +120,7 @@ impl<W, T, S, E> Law<Ask<W, T>, Told<T, S, E>, Result<Placed<W, S>, Refusal<E>>>
 
     open spec fn meets(goal: (), end: Result<Placed<W, S>, Refusal<E>>) -> bool {
         match end {
-            Ok(Placed::Stored(stored)) => in_force() && outlasts() && guarded(stored),
+            Ok(Placed::Stored(stored)) => floor_stands() && outlasts() && guarded(stored),
             Ok(_) => true,
             Err(refusal) => !(refusal is Stray),
         }
@@ -132,7 +132,7 @@ impl<W, T, S, E> Law<Ask<W, T>, Told<T, S, E>, Result<Placed<W, S>, Refusal<E>>>
 /// The register takes a root only once its floor is in force and its pages are claimed for long enough.
 pub proof fn a_root_is_registered_over_its_floor<W, T>(run: PlaceRun<W>, work: W)
     requires run.asks(Ask::<W, T>::Register(work)),
-    ensures in_force(), outlasts(),
+    ensures floor_stands(), outlasts(),
 {
 }
 

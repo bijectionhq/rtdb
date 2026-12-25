@@ -469,6 +469,7 @@ rule ReleaseAbandonedPublication {
 -- Each flush discards every part whose lease the keepers' lower bound has reached, and so does a Stage that finds no room, before it is refused.
 -- One record takes the parts out with their charge and custody. Its time is no earlier than the keepers' latest bound, so no later Publish finds such a part live.
 -- A discard records no release: a Publish or an Abandon that names a discarded part is refused, because its manifest moved.
+-- At a declared-loss successor or a regional replacement a Publish whose parts are all discarded returns RetryHistoryLost with MAY_HAVE_APPLIED.
 -- A part without a lease is never discarded, and a suspended writer discards nothing.
 -- A lease-bearing Publish requires every staged leg to carry a lease and its deciding commit time to precede every deadline.
 -- A lapsed leg refuses the whole decision with no edits, and a retained Publish receipt still answers its original decision.
