@@ -448,7 +448,8 @@ fn eval_parse_ident(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let Some(first) = args.first() else { return Err(str_err("PARSE_IDENT expects 1 or 2 arguments")); };
     if args.iter().any(is_null) { return Ok(Value::Null); }
     let Value::Utf8(s) = first else { return Err(str_err("PARSE_IDENT requires text input")); };
-    let names = rtdb_sql_ident::parse_qualified(s)
+    let strict = !matches!(args.get(1), Some(Value::Bool(false)));
+    let names = rtdb_sql_ident::parse_qualified(s, strict)
         .ok_or_else(|| str_err("PARSE_IDENT requires a qualified name of quoted or unquoted identifiers"))?;
     Ok(Value::list(names.into_iter().map(Value::Utf8).collect()))
 }

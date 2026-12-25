@@ -239,9 +239,10 @@ pub fn fold_unquoted_ident(raw: &str) -> String {
 /// A quoted part keeps its text, reading `""` as `"`, and may hold `.` and spaces.
 /// An unquoted part is folded with [`fold_unquoted_ident`].
 /// SQL whitespace around a part is ignored.
-/// Refuses an empty unquoted part, an unterminated quote and text after a closing quote other than `.`.
+/// Refuses a part that starts no identifier, and an unterminated quote. Other text after an identifier is refused where
+/// `strict`, and else ends the name before it, as in PostgreSQL's `parse_ident`.
 /// Every decision is a verified one of [`quoting`] and [`unquoted`] (Verus area `sql_ident`).
-pub fn parse_qualified(text: &str) -> Option<Vec<String>> {
+pub fn parse_qualified(text: &str, strict: bool) -> Option<Vec<String>> {
     let bytes = text.as_bytes();
     let mut names = Vec::new();
     let mut at = 0;
@@ -253,20 +254,17 @@ pub fn parse_qualified(text: &str) -> Option<Vec<String>> {
             names.push(String::from_utf8(name).ok()?);
             at = end;
         } else {
-            let end = unquoted::part_end(bytes, at);
-            let word = bytes.get(at..unquoted::trim_end(bytes, at, end))?;
-            if !unquoted::admits(word) {
-                return None;
-            }
-            // The part starts and ends beside ASCII bytes or the text's ends, and folding keeps UTF-8.
-            names.push(String::from_utf8(unquoted::fold(word)).ok()?);
+            let end = unquoted::word_end(bytes, at);
+            if end == at { return None; }
+            // The word ends beside an ASCII byte or the text's end, and folding keeps UTF-8.
+            names.push(String::from_utf8(unquoted::fold(bytes.get(at..end)?)).ok()?);
             at = end;
         }
         at = unquoted::skip_spaces(bytes, at);
         match bytes.get(at) {
             Some(b'.') => at += 1,
-            Some(_) => return None,
-            None => return Some(names),
+            Some(_) if strict => return None,
+            _ => return Some(names),
         }
     }
 }
@@ -310,11 +308,16 @@ mod tests {
         ];
         for names in cases {
             let rendered = names.iter().map(|name| quote_ident(name)).collect::<Vec<_>>().join(".");
-            assert_eq!(parse_qualified(&rendered), Some(names.iter().map(|name| name.to_string()).collect()), "{rendered}");
+            assert_eq!(parse_qualified(&rendered, true), Some(names.iter().map(|name| name.to_string()).collect()), "{rendered}");
         }
-        assert_eq!(parse_qualified(" Public . \"T\" "), Some(vec!["public".into(), "T".into()]));
-        for refused in ["", "a..b", "a.", "\"open", "\"a\"b", "a\"b"] {
-            assert_eq!(parse_qualified(refused), None, "{refused}");
+        assert_eq!(parse_qualified(" Public . \"T\" ", true), Some(vec!["public".into(), "T".into()]));
+        for refused in ["", "a..b", "a.", "\"open", "1a", "a.(b)"] {
+            assert_eq!(parse_qualified(refused, true), None, "{refused}");
+            assert_eq!(parse_qualified(refused, false), None, "{refused}");
+        }
+        for (text, names) in [("\"a\"b", vec!["a"]), ("a\"b", vec!["a"]), ("foo()", vec!["foo"]), ("a b", vec!["a"]), ("S.f(1.2)", vec!["s", "f"])] {
+            assert_eq!(parse_qualified(text, true), None, "{text}");
+            assert_eq!(parse_qualified(text, false), Some(names.into_iter().map(str::to_owned).collect()), "{text}");
         }
     }
 

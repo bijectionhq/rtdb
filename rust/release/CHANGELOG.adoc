@@ -1143,6 +1143,7 @@ Text and shapes:
 * `SPATIAL_MATCH` with a fifth argument, `SPATIAL_DISTANCE` with a sixth and `STRING_TO_ARRAY` with a fourth are refused with `rtdb.lang/invalid-function-arity`.
 The extra argument used to be ignored.
 * `PARSE_IDENT` keeps a dot inside a quoted part, and refuses an empty or unterminated part.
+Its second argument counted for nothing. With `false`, a name ends before the first text that is no part of it, so `PARSE_IDENT('s.f(1)', false)` is `{s,f}`. Without it, `foo()`, `a b` and `1a` are refused as in PostgreSQL; each was taken as one name.
 * Spatial predicates and distances are right for short arcs, near a pole and where a box is only touched.
 * A spatial condition in a statement that writes or asserts, and in any read inside a read-write transaction, now tests every row of the table.
 It used the spatial index, which in rare cases leaves out a stored area: an `ERASE`, `DELETE` or `UPDATE` passed over the area without an error, and an `ASSERT NOT EXISTS` held.

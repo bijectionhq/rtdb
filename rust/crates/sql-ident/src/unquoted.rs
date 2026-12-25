@@ -2,12 +2,12 @@
 //! written unquoted, and its case folding.
 //!
 //! A qualified name is parts separated by `.`, with SQL whitespace (space, tab, line feed, carriage return, vertical
-//! tab, form feed) around each. An unquoted part ends at the next `.` (`part_end`), loses its trailing spaces
-//! (`trim_end`), must be non-empty and hold no `"` (`admits`), and is folded to ASCII lowercase (`fold`). A name is
+//! tab, form feed) around each. An unquoted part is an identifier as PostgreSQL reads one (`word_end`): an ASCII letter,
+//! `_` or a character outside ASCII, then also digits and `$`. It is folded to ASCII lowercase (`fold`). A name is
 //! written unquoted only when it is a lowercase letter or `_` followed by lowercase letters, digits and `_` (`simple`,
 //! spec `unquoted_name`),
-//! and such a name reads back as itself (`simple_reads_back`): it holds no `.`, no space and no `"`, and folding leaves
-//! it unchanged. Verus area `sql_ident`.
+//! and such a name reads back as itself (`simple_reads_back`): the reader takes all its bytes, and folding leaves it
+//! unchanged. Verus area `sql_ident`.
 
 #![allow(unexpected_cfgs)]
 
@@ -35,6 +35,14 @@ pub open spec fn word_byte(byte: u8) -> bool {
     (97 <= byte && byte <= 122) || (48 <= byte && byte <= 57) || byte == 95
 }
 
+/// An identifier starts with an ASCII letter, `_` or a byte of a character outside ASCII, as in PostgreSQL.
+pub open spec fn starts_word(byte: u8) -> bool {
+    (97 <= byte && byte <= 122) || (65 <= byte && byte <= 90) || byte == 95 || byte >= 128
+}
+
+/// What follows can also be a digit or `$`.
+pub open spec fn in_word(byte: u8) -> bool { starts_word(byte) || (48 <= byte && byte <= 57) || byte == 36 }
+
 /// A name written unquoted: a lowercase letter or `_`, then lowercase letters, digits and `_`.
 pub open spec fn unquoted_name(ident: Seq<u8>) -> bool {
     ident.len() > 0
@@ -42,19 +50,20 @@ pub open spec fn unquoted_name(ident: Seq<u8>) -> bool {
         && forall|i: int| 0 <= i < ident.len() ==> #[trigger] word_byte(ident[i])
 }
 
-/// A simple name reads back as itself: no `.` ends it early, no space is trimmed, no `"` refuses it, and folding
-/// leaves it unchanged.
+/// A simple name reads back as itself: the reader starts at its first byte and takes each byte of it, and folding leaves
+/// it unchanged.
 pub proof fn simple_reads_back(ident: Seq<u8>)
     requires unquoted_name(ident),
     ensures
         folded(ident) == ident,
-        forall|i: int| 0 <= i < ident.len() ==> ident[i] != 46 && ident[i] != 34 && !space(#[trigger] ident[i]),
+        starts_word(ident[0]),
+        forall|i: int| 0 <= i < ident.len() ==> in_word(#[trigger] ident[i]),
 {
     assert forall|i: int| 0 <= i < ident.len() implies #[trigger] folded(ident)[i] == ident[i] by {
         assert(word_byte(ident[i]));
     }
     assert(folded(ident) =~= ident);
-    assert forall|i: int| 0 <= i < ident.len() implies ident[i] != 46 && ident[i] != 34 && !space(#[trigger] ident[i]) by {
+    assert forall|i: int| 0 <= i < ident.len() implies in_word(#[trigger] ident[i]) by {
         assert(word_byte(ident[i]));
     }
 }
@@ -82,6 +91,20 @@ fn lower_byte(byte: u8) -> u8 {
     if byte >= b'A' && byte <= b'Z' { byte + 32 } else { byte }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == starts_word(byte),
+))]
+fn is_start(byte: u8) -> bool {
+    (byte >= b'a' && byte <= b'z') || (byte >= b'A' && byte <= b'Z') || byte == b'_' || byte >= 128
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == in_word(byte),
+))]
+fn is_in_word(byte: u8) -> bool {
+    is_start(byte) || (byte >= b'0' && byte <= b'9') || byte == b'$'
+}
+
 /// The first byte at or after `from` that is not a space.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires from <= text@.len(),
@@ -104,73 +127,30 @@ pub fn skip_spaces(text: &[u8], from: usize) -> usize {
     at
 }
 
-/// Where the part starting at `from` ends: the next `.`, or the end of the text.
+/// Where the identifier that starts at `from` ends: the longest run of its bytes. It is `from` where none starts there.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires from <= text@.len(),
     ensures
         from <= out <= text@.len(),
-        forall|i: int| from <= i < out ==> #[trigger] text@[i] != 46,
-        out == text@.len() || text@[out as int] == 46,
+        from < out <==> from < text@.len() && starts_word(text@[from as int]),
+        forall|i: int| from <= i < out ==> in_word(#[trigger] text@[i]),
+        from < out < text@.len() ==> !in_word(text@[out as int]),
 ))]
-pub fn part_end(text: &[u8], from: usize) -> usize {
-    let mut at = from;
+pub fn word_end(text: &[u8], from: usize) -> usize {
+    if from >= text.len() || !is_start(text[from]) {
+        return from;
+    }
+    let mut at = from + 1;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            from <= at <= text@.len(),
-            forall|i: int| from <= i < at ==> #[trigger] text@[i] != 46,
+            from < at <= text@.len(),
+            forall|i: int| from <= i < at ==> in_word(#[trigger] text@[i]),
         decreases text@.len() - at,
     ))]
-    while at < text.len() && text[at] != b'.' {
+    while at < text.len() && is_in_word(text[at]) {
         at += 1;
     }
     at
-}
-
-/// The end of the part `text[from..end]` without its trailing spaces.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires from <= end <= text@.len(),
-    ensures
-        from <= out <= end,
-        forall|i: int| out <= i < end ==> space(#[trigger] text@[i]),
-        out == from || !space(text@[out - 1]),
-))]
-pub fn trim_end(text: &[u8], from: usize, end: usize) -> usize {
-    let mut at = end;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            from <= at <= end,
-            end <= text@.len(),
-            forall|i: int| at <= i < end ==> space(#[trigger] text@[i]),
-        decreases at,
-    ))]
-    while at > from && is_space(text[at - 1]) {
-        at -= 1;
-    }
-    at
-}
-
-/// Whether an unquoted part names something: it is non-empty and holds no `"`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (word@.len() > 0 && forall|i: int| 0 <= i < word@.len() ==> #[trigger] word@[i] != 34),
-))]
-pub fn admits(word: &[u8]) -> bool {
-    if word.is_empty() {
-        return false;
-    }
-    let mut i = 0usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            i <= word@.len(),
-            forall|j: int| 0 <= j < i ==> #[trigger] word@[j] != 34,
-        decreases word@.len() - i,
-    ))]
-    while i < word.len() {
-        if word[i] == b'"' {
-            return false;
-        }
-        i += 1;
-    }
-    true
 }
 
 /// Unquoted case folding: ASCII uppercase letters become lowercase, every other byte stays.
@@ -236,10 +216,11 @@ mod tests {
         let text = b"  Ab c . x";
         let start = skip_spaces(text, 0);
         assert_eq!(start, 2);
-        let end = part_end(text, start);
-        assert_eq!(end, 7);
-        assert_eq!(trim_end(text, start, end), 6);
-        assert!(admits(&text[start..6]) && !admits(b"") && !admits(b"a\"b"));
+        assert_eq!(word_end(text, start), 4);
+        assert_eq!(word_end(b"_a$9\xc3\xa9.b", 0), 6);
+        for no_word in [&b""[..], b"9a", b"$a", b".a", b"\"a\"", b" a"] {
+            assert_eq!(word_end(no_word, 0), 0);
+        }
         assert_eq!(fold(b"AbC_9\xc3\xa9"), b"abc_9\xc3\xa9");
         assert!(simple(b"_a9") && simple(b"normal") && !simple(b"9a") && !simple(b"Foo") && !simple(b""));
         assert_eq!(skip_spaces(b"\t\x0b\x0c\r\n x", 0), 6);
