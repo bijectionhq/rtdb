@@ -24,7 +24,7 @@ use rtdb_value::coord::{TerminalCut, Version};
 use super::drop_park_step::{AfterFailedPark, after_failed_park};
 use super::ledger_loss::LedgerReads;
 use super::pool_heads::{PoolHeads, ResumeWrite, RetireOutcome};
-use super::seats::{KeptLook, Reopening, Rolled, Seats, can_pass, counters_pending};
+use super::seats::{KeptLook, Reopening, Rolled, Seats, can_pass, counters_pending, counters_unread};
 use super::tenure::Permit;
 use crate::PoolLogs;
 use crate::decide::Place;
@@ -87,7 +87,7 @@ impl NodeHeads {
             self.seats.owed_counters(db, version).await.map(Some)
         };
         match told.await {
-            Err(error) if !can_pass(&error.kind) => {
+            Err(error) if !can_pass(&error) => {
                 tracing::warn!(database = %db, code = %error.code.name, "A dropped database can not be read, so an owner counter that it may owe is lost");
                 Ok(None)
             }
@@ -188,7 +188,7 @@ impl HeadAuthority for NodeHeads {
                     // Asked before the mark, since after it no caller can resume the database and deliver them. An order whose
                     // suspension carries the mark already goes on.
                     if waits_for_counters(&evidence) && !standing.is_relied_on()
-                        && self.owed_counters(db, expected_version, ledgers).await?.is_some_and(|owed| owed != 0)
+                        && self.owed_counters(db, expected_version, ledgers).await.map_err(|error| counters_unread(db, error))?.is_some_and(|owed| owed != 0)
                     {
                         return Err(counters_pending(db).into());
                     }
@@ -222,7 +222,7 @@ impl HeadAuthority for NodeHeads {
                                 record.counters.lost = match self.owed_counters(db, version, ledgers).await {
                                     Ok(Some(owed)) if refuses && owed != 0 => return Err(counters_pending(db).into()),
                                     Ok(owed) => owed,
-                                    Err(error) if refuses => return Err(error.into()),
+                                    Err(error) if refuses => return Err(counters_unread(db, error).into()),
                                     Err(error) => {
                                         tracing::warn!(database = %db, code = %error.code.name, "A database is dropped without a count of the owner counters that it owed");
                                         None

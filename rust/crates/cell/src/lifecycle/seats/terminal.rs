@@ -8,7 +8,8 @@ use rtdb_log::scoped_head::{HeadObservation, RecordedCut};
 use rtdb_value::coord::Version;
 use rtdb_store::register::Db;
 use rtdb_lineage::lineage::ChildBirth;
-use rtdb_value::error::{Anomaly, ConflictKind, FaultKind, Kind, MovedHead, NotFoundKind, Result};
+use rtdb_erase_ledger::failed_read::FailedRead;
+use rtdb_value::error::{Anomaly, MovedHead, Result};
 
 use super::{Seats, head_moved};
 use crate::decide::{self, terminal_step::{ends_past_cut, expected_time_holds, forks_at}};
@@ -19,12 +20,19 @@ fn terminal_cut_at(observed: &HeadObservation, line: FrameCoordinates, expected:
 }
 
 /// Whether a later read of the owner counters can still answer. It can not where the failure says that the history is lost or
-/// damaged. A fault that says neither proves nothing, since keepers that are down can be behind it. Every other failure refuses
-/// a Drop that does not give the counters up, also one that lasts, as wrong credentials of the store do. The order can be
-/// repeated with that statement, so no such failure keeps a database from its end.
-pub(in crate::lifecycle) fn can_pass(kind: &Kind) -> bool {
-    !matches!(kind, Kind::NotFound(NotFoundKind::MissingObject)
-        | Kind::Fault(FaultKind::CorruptObject | FaultKind::KeyLost | FaultKind::PlainCommitment | FaultKind::Regressed))
+/// damaged. A fault that says neither proves nothing, since keepers that are down or a damaged key home can be behind it. Every
+/// other failure refuses a Drop that does not give the counters up, also one that lasts, as wrong credentials of the store do.
+/// The order can be repeated with that statement, so no such failure keeps a database from its end.
+pub(in crate::lifecycle) fn can_pass(error: &Anomaly) -> bool { !FailedRead::of(error).is_final() }
+
+/// `error`, for which nobody can say now what `db` owes, as the refusal of its Drop. It names the statement that ends the
+/// database although the error lasts, as with a key home that nobody can repair.
+pub(in crate::lifecycle) fn counters_unread(db: Db, mut error: Anomaly) -> Anomaly {
+    let why = error.message.take().unwrap_or_default();
+    error.message = Some(format!("{db}: the owner counters that it may still owe cannot be read, so it is not dropped: {why}. Order the \
+        drop again once the cause has passed or is repaired. If nobody can repair it, order the drop with \
+        `owed_counters_abandoned`, which gives the counters up"));
+    error
 }
 
 pub(in crate::lifecycle) fn counters_pending(db: Db) -> Anomaly {
@@ -202,24 +210,35 @@ mod tests {
 
     #[test]
     fn a_drop_loses_its_counters_unasked_only_where_their_history_is_lost_or_damaged() {
-        use rtdb_value::error::{BusyKind, UnavailableKind};
+        use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, Kind, NotFoundKind, UnavailableKind};
 
-        for passes in [Kind::Busy(BusyKind::Busy), Kind::Unavailable(UnavailableKind::LogUnavailable), Kind::Conflict(ConflictKind::HeadMoved),
+        let passes = |code: Code| can_pass(&Anomaly::from_code(code, "read"));
+        for kind in [Kind::Busy(BusyKind::Busy), Kind::Unavailable(UnavailableKind::LogUnavailable), Kind::Conflict(ConflictKind::HeadMoved),
             Kind::Conflict(ConflictKind::Conflict), Kind::Fault(FaultKind::Internal)]
         {
-            assert!(can_pass(&passes), "{passes:?}");
+            assert!(passes(kind.code()), "{kind:?}");
         }
-        for refused in [rtdb_log::errors::REFUSED_CONFLICT, rtdb_log::errors::REFUSED_FORBIDDEN, rtdb_log::errors::REFUSED_NOT_FOUND] {
-            assert!(can_pass(&refused.kind), "{refused:?}");
+        // A key home that an operator can repair has the kind of a damaged object, and a stopped task that of a fault.
+        for refused in [rtdb_log::errors::REFUSED_CONFLICT, rtdb_log::errors::REFUSED_FORBIDDEN, rtdb_log::errors::REFUSED_NOT_FOUND,
+            rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::TASK]
+        {
+            assert!(passes(refused.clone()), "{refused:?}");
         }
         for lasts in [
             Kind::Fault(FaultKind::CorruptObject), Kind::Fault(FaultKind::KeyLost), Kind::Fault(FaultKind::PlainCommitment),
             Kind::Fault(FaultKind::Regressed), Kind::NotFound(NotFoundKind::MissingObject),
         ] {
-            assert!(!can_pass(&lasts), "{lasts:?}");
+            assert!(!passes(lasts.code()), "{lasts:?}");
         }
-        // A lost entry of an erase ledger is told before the counters are read (`PoolHeads::never_opens`).
-        assert!(can_pass(&rtdb_erase_ledger::errors::ERASE_LEDGER.kind));
+        // No writer opens a database that lost an entry of its erase ledger (`PoolHeads::never_opens`).
+        assert!(!passes(rtdb_erase_ledger::errors::ERASE_LEDGER));
+    }
+
+    #[test]
+    fn a_drop_whose_counters_cannot_be_read_names_the_statement_that_ends_it() {
+        let refused = counters_unread(Db(uuid::Uuid::nil()), Anomaly::from_code(rtdb_blob::error::KEY_HOME_DAMAGED, "the copies disagree"));
+        assert_eq!(refused.code, rtdb_blob::error::KEY_HOME_DAMAGED);
+        assert!(refused.message.is_some_and(|message| message.contains("the copies disagree") && message.contains("owed_counters_abandoned")));
     }
 
     #[test]

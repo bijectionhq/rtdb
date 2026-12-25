@@ -4647,7 +4647,7 @@ class ControlPlaneShellTests(ShellCase):
              "Ok(Some(owed)) if refuses && owed != 0 => return Err(counters_pending(db).into()),", ("",)),
             # A failure that comes again would keep the database from its end for ever.
             ("a Drop waits for the owed counters only where the read passes and somebody can deliver them",
-             "Err(error) if !can_pass(&error.kind) => {", ("Err(error) if false => {",)),
+             "Err(error) if !can_pass(&error) => {", ("Err(error) if false => {", "Err(error) => {")),
             ("a Drop waits for the owed counters only where the read passes and somebody can deliver them",
              "if self.heads.never_opens(db, version, ledgers).await? { return Ok(None); }", ("",)),
             ("a Drop waits for the owed counters only where the read passes and somebody can deliver them",

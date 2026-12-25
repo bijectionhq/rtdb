@@ -72,6 +72,7 @@ A row can name several functions that ask one question.
 | `erasure/src/passes/erasure.rs`, `collection.rs` | `follow_successors`, `visit_catalog_objects` | missing object skipped | Was everything walked? | fixed | The walk is `Gapped` and permits no deletion (d045a03f5f). |
 | `maintenance/src/jobs/domain.rs` | `root_registered` | `Err(NotFound) => None` | Does the register still name this root? | fixed | "No" only when the register was read and names another root (d045a03f5f). |
 | `erase-ledger/src/erase_ledger.rs` | `had_a_mark` | `Ok(_) \| Err(_) => {}` | Had this ledger a masking mark once? | fixed | Only an entry that is gone shows nothing. Any other failed read refuses, also a damaged entry, because its number is not known. |
+| `cell/src/lifecycle/seats/terminal.rs` | `can_pass` | kind of the error alone | Can anybody still tell which counters a dropped database owes? | fixed | A damaged key home has the kind of a damaged object, and an operator can repair it. `FailedRead` tells the two apart, and the refusal names the statement that ends the database without a count. |
 
 ### Head, loss and birth reads: `log`
 
