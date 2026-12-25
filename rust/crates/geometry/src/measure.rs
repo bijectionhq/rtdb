@@ -295,8 +295,11 @@ pub fn measure(
                             work,
                         )?,
                         CoordinateFrame::Wgs84 | CoordinateFrame::Wgs84Sphere { .. } => {
-                            let value = ring_area(&[piece.start, piece.end], geometry, work)?;
-                            sum += if piece.interior_left { value } else { -value };
+                            // An edge along meridians turns at a pole alone, and the poles are added below.
+                            if !piece.along_meridians {
+                                let value = ring_area(&[piece.start, piece.end], geometry, work)?;
+                                sum += if piece.interior_left { value } else { -value };
+                            }
                         },
                     }
                 } else {
@@ -312,7 +315,10 @@ pub fn measure(
                             * unit.metres_per_unit.get();
                     },
                     frame @ (CoordinateFrame::Wgs84 | CoordinateFrame::Wgs84Sphere { .. }) => {
-                        sum = sum.rem_euclid(surface_area(frame))
+                        let poles = crate::topology::degrees_at_the_poles(geometry, work)?;
+                        sum += zone_per_radian(frame, std::f64::consts::FRAC_PI_2) * poles.to_radians();
+                        // Rounding alone takes it past either end.
+                        sum = sum.clamp(0.0, surface_area(frame));
                     },
                 }
             }
@@ -453,6 +459,66 @@ mod tests {
             Coords::Polygons(vec![vec![ring.to_vec()]]),
             GeometrySpace::wgs84_xy(),
         ))
+    }
+
+    /// The area of a collection is that of its parts less what they share, and
+    /// a turn of the whole shape changes nothing, within a millionth of a
+    /// millionth of the ellipsoid.
+    #[test]
+    fn a_collection_has_the_area_of_its_parts_at_a_pole_and_in_every_turn() -> anyhow::Result<()> {
+        type Rings<'a> = &'a [&'a [[f64; 2]]];
+        let mut work = GeometryWork::default();
+        let whole = surface_area(&CoordinateFrame::Wgs84);
+        let north: &[[f64; 2]] = &[[0.0, 0.0], [90.0, 0.0], [0.0, 90.0], [0.0, 0.0]];
+        let beside: &[[f64; 2]] = &[[45.0, 0.0], [135.0, 0.0], [0.0, 90.0], [45.0, 0.0]];
+        let south: &[[f64; 2]] = &[[0.0, 0.0], [0.0, -90.0], [90.0, 0.0], [0.0, 0.0]];
+        let cap: &[[f64; 2]] = &[[0.0, 80.0], [120.0, 81.0], [-120.0, 82.0], [0.0, 80.0]];
+        let low: &[[f64; 2]] = &[[0.0, -80.0], [-120.0, -82.0], [120.0, -81.0], [0.0, -80.0]];
+        let within: &[[f64; 2]] = &[[0.0, 88.0], [90.0, 88.0], [0.0, 90.0], [0.0, 88.0]];
+        // One edge of this half passes over the pole.
+        let half: &[[f64; 2]] = &[[0.0, 80.0], [90.0, 80.0], [180.0, 80.0], [0.0, 80.0]];
+        let wide: &[[f64; 2]] = &[[170.0, 80.0], [-170.0, 80.0], [0.0, 90.0], [170.0, 80.0]];
+        let narrow: &[[f64; 2]] = &[[0.0, 80.0], [10.0, 80.0], [0.0, 90.0], [0.0, 80.0]];
+        // The parts of a collection, those whose areas add up to its own, and
+        // the share of the ellipsoid that is known besides.
+        let cases: &[(Rings<'_>, Rings<'_>, f64)] = &[
+            (&[north], &[], 1.0 / 8.0),
+            (&[north], &[north], 0.0),
+            (&[north, south], &[], 1.0 / 4.0),
+            (&[north, beside], &[], 3.0 / 16.0),
+            (&[north, north], &[north], 0.0),
+            (&[cap], &[cap], 0.0),
+            (&[low], &[low], 0.0),
+            (&[cap, low], &[cap, low], 0.0),
+            (&[cap, within], &[cap], 0.0),
+            (&[half], &[half], 0.0),
+            (&[wide, narrow], &[wide, narrow], 0.0),
+            (&[narrow, wide], &[wide, narrow], 0.0),
+        ];
+        for turn in [0.0, 45.0, 100.0, 180.0, -90.0] {
+            let turned = |ring: &[[f64; 2]]| {
+                let ring: Vec<[f64; 2]> = ring
+                    .iter()
+                    .map(|p| [(p[0] + turn + 180.0_f64).rem_euclid(360.0) - 180.0, p[1]])
+                    .collect();
+                polygon(&ring)
+            };
+            for (index, (parts, sum, share)) in cases.iter().enumerate() {
+                let members = parts.iter().map(|ring| turned(ring)).collect::<anyhow::Result<Vec<_>>>()?;
+                let together = Geometry::new(
+                    crate::Kind::GeometryCollection,
+                    Coords::Collection(members),
+                    GeometrySpace::wgs84_xy(),
+                );
+                let mut expected = share * whole;
+                for ring in *sum {
+                    expected += measure(&polygon(ring)?, Measurement::Area, &mut work)?;
+                }
+                let area = measure(&together, Measurement::Area, &mut work)?;
+                assert!((area - expected).abs() < 1e-12 * whole, "case {index}, turn {turn}: {area} {expected}");
+            }
+        }
+        Ok(())
     }
 
     #[test]

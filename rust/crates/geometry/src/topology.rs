@@ -92,9 +92,6 @@ pub(crate) struct Shape {
     rings: Vec<RingInfo>,
     /// Each polygon's rings, its shell first.
     polygons: Vec<std::ops::Range<usize>>,
-    /// Ring edges between two longitudes of one pole, with their ring: no
-    /// arc, but the turn a lon/lat area integral takes there.
-    pole_turns: Vec<((Pos, Pos), usize)>,
     index: ArcIndex,
 }
 
@@ -132,18 +129,7 @@ impl Shape {
                 work,
             )?;
         }
-        let pole_turns = edges
-            .iter()
-            .enumerate()
-            .filter(|(_, edge)| {
-                let (p, q) = edge.raw;
-                edge.role == Role::Collapsed && p[1].abs() == 90.0 && q[1] == p[1] && p[0] != q[0]
-            })
-            .filter_map(|(id, edge)| ring_of_collapsed(&edges, id).map(|ring| (edge.raw, ring)))
-            .collect();
-        let mut shape = Self::index(rule, geographic, edges, rings, polygons, work)?;
-        shape.pole_turns = pole_turns;
-        Ok(shape)
+        Self::index(rule, geographic, edges, rings, polygons, work)
     }
 
     /// The shape of polygons under admission given as rings, shell first.
@@ -202,7 +188,6 @@ impl Shape {
             edges,
             rings,
             polygons,
-            pole_turns: Vec::new(),
             index,
         })
     }
@@ -401,22 +386,6 @@ pub(crate) fn cuts<'a>(
     let mut ordered = arcs::order_along(&a, &b, found, work)?;
     ordered.insert(0, (a, Some(edge.raw.0)));
     Ok(ordered)
-}
-
-/// The ring of a collapsed ring edge: that of the nearest ring edge in the
-/// same run of ring edges.
-fn ring_of_collapsed(edges: &[Edge], id: usize) -> Option<usize> {
-    let ring = |edge: &Edge| match edge.role {
-        Role::Area(ring) => Some(ring),
-        _ => None,
-    };
-    let run = |edge: &&Edge| matches!(edge.role, Role::Area(_) | Role::Collapsed);
-    edges[..id]
-        .iter()
-        .rev()
-        .take_while(run)
-        .find_map(ring)
-        .or_else(|| edges[id + 1..].iter().take_while(run).find_map(ring))
 }
 
 fn collect(
@@ -833,10 +802,107 @@ pub(crate) enum BoundaryDomain {
 pub(crate) struct BoundaryPiece {
     pub start: Pos,
     pub end: Pos,
-    pub is_area: bool,
     pub interior_left: bool,
+    /// Whether its whole edge runs along meridians, to a pole or over one.
+    pub along_meridians: bool,
     pub rounding_error_m: f64,
     pub twice_area: Rational,
+}
+
+/// The pole an edge runs over or ends at, if any: it runs along meridians
+/// there. An edge over a pole has its ends half a turn apart, up to the
+/// rounding of their longitudes, and passes the pole on the ends' side.
+fn pole_of((p, q): (Pos, Pos)) -> Option<f64> {
+    /// Far above the rounding of a longitude, far below any edge's width.
+    const HALF_TURN_SLACK_DEGREES: f64 = 1e-12;
+    if p[1].abs() == 90.0 {
+        return Some(p[1]);
+    }
+    if q[1].abs() == 90.0 {
+        return Some(q[1]);
+    }
+    let apart = (q[0] - p[0]).rem_euclid(360.0);
+    ((apart - 180.0).abs() <= HALF_TURN_SLACK_DEGREES).then(|| if p[1] + q[1] > 0.0 { 90.0 } else { -90.0 })
+}
+
+/// How far, in degrees, the sectors cover a turn: each runs east from its
+/// first longitude by its width. Longitudes may be written in any turn, and
+/// what two sectors share counts once.
+fn degrees_covered(sectors: &[(f64, f64)]) -> f64 {
+    let mut runs: Vec<(f64, f64)> = Vec::with_capacity(sectors.len().saturating_mul(2));
+    for &(west, width) in sectors {
+        if width >= 360.0 {
+            return 360.0;
+        }
+        let west = west.rem_euclid(360.0);
+        let east = west + width;
+        if east > 360.0 {
+            runs.extend([(west, 360.0), (0.0, east - 360.0)]);
+        } else {
+            runs.push((west, east));
+        }
+    }
+    runs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (mut covered, mut reached) = (0.0_f64, 0.0_f64);
+    for (west, east) in runs {
+        covered += (east - west.max(reached)).max(0.0);
+        reached = reached.max(east);
+    }
+    covered
+}
+
+/// The angles, in degrees, that the union of a geometry's areas takes at the
+/// two poles, added up. The lon/lat area integral along the union's boundary
+/// lacks them: a whole turn where a pole lies inside, the angle between the
+/// two edges of an area that has it on its boundary.
+pub(crate) fn degrees_at_the_poles(geometry: &Geometry, work: &mut GeometryWork) -> Result<f64, GeometryRefusal> {
+    work.scoped(|work| {
+        let parts = Parts { areas: true, lines: false, points: false };
+        let frame = &geometry.space.frame;
+        let shape = Shape::new(Rule::Sound, frame, &[geometry], parts, work)?;
+        work.charge(shape.edges.len().saturating_mul(2))?;
+        work.allocate(shape.polygons.len().saturating_mul(2 * std::mem::size_of::<[Vec<f64>; 2]>()))?;
+        let mut total = 0.0;
+        for pole in [90.0, -90.0] {
+            // The longitudes at which each polygon's edges leave or reach the
+            // pole: those with its inside to the east, then those with it to the west.
+            let mut sides: Vec<[Vec<f64>; 2]> = vec![[Vec::new(), Vec::new()]; shape.polygons.len()];
+            for (id, edge) in shape.edges.iter().enumerate() {
+                let (Some(polygon), Some(left)) = (shape.polygon_of(id), shape.interior_left(id)) else { continue };
+                if pole_of(edge.raw) != Some(pole) {
+                    continue;
+                }
+                work.allocate(2 * std::mem::size_of::<f64>())?;
+                let (p, q) = edge.raw;
+                // Left of an edge that reaches the north pole is west, and left
+                // of one that leaves it is east. In the south it is the other way.
+                let reaching_has_it_west = left == (pole > 0.0);
+                if p[1] != pole {
+                    sides[polygon][usize::from(reaching_has_it_west)].push(p[0]);
+                }
+                if q[1] != pole {
+                    sides[polygon][usize::from(!reaching_has_it_west)].push(q[0]);
+                }
+            }
+            let relations = shape.polygon_relations(&Point::vertex(arcs::embed(frame, [0.0, pole])), work)?;
+            let mut sectors = Vec::with_capacity(relations.len());
+            for ([east, west], relation) in sides.iter().zip(relations) {
+                if east.is_empty() && west.is_empty() {
+                    if relation == Rel::Inside {
+                        sectors.push((0.0, 360.0));
+                    }
+                    continue;
+                }
+                for &from in east {
+                    work.charge(west.len())?;
+                    let width = west.iter().map(|to| (to - from).rem_euclid(360.0)).fold(360.0, f64::min);
+                    sectors.push((from, width));
+                }
+            }
+            total += degrees_covered(&sectors);
+        }
+        Ok(total)
+    })
 }
 
 /// The exposed boundary of the members' union, piece by piece: each edge is
@@ -861,36 +927,6 @@ pub(crate) fn visit_boundary(
         let shape = Shape::new(Rule::Sound, frame, members, parts, work)?;
         let planar_area =
             matches!(domain, BoundaryDomain::Areas) && !shape.geographic;
-        // Pole turns carry no arc, only the lon/lat area integral's turn
-        // around the pole; a turn over one longitude range counts once.
-        if matches!(domain, BoundaryDomain::Areas) {
-            let mut seen: Vec<(f64, f64, f64)> = Vec::new();
-            for &((start, end), ring) in &shape.pole_turns {
-                work.charge(seen.len().saturating_add(1))?;
-                let (low, high) = (start[0].min(end[0]), start[0].max(end[0]));
-                if seen
-                    .iter()
-                    .any(|&(pole, a, b)| pole == start[1] && a < high && low < b)
-                {
-                    continue;
-                }
-                work.allocate(24)?;
-                seen.push((start[1], low, high));
-                if visit(
-                    BoundaryPiece {
-                        start,
-                        end,
-                        is_area: true,
-                        interior_left: shape.rings[ring].interior_left(),
-                        rounding_error_m: 0.0,
-                        twice_area: Rational::from_integer(0.into()),
-                    },
-                    work,
-                )? {
-                    return Ok(true);
-                }
-            }
-        }
         for id in 0..shape.edges.len() {
             let edge = &shape.edges[id];
             if edge.role == Role::Collapsed {
@@ -990,8 +1026,8 @@ pub(crate) fn visit_boundary(
                         BoundaryPiece {
                             start,
                             end: finish,
-                            is_area,
                             interior_left: left,
+                            along_meridians: shape.geographic && pole_of(edge.raw).is_some(),
                             rounding_error_m: start_error.max(end_error),
                             twice_area,
                         },
