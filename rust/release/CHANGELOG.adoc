@@ -1833,6 +1833,11 @@ The fold encoder is 23, so a database of an earlier build is refused when it ope
 A request that leaves one out is refused as `Incorrect` with the name of the field. Until this release it had no deadline, so a write whose window was lost could land after its sender gave it up.
 A caller without a limit sends `from_any` and `to_any`. To close a key, send `from_any` and `before = 0`.
 
+=== An empty name that means everything has to be sent
+
+These fields have presence and are required, and only an empty value that was sent asks for the wider meaning: `purpose` and `row_key_prefix` of `ArmedDeadlinesRequest`, `row_key_prefix` of `FiredDeadlinesRequest` with a table or a prefix, `capability_chain` of `InterestAuthority`, `SubscribeRequest` and `PoolFeedRequest`, `sum` of the bound of a total, and `to` of a `FenceRange` in an answer.
+A request that leaves one out is refused as invalid. Until this release a lost purpose listed every purpose, a lost capability chain read under the credentials of the session, and a bound that lost its column bounded the number of rows.
+
 === A list whose loss would read as less to do is counted
 
 `Hold`, `EraseUnits`, `EraseUnproven`, `LineageStamp`, both requests that swap a fence lineage, `FencePage`, `RouteSnapshotPage`, `PoolWatchPage` and `OwnerCounterWakes` have the required field `listed`: how many entries their lists have together.

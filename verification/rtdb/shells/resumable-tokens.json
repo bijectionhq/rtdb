@@ -24,7 +24,7 @@
     {
       "paths": ["rust/crates/adapter-server/src/protocol/watch.rs"],
       "require": {
-        "the database watch cursor ceiling includes the full frame and credentials (R83)": "(?s)capability_chain: Bytes::from_static\\(&\\[0; rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES\\]\\),.*?WATCH_FRAME_BYTES - \\(uint64::encoded_len\\(1, &u64::MAX\\) \\+ key_len\\(2\\) \\+ delimiter\\s*\\+ subscribe\\.encoded_len\\(\\) \\+ key_len\\(3\\) \\+ delimiter\\)"
+        "the database watch cursor ceiling includes the full frame and credentials (R83)": "(?s)capability_chain: Some\\(Bytes::from_static\\(&\\[0; rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES\\]\\)\\),.*?WATCH_FRAME_BYTES - \\(uint64::encoded_len\\(1, &u64::MAX\\) \\+ key_len\\(2\\) \\+ delimiter\\s*\\+ subscribe\\.encoded_len\\(\\) \\+ key_len\\(3\\) \\+ delimiter\\)"
       }
     },
     {

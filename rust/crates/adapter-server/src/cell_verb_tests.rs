@@ -275,7 +275,8 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
     );
     let table = proto::Table { schema: "app".into(), name: "leases".into() };
     let armed = proto::ArmedDeadlinesRequest {
-        pool: "pool".into(), table: Some(table.clone()), not_before_micros: Some(0), through_micros: Some(2_000_000), limit: 1, ..Default::default()
+        pool: "pool".into(), table: Some(table.clone()), not_before_micros: Some(0), through_micros: Some(2_000_000), limit: 1,
+        purpose: Some(String::new()), row_key_prefix: Some(Bytes::new()), ..Default::default()
     };
     let unrestricted = issue(Coverage::Cell, RightSet::only(Right::Read).with(Right::ReadProtected));
     let opened = Arc::clone(&fixture.heads).bind(unrestricted, None);
@@ -297,7 +298,7 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
             }).await.unwrap();
             assert_eq!(armed_reply.reply().outcome, Some(armed_deadlines_reply::Outcome::Refusal(refusal.clone())));
             let fired = verbs::fired_deadlines(&bound, proto::FiredDeadlinesRequest {
-                pool: "pool".into(), table: Some(table.clone()), purpose: "owner".into(), continuation, ..Default::default()
+                pool: "pool".into(), table: Some(table.clone()), purpose: "owner".into(), row_key_prefix: Some(Bytes::new()), continuation, ..Default::default()
             }).await.unwrap();
             assert_eq!(fired.reply().outcome, Some(fired_deadlines_reply::Outcome::Refusal(refusal.clone())));
         }
@@ -317,7 +318,7 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
     let command = proto::WatchSessionRequest {
         subscription_id: 1,
         command: Some(watch_session_request::Command::PoolFeed(proto::PoolFeedRequest {
-            selection: Some(request), capability_chain: Bytes::new(),
+            selection: Some(request), capability_chain: Some(Bytes::new()),
         })),
     };
     let command_size = command.encoded_len();

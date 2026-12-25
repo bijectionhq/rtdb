@@ -857,7 +857,8 @@ async fn set_authority<P: ChangeFeedPort>(
         return Err(invalid());
     }
     let credential = credential.ok_or_else(invalid)?;
-    if credential.capability_chain.len() > rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES {
+    let chain = credential.capability_chain.as_ref().ok_or_else(invalid)?;
+    if chain.len() > rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES {
         return Err(proto::refusal::Reason::LimitExceeded(proto::refusal::LimitExceeded {
             kind: proto::refusal::LimitKind::CapabilityChainBytes.into(),
             limit: Some(rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES as u64),
@@ -1786,15 +1787,16 @@ pub async fn decide_loss_holds(backend: &BoundLifecycle, request: proto::DecideL
 
 pub(crate) enum WatchRequest {
     Database(proto::SubscribeRequest),
-    PoolFeed { selection: DecodedPoolWatch, capability_chain: Bytes },
+    PoolFeed { selection: DecodedPoolWatch, capability_chain: Option<Bytes> },
 }
 
 impl WatchRequest {
-    pub fn capability_chain(&self) -> &[u8] {
-        match self {
-            Self::Database(request) => &request.capability_chain,
-            Self::PoolFeed { capability_chain, .. } => capability_chain,
-        }
+    /// The chain that the subscription asks under, which is empty where it asks for the grant of the session.
+    pub fn capability_chain(&self) -> Result<&[u8], rtdb_adapter_api::told::field::Refused> {
+        present("subscribe.capability_chain", match self {
+            Self::Database(request) => request.capability_chain.as_deref(),
+            Self::PoolFeed { capability_chain, .. } => capability_chain.as_deref(),
+        })
     }
 }
 
@@ -1926,7 +1928,7 @@ where
                     };
                     let reply = if let Some(request) = request {
                         high = id;
-                        if request.capability_chain().len() > rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES {
+                        if request.capability_chain().map_err(field_refused)?.len() > rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES {
                             Err(limit_exceeded_status(
                                 proto::refusal::LimitKind::CapabilityChainBytes,
                                 Some(rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES as u64),

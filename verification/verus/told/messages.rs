@@ -69,7 +69,7 @@ pub mod data {
             pub mod total {
                 use crate::messages::data::v1::Empty;
                 /// Carried whole.
-                pub struct Bound { pub sum: String, pub max: Option<u64> }
+                pub struct Bound { pub sum: Option<String>, pub max: Option<u64> }
                 pub enum Limit { Bound(Bound), Unbounded(Empty) }
             }
         }
@@ -241,7 +241,7 @@ pub mod kept {
         pub mod total {
             use crate::messages::kept::Empty;
             /// Carried whole.
-            pub struct Bound { pub sum: String, pub max: Option<u64> }
+            pub struct Bound { pub sum: Option<String>, pub max: Option<u64> }
             pub enum Limit { Bound(Bound), Unbounded(Empty) }
         }
     }

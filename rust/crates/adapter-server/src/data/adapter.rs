@@ -2592,7 +2592,7 @@ mod tests {
             let recipe = &page.answers[1].answer_recipe;
             let before = page.cut.unwrap().position.unwrap();
             let port = feed(&writer).await;
-            let admission = port.admit_authority(&proto::InterestAuthority::default()).await.unwrap();
+            let admission = port.admit_authority(&proto::InterestAuthority::of_opener(None)).await.unwrap();
             let mut interests = InterestIndex::default();
             assert!(interests.register_authority(1, admission, None));
             let admission = interests.admission(1).unwrap();
@@ -2796,7 +2796,7 @@ mod tests {
                 page.answers[1].summary_footprint.as_ref().and_then(|footprint| footprint.dependency.clone())
             else { panic!("expected an authenticated footprint for the empty family"); };
             let port = feed(&writer).await;
-            let admission = port.admit_authority(&proto::InterestAuthority::default()).await.unwrap();
+            let admission = port.admit_authority(&proto::InterestAuthority::of_opener(None)).await.unwrap();
             let mut interests = InterestIndex::default();
             assert!(interests.register_authority(1, admission, None));
             let witness = port.admit_witness(interests.admission(1).unwrap(), &sealed, false, &Default::default()).await.unwrap();
@@ -2910,7 +2910,7 @@ mod tests {
             };
             let (sealed, after) = witnessed().await;
             let port = feed(&writer).await;
-            let admission = port.admit_authority(&proto::InterestAuthority::default()).await.unwrap();
+            let admission = port.admit_authority(&proto::InterestAuthority::of_opener(None)).await.unwrap();
             let mut interests = InterestIndex::default();
             assert!(interests.register_authority(1, admission, None));
             let witness = port.admit_witness(interests.admission(1).unwrap(), &sealed, false, &Default::default()).await.unwrap();
@@ -2960,7 +2960,7 @@ mod tests {
             decide(7, typed::Mutation::Put { table: named, row }).await;
             let (sealed, later) = witnessed().await;
             let mut interests = InterestIndex::default();
-            assert!(interests.register_authority(1, port.admit_authority(&proto::InterestAuthority::default()).await.unwrap(), None));
+            assert!(interests.register_authority(1, port.admit_authority(&proto::InterestAuthority::of_opener(None)).await.unwrap(), None));
             let witness = port.admit_witness(interests.admission(1).unwrap(), &sealed, false, &Default::default()).await.unwrap();
             interests.register_target(12, Target::Witnessed(witness), 1, None).unwrap();
             decide(8, put("other")).await;
@@ -3284,7 +3284,7 @@ mod tests {
             });
             let after = order(1, vec![define(watched.clone()), define(other.clone())]).await;
             let port = feed(&writer).await;
-            let admission = port.admit_authority(&proto::InterestAuthority::default()).await.unwrap();
+            let admission = port.admit_authority(&proto::InterestAuthority::of_opener(None)).await.unwrap();
             let mut interests = InterestIndex::default();
             assert!(interests.register_authority(1, admission, None));
             let selection = rtdb_typed::interest::Selection { places: [b"home".to_vec()].into(), ..every_row() };
@@ -3320,17 +3320,19 @@ mod tests {
             let (writer, epoch, _) = writer(&cell, &registers).await;
             define(&writer).await;
             let port = feed(&writer).await;
-            let unbound = proto::InterestAuthority::default();
+            let unbound = proto::InterestAuthority::of_opener(None);
             let unbound = port.admit_authority(&unbound).await.unwrap();
             port.admit(&unbound, &every_row()).await.unwrap();
             assert_eq!(unbound.authority.writer_epoch, None);
-            let bound = proto::InterestAuthority { writer_epoch: Some(epoch), ..Default::default() };
+            let bound = proto::InterestAuthority::of_opener(Some(epoch));
             let admitted = port.admit_authority(&bound).await.unwrap();
             port.admit(&admitted, &every_row()).await.unwrap();
             assert_eq!(admitted.authority.writer_epoch, Some(epoch));
             assert_eq!(admitted.lapses_at, None, "configured credentials do not lapse");
-            let stale = proto::InterestAuthority { writer_epoch: Some(epoch + 1), ..Default::default() };
+            let stale = proto::InterestAuthority::of_opener(Some(epoch + 1));
             assert!(matches!(port.admit_authority(&stale).await.err(), Some(Reason::WriterEpochStale(_))));
+            let lost = proto::InterestAuthority { capability_chain: None, ..bound };
+            assert!(matches!(port.admit_authority(&lost).await.err(), Some(Reason::InvalidRequest(_))), "a lost chain is not the opener's");
         }
 
         #[tokio::test]
@@ -3339,7 +3341,7 @@ mod tests {
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, _, _) = writer(&cell, &registers).await;
             define(&writer).await;
-            let chained = proto::InterestAuthority { capability_chain: bytes::Bytes::from_static(b"chain"), writer_epoch: None };
+            let chained = proto::InterestAuthority { capability_chain: Some(bytes::Bytes::from_static(b"chain")), writer_epoch: None };
             assert!(matches!(feed(&writer).await.admit_authority(&chained).await.err(), Some(Reason::Unauthorized(_))));
         }
 
@@ -3523,7 +3525,7 @@ mod tests {
                 }
                 let bound = make_call(rights).await.bind_read(replica(Arc::clone(&writer), &request)).unwrap();
                 let port = FeedPort::new(bound, None, RequestOrigin::default(), None, None);
-                let admission = port.admit_authority(&proto::InterestAuthority::default()).await;
+                let admission = port.admit_authority(&proto::InterestAuthority::of_opener(None)).await;
                 if count == 0 {
                     assert_eq!(admission.err(), Some(Reason::Unsupported(proto::refusal::Unsupported {
                         feature: "row-visibility".into(),

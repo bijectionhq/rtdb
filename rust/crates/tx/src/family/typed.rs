@@ -76,7 +76,7 @@ fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
                 limit: Some(match bound {
                     None => Limit::Unbounded(proto::Empty {}),
                     Some(bound) => Limit::Bound(proto::typed_index_def::total::Bound {
-                        sum: bound.sum.clone(), max: Some(bound.max), scope: bound.scope.clone(),
+                        sum: Some(bound.sum.clone()), max: Some(bound.max), scope: bound.scope.clone(),
                     }),
                 }),
                 overflow: Some(self::overflow(*overflow)),
@@ -133,7 +133,8 @@ fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
                 keeps_erased: required(keeps_erased, "whether a total keeps what was erased")?,
                 bound: limit_of("the bound of a total", bound).map_err(|refused| invalid(refused.to_string()))?.map(|bound| {
                     let max = required(bound.max, "the most of a total's bound")?;
-                    Ok::<_, rtdb_value::error::Anomaly>(rtdb_typed::model::TotalBound::new(bound.sum.clone(), max, bound.scope.clone()))
+                    let sum = required(bound.sum.clone(), "what a total's bound counts")?;
+                    Ok::<_, rtdb_value::error::Anomaly>(rtdb_typed::model::TotalBound::new(sum, max, bound.scope.clone()))
                 }).transpose()?,
                 on_expire: known(words::on_expire_said(required(on_expire, "a total's expiry policy")?),
                     "A total requires a recognized expiry policy")?,

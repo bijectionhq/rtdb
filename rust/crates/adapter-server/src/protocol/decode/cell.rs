@@ -523,9 +523,11 @@ impl TryFrom<proto::ArmedDeadlinesRequest> for DecodedArmedDeadlines {
             present("armed_deadlines.not_before_micros", request.not_before_micros).map_err(field_refused)?,
             present("armed_deadlines.through_micros", request.through_micros).map_err(field_refused)?,
         );
+        let purpose = present("armed_deadlines.purpose", request.purpose).map_err(field_refused)?;
+        let row_key_prefix = present("armed_deadlines.row_key_prefix", request.row_key_prefix).map_err(field_refused)?;
         let ask = ArmedAsk {
-            purpose: (!request.purpose.is_empty()).then(|| rtdb_history::row_deadline::valid_role(&request.purpose)),
-            prefix: request.row_key_prefix.len(),
+            purpose: (!purpose.is_empty()).then(|| rtdb_history::row_deadline::valid_role(&purpose)),
+            prefix: row_key_prefix.len(),
             from: window.0,
             through: window.1,
         };
@@ -541,8 +543,8 @@ impl TryFrom<proto::ArmedDeadlinesRequest> for DecodedArmedDeadlines {
         Ok(Self {
             pool: Pool::new(request.pool),
             table,
-            purpose: (!request.purpose.is_empty()).then_some(request.purpose),
-            row_key_prefix: request.row_key_prefix,
+            purpose: (!purpose.is_empty()).then_some(purpose),
+            row_key_prefix,
             window,
             limit,
             continuation: request.continuation,
@@ -578,7 +580,7 @@ impl TryFrom<proto::FiredDeadlinesRequest> for DecodedFiredDeadlines {
     fn try_from(request: proto::FiredDeadlinesRequest) -> Result<Self, Status> {
         use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, MAX_FIRED_PAGE_SIZE, valid_role};
         require(!request.pool.is_empty(), "a fired deadline page names its pool")?;
-        let narrowed = !request.purpose.is_empty() || !request.row_key_prefix.is_empty();
+        let narrowed = !request.purpose.is_empty() || request.row_key_prefix.is_some();
         let table = match fired(request.table.is_some(), request.table_prefix.is_some(), request.one_per_database, narrowed) {
             Fired::Table => Some(FiredDeadlineTable::Exact(due_table(request.table)?)),
             Fired::Prefix => {
@@ -594,8 +596,9 @@ impl TryFrom<proto::FiredDeadlinesRequest> for DecodedFiredDeadlines {
         let selection = match table {
             Some(table) => {
                 require(valid_role(&request.purpose), "a fired deadline page names one valid purpose")?;
-                require(request.row_key_prefix.len() <= MAX_ROW_KEY_PREFIX, "invalid fired deadline row key prefix")?;
-                DecodedFiredSelection::Rows { table, purpose: request.purpose, row_key_prefix: request.row_key_prefix }
+                let row_key_prefix = present("fired_deadlines.row_key_prefix", request.row_key_prefix).map_err(field_refused)?;
+                require(row_key_prefix.len() <= MAX_ROW_KEY_PREFIX, "invalid fired deadline row key prefix")?;
+                DecodedFiredSelection::Rows { table, purpose: request.purpose, row_key_prefix }
             }
             None => DecodedFiredSelection::OnePerDatabase,
         };

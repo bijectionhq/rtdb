@@ -501,7 +501,7 @@ impl CellService {
         let mut replies = verbs::watch_session(commands, memory, move |request, memory| {
             let (route, service, principal, origin) = (Arc::clone(&route), service.clone(), Arc::clone(&principal), origin.clone());
             async move {
-                let chain = request.capability_chain();
+                let chain = request.capability_chain().map_err(|_| proto::refusal::Reason::InvalidRequest(proto::refusal::InvalidRequest::default()))?;
                 let principal = if chain.is_empty() {
                     principal
                 } else {

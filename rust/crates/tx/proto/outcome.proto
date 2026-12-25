@@ -970,7 +970,8 @@ message TypedIndexDef {
       Empty unbounded = 7;
     }
     message Bound {
-      string sum = 1;
+      // Required. Empty bounds the count of the rows.
+      optional string sum = 1;
       // Required. Zero is a valid maximum.
       optional uint64 max = 2;
       repeated string scope = 3;

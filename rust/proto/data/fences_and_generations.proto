@@ -72,8 +72,8 @@ message FenceState {
 message FenceRange {
   bytes namespace = 1;
   bytes from = 2;
-  // An empty upper endpoint means the end of the ledger.
-  bytes to = 3;
+  // Always there. An empty upper endpoint means the end of the ledger.
+  optional bytes to = 3;
   uint64 raised_at = 4;
   optional bytes incarnation = 5;
 }

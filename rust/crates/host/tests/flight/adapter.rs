@@ -303,7 +303,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
         visibility: Visibility { column: "_place".into() },
     }]).await;
 
-    let authority = |capability_chain: String| proto::InterestAuthority { capability_chain: capability_chain.into_bytes().into(), writer_epoch: None };
+    let authority = |capability_chain: String| proto::InterestAuthority { capability_chain: Some(capability_chain.into_bytes().into()), writer_epoch: None };
     let register = |id, handle| Command::RegisterInterest(proto::RegisterInterest {
         interest: Some(proto::Interest { id: Some(id), target: Some(proto::interest::Target::Selection(proto::Selection {
             table: Some(proto::Table { schema: "app".into(), name: "private_rows".into() }),
@@ -815,7 +815,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
                 owner_hint: Some(rtdb_value::coord::HOME_OWNER),
             }), ..Default::default()
         }),
-        Command::RegisterAuthority(proto::RegisterAuthority { handle: Some(1), credential: Some(proto::InterestAuthority::default()) }),
+        Command::RegisterAuthority(proto::RegisterAuthority { handle: Some(1), credential: Some(proto::InterestAuthority::of_opener(None)) }),
         Command::RegisterInterest(proto::RegisterInterest {
             interest: Some(proto::Interest { id: Some(1), target: Some(proto::interest::Target::Selection(proto::Selection {
                 table: Some(table), places: vec![Bytes::from_static(b"orders")], ..Default::default()
@@ -2102,7 +2102,7 @@ mod writer_scope {
         use proto::changes_command::Command;
         let open = proto::ChangesOpen { database: "tenant".into(), ..open };
         let interest = proto::Interest { id: Some(1), target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(table()), ..Default::default() })) };
-        let authority = proto::InterestAuthority { writer_epoch: Some(epoch), ..Default::default() };
+        let authority = proto::InterestAuthority::of_opener(Some(epoch));
         let registration = proto::RegisterInterest { interest: Some(interest), authority_handle: Some(1) };
         let (commands, received) = futures::channel::mpsc::unbounded();
         commands.unbounded_send(proto::ChangesCommand { command: Some(Command::Open(open)) }).unwrap();

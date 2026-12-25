@@ -234,8 +234,8 @@ message IndexDef {
       Empty unbounded = 7;
     }
     message Bound {
-      // One of sums, an Int64 column; empty bounds the total's row count.
-      string sum = 1;
+      // One of sums, an Int64 column. Required: a bound on the total's row count sends it empty.
+      optional string sum = 1;
       // Zero through int64 max. At zero, positive spends do not fit.
       // Lowering it on a redefine reclaims every block.
       // Required.

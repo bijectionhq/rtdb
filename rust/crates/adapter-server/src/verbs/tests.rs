@@ -1302,7 +1302,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
 
     async fn admit_authority(&self, authority: &proto::InterestAuthority) -> Outcome<Admission<Vec<u8>>> {
         let unauthorized = || proto::refusal::Reason::Unauthorized(Default::default());
-        let chain = authority.capability_chain.to_vec();
+        let chain = authority.capability_chain.as_ref().ok_or_else(|| proto::refusal::Reason::InvalidRequest(Default::default()))?.to_vec();
         let grant = if chain.is_empty() { Grant::default() } else { *self.grants.lock().unwrap().get(&chain).ok_or_else(unauthorized)? };
         Ok(Admission { authority: chain, scope: ReaderScope::Unrestricted, lapses_at: grant.lapses_at.map(WallTime::from_micros) })
     }
@@ -1557,7 +1557,7 @@ fn register_as(commands: &FeedCommands, id: u64, selection: proto::Selection, ha
 }
 
 fn credential(chain: &[u8]) -> proto::InterestAuthority {
-    proto::InterestAuthority { capability_chain: Bytes::copy_from_slice(chain), writer_epoch: None }
+    proto::InterestAuthority { capability_chain: Some(Bytes::copy_from_slice(chain)), writer_epoch: None }
 }
 
 fn register_authority(commands: &FeedCommands, handle: u64, chain: &[u8]) {
@@ -3681,7 +3681,7 @@ fn subscribe_command(id: u64, byte: u8) -> proto::WatchSessionRequest {
         command: Some(proto::watch_session_request::Command::Subscribe(proto::SubscribeRequest {
             database_id: database_id.clone(),
             from: Some(proto::Cut { database_id, position: Some(11), time_micros: None }),
-            ..Default::default()
+            capability_chain: Some(Bytes::new()), ..Default::default()
         })),
     }
 }
@@ -3695,7 +3695,7 @@ async fn watch_session_admits_the_largest_emitted_database_resume_cursor_with_cr
     let mut command = subscribe_command(u64::MAX, 21);
     let Some(Command::Subscribe(request)) = command.command.as_mut() else { panic!("subscribe command") };
     request.resume_cursor = Bytes::from(vec![1; bound]);
-    request.capability_chain = Bytes::from_static(&[0; rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES]);
+    request.capability_chain = Some(Bytes::from_static(&[0; rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES]));
     let from = request.from.as_mut().unwrap();
     from.position = Some(u64::MAX);
     from.time_micros = Some(i64::MIN);
@@ -3811,7 +3811,7 @@ fn pool_feed_command(id: u64, selection: proto::PoolWatchRequest) -> proto::Watc
     proto::WatchSessionRequest {
         subscription_id: id,
         command: Some(proto::watch_session_request::Command::PoolFeed(proto::PoolFeedRequest {
-            selection: Some(selection), capability_chain: Bytes::from_static(b"range credential"),
+            selection: Some(selection), capability_chain: Some(Bytes::from_static(b"range credential")),
         })),
     }
 }
@@ -4308,11 +4308,11 @@ fn an_armed_deadline_page_names_its_pool_table_and_an_ordered_window_and_at_most
     let request = proto::ArmedDeadlinesRequest {
         pool: "pool".into(), not_before_micros: Some(0), through_micros: Some(1_000),
         table: Some(proto::Table { schema: "app".into(), name: "ranges".into() }),
-        row_key_prefix: Bytes::from_static(b"timer/"), purpose: "owner".into(), limit: 128,
+        row_key_prefix: Some(Bytes::from_static(b"timer/")), purpose: Some("owner".into()), limit: 128,
         ..Default::default()
     };
     assert!(DecodedArmedDeadlines::try_from(request.clone()).is_ok());
-    assert!(DecodedArmedDeadlines::try_from(proto::ArmedDeadlinesRequest { purpose: String::new(), ..request.clone() }).is_ok(),
+    assert!(DecodedArmedDeadlines::try_from(proto::ArmedDeadlinesRequest { purpose: Some(String::new()), ..request.clone() }).is_ok(),
         "an empty purpose selects every purpose");
     for invalid in [
         proto::ArmedDeadlinesRequest { pool: String::new(), ..request.clone() },
@@ -4320,7 +4320,9 @@ fn an_armed_deadline_page_names_its_pool_table_and_an_ordered_window_and_at_most
         proto::ArmedDeadlinesRequest { not_before_micros: Some(2_000), ..request.clone() },
         proto::ArmedDeadlinesRequest { not_before_micros: None, ..request.clone() },
         proto::ArmedDeadlinesRequest { through_micros: None, ..request.clone() },
-        proto::ArmedDeadlinesRequest { row_key_prefix: Bytes::from(vec![0; 4097]), ..request.clone() },
+        proto::ArmedDeadlinesRequest { purpose: None, ..request.clone() },
+        proto::ArmedDeadlinesRequest { row_key_prefix: None, ..request.clone() },
+        proto::ArmedDeadlinesRequest { row_key_prefix: Some(Bytes::from(vec![0; 4097])), ..request.clone() },
         proto::ArmedDeadlinesRequest { continuation: Some(Bytes::new()), ..request.clone() },
     ] {
         assert_eq!(DecodedArmedDeadlines::try_from(invalid).unwrap_err().code(), tonic::Code::InvalidArgument);
@@ -4442,13 +4444,13 @@ fn floors_rise_when_the_database_or_a_listed_incarnation_rises_and_never_when_a_
 fn a_fired_deadline_page_names_its_pool_table_and_one_purpose_and_at_most_128_dues() {
     let request = proto::FiredDeadlinesRequest {
         pool: "pool".into(), table: Some(proto::Table { schema: "app".into(), name: "ranges".into() }),
-        purpose: "owner".into(), row_key_prefix: Bytes::from_static(b"range/"), limit: 128,
+        purpose: "owner".into(), row_key_prefix: Some(Bytes::from_static(b"range/")), limit: 128,
         ..Default::default()
     };
     let one_each = proto::FiredDeadlinesRequest { pool: "pool".into(), one_per_database: true, ..Default::default() };
     assert!(DecodedFiredDeadlines::try_from(request.clone()).is_ok());
     assert!(DecodedFiredDeadlines::try_from(one_each.clone()).is_ok(), "one due per database needs no table and no purpose");
-    assert!(DecodedFiredDeadlines::try_from(proto::FiredDeadlinesRequest { row_key_prefix: Bytes::new(), ..request.clone() }).is_ok(),
+    assert!(DecodedFiredDeadlines::try_from(proto::FiredDeadlinesRequest { row_key_prefix: Some(Bytes::new()), ..request.clone() }).is_ok(),
         "an empty prefix selects every row key of the table");
     for invalid in [
         proto::FiredDeadlinesRequest { pool: String::new(), ..request.clone() },
@@ -4459,11 +4461,12 @@ fn a_fired_deadline_page_names_its_pool_table_and_one_purpose_and_at_most_128_du
         },
         proto::FiredDeadlinesRequest { purpose: String::new(), ..request.clone() },
         proto::FiredDeadlinesRequest { purpose: "a/b".into(), ..request.clone() },
-        proto::FiredDeadlinesRequest { row_key_prefix: Bytes::from(vec![0; 4097]), ..request.clone() },
+        proto::FiredDeadlinesRequest { row_key_prefix: None, ..request.clone() },
+        proto::FiredDeadlinesRequest { row_key_prefix: Some(Bytes::from(vec![0; 4097])), ..request.clone() },
         proto::FiredDeadlinesRequest { continuation: Some(Bytes::new()), ..request.clone() },
         proto::FiredDeadlinesRequest { one_per_database: true, ..request.clone() },
         proto::FiredDeadlinesRequest { one_per_database: true, purpose: "owner".into(), ..one_each.clone() },
-        proto::FiredDeadlinesRequest { row_key_prefix: Bytes::from_static(b"range/"), ..one_each.clone() },
+        proto::FiredDeadlinesRequest { row_key_prefix: Some(Bytes::from_static(b"range/")), ..one_each.clone() },
         proto::FiredDeadlinesRequest { limit: 129, ..one_each.clone() },
     ] {
         assert_eq!(DecodedFiredDeadlines::try_from(invalid).unwrap_err().code(), tonic::Code::InvalidArgument);

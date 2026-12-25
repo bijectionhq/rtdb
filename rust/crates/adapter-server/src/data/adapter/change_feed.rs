@@ -102,7 +102,8 @@ impl FeedPort {
     /// The principal an interest's `chain` admits against the stream's client key, with the stream's account as its
     /// bearer. An empty chain reads under the stream's own credentials only when those are not a chain: a stream opened
     /// under a chain authorises only its open, so its interest without a chain of its own is refused `Unauthorized`.
-    async fn interest_principal(&self, chain: &[u8]) -> Outcome<Arc<Principal>> {
+    async fn interest_principal(&self, chain: Option<&[u8]>) -> Outcome<Arc<Principal>> {
+        let chain = chain.ok_or(Reason::InvalidRequest(Default::default()))?;
         let opener = &self.opened.principal;
         if chain.is_empty() {
             return if opener.is_capability() { Err(Reason::Unauthorized(Default::default())) } else { Ok(Arc::clone(opener)) };
@@ -372,7 +373,7 @@ impl ChangeFeedPort for FeedPort {
 
     async fn admit_authority(&self, authority: &proto::InterestAuthority) -> Outcome<Admission<ReadCall>> {
         let opened = &self.opened;
-        let principal = self.interest_principal(&authority.capability_chain).await?;
+        let principal = self.interest_principal(authority.capability_chain.as_deref()).await?;
         require_feed_visibility(&principal.reader_scope(opened.database.name()))?;
         let call = Call::unbound(
             Arc::clone(&opened.monotonic), Arc::clone(&opened.wall), principal, opened.cancellation.clone(), authority.writer_epoch,
@@ -728,12 +729,12 @@ mod tenant_admission_tests {
                 TenantSelector::CapabilityKey { cell: cell.clone(), key_digest },
             ])).unwrap(), ceilings: Default::default(),
         });
-        let interest = proto::InterestAuthority { capability_chain: chain.into(), writer_epoch: None };
+        let interest = proto::InterestAuthority { capability_chain: Some(chain.into()), writer_epoch: None };
         let granted = restricted(member.slot().key().digest());
         let opened = port(granted.clone(), proof, birth_key.clone()).unwrap();
         let admitted = opened.admit_authority(&interest).await.unwrap();
         assert_eq!(admitted.scope, ReaderScope::Unrestricted);
-        let scoped = proto::InterestAuthority { capability_chain: scoped.into(), writer_epoch: None };
+        let scoped = proto::InterestAuthority { capability_chain: Some(scoped.into()), writer_epoch: None };
         assert!(matches!(opened.admit_authority(&scoped).await, Err(Reason::Unsupported(unsupported))
             if unsupported.feature == rtdb_auth::ROW_VISIBILITY));
         for access in [

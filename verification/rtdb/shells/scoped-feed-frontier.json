@@ -29,7 +29,7 @@
         "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
       ],
       "require": {
-        "change interests check their own scope before opening authority": "(?s)async fn admit_authority\\(&self, authority: &proto::InterestAuthority\\).*?let principal = self.interest_principal\\(&authority\\.capability_chain\\)\\.await\\?;\\s*require_feed_visibility\\(&principal\\.reader_scope\\(opened\\.database\\.name\\(\\)\\)\\)\\?;\\s*let call = Call::unbound\\("
+        "change interests check their own scope before opening authority": "(?s)async fn admit_authority\\(&self, authority: &proto::InterestAuthority\\).*?let principal = self.interest_principal\\(authority\\.capability_chain\\.as_deref\\(\\)\\)\\.await\\?;\\s*require_feed_visibility\\(&principal\\.reader_scope\\(opened\\.database\\.name\\(\\)\\)\\)\\?;\\s*let call = Call::unbound\\("
       }
     },
     {

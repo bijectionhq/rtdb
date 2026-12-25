@@ -345,7 +345,7 @@ async fn owner_interest_principal(
     if authority.writer_epoch.is_some() {
         return Err(invalid_owner_feed());
     }
-    let chain = authority.capability_chain.as_ref();
+    let chain = authority.capability_chain.as_deref().ok_or_else(invalid_owner_feed)?;
     if chain.is_empty() {
         return if opener.is_capability() { Err(Reason::Unauthorized(Default::default())) } else { Ok(Arc::clone(opener)) };
     }
@@ -641,10 +641,10 @@ mod tests {
         let now = WallTime::from_micros(1);
         let expires_at = Timestamp(20);
         let wire = |key| proto::InterestAuthority {
-            capability_chain: chain_for(Coverage::Cell, key, expires_at).encode_cbor().into(),
+            capability_chain: Some(chain_for(Coverage::Cell, key, expires_at).encode_cbor().into()),
             writer_epoch: None,
         };
-        let opener = auth.admit_capability_chain(&wire(KEY).capability_chain, origin.proof,
+        let opener = auth.admit_capability_chain(&wire(KEY).capability_chain.unwrap(), origin.proof,
             ChainBearer::KeyOnly, &owner_roots, now).unwrap();
         let chains = ChainAdmission::new(auth, Arc::new(ChainRoots(owner_roots)));
         let admitted = owner_interest_principal(&wire(KEY), &opener, Some(&chains), &origin, now).await.unwrap();

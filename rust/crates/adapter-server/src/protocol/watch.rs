@@ -19,7 +19,7 @@ pub fn watch_resume_bytes() -> usize {
         let subscribe = proto::SubscribeRequest {
             from: Some(proto::Cut { database_id: database_id.clone(), position: Some(u64::MAX), time_micros: Some(i64::MIN) }),
             database_id,
-            capability_chain: Bytes::from_static(&[0; rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES]),
+            capability_chain: Some(Bytes::from_static(&[0; rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES])),
             resume_cursor: Bytes::new(),
         };
         // The command wraps Subscribe at field 2 and the resume bytes are Subscribe field 3.

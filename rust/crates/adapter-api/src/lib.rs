@@ -50,6 +50,13 @@ pub mod data {
             FencePage { confirmed, sealed, fences }, "fence_page.listed";
         }
 
+        impl InterestAuthority {
+            /// The credentials of whoever opened the feed, which an empty chain asks for.
+            pub fn of_opener(writer_epoch: Option<u64>) -> Self {
+                Self { capability_chain: Some(prost::bytes::Bytes::new()), writer_epoch }
+            }
+        }
+
         impl SubmitRequest {
             /// How many conditions the request holds. Its sender states the same number in `conditions`.
             pub fn held_conditions(&self) -> u64 { (self.guards.len() + self.fence_claims.len() + self.expect_global.len()) as u64 }

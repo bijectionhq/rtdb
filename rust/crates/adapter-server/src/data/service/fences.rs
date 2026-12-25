@@ -174,10 +174,10 @@ fn range(range: FenceRange, incarnation: Option<FenceIncarnation>) -> proto::Fen
     proto::FenceRange {
         namespace: Bytes::copy_from_slice(&range.namespace.0),
         from: Bytes::copy_from_slice(&range.span.from().bytes()),
-        to: match range.span.upper() {
+        to: Some(match range.span.upper() {
             FenceUpper::To(to) => Bytes::copy_from_slice(&to.bytes()),
             FenceUpper::IdEnd => Bytes::new(),
-        },
+        }),
         raised_at: range.raised_at.0,
         incarnation: incarnation.map(|incarnation| Bytes::copy_from_slice(&incarnation.bytes())),
     }

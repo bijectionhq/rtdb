@@ -68,6 +68,7 @@ The changes below raised the fold encoder to 15, for the same reason. Encoder 16
 | A table's definition in the fold (`rtdb.fold.BranchTableEntry`), encoder 22 | the label column is an arm of the required choice `visible_by`; `none_named` says that there is none. The constraints are counted | Every reader saw the rows of a table that had lost its label column, and a lost constraint bound nobody |
 | The erase marks of the series (`rtdb.fold.InstantSeriesManifest.erased`), encoder 22 | they are counted | A feed did not tell its reader that samples had gone |
 | A series block in a head (`RTDBTS04`, 35 bytes of header), encoder 23 | the header has no byte for a mask of the block, and a column no mask of nulls. A block of `RTDBTS03` is refused by name | Nothing was lost: no writer filled either place, and the head refused a block that did |
+| The bound of a total in the log (`rtdb.tx.TypedIndexDef.Total.Bound.sum`), encoder 23 | the field has presence and is required; empty counts the rows | A bound on the sum of a column whose name was lost bounded the number of rows, so a total could spend more than it may |
 
 Four records of the cell name the fence of a suspension by its version too, and two name the end of a declared loss by it, since the versions of an imported database are not its log positions. The new field is required, and nothing converts an earlier record. A cell is made anew for the move of Bijection, so none should meet one.
 

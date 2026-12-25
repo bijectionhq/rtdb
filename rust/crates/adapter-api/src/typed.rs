@@ -362,7 +362,8 @@ pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
                     keeps_erased: present("total.keeps_erased", keeps_erased).map_err(field_refused)?,
                     bound: limit_of("total.limit", bound).map_err(field_refused)?.map(|bound| {
                         let max = present("total.bound.max", bound.max).map_err(field_refused)?;
-                        Ok::<_, Status>(rtdb_typed::model::TotalBound::new(bound.sum.clone(), max, bound.scope.clone()))
+                        let sum = present("total.bound.sum", bound.sum.clone()).map_err(field_refused)?;
+                        Ok::<_, Status>(rtdb_typed::model::TotalBound::new(sum, max, bound.scope.clone()))
                     }).transpose()?,
                     on_expire: match proto::index_def::total::OnExpire::try_from(present("total.on_expire", on_expire).map_err(field_refused)?) {
                         Ok(proto::index_def::total::OnExpire::Drop) => rtdb_typed::model::OnExpire::Drop,
@@ -430,7 +431,7 @@ pub fn definition_with_coverage_to_wire(def: &TableDef, visibility: Option<&str>
                     limit: Some(match bound {
                         None => Limit::Unbounded(proto::Empty {}),
                         Some(bound) => Limit::Bound(proto::index_def::total::Bound {
-                            sum: bound.sum.clone(), max: Some(bound.max), scope: bound.scope.clone(),
+                            sum: Some(bound.sum.clone()), max: Some(bound.max), scope: bound.scope.clone(),
                         }),
                     }),
                     on_expire: Some(match on_expire {

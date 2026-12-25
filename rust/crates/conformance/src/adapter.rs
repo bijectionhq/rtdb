@@ -170,9 +170,9 @@ impl Adapter {
         let (send, receive) = tokio::sync::mpsc::channel(3);
         send.send(wire::ChangesCommand { command: Some(Command::Open(self.open(after, positioned, cursor_pin))) }).await?;
         send.send(typed::changes::register_authority(1, wire::InterestAuthority {
-            capability_chain: self.metadata.capability_chain.as_ref().map_or_else(Bytes::new, |value| {
+            capability_chain: Some(self.metadata.capability_chain.as_ref().map_or_else(Bytes::new, |value| {
                 Bytes::copy_from_slice(value.as_encoded_bytes())
-            }),
+            })),
             writer_epoch: self.target.writer_epoch,
         })).await?;
         send.send(wire::ChangesCommand {

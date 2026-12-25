@@ -663,7 +663,7 @@ mod tests {
     fn fired_deadline_continuations_bind_the_cell_pool_and_selection() {
         let request = proto::FiredDeadlinesRequest {
             pool: "pool".into(), table: Some(proto::Table { schema: "app".into(), name: "ranges".into() }),
-            purpose: "owner".into(), row_key_prefix: Bytes::from_static(b"range/"),
+            purpose: "owner".into(), row_key_prefix: Some(Bytes::from_static(b"range/")),
             ..Default::default()
         };
         let position = "k72616e67652f61.0123.4567".to_owned();
@@ -672,7 +672,7 @@ mod tests {
         let opaque = encode_fired_cursor(position.clone(), binding.clone());
         assert_eq!(decode_fired_cursor(&opaque, &binding), Ok(position));
         for other in [
-            proto::FiredDeadlinesRequest { row_key_prefix: Bytes::from_static(b"range/x"), ..request.clone() },
+            proto::FiredDeadlinesRequest { row_key_prefix: Some(Bytes::from_static(b"range/x")), ..request.clone() },
             proto::FiredDeadlinesRequest { purpose: "lease".into(), ..request.clone() },
             proto::FiredDeadlinesRequest { pool: "other".into(), ..request.clone() },
             proto::FiredDeadlinesRequest { table: Some(proto::Table { schema: "app".into(), name: "leases".into() }), ..request.clone() },
@@ -690,7 +690,8 @@ mod tests {
     fn fired_deadline_prefix_continuation_binds_the_selection_mode_and_prefix() {
         let prefix = proto::Table { schema: "app".into(), name: "leases_".into() };
         let request = proto::FiredDeadlinesRequest {
-            pool: "pool".into(), purpose: "owner".into(), table_prefix: Some(prefix.clone()), ..Default::default()
+            pool: "pool".into(), purpose: "owner".into(), table_prefix: Some(prefix.clone()),
+            row_key_prefix: Some(Bytes::new()), ..Default::default()
         };
         let position = "t6c65617365735f312e.k0a.0123.4567".to_owned();
         let binding = fired_binding(&DecodedFiredDeadlines::try_from(request.clone()).unwrap(), "cell");
@@ -709,7 +710,7 @@ mod tests {
         let request = proto::ArmedDeadlinesRequest {
             pool: "pool".into(), not_before_micros: Some(0), through_micros: Some(10_000_000),
             table: Some(proto::Table { schema: "app".into(), name: "ranges".into() }),
-            row_key_prefix: Bytes::from_static(b"timer/"), purpose: "owner".into(),
+            row_key_prefix: Some(Bytes::from_static(b"timer/")), purpose: Some("owner".into()),
             ..Default::default()
         };
         let pool = rtdb_store::register::Pool::new("pool");
@@ -721,8 +722,8 @@ mod tests {
         assert_eq!(decode_armed_cursor(&opaque, &binding, &pool), Ok(position));
         for other in [
             proto::ArmedDeadlinesRequest { through_micros: Some(20_000_000), ..request.clone() },
-            proto::ArmedDeadlinesRequest { row_key_prefix: Bytes::from_static(b"timer/x"), ..request.clone() },
-            proto::ArmedDeadlinesRequest { purpose: "lease".into(), ..request.clone() },
+            proto::ArmedDeadlinesRequest { row_key_prefix: Some(Bytes::from_static(b"timer/x")), ..request.clone() },
+            proto::ArmedDeadlinesRequest { purpose: Some("lease".into()), ..request.clone() },
             proto::ArmedDeadlinesRequest { pool: "other".into(), ..request.clone() },
         ] {
             assert!(decode_armed_cursor(&opaque, &armed_binding(&DecodedArmedDeadlines::try_from(other.clone()).unwrap(), "cell"), &Pool::new(other.pool.clone())).is_err());

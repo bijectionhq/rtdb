@@ -1475,7 +1475,8 @@ async fn an_armed_deadline_page_says_nothing_of_the_database_of_another_tenant()
     for coverage in [Coverage::Cell, narrowed] {
         let page = Arc::clone(&fixture.heads).bind(issue(coverage, rights), None).armed_deadlines(proto::ArmedDeadlinesRequest {
             pool: "pool".into(), table: Some(proto::Table { schema: "app".into(), name: "leases".into() }),
-            not_before_micros: Some(0), through_micros: Some(2_000_000), limit: 1, ..Default::default()
+            not_before_micros: Some(0), through_micros: Some(2_000_000), limit: 1,
+            purpose: Some(String::new()), row_key_prefix: Some(Bytes::new()), ..Default::default()
         }.try_into().unwrap()).await.unwrap().0.split().0;
         assert_eq!(page, proto::ArmedDeadlinesPage {
             deadlines: Vec::new(), remainder: Some(proto::armed_deadlines_page::Remainder::Complete(Empty {})),
@@ -3612,7 +3613,7 @@ use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
     let backend = Arc::clone(&fixture.heads).bind(principal, None);
     let request = proto::FiredDeadlinesRequest {
         pool: pool.to_string(), table: None, table_prefix: Some(proto::Table { schema: "app".into(), name: "leases_".into() }),
-        purpose: purpose.into(), row_key_prefix: Bytes::new(), continuation: None, limit: 1, writer_epoch: None,
+        purpose: purpose.into(), row_key_prefix: Some(Bytes::new()), continuation: None, limit: 1, writer_epoch: None,
         one_per_database: false,
     };
     let (first, release) = backend.fired_deadlines(request.clone().try_into().unwrap()).await.unwrap();

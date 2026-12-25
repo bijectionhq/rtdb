@@ -221,9 +221,10 @@ message ChangeCursorPin {
 message InterestAuthority {
   // A capability chain encoded as x-rtdb-capability-chain is, admitted
   // against the TLS client's proved key and any account of the opener.
-  // At most 7168 bytes. An empty chain uses the opener's own credentials
-  // only when the opener is not authenticated by a capability chain.
-  bytes capability_chain = 1;
+  // At most 7168 bytes. Required: an empty chain asks for the opener's own
+  // credentials, and is accepted only when the opener is not authenticated by
+  // a capability chain.
+  optional bytes capability_chain = 1;
   // When present, the chain reads under this current writer epoch.
   optional uint64 writer_epoch = 2;
 }

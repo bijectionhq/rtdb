@@ -98,11 +98,11 @@ message ArmedDeadlinesRequest {
   optional sint64 not_before_micros = 2;
   optional sint64 through_micros = 3;
   rtdb.data.v1.Table table = 4;
-  // Selects the row keys that start with these bytes; empty selects every row
-  // key of the table.
-  bytes row_key_prefix = 5;
-  // Empty selects every purpose.
-  string purpose = 6;
+  // Selects the row keys that start with these bytes. Required: a request for
+  // every row key of the table sends it empty.
+  optional bytes row_key_prefix = 5;
+  // Required: a request for every purpose sends it empty.
+  optional string purpose = 6;
   optional bytes continuation = 7;
   // Zero selects the default page size of 64. Maximum 128.
   uint32 limit = 8;
@@ -200,9 +200,10 @@ message FiredDeadlinesRequest {
   // The deadline purpose (row-deadline role). Required with table and
   // table_prefix, and empty with one_per_database.
   string purpose = 3;
-  // Selects the row keys that start with these bytes; empty selects every row
-  // key in the selected tables. Empty with one_per_database.
-  bytes row_key_prefix = 4;
+  // Selects the row keys that start with these bytes. Required with table and
+  // table_prefix: a request for every row key in them sends it empty. Absent
+  // with one_per_database.
+  optional bytes row_key_prefix = 4;
   optional bytes continuation = 5;
   // Zero selects the default page size of 64. Maximum 128.
   uint32 limit = 6;
@@ -545,7 +546,8 @@ message WatchSessionReply {
 message PoolFeedRequest {
   // The selection includes its starting position and any held database cursors.
   PoolWatchRequest selection = 1;
-  bytes capability_chain = 2;
+  // Required, as in SubscribeRequest.
+  optional bytes capability_chain = 2;
 }
 
 message SubscribeRequest {
@@ -555,8 +557,9 @@ message SubscribeRequest {
   // Echo the last resume cursor after processing the corresponding event.
   bytes resume_cursor = 3;
   // Optional capability_chain JSON bound to the session's client certificate.
-  // An empty value selects the feed grant presented when opening the session.
-  bytes capability_chain = 4;
+  // Required: an empty value selects the feed grant presented when opening the
+  // session.
+  optional bytes capability_chain = 4;
 }
 
 message SubscriptionEvent {
