@@ -65,6 +65,18 @@ pub fn invalid_request_status(message: impl Into<String>) -> Status {
 /// Refuses a request for a field that it leaves out or that cannot be read, and names the field.
 pub fn field_refused(refused: rtdb_wire::told::field::Refused) -> Status { invalid_request_status(refused.to_string()) }
 
+/// Refuses a request that carries a field which this build does not read, and names the field. `message` is the full name of
+/// the message that carries it.
+///
+/// The effect is that of a request that nobody has read. A write under a retry key says beside it that its key stays unsettled.
+pub fn unread_field_status(message: &str, number: u32) -> Status {
+    let refusal = Refusal::new(Reason::InvalidRequest(refusal::InvalidRequest {
+        remedy: None, unread: Some(refusal::UnreadField { message: message.to_owned(), number }),
+    }), RefusalEffect::NotApplied);
+    Status::with_details(Code::InvalidArgument, format!("Field {number} of {message} is not one that this build reads"),
+        refusal.encode_to_vec().into())
+}
+
 /// Refuses a capability chain of more than `limit` bytes, before anything reads it. The bytes are those of the header.
 pub fn chain_too_long_status(limit: usize) -> Status {
     let refusal = Refusal::new(Reason::LimitExceeded(refusal::LimitExceeded {

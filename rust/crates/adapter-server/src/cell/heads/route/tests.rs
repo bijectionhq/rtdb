@@ -759,7 +759,7 @@ fn start_again() -> Reason {
 
     Reason::InvalidRequest(InvalidRequest { remedy: Some(Remedy {
         repeat: Repeat::WithOtherValues.into(), cause: Cause::CursorUnusable.into(), ..Default::default()
-    }) })
+    }), unread: None })
 }
 
 fn subscribe_after(db: Db, position: u64, resume_cursor: Bytes) -> proto::SubscribeRequest {

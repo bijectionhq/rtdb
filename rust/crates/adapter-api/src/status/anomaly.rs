@@ -259,7 +259,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Incorrect(IncorrectKind::LimitExceeded(class)) => Reason::LimitExceeded(LimitExceeded {
             kind: table::refused_limit_number(class), limit: None, feed_item: None,
         }),
-        Kind::Incorrect(_) => Reason::InvalidRequest(proto::refusal::InvalidRequest { remedy: error.remedy().map(wire_remedy) }),
+        Kind::Incorrect(_) => Reason::InvalidRequest(proto::refusal::InvalidRequest { remedy: error.remedy().map(wire_remedy), unread: None }),
         Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed | ForbiddenKind::NotOwner) => {
             let root = error.rejected_grant_root();
             Reason::Unauthorized(Unauthorized {
@@ -352,7 +352,7 @@ pub fn reason_for_anomaly(error: &Anomaly) -> Reason {
         // it is. An expected head that was wrong is told with the one that stands.
         Kind::Conflict(ConflictKind::HeadMoved) if error.code != rtdb_value::errors::STRUCTURAL_EPOCHS_MOVED && error.remedy().is_none() =>
             Reason::Busy(Busy { code: error.diagnostic_code().to_owned() }),
-        Kind::Conflict(_) => Reason::InvalidRequest(proto::refusal::InvalidRequest { remedy: error.remedy().map(wire_remedy) }),
+        Kind::Conflict(_) => Reason::InvalidRequest(proto::refusal::InvalidRequest { remedy: error.remedy().map(wire_remedy), unread: None }),
         Kind::Incorrect(_) => Reason::InvalidRequest(Default::default()),
         Kind::Forbidden(_) => Reason::Forbidden(Empty {}),
         Kind::NotFound(missing) => absent_reason(missing),
@@ -670,6 +670,7 @@ mod tests {
                 cause: proto::refusal::remedy::Cause::PinEndTooEarly.into(),
                 earliest_until_micros: Some(51), ..Default::default()
             }),
+            unread: None,
         };
         assert_eq!(reason_for_anomaly(&late), Reason::InvalidRequest(expected.clone()));
         Empty::decode(expected.encode_to_vec().as_slice()).unwrap();

@@ -286,12 +286,11 @@
 -- An admission.served-revision set lists the accepted RTDB commits and admits only a process whose compiled commit is in it; a process that states no commit is refused.
 -- The accepted commits are an unordered set, so an upgrade lists both builds.
 -- The set is compatibility only: whether the process may still write is control-plane.allium StoreAdmission, judged at the append whatever the call lists.
--- A request of the Data or Cell service that leaves a oneof without an arm and carries a field unknown to the server is refused InvalidRequest, because the absent choice has a meaning and the field can be a later arm.
--- A request of the Data or Cell service with a retired field that changed what it asks for is refused InvalidRequest too, because the answer without the field is an answer to another question.
--- On a request whose other retired fields are ignored, these are the offset of CountContributors, the keyset of FamilyMemberPageRequest and the grants of AttachRequest.
--- A native Transact is checked the same way before it is decoded, and one that carries a retired field, such as a branch or a condition on its time, is refused InvalidRequest instead of landing without it.
--- A native Query or Changes is checked too, and one with a retired field that named other rows (a branch, a held scope, a custody selection) is refused InvalidRequest instead of answering from the main table.
--- A retired field that asked only for evidence beside the same rows is ignored on a native read.
+-- A request that carries a field which the serving build does not read, unknown or retired, in any of its messages, is refused InvalidRequest before it is decoded.
+-- The field can be a condition or a limit that the caller relies on, and the request without it would do or tell more than was asked.
+-- No field is exempt, not even a retired one that asked only for evidence, and the rule holds for the Data and Cell services and for every native call.
+-- The refusal of a Data or Cell call names the message and the number of the field (InvalidRequest.unread), and that of a native call names both in its text.
+-- A client refuses an answer with such a field in the same way, because the field can take back what the rest of the answer says. The outcome of a write whose answer is refused so is not known.
 -- The refusal of a native Transact leaves the retry key unsettled, because another build may have applied the same bytes.
 -- An unmet or malformed requirement is NOT_APPLIED, except on Submit, Publish and PublishPages, where it precedes the receipt lookup.
 -- A refusal of Submit, Publish or PublishPages raised before the writer compares the key's receipt keeps its typed reason and returns key-relative MAY_HAVE_APPLIED.

@@ -1444,16 +1444,12 @@ Control keeps who ordered each rotation and when.
 It protects only segments created after it: older segment keys stay under their old key, and no old key is retired.
 It is therefore not by itself an answer to a leaked key.
 
-=== Retired fields that changed what a call asks for
+=== A field that the build does not read is refused
 
-A Data or Cell request of an old client is now refused with `INVALID_ARGUMENT` when it sets one of these retired fields:
-
-* `offset` (4) of `Query.CountContributors`
-* `keyset` (4) of `FamilyMemberPageRequest`
-* `grants` (4) of `AttachRequest`
-
-Until this release the server ignored them: a request for a later page got the first one again, and an attach succeeded without admitting the tenants that it named.
-A client built from the current protos cannot set them.
+A request with a field that the serving build does not read, unknown or retired, in any of its messages, is refused with `INVALID_ARGUMENT` before it is decoded.
+`InvalidRequest.unread` names the message and the number of the field.
+Until this release such a field was mostly dropped: a condition of a newer client was not judged, a request for a later page got the first one again, and an attach succeeded without admitting the tenants that it named.
+During a rolling upgrade an older node refuses a request with a field of the new build, so use a new field only when every node that can serve the call has it.
 
 === Audited reads are refused
 

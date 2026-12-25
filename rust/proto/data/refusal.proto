@@ -416,6 +416,15 @@ message Refusal {
     // Absent if no repeat cures the request, or if the node does not know one.
     // Never repeat such a request.
     Remedy remedy = 1;
+    // Set if the request carries a field that this build does not read. The field can be a condition or a limit, so nothing
+    // of the request was done. Leave the field out, or send the request to a build that has it.
+    UnreadField unread = 2;
+  }
+  // A field that is unknown to the build or retired in it.
+  message UnreadField {
+    // The full name of the message that carries it, such as rtdb.data.v1.SubmitRequest.
+    string message = 1;
+    uint32 number = 2;
   }
   // The first work that was found left in the pool. More can be left. The server leaves out
   // what it does not know, and one of an earlier build sends no field at all.

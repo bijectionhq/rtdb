@@ -8,8 +8,7 @@ import public "cell/heads.proto";
 import public "cell/lifecycle.proto";
 import public "cell/routing.proto";
 
-// A request that leaves a oneof without an arm and carries a field unknown to the server is refused InvalidRequest, as in
-// rtdb.data.v1. A call that names a feature in x-rtdb-require which the server does not have is refused Unsupported with that
+// A request that carries a field which the server does not read is refused InvalidRequest, as in rtdb.data.v1. A call that names a feature in x-rtdb-require which the server does not have is refused Unsupported with that
 // name, and so is every admission.served-revision set. The node that serves the call judges the names. A cell ingress forwards
 // them unchanged and adds none, so during a rolling upgrade a node of the earlier release refuses a name that only the new
 // release has. The ingress returns that refusal and does not repeat the call without the name. A Store that predates this
