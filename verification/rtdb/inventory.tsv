@@ -8275,6 +8275,7 @@ rust/crates/writer/src/due.rs	due_report	verus	keep	r-w1-core	RTDB.Due.Report.st
 rust/crates/writer/src/flush_cut.rs	root_cover	verus	keep	r-w10-system	RTDB.System.Compose.CutCoverage and Bijection RootAdmission (rootable_iff, flush, group_safe, lands, cold), CheckpointLife window: the files a cut owes, what leaves the live index, when a root may claim the cut, and a publication only from an object put under a live claim	inferred	active
 rust/crates/writer/src/flush_cut.rs	trie_insert	verus	keep	r-w10-system	RTDB.Read.LiveFold a_row_is_found_by_its_key (insertRows, Grows) and RTDB.Repr.Layout.MemoryTrie addAll_preserves_rows: an insertion keeps every row once, in the leaf its IID leads to	inferred	active
 rust/crates/writer/src/pipeline.rs	log_headroom	verus	keep	r-w1-core	RTDB.Writer.LogHeadroom.ceiling and RecordCharge.admitWord: each append class fills the retained log to its own ceiling, and client work leaves a flush its room (log_headroom)	inferred	active
+rust/crates/writer/src/pipeline/writer/append.rs	log_headroom	verus	keep	r-w1-core	RTDB.Writer.LogHeadroom.ceiling and RecordCharge.admitWord: each append class fills the retained log to its own ceiling, and client work leaves a flush its room (log_headroom)	inferred	active
 rust/crates/writer/src/pipeline/admission.rs	scope_verdict	verus	keep	r-w1-core	RTDB.Writer.Suspension.scopeDecision and SuspensionKind.admits: a retired or stale epoch never passes, and a suspension blocks every call but an erasure (scope_verdict)	inferred	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	link_step	verus	keep	r-w1-core	The shortest unbroken run of later seals that shows a commit (link_step)	inferred	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	inferred	active
@@ -14446,3 +14447,11 @@ verification/verus/cold_line/laws.rs	-	verus	keep	r-w1-core	when an erase counts
 verification/verus/cold_line/laws.rs	cold_line	verus	keep	r-w1-core	when an erase counts as asked about every file of its database	design	active
 verification/verus/cold_line/proof.rs	-	verus	keep	r-w1-core	when an erase counts as asked about every file of its database	design	active
 verification/verus/cold_line/proof.rs	cold_line	verus	keep	r-w1-core	when an erase counts as asked about every file of its database	design	active
+rust/crates/writer/src/pipeline/writer/append/send_step.rs	append_send	verus	keep	r-w1-core	Whether a prepared group may still be sent (append_send)	design	active
+rust/crates/writer/src/pipeline/writer/append.rs	append_send	verus	keep	r-w1-core	Whether a prepared group may still be sent (append_send)	design	active
+verification/verus/append_send/area.json	-	verus	keep	r-w1-core	Whether a prepared group may still be sent (append_send)	design	active
+verification/verus/append_send/area.json	append_send	verus	keep	r-w1-core	Whether a prepared group may still be sent (append_send)	design	active
+verification/verus/append_send/laws.rs	-	verus	keep	r-w1-core	Whether a prepared group may still be sent (append_send)	design	active
+verification/verus/append_send/laws.rs	append_send	verus	keep	r-w1-core	Whether a prepared group may still be sent (append_send)	design	active
+verification/verus/append_send/proof.rs	-	verus	keep	r-w1-core	Whether a prepared group may still be sent (append_send)	design	active
+verification/verus/append_send/proof.rs	append_send	verus	keep	r-w1-core	Whether a prepared group may still be sent (append_send)	design	active

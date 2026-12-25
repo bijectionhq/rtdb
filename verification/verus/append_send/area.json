@@ -1,0 +1,90 @@
+{
+  "summary": "Whether a prepared group may still be sent. No decision goes behind a witness that settled its key, no record goes at or past the end of its admission, and a keeper past the claim on the named objects ends the group.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer/append.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::send_step::timely": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+    "proof::send_step::ends_claim": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+    "proof::laws::a_replay_still_knows_each_key": "verification/verus/append_send/laws.rs",
+    "proof::laws::a_late_group_stays_late": "verification/verus/append_send/laws.rs"
+  },
+  "controls": {
+    "a_decision_follows_its_settling_witness": {
+      "defect": "A decision is sent at the very time at which its key is settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+          "find": "if lower >= end { return Timely::Settled; }",
+          "replace": "if lower > end { return Timely::Settled; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+          "function": "timely",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_record_goes_at_its_deadline": {
+      "defect": "A record is sent at the end of its admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+          "find": "if lower >= end { return Timely::Late; }",
+          "replace": "if lower > end { return Timely::Late; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+          "function": "timely",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_claim_ends_at_its_last_moment": {
+      "defect": "A group whose claim still holds is told that its objects may be gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+          "find": "Some(end) => wall > end,",
+          "replace": "Some(end) => wall >= end,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+          "function": "ends_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_send_a_settled_key": {
+      "defect": "Code and contract send a decision at the time at which its key is settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+          "find": "if lower >= end { return Timely::Settled; }",
+          "replace": "if lower > end { return Timely::Settled; }"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+          "find": "(settles_before matches Some(end) ==> lower < end),",
+          "replace": "(settles_before matches Some(end) ==> lower <= end),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/append_send/laws.rs",
+          "function": "a_replay_still_knows_each_key",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

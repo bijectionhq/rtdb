@@ -75,6 +75,26 @@ impl LogAppend {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl LogAppend {
+    /// The class of a group without client work, by what its first record holds. A record that lets the keepers trim the log goes
+    /// under the highest ceiling whatever else it holds, and a setting waits only where the record holds nothing that is owed.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Flush == flush,
+        out is Settlement == (!flush && settlement),
+        out.waits() == (!flush && !settlement && deferrable),
+        !(out is Client || out is Erasure),
+    ))]
+    pub(super) fn owed(flush: bool, settlement: bool, deferrable: bool) -> Self {
+        if flush {
+            Self::Flush
+        } else if settlement {
+            Self::Settlement
+        } else if deferrable {
+            Self::Deferrable
+        } else {
+            Self::Control
+        }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.on()))]
     pub(super) fn rung(self) -> Rung {
         match self {

@@ -1,7 +1,8 @@
 {
   "summary": "What an append may add to the retained log. limit gives the ceiling of each class and stock the retained bytes once a group joins them, or nothing where the group must wait for a flush. The ceilings rise with the class, so client work leaves a flush the room between its ceiling and the flush ceiling. Link area log_headroom proves the ceiling equal to Lean RTDB.Writer.LogHeadroom.ceiling and the stock to RTDB.Writer.RecordCharge.admitWord. LogBudget refuses client work while the keepers are crowded or the kept evidence is full, and never holds back for either what the writer owes.",
   "caller_sources": [
-    "rust/crates/writer/src/pipeline.rs"
+    "rust/crates/writer/src/pipeline.rs",
+    "rust/crates/writer/src/pipeline/writer/append.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -15,7 +16,8 @@
     "proof::log_budget::LogAppend::can_wait": "rust/crates/writer/src/pipeline/log_budget.rs",
     "proof::log_budget::LogAppend::erasures": "rust/crates/writer/src/pipeline/log_budget.rs",
     "proof::log_budget::LogBudget::taking": "rust/crates/writer/src/pipeline/log_budget.rs",
-    "proof::laws::owed_work_is_not_held_back": "verification/verus/log_headroom/laws.rs"
+    "proof::laws::owed_work_is_not_held_back": "verification/verus/log_headroom/laws.rs",
+    "proof::log_budget::LogAppend::owed": "rust/crates/writer/src/pipeline/log_budget.rs"
   },
   "controls": {
     "owed_work_takes_the_reserve_of_settlement": {
@@ -150,6 +152,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/log_budget.rs",
           "function": "can_wait",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_flush_with_a_setting_waits": {
+      "defect": "A record that lets the keepers trim the log waits for the room that only it can make, because it also holds a setting.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_budget.rs",
+          "find": "        if flush {\n            Self::Flush\n        } else if settlement {\n            Self::Settlement\n        } else if deferrable {\n            Self::Deferrable\n        } else {",
+          "replace": "        if deferrable {\n            Self::Deferrable\n        } else if flush {\n            Self::Flush\n        } else if settlement {\n            Self::Settlement\n        } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_budget.rs",
+          "function": "owed",
           "category": "postcondition not satisfied"
         }
       ]

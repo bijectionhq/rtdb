@@ -1,9 +1,11 @@
 //! Prepares and acknowledges log appends under a single writer authority.
 
+mod send_step;
 mod stamped;
 
 use std::convert::Infallible;
 
+use self::send_step::{Timely, ends_claim, timely};
 use super::*;
 use super::commit_run::{self, Ask, Refusal, Told};
 use super::stages::{Published, binding, publish_order};
@@ -437,8 +439,13 @@ impl Authority {
                 .map_err(AttemptError::BeforeAppend)?;
         }
         let lower = self.witnessed_lower();
-        let cutoff = frames.iter().filter_map(|frame| frame.write.admit_before).min();
-        if cutoff.is_some_and(|cutoff| lower >= cutoff) {
+        let cutoff = frames.iter().filter_map(|frame| frame.write.admit_before.map(|end| end.0)).min();
+        // A replay folds the witnesses of a frame before its record, so a decision must not follow a witness that settled its
+        // key. `lower` was read after every frame took its witnesses, so it is at or above each of them, and at or above those
+        // of every earlier frame. The other writes of the group are withdrawn with it, and each may be asked again.
+        let fence = frames.iter().filter_map(|frame| frame.write.decision.as_ref()?.settles_before().map(|end| end.0)).min();
+        let sends = timely(lower.0, cutoff, fence);
+        if let Timely::Late = sends {
             if frames.iter().any(|frame| matches!(frame.write.entry.record, Record::Reservation(ReservationRecord {
                 event: ReservationEvent::Ended, ..
             }))) {
@@ -446,11 +453,7 @@ impl Authority {
             }
             return Err(AttemptError::BeforeAppend(missed_deadline()));
         }
-        // A replay folds the witnesses of a frame before its record, so a decision must not follow a witness that settled its
-        // key. `lower` was read after every frame took its witnesses, so it is at or above each of them, and at or above those
-        // of every earlier frame. The other writes of the group are withdrawn with it, and each may be asked again.
-        let fence = frames.iter().filter_map(|frame| frame.write.decision.as_ref()?.settles_before()).min();
-        if fence.is_some_and(|fence| lower >= fence) {
+        if let Timely::Settled = sends {
             return Err(AttemptError::BeforeAppend(super::submission::withdrawn()));
         }
         let append = if application_batch || frames.iter().any(|frame| frame.write.records_client_command()) {
@@ -469,15 +472,11 @@ impl Authority {
                 return Err(AttemptError::BeforeAppend(order_error("An append group holds no write")));
             };
             let sections = &first.write.entry.sections;
-            if sections.any_in(|family| family.log_work() == LogWork::Flush) {
-                LogAppend::Flush
-            } else if sections.any_in(|family| family.log_work() == LogWork::Settlement) {
-                LogAppend::Settlement
-            } else if sections.any_in(|family| family.log_work() == LogWork::Deferrable) {
-                LogAppend::Deferrable
-            } else {
-                LogAppend::Control
-            }
+            LogAppend::owed(
+                sections.any_in(|family| family.log_work() == LogWork::Flush),
+                sections.any_in(|family| family.log_work() == LogWork::Settlement),
+                sections.any_in(|family| family.log_work() == LogWork::Deferrable),
+            )
         };
         // A budget refusal is definite and unsent: nothing is claimed and the cursor and charge stay, so the writer may
         // reset locally instead of re-fencing.
@@ -780,7 +779,7 @@ impl AppendFailed {
     pub(super) fn into_error(self) -> AttemptError {
         match self {
             Self::Definite { error: AttemptError::SegmentLog(SegmentLogError::WallAhead { wall_us }), batch }
-                if batch.claim_ceiling.is_some_and(|ceiling| wall_us > ceiling) => AttemptError::Local(missed_deadline()),
+                if ends_claim(wall_us, batch.claim_ceiling) => AttemptError::Local(missed_deadline()),
             Self::Definite { error, .. } => error,
             Self::Unknown(error) => error.unresolved(),
         }
