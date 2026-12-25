@@ -243,7 +243,7 @@ impl DatabaseHandle {
     pub fn status(&self) -> AttachmentHealth {
         let status = self.writes.status();
         if let Some(failure) = status.failure { return AttachmentHealth::Failed(failure); }
-        if let Some(refused) = status.recovery_refused { return AttachmentHealth::WritesStopped { refused }; }
+        if let Some(refused) = status.recovery_refused() { return AttachmentHealth::WritesStopped { refused }; }
         match status.role {
             Role::Writer(epoch) => AttachmentHealth::Writing {
                 writer_epoch: epoch.0, unflushed_bytes: status.unflushed_bytes,

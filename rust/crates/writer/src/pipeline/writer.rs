@@ -707,8 +707,7 @@ pub struct WriterStatus {
     seated_epoch: Option<u64>,
     seat: Option<rtdb_log::segment_log::SeatedLog>,
     pub failure: Option<Anomaly>,
-    /// What stops the recovery of the writer, once an operator was told of it. The database takes no write until it is `None`.
-    pub recovery_refused: Option<Anomaly>,
+    recovery: RecoveryWatch,
     pub retained_log_bytes: u64,
     pub unflushed_bytes: u64,
     pub needs_reseal: bool,
@@ -730,7 +729,7 @@ impl WriterStatus {
             seated_epoch: database.db_log.seat().map(|seat| seat.epoch.0),
             seat: database.db_log.seat().cloned(),
             failure: database.require_locally_clear().err(),
-            recovery_refused: database.recovery_watch.told().cloned(),
+            recovery: database.recovery_watch.clone(),
             retained_log_bytes: database.retained_log_bytes().unwrap_or_default(),
             unflushed_bytes: database.write_view().unflushed_bytes(),
             needs_reseal: seat.needs_reseal(),
@@ -747,7 +746,7 @@ impl WriterStatus {
         self.role = Role::Follower;
         self.seated_epoch = None;
         self.seat = None;
-        self.recovery_refused = None;
+        self.recovery = RecoveryWatch::default();
         self.needs_reseal = false;
         self.roll_due = None;
         self.row_expiry_due = None;
@@ -756,6 +755,10 @@ impl WriterStatus {
         }
         self
     }
+
+    /// What stops the recovery of the writer, once an operator was told of it. The database takes no write until it is `None`.
+    /// It is read as it stands now, because a writer whose attempt hangs publishes no status.
+    pub fn recovery_refused(&self) -> Option<Anomaly> { self.recovery.told() }
 
     /// The segment that the writer holds.
     pub fn segment(&self) -> Option<logkeeper_contract::SegmentId> { Some(self.seat.as_ref()?.stand().segment.id) }
@@ -796,6 +799,8 @@ impl Observations {
     fn publish(&self, database: &WriterCore) {
         *self.fresh.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = database.seat_status().fresh_probe();
         *self.register.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = database.seat_status().floor_register();
+        // A recovery can also end with the withdrawal of its writer.
+        if !database.seat.phase.recovering() { database.recovery_watch.over(); }
         let next = WriterStatus::of(database);
         let wake_residency = {
             let prev = self.status.borrow();

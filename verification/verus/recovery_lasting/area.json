@@ -16,7 +16,9 @@
     "proof::laws::a_refusal_for_good_is_told_at_once": "verification/verus/recovery_lasting/laws.rs",
     "proof::laws::a_lasting_recovery_is_told": "verification/verus/recovery_lasting/laws.rs",
     "proof::laws::a_failed_attempt_restarts_nothing": "verification/verus/recovery_lasting/laws.rs",
-    "proof::laws::damage_does_not_pass": "verification/verus/recovery_lasting/laws.rs"
+    "proof::laws::damage_does_not_pass": "verification/verus/recovery_lasting/laws.rs",
+    "proof::lasting::judged_next": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+    "proof::laws::an_attempt_that_hangs_is_told": "verification/verus/recovery_lasting/laws.rs"
   },
   "controls": {
     "damage_passes": {
@@ -205,6 +207,45 @@
         {
           "file": "verification/verus/recovery_lasting/laws.rs",
           "function": "damage_does_not_pass",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_attempt_that_was_told_is_asked_at_once": {
+      "defect": "The watcher of an attempt that hangs asks again without a pause once it has told of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "    if lasts <= again { again } else { lasts }\n",
+          "replace": "    lasts\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "function": "judged_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_ask_too_early": {
+      "defect": "Code and contract let the watcher ask when half the bound has passed, where nothing is told.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "ensures\n    out < u64::MAX ==> out >= failing.since + PASSES_WITHIN",
+          "replace": "ensures\n    out < u64::MAX ==> out >= failing.since + 30_000_000_000"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "failing.since + PASSES_WITHIN } else { u64::MAX }",
+          "replace": "failing.since + 30_000_000_000 } else { u64::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/recovery_lasting/laws.rs",
+          "function": "an_attempt_that_hangs_is_told",
           "category": "assertion failed"
         }
       ]

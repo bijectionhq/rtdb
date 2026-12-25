@@ -764,6 +764,8 @@ message Refusal {
     // send that is on its way. An erase is idempotent in
     // effect, so its caller issues the same erase again under a new retry key.
     // A Submit session continues after it.
+    // Waiting or sending it again settles nothing. The rows that the request
+    // writes say whether it has applied by the time of the read.
     Empty key_expired = 12;
     // For a write this leaves the outcome unknown.
     Empty unavailable = 14;

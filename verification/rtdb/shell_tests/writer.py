@@ -2511,12 +2511,14 @@ class WriterShellTests(ShellCase):
 
     def test_a_recovery_that_goes_on_failing_is_told(self):
         for law, original, mutant in (
-            ("a recovery that goes on failing is judged at each attempt, and told where the verified step says so",
-             "self.database.note_recovery(&recovered);", ""),
+            ("a recovery that goes on failing is judged at each attempt, also while it runs, and told where the verified step says so",
+             "() = watcher.due() => watcher.runs(),", ""),
+            ("a recovery that goes on failing is judged at each attempt, also while it runs, and told where the verified step says so",
+             "watcher.ended(&recovered, self.database.seat.phase.recovering());", ""),
             ("what stops a recovery is told by its code, over the writer that still recovers",
-             "passes: lasting::passes(&refused.kind, moved(refused)) },", "passes: true },"),
+             "passes: may_pass(refused) }, Some(refused)", "passes: true }, Some(refused)"),
             ("what stops a recovery is told by its code, over the writer that still recovers",
-             "self.recovery_watch.failing = after.failing;", "self.recovery_watch.failing = None;"),
+             "watched.failing = after.failing;", "watched.failing = None;"),
         ):
             self.check_rejected_replacements("suspension", law, original, (mutant,))
 

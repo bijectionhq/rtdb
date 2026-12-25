@@ -1,7 +1,8 @@
 //! When a recovery that does not finish is told to an operator.
 //!
 //! A writer that can't finish its recovery keeps its seat and takes no write, so nothing but this tells of it. A refusal that
-//! no later attempt changes is told at once, and one that may pass once it has lasted. Both are told again while they last.
+//! no later attempt changes is told at once, and one that may pass once it has lasted. An attempt that does not end is told as
+//! one that may pass. All are told again while they last.
 //! `verification/verus/recovery_lasting` mounts this file.
 
 #![allow(unexpected_cfgs)]
@@ -27,14 +28,15 @@ pub(super) struct Failing {
     pub(super) told: Option<u64>,
 }
 
-/// How an attempt to recover ended.
+/// What is known of an attempt to recover.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(super) enum Attempt {
-    /// The writer serves again, or it gave its seat up. The next open is told for itself.
+    /// The writer serves again, or it gave its seat up. The next open is told of by its own incident.
     Over,
-    /// The writer at `epoch` still recovers. `passes` says that a later attempt may succeed by itself.
-    Refused { epoch: u64, passes: bool },
+    /// The writer at `epoch` still recovers: its attempt was refused, or has not ended yet. `passes` says that it may still
+    /// succeed by itself.
+    Unfinished { epoch: u64, passes: bool },
 }
 
 /// What the writer keeps after an attempt, and whether an operator is told now.
@@ -91,10 +93,10 @@ pub(super) fn passes(kind: &Kind, moved: bool) -> bool {
     }
 }
 
-/// What follows from an attempt that ended at `at`, after `held`.
+/// What follows from an attempt that stands so at `at`, after `held`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     attempt is Over ==> out.failing is None && !out.tell,
-    attempt matches Attempt::Refused { epoch, passes } ==> {
+    attempt matches Attempt::Unfinished { epoch, passes } ==> {
         &&& out.tell == (is_due(failing_since(held, epoch, at), passes, at) && !is_known(last_told(held, epoch), at))
         &&& out.failing == Some(Failing {
                 epoch, since: failing_since(held, epoch, at), told: if out.tell { Some(at) } else { last_told(held, epoch) },
@@ -104,7 +106,7 @@ pub(super) fn passes(kind: &Kind, moved: bool) -> bool {
 pub(super) fn after(held: Option<Failing>, attempt: Attempt, at: u64) -> After {
     let (epoch, passes) = match attempt {
         Attempt::Over => return After { failing: None, tell: false },
-        Attempt::Refused { epoch, passes } => (epoch, passes),
+        Attempt::Unfinished { epoch, passes } => (epoch, passes),
     };
     let mut failing = match held {
         Some(failing) => if failing.epoch == epoch { failing } else { Failing { epoch, since: at, told: None } },
@@ -120,6 +122,18 @@ pub(super) fn after(held: Option<Failing>, attempt: Attempt, at: u64) -> After {
     After { failing: Some(failing), tell }
 }
 
+/// When a recovery that still runs has to be judged next. An attempt that hangs says nothing, so its watcher asks then.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out < u64::MAX ==> out >= failing.since + PASSES_WITHIN && (failing.told matches Some(told) ==> out >= told + TOLD_AGAIN_AFTER),
+    out <= failing.since + PASSES_WITHIN || (failing.told matches Some(told) && out <= told + TOLD_AGAIN_AFTER),
+))]
+pub(super) fn judged_next(failing: Failing) -> u64 {
+    let lasts = if failing.since <= u64::MAX - PASSES_WITHIN { failing.since + PASSES_WITHIN } else { u64::MAX };
+    let Some(told) = failing.told else { return lasts };
+    let again = if told <= u64::MAX - TOLD_AGAIN_AFTER { told + TOLD_AGAIN_AFTER } else { u64::MAX };
+    if lasts <= again { again } else { lasts }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,7 +141,7 @@ mod tests {
 
     #[test]
     fn a_recovery_that_lasts_is_told_and_told_again() {
-        let refused = |passes| Attempt::Refused { epoch: 4, passes };
+        let refused = |passes| Attempt::Unfinished { epoch: 4, passes };
         let first = after(None, refused(false), 10);
         assert!(first.tell, "no attempt changes that refusal");
         assert!(!after(first.failing, refused(false), 10 + TOLD_AGAIN_AFTER - 1).tell);
@@ -136,10 +150,12 @@ mod tests {
         let first = after(None, refused(true), 10);
         assert!(!first.tell);
         assert!(!after(first.failing, refused(true), 10 + PASSES_WITHIN - 1).tell);
+        assert_eq!(judged_next(first.failing.unwrap()), 10 + PASSES_WITHIN);
         let lasted = after(first.failing, refused(true), 10 + PASSES_WITHIN);
         assert!(lasted.tell);
+        assert_eq!(judged_next(lasted.failing.unwrap()), 10 + PASSES_WITHIN + TOLD_AGAIN_AFTER);
         assert_eq!(after(lasted.failing, Attempt::Over, 20 + PASSES_WITHIN), After { failing: None, tell: false });
-        assert!(!after(lasted.failing, Attempt::Refused { epoch: 5, passes: true }, 20 + PASSES_WITHIN).tell, "another writer");
+        assert!(!after(lasted.failing, Attempt::Unfinished { epoch: 5, passes: true }, 20 + PASSES_WITHIN).tell, "another writer");
     }
 
     #[test]

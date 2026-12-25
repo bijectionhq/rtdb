@@ -76,7 +76,8 @@ impl From<SubmitRefusal> for Anomaly {
             SubmitRefusal::KeyConflict { receipt } => conflicting_key_with(&receipt),
             SubmitRefusal::KeyExpired { not_after } => Anomaly::from_code(
                 crate::errors::KEY_EXPIRED,
-                "The retry key has reached its horizon",
+                "The retry key has reached its horizon, so no answer under it says whether an earlier request applied. The rows that \
+                    the request writes say it",
             )
             .with_context("not-after-micros", not_after.0.into()),
             SubmitRefusal::KeyWindowTooLong { not_after, max_window } => Anomaly::from_code(

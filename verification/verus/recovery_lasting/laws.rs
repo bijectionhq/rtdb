@@ -8,7 +8,7 @@ verus! {
 /// A refusal that no attempt changes is known to an operator from its first attempt on, whatever was held before.
 fn a_refusal_for_good_is_told_at_once(held: Option<Failing>, epoch: u64, at: u64)
 {
-    let ended = after(held, Attempt::Refused { epoch, passes: false }, at);
+    let ended = after(held, Attempt::Unfinished { epoch, passes: false }, at);
     assert(ended.failing matches Some(failing) && is_known(failing.told, at));
 }
 
@@ -20,16 +20,29 @@ fn a_lasting_recovery_is_told(held: Failing, first: u64, at: u64, passes: bool)
         first <= at,
         at - first >= PASSES_WITHIN,
 {
-    let ended = after(Some(held), Attempt::Refused { epoch: held.epoch, passes }, at);
+    let ended = after(Some(held), Attempt::Unfinished { epoch: held.epoch, passes }, at);
     assert(ended.failing matches Some(failing) && is_known(failing.told, at));
 }
 
 /// An attempt that fails never moves the time since which the writer fails, and never forgets that it was told.
 fn a_failed_attempt_restarts_nothing(held: Failing, at: u64, passes: bool)
 {
-    let ended = after(Some(held), Attempt::Refused { epoch: held.epoch, passes }, at);
+    let ended = after(Some(held), Attempt::Unfinished { epoch: held.epoch, passes }, at);
     assert(ended.failing matches Some(failing) && failing.since == held.since && failing.epoch == held.epoch);
     assert(!ended.tell ==> ended.failing matches Some(failing) && failing.told == held.told);
+}
+
+/// An attempt that never ends is told when its watcher asks next, though it answers nothing: at that time the recovery has
+/// lasted for the bound, and was not told of for as long. That time is one bound after the first attempt, or after the last
+/// time that it was told.
+fn an_attempt_that_hangs_is_told(held: Failing)
+{
+    let next = judged_next(held);
+    if next < u64::MAX {
+        let ended = after(Some(held), Attempt::Unfinished { epoch: held.epoch, passes: true }, next);
+        assert(ended.tell);
+    }
+    assert(held.told is None ==> next <= held.since + PASSES_WITHIN);
 }
 
 /// A record that is damaged, malformed or not supported does not pass by itself.

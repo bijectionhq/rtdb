@@ -68,20 +68,47 @@ pub(super) fn ends_writer(error: &SegmentLogError) -> bool {
         | SegmentLogError::StorageDenied { .. } | SegmentLogError::Ended { .. })
 }
 
-/// Passive: how long the writer has failed to recover, and what stopped it last.
+/// How long the writer has failed to recover, and what stopped it last. The writer, its published status and the watcher of an
+/// attempt share it, so an attempt that hangs is judged and shown as well.
+#[derive(Clone, Default)]
+pub(in crate::pipeline) struct RecoveryWatch(Arc<std::sync::Mutex<Watched>>);
+
 #[derive(Default)]
-pub(in crate::pipeline) struct RecoveryWatch {
+struct Watched {
     /// The start of the clock that `failing` counts on.
     origin: Option<logkeeper_contract::effects::Tick>,
     failing: Option<Failing>,
     refused: Option<Anomaly>,
 }
 
-impl RecoveryWatch {
-    /// The last refusal of a recovery that an operator was told of. `None` once the writer serves again.
-    pub(in crate::pipeline) fn told(&self) -> Option<&Anomaly> {
-        self.failing.and_then(|failing| failing.told).and(self.refused.as_ref())
+impl Watched {
+    fn at(&mut self, now: logkeeper_contract::effects::Tick) -> u64 {
+        let origin = *self.origin.get_or_insert(now);
+        u64::try_from(now.saturating_duration_since(origin).as_nanos()).unwrap_or(u64::MAX)
     }
+}
+
+impl RecoveryWatch {
+    fn watched(&self) -> std::sync::MutexGuard<'_, Watched> { self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) }
+
+    /// What stops a recovery that an operator was told of. `None` once the writer serves again.
+    pub(in crate::pipeline) fn told(&self) -> Option<Anomaly> {
+        let watched = self.watched();
+        watched.failing.and_then(|failing| failing.told)?;
+        Some(watched.refused.clone().unwrap_or_else(unanswered))
+    }
+
+    /// No recovery of this writer is under way.
+    pub(in crate::pipeline) fn over(&self) {
+        let mut watched = self.watched();
+        watched.failing = lasting::after(watched.failing, Attempt::Over, 0).failing;
+        watched.refused = None;
+    }
+}
+
+/// What stands for the refusal of a recovery whose first attempt has not ended.
+fn unanswered() -> Anomaly {
+    Anomaly::from_code(crate::errors::RECOVERY_UNANSWERED, "The first attempt of this recovery has not ended")
 }
 
 /// The refusal names a head or a segment that another step has replaced since.
@@ -92,42 +119,89 @@ fn moved(refused: &Anomaly) -> bool {
     ])
 }
 
-impl WriterCore {
-    /// Judges an attempt to recover, and tells an operator of a writer that goes on failing ([`lasting`]).
-    fn note_recovery(&mut self, recovered: &Result<()>) {
-        let now = self.monotonic().now();
-        let origin = *self.recovery_watch.origin.get_or_insert(now);
-        let at = u64::try_from(now.saturating_duration_since(origin).as_nanos()).unwrap_or(u64::MAX);
-        let epoch = self.seat.phase.recovery_cause().and(self.seat.phase.writer()).map(|writer| writer.writer_epoch.epoch.0);
-        let attempt = match (epoch, recovered) {
-            (Some(epoch), Err(refused)) => Attempt::Refused { epoch, passes: lasting::passes(&refused.kind, moved(refused)) },
-            _ => Attempt::Over,
+fn may_pass(refused: &Anomaly) -> bool { lasting::passes(&refused.kind, moved(refused)) }
+
+/// Judges the recovery of the writer at `epoch` when an attempt begins, while it runs and when it ends ([`lasting`]).
+struct RecoveryWatcher {
+    epoch: u64,
+    watch: RecoveryWatch,
+    clock: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    incidents: Arc<dyn rtdb_observe::IncidentSink>,
+    database: uuid::Uuid,
+}
+
+impl RecoveryWatcher {
+    /// Judges an attempt that has not ended.
+    fn runs(&self) { self.judge(Attempt::Unfinished { epoch: self.epoch, passes: true }, None); }
+
+    /// Judges an attempt that ended with `recovered`. `recovering` says that the writer still recovers.
+    fn ended(&self, recovered: &Result<()>, recovering: bool) {
+        match recovered {
+            Err(refused) if recovering => {
+                self.judge(Attempt::Unfinished { epoch: self.epoch, passes: may_pass(refused) }, Some(refused));
+            }
+            _ => self.watch.over(),
+        }
+    }
+
+    fn judge(&self, attempt: Attempt, refused: Option<&Anomaly>) {
+        let now = self.clock.now();
+        let (lasted, stopped) = {
+            let mut watched = self.watch.watched();
+            let at = watched.at(now);
+            let after = lasting::after(watched.failing, attempt, at);
+            watched.failing = after.failing;
+            if let Some(refused) = refused { watched.refused = Some(refused.clone()); }
+            let Some(failing) = after.failing.filter(|_| after.tell) else { return };
+            (at.saturating_sub(failing.since), watched.refused.clone().unwrap_or_else(unanswered))
         };
-        let after = lasting::after(self.recovery_watch.failing, attempt, at);
-        self.recovery_watch.failing = after.failing;
-        self.recovery_watch.refused = recovered.as_ref().err().cloned();
-        if after.tell && let (Err(refused), Some(failing)) = (recovered, after.failing) {
-            self.tell_recovery(refused, at.saturating_sub(failing.since));
+        self.tell(&stopped, refused.is_none(), lasted);
+    }
+
+    /// Ends once the recovery has to be judged although its attempt still runs.
+    async fn due(&self) {
+        let due = {
+            let mut watched = self.watch.watched();
+            let origin = *watched.origin.get_or_insert(self.clock.now());
+            watched.failing.map(|failing| origin.saturating_add(std::time::Duration::from_nanos(lasting::judged_next(failing))))
+        };
+        match due {
+            Some(due) => self.clock.sleep_until(due).await,
+            None => std::future::pending().await,
         }
     }
 
     /// The code of the refusal goes into the line, and not its text, which can quote a row.
-    fn tell_recovery(&self, refused: &Anomaly, lasted_ns: u64) {
-        let advice = if lasting::passes(&refused.kind, moved(refused)) {
-            "It tries again every two seconds. Look at the keepers, the object store and the key home, and at the load of the node"
+    fn tell(&self, stopped: &Anomaly, runs: bool, lasted_ns: u64) {
+        let running = if runs { " The attempt that runs now has not ended." } else { "" };
+        let advice = if may_pass(stopped) {
+            "Look at the keepers, the object store and the key home, and at the load of the node: the recovery goes on by itself \
+                once they answer"
         } else {
-            "It tries again, but this refusal does not pass by itself. Keep the head of the database, its objects and the disks of \
-                its keepers as they are, and contact the developers with this line"
+            "The writer tries again, but this refusal does not pass by itself. Keep the head of the database, its objects and the \
+                disks of its keepers as they are, and contact the developers with this line"
         };
-        self.options.incidents.record(rtdb_observe::Incident::new(
+        self.incidents.record(rtdb_observe::Incident::new(
             crate::incidents::RECOVERY_REFUSED_TOTAL, crate::errors::RECOVERY_REFUSED.name,
             format!("{}. The writer of this database can not finish its recovery, for {} seconds now, and the database takes no \
-                write until it does. What was acknowledged stays committed, and the callers of the last writes were told that their \
-                outcome is unknown. Do not reset or drop the database, and do not declare a loss. {advice}",
-                refused.code.name, lasted_ns / 1_000_000_000),
-        ).with_database(self.options.database.to_string()));
-        tracing::warn!(metric = crate::incidents::RECOVERY_REFUSED_TOTAL, database = %self.options.database, code = %refused.code.name,
+                write until it does.{running} What was acknowledged stays committed, and the callers of the last writes were told \
+                that their outcome is unknown. Do not reset or drop the database, and do not declare a loss. {advice}",
+                stopped.code.name, lasted_ns / 1_000_000_000),
+        ).with_database(self.database.to_string()));
+        tracing::warn!(metric = crate::incidents::RECOVERY_REFUSED_TOTAL, database = %self.database, code = %stopped.code.name,
             "The writer can not finish its recovery");
+    }
+}
+
+impl WriterCore {
+    fn recovery_watcher(&self) -> Result<RecoveryWatcher> {
+        Ok(RecoveryWatcher {
+            epoch: self.seat.phase.writer().ok_or_else(no_writer)?.writer_epoch.epoch.0,
+            watch: self.recovery_watch.clone(),
+            clock: self.monotonic(),
+            incidents: Arc::clone(&self.options.incidents),
+            database: self.options.database,
+        })
     }
 }
 
@@ -282,10 +356,26 @@ impl Writes<'_> {
         if !self.database.seat.phase.recovering() {
             return Ok(());
         }
-        let recovered = self.recover_prefix().await;
-        self.database.note_recovery(&recovered);
-        recovered?;
+        self.recover_watched().await?;
         Box::pin(self.database.flush_writer().cut_owed_boundary(true)).await
+    }
+
+    /// One attempt, judged when it begins, whenever it is due while it runs, and when it ends.
+    async fn recover_watched(&mut self) -> Result<()> {
+        let watcher = self.database.recovery_watcher()?;
+        watcher.runs();
+        let recovered = {
+            let mut attempt = std::pin::pin!(self.recover_prefix());
+            loop {
+                tokio::select! {
+                    biased;
+                    ended = &mut attempt => break ended,
+                    () = watcher.due() => watcher.runs(),
+                }
+            }
+        };
+        watcher.ended(&recovered, self.database.seat.phase.recovering());
+        recovered
     }
 
     async fn recover_prefix(&mut self) -> Result<()> {
@@ -960,7 +1050,7 @@ mod tests {
         assert_eq!(told.effect(), OutcomeEffect::MayHaveApplied, "the caller of a durable group hears that its outcome is unknown");
 
         let refused = Err(Anomaly::from_code(rtdb_log::errors::CUT_EVIDENCE, "a frame that does not verify"));
-        for _ in 0..2 { db.note_recovery(&refused); }
+        for _ in 0..2 { db.recovery_watcher().unwrap().ended(&refused, true); }
         let incidents = cell.incidents.take();
         let [incident] = incidents.as_slice() else { panic!("one incident, not one for each attempt: {incidents:?}") };
         assert_eq!((incident.kind, incident.database.clone()), (crate::incidents::RECOVERY_REFUSED_TOTAL, Some(DATABASE.to_string())));
@@ -970,6 +1060,28 @@ mod tests {
 
         db.writes().recover_writer().await.unwrap();
         assert!(db.recovery_watch.told().is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_attempt_that_never_ends_is_told_after_a_minute_and_again() {
+        use crate::test_support::{Cell, DATABASE};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let db = cell.writer(DATABASE, 1).await;
+        let status = db.recovery_watch.clone();
+        let watcher = db.recovery_watcher().unwrap();
+        watcher.runs();
+        assert_eq!(cell.incidents.count(crate::incidents::RECOVERY_REFUSED_TOTAL), 0);
+        assert!(status.told().is_none());
+        for told in 1..=2 {
+            watcher.due().await;
+            watcher.runs();
+            assert_eq!(cell.incidents.count(crate::incidents::RECOVERY_REFUSED_TOTAL), told);
+            assert_eq!(status.told().unwrap().code, crate::errors::RECOVERY_UNANSWERED);
+        }
+        watcher.ended(&Ok(()), false);
+        assert!(status.told().is_none());
     }
 
     #[tokio::test]

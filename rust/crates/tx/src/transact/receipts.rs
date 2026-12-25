@@ -308,7 +308,8 @@ pub(super) fn publication_step(row: Option<Retained<StoredReceipt>>, intent: [u8
 
 fn expired_publication() -> Anomaly {
     let kind = rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::KeyExpired);
-    Anomaly::from_code(kind.code(), "The retained publication key expired")
+    Anomaly::from_code(kind.code(), "The answer of this publication key is no longer kept, and no repeat settles whether it was published. Read the rows \
+        that it adds before you publish them under a new key")
 }
 
 impl TransactState {
