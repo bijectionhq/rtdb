@@ -3702,6 +3702,61 @@ use rtdb_adapter_server::data::service::DataRoutes;
         running.stop().await;
     }
 
+    /// Unrun. The fork is born after the erase, so its own ledger does not hold it. Asked through the server while its parent serves
+    /// nowhere, it answers in the parent's name and sends the signed birth that leads there. A position below its birth without an
+    /// erase has no decision.
+    #[tokio::test]
+    async fn a_fork_tells_an_erase_of_its_parent_with_the_birth_that_leads_there() {
+        const FORK: Uuid = Uuid::from_u128(0x5254_4442_464f_524b);
+
+        let running = start().await;
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        cell.create(DATABASE).await;
+        let seat = attach(&running, &cell).await;
+        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
+        let submit_reply::Outcome::Applied(written) = send(&mut client, define_and_put(1, &[row(b"a", ERASED_UNIT), row(b"c", KEPT_UNIT)])).await
+            else { panic!("the definition and puts apply") };
+        let written = written.cut.unwrap().position;
+        cell.pass_writes();
+        let submit_reply::Outcome::Applied(erased) = send(&mut client, erase(2, &[ERASED_UNIT])).await else { panic!("the erase is recorded") };
+        let (erased_at, erasure) = (erased.cut.unwrap().position, erased.erasures[0].clone());
+        running.node.detach_local("tenant".into()).await.unwrap();
+        seat.shutdown().await.unwrap();
+
+        let parent = cell.writer(DATABASE, 1).await;
+        parent.retained_root(None).await.unwrap();
+        let parked = parent.park_cold().await.unwrap();
+        parent.seal_parked(parked).await.unwrap();
+        drop(parent);
+        let parent = cell.storage().reader_database(DATABASE).await.unwrap();
+        parent.load_newest_root().await.unwrap();
+        crate::fixtures::lineage::adopt_native_fork(&cell, &parent, FORK, None).await;
+
+        let fork = Seat::new(cell.writer(FORK, 1).await);
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(fork.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
+        let epoch = serving.placed().local_writer_epoch().await.unwrap();
+        let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
+        running.node.attach_hosted("fork".into(), serving, AttachmentGeneration { database: FORK.into(), writer_epoch: epoch }, permit).await.unwrap();
+        let mut ask = async |erasure: Bytes| {
+            let request = client.request(proto::EraseStatusRequest {
+                database: "fork".into(), database_id: FORK.as_bytes().to_vec().into(), erasure,
+                bound: Some(proto::erase_status_request::Bound::AnyEpoch(proto::Empty {})),
+            });
+            client.client.erase_status(request).await.unwrap().into_inner()
+        };
+
+        let reply = ask(erasure).await;
+        assert_eq!(reply.database_id.as_ref(), FORK.as_bytes(), "the reply is the fork's");
+        let Some(erase_status_reply::Outcome::Pending(pending)) = &reply.outcome else { panic!("the erase is pending: {reply:?}") };
+        let issued = pending.erased.as_ref().unwrap();
+        assert_eq!((issued.database_id.as_ref(), issued.position), (DATABASE.as_bytes().as_slice(), erased_at), "the parent issued it");
+        assert_eq!(reply.issuer_lineage.len(), 1, "one birth leads to the parent");
+
+        let none = ask(Bytes::copy_from_slice(&rtdb_typed::submit::erasure_id(rtdb_value::coord::Version(written), 0))).await;
+        assert!(!matches!(none.outcome, Some(erase_status_reply::Outcome::Pending(_) | erase_status_reply::Outcome::Purged(_))), "{none:?}");
+        running.stop().await;
+    }
+
     #[tokio::test]
     async fn while_suspended_an_erase_only_typed_submit_is_recorded_and_a_mixed_or_epoch_bound_one_is_refused_whole() {
         let running = start().await;

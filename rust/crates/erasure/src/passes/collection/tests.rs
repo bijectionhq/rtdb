@@ -3642,6 +3642,36 @@ mod erase_retirement {
         }
     }
 
+    /// Unrun. The erase settled and nobody asked for its status before the database ended. The disposal publishes the receipt itself,
+    /// before the ledger goes.
+    #[tokio::test]
+    async fn a_disposal_publishes_the_receipt_that_nobody_asked_for() {
+        use crate::settlement::{ErasureRecords, KeptErase};
+        use rtdb_typed::purge::ErasureState;
+
+        let (cell, ledger, writer) = retirement_fixture();
+        let store = cell.store.as_ref();
+        lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+        ledger.write(&writer, OwedEntry {
+            held_losses: Default::default(), requested_at: None, after: None, erase_ordinals: [0].into(), position: 8, t_e: ERASED, erase_by: ERASE_BY,
+            erased: &[], versions: &[], places: &BTreeSet::new(), units: &[], resolves: &[], rows_owed: false, part_of: None, scope: vec![DATABASE],
+            inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
+        }).await.unwrap();
+        ledger.publish_and_mark(8, None, rtdb_erase_ledger::erase_ledger::Issued { held_losses: &Default::default(), requested_at: None, time: ERASED, ordinals: &[0].into(), units: &[], resolves: &[], rows_owed: false, part_of: None, rows: rtdb_erase_ledger::erase_ledger::Rows::NONE }).await.unwrap();
+        let _ = observed_receipt(&cell, 8).await;
+        let records = ErasureRecords::new(&cell.store, DOMAIN, DATABASE, cell.erasure.masking_marks());
+        assert!(matches!(records.kept(8).await.unwrap(), Some(KeptErase::Entry(_))), "nobody asked, so no receipt stands");
+
+        CollectionRecords::new(store).write_tombstone(DATABASE, None, DisposalEnd::Unborn).await.unwrap();
+        let reclamation = cell.reclamation(DATABASE);
+        let mut family = super::super::Reachability::of(&reclamation, DATABASE).await.unwrap();
+        for _ in 0..3 { reclamation.sweep_disposed(&mut family, DATABASE, None).await.unwrap(); }
+        assert_eq!(erase_ledger::stored_positions(store, DOMAIN, DATABASE).await.unwrap(), Vec::<u64>::new());
+        let Some(KeptErase::Receipt(last)) = records.kept(8).await.unwrap() else { panic!("the receipt outlives the ledger") };
+        assert_eq!(last.erase_ordinals, [0].into());
+        assert!(matches!(last.state, ErasureState::Purged { erased, .. } if erased.basis.position() == 8));
+    }
+
     /// A relative publishes a root over files of an older mask after the last word on an erase of its ended ancestor. Whoever asks
     /// is told so, until the relative is gone. A root that it owes between the judgement and the word keeps the erase waiting.
     #[tokio::test]

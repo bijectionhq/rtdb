@@ -9656,3 +9656,5 @@ the tests of rtdb-columnar, rtdb-format, rtdb-value and rtdb-query-operators. `s
   Designed, not built: the family effect for an erase of whole rows (storage.md).
 - **What a refused field says is one contracted function (value, 2026-12-25, by reading).** `needed::rule::words` gives the words of a `Lack`, and `Display` of `Refused` writes the field and those words. The texts are as before.
   Owes the area `told` again (1 new law, 2 new controls), the whole-crate proof of `rtdb-value`, and the build and tests of `rtdb-value` (`needed`).
+- **Three tests of erases that nobody ran (erasure, writer, host, 2026-12-25).** Owes `rtdb-erasure` (`a_disposal_publishes_the_receipt_that_nobody_asked_for`), `rtdb-writer` (`a_family_erase_that_comes_while_an_earlier_one_is_resolved_is_resolved_after_it`) and the host's flight suite (`a_fork_tells_an_erase_of_its_parent_with_the_birth_that_leads_there`).
+  No test asks a regional replacement through the server, nor stops a disposal between the last word and its record.

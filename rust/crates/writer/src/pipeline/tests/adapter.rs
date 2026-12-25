@@ -8171,6 +8171,56 @@ async fn an_erase_of_more_rows_than_one_record_names_hides_them_at_once_and_goes
     assert_eq!(rows.iter().map(|(id, _)| id.as_slice()).collect::<Vec<_>>(), [b"kept".as_slice()]);
 }
 
+/// Unrun. The fork holds more rows of the first unit than one record names. The root erases a second unit after the fork's first
+/// record. The fork finishes the first erase, takes up the second, and writes again only then.
+#[tokio::test(start_paused = true)]
+async fn a_family_erase_that_comes_while_an_earlier_one_is_resolved_is_resolved_after_it() {
+    use rtdb_erase_ledger::erase_ledger;
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    const ROWS: usize = 800;
+    const SECOND: &[u8] = b"unit/second";
+    let name = |row: usize| [format!("{row:04}").as_bytes(), &[b'k'; 900]].concat();
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let (mut fork, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    for (batch, rows) in (0..ROWS).collect::<Vec<_>>().chunks(100).enumerate() {
+        let puts = rows.iter().map(|row| put_in_family(&name(*row), b"gone", &[UNIT])).collect();
+        let put = submission(&cell, &fork, batch as u8 + 1, vec![], puts);
+        assert!(matches!(submit(&mut fork, epoch, put).await.adapter, Some(Evidence::Applied { .. })));
+    }
+    let others = vec![put_in_family(b"second", b"gone", &[SECOND]), put_in_family(b"kept", b"row", &[b"unit/other"])];
+    let put = submission(&cell, &fork, 20, vec![], others);
+    assert!(matches!(submit(&mut fork, epoch, put).await.adapter, Some(Evidence::Applied { .. })));
+    end_idle_hold(&fork).await;
+
+    let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let first = newest_erase(&root, DATABASE).await;
+    fork.erasure_work().refresh_ledgers_now().await.unwrap();
+    let owed = fork.erasure_reader.reading().unwrap().erasures().unresolved();
+    assert_eq!(owed.len(), 1);
+    let part = rtdb_tx::request::FamilyResolution::new(*CHILD.as_bytes(), owed[0].clone(), 0);
+    let receipt = fork.writes().apply_resolution(&part).await.unwrap();
+    fork.erasure().ensure_owed_ledger_entry(receipt.basis.position()).await.unwrap();
+
+    let erase = submission(&cell, &root, 2, vec![], vec![erase_unit(SECOND)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let second = newest_erase(&root, DATABASE).await;
+    assert!(second > first);
+    assert_eq!(resolution_of(&fork, CHILD, DATABASE, first).await, None, "one record did not name them all");
+
+    assert!(!put_refused(&cell, &mut fork, epoch, 21, b"free", b"unit/other").await);
+    assert!(!fork.erasure_reader.reading().unwrap().erasures().has_unresolved());
+    let ended = resolution_of(&fork, CHILD, DATABASE, first).await.expect("the first erase is resolved");
+    assert!(resolution_of(&fork, CHILD, DATABASE, second).await.expect("the second erase is resolved") > ended);
+    let parts = erase_ledger::resolution(fork.store.as_ref(), &fork.options.domain, CHILD, DATABASE, first).await.unwrap().parts;
+    assert!(!parts.is_empty() && parts.iter().all(|&at| at < ended));
+    let rows = adapter_rows(&fork).await;
+    assert!(rows.iter().all(|(id, _)| id == b"kept" || id == b"free"), "no row of either unit is left: {}", rows.len());
+}
+
 /// A caller that records in one transaction that it erased, and what it owes for that, gets all of it in the first record or
 /// none. Only the names of the rows wait. The batch puts one erased row again, so its record names that row at once.
 #[tokio::test(start_paused = true)]
