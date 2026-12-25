@@ -16,7 +16,22 @@ pub const METRICS: [(&str, Code); 2] = [
 /// Raises one incident for each receipt.
 pub fn tell(incidents: &dyn IncidentSink, damaged: &[DamagedReceipt]) {
     for receipt in damaged {
-        let detail = format!("The lifecycle receipt {} cannot be read, and its order gets no answer: {}", receipt.key, receipt.error);
+        let detail = format!(
+            "The lifecycle receipt {} cannot be read, and its order gets no answer: {}. {}", receipt.key, receipt.error,
+            remedy(receipt.error.code),
+        );
         incidents.record(Incident::new(RECEIPT_DAMAGED_TOTAL, receipt.error.code.name, detail));
+    }
+}
+
+/// What makes the receipt readable, and when it can go. No sweep deletes one that it cannot read, and a start of a node tells
+/// none that the pool has forgotten.
+fn remedy(code: Code) -> &'static str {
+    if code == rtdb_store::errors::FORMAT_UNSUPPORTED {
+        "A build that knows its format reads it. Where its key names no time, no order needs it, and the object can be deleted. \
+         Otherwise delete the object once a node starts and does not tell it any more, and not before"
+    } else {
+        "Put back an earlier version of the object at this key to make it readable. If there is none, delete the object once a \
+         node starts and does not tell it any more, and not before"
     }
 }

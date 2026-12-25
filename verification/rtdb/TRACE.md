@@ -1565,7 +1565,9 @@ The table says what is registered. A run record says what passed.
 | [`region_end`](../verus/region_end/area.json) | 2 | 5 | `rust/crates/typed/src/query/region_end.rs` |
 | [`region_pass`](../verus/region_pass/area.json) | 13 | 13 | `rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs` |
 | [`regional_succession`](../verus/regional_succession/area.json) | 2 | 2 | `rust/crates/keys/src/family_head/recovery/succession_step.rs` |
+| [`register_answer`](../verus/register_answer/area.json) | 8 | 7 | `rust/crates/store/src/register/answer_step.rs` |
 | [`register_exchange`](../verus/register_exchange/area.json) | 13 | 14 | `rust/crates/store/src/register/exchange.rs` |
+| [`register_key`](../verus/register_key/area.json) | 7 | 6 | `rust/crates/store/src/register/key_step.rs` |
 | [`registers_step`](../verus/registers_step/area.json) | 5 | 3 | `rust/crates/cell-records/src/registers_step.rs` |
 | [`registry_ids`](../verus/registry_ids/area.json) | 5 | 8 | `rust/crates/catalog/src/registry/id_rule.rs` |
 | [`registry_reads`](../verus/registry_reads/area.json) | 2 | 3 | `rust/crates/typed/src/recorded_answer/registry_reads.rs` |

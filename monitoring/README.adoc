@@ -446,7 +446,7 @@ RTDB does not do this by itself: `dev/architecture/damaged-object-repair-proposa
 |`RtdbStoredObjectDamaged`
 
 |`rtdb_receipt_damaged_total`
-|A node read the receipts of its pool at its start and found one that does not decode. A receipt holds the outcome of one create, fork, drop, move or restore, so a repeat of that order gets no answer. The node starts and serves every database. The log line names the key of the receipt, which holds the pool, the time of the order, the principal and the caller's key. Only the lost bytes name the database: ask the principal which one the order was about. Restore the bytes from a version that the provider keeps. Each start of a node counts each damaged receipt again.
+|A node read the receipts of its pool at its start and found one that does not decode. A receipt holds the outcome of one create, fork, drop, move or restore, so a repeat of that order gets no answer. The node starts and serves every database. The log line names the key of the receipt, which holds the pool, the time of the order, the principal and the caller's key. Only the lost bytes name the database: ask the principal which one the order was about. Restore the bytes from a version that the provider keeps, or, where the code is `rtdb.directory/format-unsupported`, start a build that knows the format. Each start of a node counts each damaged receipt again, until the pool forgets the receipts of its time. No sweep deletes an object that it cannot read. So delete it by hand once a node starts and does not tell it any more, and not before: until then a repeat of the order would run again.
 |`RtdbReceiptDamaged`
 
 |`rtdb_root_object_damaged_total`

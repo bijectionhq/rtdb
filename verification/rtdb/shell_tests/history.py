@@ -87,7 +87,7 @@ class HistoryShellTests(ShellCase):
              "pub async fn delete(&self, key: &RemovableKey) -> Result<()> { self.remove(&key.0).await }",
              "pub async fn delete(&self, key: &str) -> Result<()> { self.remove(key).await }"),
             ("a removable key lies in the family that it was made for",
-             "Some(suffix) if suffix.is_empty() || suffix.starts_with('/') =>", "Some(_) =>"),
+             "if scope.is_some_and(valid_component) {", "if key.starts_with(before_scope.as_str()) {"),
             ("the unit store asks the declaration of a record at both register deletions",
              "        crate::collection_kind::require_removable(family, key)?;\n        self.inner", "        self.inner"),
             ("the unit store asks the declaration of a record at both register deletions",

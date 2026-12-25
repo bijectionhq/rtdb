@@ -22,7 +22,7 @@
       ],
       "require": {
         "the register store deletes only by a key that its family declared removable": "pub async fn delete\\(&self, key: &RemovableKey\\) -> Result<\\(\\)> \\{ self\\.remove\\(&key\\.0\\)\\.await \\}[\\s\\S]*?pub async fn delete_tagged\\(&self, key: &RemovableKey, tag: &Tag\\)[\\s\\S]*?\\n    async fn remove\\(&self, key: &str\\)[\\s\\S]*?\\n    async fn remove_tagged\\(&self, key: &str, tag: &Tag\\)",
-        "a removable key lies in the family that it was made for": "suffix\\.is_empty\\(\\) \\|\\| suffix\\.starts_with\\('/'\\) => Ok\\(RemovableKey\\(key\\.to_owned\\(\\)\\)\\)"
+        "a removable key lies in the family that it was made for": "let scope = key_step::scope_end\\(key\\.as_bytes\\(\\), before_scope\\.as_bytes\\(\\), after_scope\\.as_bytes\\(\\)\\)\\s*\\.and_then\\(\\|end\\| key\\.get\\(before_scope\\.len\\(\\)\\.\\.end\\)\\);\\s*if scope\\.is_some_and\\(valid_component\\) \\{ Ok\\(RemovableKey\\(key\\.to_owned\\(\\)\\)\\) \\} else"
       }
     },
     {

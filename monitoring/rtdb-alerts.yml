@@ -257,7 +257,7 @@ groups:
       - alert: RtdbReceiptDamaged
         expr: increase(rtdb_receipt_damaged_total{job="rtdb"}[1h]) > 0
         annotations:
-          summary: A lifecycle receipt of the pool does not decode, so the order that it answers gets no answer. The node serves every database. The log line names the receipt by its pool, the time of the order, the principal and the caller's key
+          summary: A lifecycle receipt of the pool does not decode, so the order that it answers gets no answer. The node serves every database. The log line names the receipt by its pool, the time of the order, the principal and the caller's key, and says what makes it readable. No sweep deletes it. If its bytes can't be put back, delete the object once a node starts and does not tell it any more, and not before, because a repeat of the order would then run again
       - alert: RtdbRootObjectDamaged
         expr: increase(rtdb_root_object_damaged_total{job="rtdb"}[1h]) > 0
         annotations:

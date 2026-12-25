@@ -1,0 +1,144 @@
+{
+  "summary": "What a caller hears of a conditional write or deletion of a register. That nothing was written is told only where no send was carried out, a lost answer stays unknown whatever later sends are answered, and a reading tells no more of a write than the record that it shows. Premises: a store refuses or fails only what it did not do (Error::is_unknown_write), and Logkeeper's settle_tagged_mutation gives the proof.",
+  "caller_sources": [
+    "rust/crates/store/src/register.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "answer_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::answer_step::Answer::is_missing": "rust/crates/store/src/register/answer_step.rs",
+    "proof::answer_step::told": "rust/crates/store/src/register/answer_step.rs",
+    "proof::answer_step::same_record": "rust/crates/store/src/register/answer_step.rs",
+    "proof::answer_step::proved": "rust/crates/store/src/register/answer_step.rs",
+    "proof::laws::a_refusal_is_told_only_where_nothing_was_written": "verification/verus/register_answer/laws.rs",
+    "proof::laws::a_lost_answer_stays_unknown": "verification/verus/register_answer/laws.rs",
+    "proof::laws::a_reading_tells_no_more_than_it_shows": "verification/verus/register_answer/laws.rs",
+    "proof::laws::an_equal_tag_is_not_the_same_record": "verification/verus/register_answer/laws.rs"
+  },
+  "controls": {
+    "a_lost_answer_leaves_no_doubt": {
+      "defect": "A send without an answer is forgotten, and the refusal of the next one says that nothing was written.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "{ matches!(self, Self::Unanswered) }",
+          "replace": "{ matches!(self, Self::Failed(_)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "Answer::is_missing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_old_success_is_told_as_a_conflict": {
+      "defect": "A mutation that was written by a send without an answer is told as refused, because its own record refuses the repeat.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "Answer::Refused if !doubt => Told::NotDone,",
+          "replace": "Answer::Refused => Told::NotDone,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_error_hides_an_earlier_send": {
+      "defect": "An error of a later send says that nothing was written, although an earlier send has no answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "Answer::Failed(error) if !doubt => Told::Failed(error),",
+          "replace": "Answer::Failed(error) => Told::Failed(error),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_answer_is_told_as_refused": {
+      "defect": "A write without an answer is told as not written.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "        Answer::Refused if !doubt => Told::NotDone,\n",
+          "replace": "        Answer::Refused if !doubt => Told::NotDone,\n        Answer::Unanswered if !doubt => Told::NotDone,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_equal_tag_is_the_same_record": {
+      "defect": "A record with equal bytes that was written later is taken for the one that was read.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "{ same_tag && same_write }",
+          "replace": "{ same_tag }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "same_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_record_that_did_not_change_refuses_the_write": {
+      "defect": "A write that can still arrive is told as not applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "Proof::Resend => Standing::Pending(shown),",
+          "replace": "Proof::Resend => Standing::NotApplied(shown),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "proved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_record_refuses_the_write": {
+      "defect": "A write that landed and was replaced is told as not applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "        Proof::Superseded => Standing::Unknown(shown),\n    }\n}",
+          "replace": "        Proof::Superseded => Standing::NotApplied(shown),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "proved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

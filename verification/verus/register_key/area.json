@@ -1,0 +1,126 @@
+{
+  "summary": "Which bytes a word of a register key may have, how long a key may be, and in which family it lies. No key lies in two families of one scope kind, so a record is deleted only under the family that owns it. Premise: RemovableFamily::removable_key gives the parts that RegisterNamespace::path_parts writes.",
+  "caller_sources": [
+    "rust/crates/store/src/register.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "key_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::key_step::is_plain": "rust/crates/store/src/register/key_step.rs",
+    "proof::key_step::fits": "rust/crates/store/src/register/key_step.rs",
+    "proof::key_step::has_at": "rust/crates/store/src/register/key_step.rs",
+    "proof::key_step::scope_end": "rust/crates/store/src/register/key_step.rs",
+    "proof::laws::a_key_has_one_family": "verification/verus/register_key/laws.rs",
+    "proof::laws::a_key_of_another_family_is_refused": "verification/verus/register_key/laws.rs",
+    "proof::laws::a_word_cannot_reach_another_family": "verification/verus/register_key/laws.rs"
+  },
+  "controls": {
+    "a_word_holds_a_slash": {
+      "defect": "A word of a key holds a slash and reaches into another family.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/key_step.rs",
+          "find": "b'.' | b'_' | b'-') {",
+          "replace": "b'.' | b'_' | b'-' | b'/') {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/key_step.rs",
+          "function": "is_plain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_is_longer_than_a_store_takes": {
+      "defect": "A key is one byte longer than a store takes.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/key_step.rs",
+          "find": "length <= MAX_REGISTER_KEY_BYTES }",
+          "replace": "length <= MAX_REGISTER_KEY_BYTES + 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/key_step.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shorter_text_has_the_part": {
+      "defect": "A text that ends within the part is taken to hold it.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/key_step.rs",
+          "find": "if part.len() > raw.len() - at { return false; }",
+          "replace": "if part.len() > raw.len() - at { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/key_step.rs",
+          "function": "has_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_longer_name_lies_in_the_family": {
+      "defect": "A key of a family whose name begins with the name of this one is taken for a key of this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/key_step.rs",
+          "find": "if rest == key.len() || key[rest] == b'/' { Some(end) } else { None }",
+          "replace": "Some(end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/key_step.rs",
+          "function": "scope_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_class_lies_in_the_family": {
+      "defect": "The class, the owner and the name behind the scope are not compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/key_step.rs",
+          "find": "if end == key.len() || !has_at(key, end, after) { return None; }",
+          "replace": "if end == key.len() || after.len() > key.len() - end { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/key_step.rs",
+          "function": "scope_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_scope_kind_lies_in_the_family": {
+      "defect": "A key under another scope kind is taken for a key of the family.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/key_step.rs",
+          "find": "if !has_at(key, 0, before) { return None; }",
+          "replace": "if before.len() > key.len() { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/key_step.rs",
+          "function": "scope_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
