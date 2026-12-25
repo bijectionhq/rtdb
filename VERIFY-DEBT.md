@@ -10009,3 +10009,5 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Owes the new areas `root_change` (11 functions, 10 controls) and `threshold_rule` (4 functions, 7 controls), the shell `threshold-root` with its changed planted errors (`protocols.py`), and the build and the tests of `rtdb-trust` and `rtdb-cell-records`.
   Open: that a signature is by the key that `Signed::verify` names, and that COSE signs what it says it signs (`rtdb-crypto`).
   By hand, no contract: `TrustRootAdmin::{apply, genesis, record_policy, record_revocations, rotate, activate_signer}` are async over the register, and ask the steps above.
+- A relayed probe refused for another replication policy keeps that reason.
+  Owes the build and the tests of `rtdb-adapter-server` (new: `a_probe_refused_for_another_replication_policy_is_not_told_as_incomplete`).

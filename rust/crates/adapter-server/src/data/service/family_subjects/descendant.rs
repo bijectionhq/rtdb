@@ -207,6 +207,11 @@ fn decode(
 }
 
 fn anomaly(status: Status) -> Anomaly {
+    // The node of the member can't read its log at all, so a later try answers the same.
+    let refused = crate::protocol::status::decode_status_refusal(&status).and_then(|refusal| refusal.reason);
+    if matches!(refused, Some(proto::refusal::Reason::ReplicationDiffers(_))) {
+        return Anomaly::from_code(rtdb_log::errors::REPLICATION_DIFFERS, status.message());
+    }
     match status.code() {
         tonic::Code::PermissionDenied | tonic::Code::Unauthenticated => ProtectedRowUnreadable.into(),
         tonic::Code::Unimplemented => {
@@ -230,6 +235,13 @@ mod tests {
         for error in [Status::unavailable("connection lost"), Status::unknown("connection reset")] {
             assert_eq!(anomaly(error).code, rtdb_writer::errors::INCOMPLETE);
         }
+    }
+
+    #[test]
+    fn a_probe_refused_for_another_replication_policy_is_not_told_as_incomplete() {
+        let refused = super::super::member_error(Anomaly::from_code(rtdb_log::errors::REPLICATION_DIFFERS, "Another policy"));
+        assert_eq!(anomaly(refused).code, rtdb_log::errors::REPLICATION_DIFFERS);
+        assert_eq!(anomaly(incomplete()).code, rtdb_writer::errors::INCOMPLETE);
     }
 
     #[test]
