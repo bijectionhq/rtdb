@@ -17,6 +17,8 @@ pub struct FiredDatabasePage {
     pub dues: Vec<FiredRowDue>,
     /// The databases that the page passed because their deadlines cannot be judged now. The caller asks for them again.
     pub unjudged: BTreeSet<Db>,
+    /// How many names the page passed that are no database's. A fired deadline may stand behind each.
+    pub unnamed: u64,
     pub resume: Option<FiredDatabasePosition>,
 }
 
@@ -42,36 +44,43 @@ impl HeadAccess {
     /// passed before it is counted, verified or named by a position.
     ///
     /// A database that cannot be judged now is passed too, and the page names it: one that moves or has no head yet, and one
-    /// whose entry, head or slots cannot be decoded, which must not end every walk of the pool. An unavailable store or keeper
-    /// refuses the page.
+    /// whose entry, head or slots cannot be decoded, which must not end every walk of the pool. A name that is no
+    /// database's is passed and counted. An unavailable store or keeper refuses the page.
     pub async fn fired_databases(
         &self, pool: &str, resume: Option<&FiredDatabasePosition>, limit: usize, mut admits: impl FiredDueGate,
     ) -> Result<FiredDatabasePage> {
         let pool = Pool::new(pool);
         let mut dues = Vec::new();
         let mut unjudged = BTreeSet::new();
-        let mut examined = 0;
+        let (mut unnamed, mut examined) = (0, 0);
         // `scan` walks the index. `after` is the last database the caller may see, the only one a token names.
         let (mut scan, mut within) = match resume {
             None => (None, None),
-            Some(FiredDatabasePosition::Past(db)) => (Some(*db), None),
-            Some(FiredDatabasePosition::Within(db, timer)) => (Some(*db), Some((*db, *timer))),
+            Some(FiredDatabasePosition::Past(db)) => (Some(db.to_string()), None),
+            Some(FiredDatabasePosition::Within(db, timer)) => (Some(db.to_string()), Some((*db, *timer))),
         };
         let mut after = resume.copied();
         loop {
-            let (databases, complete) = match within.take() {
-                Some((db, timer)) => (vec![(db, Some(timer))], false),
+            let databases = match within.take() {
+                Some((db, timer)) => vec![(Some(db), Some(timer))],
                 None => {
-                    let (listed, complete) = self.registers.fired_dues().databases(&pool, scan, LIST_PAGE).await?;
-                    (listed.into_iter().map(|db| (db, None)).collect(), complete)
+                    let listed = self.registers.fired_dues().databases(&pool, scan.as_deref(), LIST_PAGE).await?;
+                    scan = listed.through;
+                    listed.names.into_iter().map(|db| (db, None)).collect()
                 }
             };
             for (db, from) in databases {
-                scan = Some(db);
-                match self.first_fired(&pool, db, from, &mut examined, &mut admits).await? {
+                let Some(db) = db else {
+                    unnamed += 1;
+                    continue;
+                };
+                let mut strayed = false;
+                let first = self.first_fired(&pool, db, from, (&mut examined, &mut strayed), &mut admits).await?;
+                if strayed && !matches!(first, FirstFired::Refused) && admits.admits_database(db).await? { unjudged.insert(db); }
+                match first {
                     FirstFired::Refused => continue,
                     FirstFired::Stopped(timer) => {
-                        return Ok(FiredDatabasePage { dues, unjudged, resume: Some(FiredDatabasePosition::Within(db, timer)) });
+                        return Ok(FiredDatabasePage { dues, unjudged, unnamed, resume: Some(FiredDatabasePosition::Within(db, timer)) });
                     }
                     FirstFired::Pending(due) => dues.push(due),
                     FirstFired::Unjudged => { unjudged.insert(db); }
@@ -79,23 +88,28 @@ impl HeadAccess {
                 }
                 after = Some(FiredDatabasePosition::Past(db));
                 if page_ends(dues.len(), limit, examined, FIRED_DEADLINE_SCAN) {
-                    return Ok(FiredDatabasePage { dues, unjudged, resume: after });
+                    return Ok(FiredDatabasePage { dues, unjudged, unnamed, resume: after });
                 }
             }
-            if complete { return Ok(FiredDatabasePage { dues, unjudged, resume: None }); }
+            if scan.is_none() { return Ok(FiredDatabasePage { dues, unjudged, unnamed, resume: None }); }
         }
     }
 
-    /// `db`'s first entry after `after` that its head holds fired and pending.
+    /// `db`'s first entry after `after` that its head holds fired and pending. It sets `strayed` where it passed a key of the
+    /// database that names no timer, so that the caller names the database whatever was found besides.
     async fn first_fired(
-        &self, pool: &Pool, db: Db, mut after: Option<TimerId>, examined: &mut usize, admits: &mut impl FiredDueGate,
+        &self, pool: &Pool, db: Db, after: Option<TimerId>, (examined, strayed): (&mut usize, &mut bool), admits: &mut impl FiredDueGate,
     ) -> Result<FirstFired> {
         let fired = self.registers.fired_dues();
+        let mut scan = after.map(|timer| timer.to_string());
         loop {
             let want = (FIRED_DEADLINE_SCAN - *examined).min(LIST_PAGE);
-            let (timers, complete) = fired.ids(pool, db, after, want).await?;
-            for timer in timers {
-                after = Some(timer);
+            let page = fired.ids(pool, db, scan.as_deref(), want).await?;
+            for timer in page.names {
+                let Some(timer) = timer else {
+                    *strayed = true;
+                    continue;
+                };
                 let due = match fired.entry(pool, db, timer).await {
                     Err(error) if matches!(after_error(&error, 0), AfterRefusal::Names) => {
                         if !admits.admits_database(db).await? { return Ok(FirstFired::Refused); }
@@ -115,7 +129,8 @@ impl HeadAccess {
                 }
                 if *examined >= FIRED_DEADLINE_SCAN { return Ok(FirstFired::Stopped(timer)); }
             }
-            if complete { return Ok(FirstFired::Nothing); }
+            scan = page.through;
+            if scan.is_none() { return Ok(FirstFired::Nothing); }
         }
     }
 }

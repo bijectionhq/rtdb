@@ -52,7 +52,7 @@ use rtdb_typed::model::typed_table;
 use rtdb_value::{error::{Anomaly, Kind, Result}, id::TableRef};
 
 use rtdb_cell_records::records::ControlFamily;
-use crate::{listing_step::{AfterRefusal, after_refusal}, selected_move::SelectedMove};
+use crate::{listing_step::{AfterRefusal, after_refusal}, selected_move::SelectedMove, stray_keys::StrayKeys};
 
 const FIRED_FORMAT: u32 = 2;
 
@@ -169,6 +169,16 @@ pub enum FiredBody {
     Read(FiredDue),
 }
 
+/// The keys of one listing of the fired index, as what they name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FiredNames<T> {
+    /// `None` for a key that does not name what every key of its place names. An operator is told of it, and the listing goes on.
+    pub names: Vec<Option<T>>,
+    /// The last name of the listing, after which the next one goes on. It is stored text that names nothing for certain, so no
+    /// caller is told it. `None` where the index ends.
+    pub through: Option<String>,
+}
+
 /// How a listing goes on after `error`, which a read of one database gave ([`after_refusal`]). An error of another kind, as
 /// of an unavailable store or keeper, says nothing of one database.
 pub fn after_error(error: &Anomaly, tries: u32) -> AfterRefusal {
@@ -189,6 +199,7 @@ impl ListedFired {
 
 pub struct FiredDues<'a> {
     pub(crate) store: &'a RegisterStore,
+    pub(crate) strays: &'a StrayKeys,
 }
 
 impl FiredDues<'_> {
@@ -249,12 +260,12 @@ impl FiredDues<'_> {
         self.store.delete(&removable_key(&db_key(pool, due.db, due.timer.id)?)?).await
     }
 
-    /// The entries of the selected index after `after`, in name order, at most `limit` and [`LIST_PAGE`], and whether they
-    /// are the last ones. An entry that this build cannot decode ends no page: it is told as [`FiredBody::Unread`].
+    /// The entries of the selected index after the name `after`, in name order, at most `limit` and [`LIST_PAGE`].
+    /// An entry that this build cannot decode ends no page: it is told as [`FiredBody::Unread`].
     /// [`FiredSelection::admits`] tells the entries of a longer table name apart.
     pub async fn row_page(
-        &self, pool: &Pool, selection: &FiredSelection<'_>, after: Option<&FiredDuePosition>, limit: usize,
-    ) -> Result<(Vec<FiredEntry>, bool)> {
+        &self, pool: &Pool, selection: &FiredSelection<'_>, after: Option<&str>, limit: usize,
+    ) -> Result<FiredNames<FiredEntry>> {
         let (directory, start) = match selection.table {
             FiredTables::Exact(table) => {
                 let directory = ControlFamily::FiredRowDues
@@ -270,44 +281,48 @@ impl FiredDues<'_> {
             }
         };
         let prefix = format!("{directory}{start}");
-        let after = after.map(|after| format!("{directory}{}", after.after));
+        let after = after.map(|after| format!("{directory}{after}"));
         let page = self.store.list(&prefix, after.as_deref(), limit.min(LIST_PAGE)).await?;
-        let complete = page.is_last();
+        let through = page.resume().map(|key| key.strip_prefix(directory.as_str()).unwrap_or(key).to_owned());
         let keys = page.into_items();
-        let mut entries = Vec::with_capacity(keys.len());
+        let mut names = Vec::with_capacity(keys.len());
         for key in keys {
-            let (at, db) = key.strip_prefix(directory.as_str()).map(str::to_owned).and_then(FiredDuePosition::placed)
-                .ok_or_else(|| foreign_name(&key))?;
+            let named = key.strip_prefix(directory.as_str()).map(str::to_owned).and_then(FiredDuePosition::placed);
+            let Some((at, db)) = self.named(&key, named) else {
+                names.push(None);
+                continue;
+            };
             let body = match self.store.get_tagged(&key).await? {
                 Some((bytes, _)) => decode_envelope(FIRED_FORMAT, &bytes).map_or_else(FiredBody::Unread, FiredBody::Read),
                 None => FiredBody::Gone,
             };
-            entries.push(FiredEntry { at, db, body });
+            names.push(Some(FiredEntry { at, db, body }));
         }
-        Ok((entries, complete))
+        Ok(FiredNames { names, through })
     }
 
-    /// The databases with an entry in `pool`, strictly after `after`, by id, at most `limit`, and whether they are the last
-    /// ones. It costs one scan of the names under `db/`, so it follows the fired, unclaimed deadlines and not the databases of the pool.
-    pub async fn databases(&self, pool: &Pool, after: Option<Db>, limit: usize) -> Result<(Vec<Db>, bool)> {
+    /// What `key` names, and an operator is told where it names nothing.
+    fn named<T>(&self, key: &str, named: Option<T>) -> Option<T> {
+        if named.is_none() { self.strays.tell("fired deadlines", key); }
+        named
+    }
+
+    /// The databases with an entry in `pool`, strictly after the name `after`, by id, at most `limit`. It costs one scan of the names under `db/`, so it follows the fired, unclaimed deadlines and not the databases of the pool.
+    pub async fn databases(&self, pool: &Pool, after: Option<&str>, limit: usize) -> Result<FiredNames<Db>> {
         let prefix = ControlFamily::FiredRowDues.prefix(pool.as_str(), &["db"])?.into_string();
-        let after = after.map(|db| db.to_string());
-        let page = self.store.list_directories(&prefix, after.as_deref(), limit).await?;
-        let databases = page.as_slice().iter()
-            .map(|name| parse_db(name).ok_or_else(|| foreign_name(name))).collect::<Result<_>>()?;
-        Ok((databases, page.is_last()))
+        let page = self.store.list_directories(&prefix, after, limit).await?;
+        let names = page.as_slice().iter().map(|name| self.named(&format!("{prefix}{name}"), parse_db(name))).collect();
+        Ok(FiredNames { names, through: page.resume().cloned() })
     }
 
-    /// The timers of `db`'s entries in `pool`, strictly after `after`, in order, at most `limit`, and whether they are the last
-    /// ones.
-    pub async fn ids(&self, pool: &Pool, db: Db, after: Option<TimerId>, limit: usize) -> Result<(Vec<TimerId>, bool)> {
+    /// The timers of `db`'s entries in `pool`, strictly after the name `after`, in order, at most `limit`.
+    pub async fn ids(&self, pool: &Pool, db: Db, after: Option<&str>, limit: usize) -> Result<FiredNames<TimerId>> {
         let prefix = ControlFamily::FiredRowDues.prefix(pool.as_str(), &["db", &db.to_string()])?.into_string();
-        let after = after.map(|timer| format!("{prefix}{timer}"));
+        let after = after.map(|name| format!("{prefix}{name}"));
         let page = self.store.list(&prefix, after.as_deref(), limit).await?;
-        let timers = page.as_slice().iter()
-            .map(|key| key.strip_prefix(prefix.as_str()).and_then(TimerId::parse).ok_or_else(|| foreign_name(key)))
-            .collect::<Result<_>>()?;
-        Ok((timers, page.is_last()))
+        let names = page.as_slice().iter()
+            .map(|key| self.named(key, key.strip_prefix(prefix.as_str()).and_then(TimerId::parse))).collect();
+        Ok(FiredNames { names, through: page.resume().map(|key| key.strip_prefix(prefix.as_str()).unwrap_or(key).to_owned()) })
     }
 
     /// The entry of one timer of `db`, if it is still there.
@@ -434,10 +449,6 @@ fn table_head(table: &TableRef) -> &[u8] {
     name.get(..TABLE_HEAD_BYTES).unwrap_or(name)
 }
 
-fn foreign_name(name: &str) -> Anomaly {
-    Anomaly::from_code(rtdb_store::errors::KEY, format!("Not a database or timer in the fired index: {name:?}"))
-}
-
 fn db_key(pool: &Pool, db: Db, timer: TimerId) -> Result<String> {
     Ok(ControlFamily::FiredRowDues.key(pool.as_str(), &["db", &db.to_string(), &timer.to_string()])?.into_string())
 }
@@ -455,7 +466,7 @@ fn table_digest(table: &TableRef) -> String {
 }
 
 /// Lowercase hex, whose prefixes are the bytes' prefixes.
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -478,14 +489,14 @@ mod tests {
         let mut out = Vec::new();
         let mut after = None;
         loop {
-            let (page, complete) = fired.row_page(pool, selection, after.as_ref(), 2).await.unwrap();
-            for entry in &page {
+            let page = fired.row_page(pool, selection, after.as_deref(), 2).await.unwrap();
+            for entry in page.names.iter().flatten() {
                 let FiredBody::Read(due) = &entry.body else { panic!("every entry of the test is stored and readable") };
                 assert_eq!(due.db, entry.db);
                 if selection.admits(due) { out.push((due.db, due.timer.id)); }
             }
-            after = page.last().map(|entry| entry.at.clone());
-            if complete { return out; }
+            after = page.through;
+            if after.is_none() { return out; }
         }
     }
 
@@ -600,14 +611,44 @@ mod tests {
         for event in 1..=5 { fired.record(&pool, &due(1, "ranges", "owner", event)).await.unwrap(); }
         for db in 2..=3 { fired.record(&pool, &due(db, "leases", "lease", 9)).await.unwrap(); }
         fired.record(&Pool::new("other"), &due(4, "ranges", "owner", 1)).await.unwrap();
-        assert_eq!(fired.databases(&pool, None, 2).await.unwrap(), (vec![id(1), id(2)], false));
-        assert_eq!(fired.databases(&pool, Some(id(2)), 2).await.unwrap(), (vec![id(3)], true));
-        assert_eq!(fired.ids(&pool, id(1), Some(TimerId::of_test(3)), 8).await.unwrap(), (vec![TimerId::of_test(4), TimerId::of_test(5)], true));
-        assert_eq!(fired.ids(&pool, id(1), Some(TimerId::first()), 1).await.unwrap(), (vec![TimerId::of_test(1)], false));
+        fn page<T>(names: Vec<T>, through: Option<String>) -> FiredNames<T> {
+            FiredNames { names: names.into_iter().map(Some).collect(), through }
+        }
+        let timer = |id: u128| TimerId::of_test(id).to_string();
+        let two = id(2).to_string();
+        assert_eq!(fired.databases(&pool, None, 2).await.unwrap(), page(vec![id(1), id(2)], Some(two.clone())));
+        assert_eq!(fired.databases(&pool, Some(&two), 2).await.unwrap(), page(vec![id(3)], None));
+        assert_eq!(fired.ids(&pool, id(1), Some(&timer(3)), 8).await.unwrap(), page(vec![TimerId::of_test(4), TimerId::of_test(5)], None));
+        assert_eq!(fired.ids(&pool, id(1), Some(&TimerId::first().to_string()), 1).await.unwrap(), page(vec![TimerId::of_test(1)], Some(timer(1))));
         assert_eq!(fired.entry(&pool, id(1), TimerId::of_test(4)).await.unwrap(), Some(due(1, "ranges", "owner", 4)));
         fired.forget_database(&pool, id(2)).await.unwrap();
         assert_eq!(fired.entry(&pool, id(2), TimerId::of_test(9)).await.unwrap(), None);
-        assert_eq!(fired.databases(&pool, None, 8).await.unwrap(), (vec![id(1), id(3)], true));
+        assert_eq!(fired.databases(&pool, None, 8).await.unwrap(), page(vec![id(1), id(3)], None));
+    }
+
+    /// A key that names nothing is passed as such, and what lies behind it is listed.
+    #[tokio::test]
+    async fn a_key_that_names_no_database_ends_no_listing() {
+        let registers = DueStore::in_memory();
+        let fired = registers.fired_dues();
+        let pool = Pool::new("pool");
+        let id = |db: u128| Db(Uuid::from_u128(db));
+        let last = due(3, "ranges", "owner", 1);
+        for due in [due(1, "ranges", "owner", 1), last.clone()] { fired.record(&pool, &due).await.unwrap(); }
+        let timer = TimerId::of_test(1).to_string();
+        let digest = table_digest(&last.timer.table);
+        let third = id(3).to_string();
+        for parts in [vec!["db", "00", timer.as_str()], vec!["db", third.as_str(), "0"], vec!["row", digest.as_str(), "owner", "00"]] {
+            let key = ControlFamily::FiredRowDues.key(pool.as_str(), &parts).unwrap().into_string();
+            fired.write(&key, &last).await.unwrap();
+        }
+        assert_eq!(fired.databases(&pool, None, 1).await.unwrap(), FiredNames { names: vec![None], through: Some("00".into()) });
+        assert_eq!(fired.databases(&pool, Some("00"), 8).await.unwrap().names, [Some(id(1)), Some(id(3))]);
+        assert_eq!(fired.ids(&pool, id(3), None, 8).await.unwrap().names, [None, Some(TimerId::of_test(1))]);
+        let table = TableRef::new("app", "ranges");
+        let every = FiredSelection { table: FiredTables::Exact(&table), purpose: "owner", row_key_prefix: b"" };
+        let page = fired.row_page(&pool, &every, None, 8).await.unwrap();
+        assert_eq!(page.names.iter().map(|entry| entry.as_ref().map(|entry| entry.db)).collect::<Vec<_>>(), [None, Some(id(1)), Some(id(3))]);
     }
 
     #[test]

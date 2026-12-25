@@ -1472,6 +1472,7 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
     assert_eq!(unjudged, std::collections::BTreeSet::from([foreign]), "a database that cannot be judged is named");
     let selection = FiredSelection { table: FiredTables::Exact(&table), purpose: "owner", row_key_prefix: b"" };
     let page = heads.fired_row_deadlines(pool.as_str(), &selection, None, 64, AdmitAll).await.unwrap();
+    assert_eq!(page.unnamed, 0);
     assert!(page.unjudged == unjudged && page.dues.iter().any(|due| due.db == db) && page.resume.is_none());
     registers.fired_dues().forget_database(&pool, foreign).await.unwrap();
     registers.fired_dues().forget_database(&pool, idle[0]).await.unwrap();

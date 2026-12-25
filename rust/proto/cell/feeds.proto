@@ -131,6 +131,12 @@ message ArmedDeadlinesPage {
   // The count is required and equals the length of the list.
   repeated bytes unjudged_databases = 4;
   optional uint64 unjudged_databases_count = 5;
+  // How many index keys this page passed that name no database this build can
+  // read. A deadline of the selection may stand behind each, so complete speaks
+  // of everything but these. The keys are not told, and a repeated question
+  // does not judge them: an operator is told of each as an incident. A sequence
+  // of pages may count one twice. Required, zero included.
+  optional uint64 unnamed_entries = 6;
 }
 
 message ArmedDeadline {
@@ -172,7 +178,8 @@ message ArmedDeadlinesCursor {
 // Entries outside row_key_prefix count too, because an entry names no row. The single continuation resumes strictly
 // after the last entry counted. A page sequence is no snapshot: a readable
 // deadline fired and unclaimed for the whole sequence is listed exactly once,
-// or its database is named in unjudged_databases;
+// or its database is named in unjudged_databases, or a page counts it in
+// unnamed_entries;
 // one that fires or is claimed while it runs may be listed or not.
 // one_per_database lists one due of each database that has one,
 // of any table and purpose, in database order. It answers which databases owe
@@ -180,7 +187,8 @@ message ArmedDeadlinesCursor {
 // can end early, also without a due, and then carries a continuation. A
 // sequence that ends with complete has named every readable database that held
 // one fired, unclaimed deadline for the whole sequence, or has named it in
-// unjudged_databases. An unavailable store or keeper refuses the page.
+// unjudged_databases, unless a page counts unnamed_entries. An unavailable
+// store or keeper refuses the page.
 
 message FiredDeadlinesRequest {
   string pool = 1;
@@ -227,6 +235,12 @@ message FiredDeadlinesPage {
   // The count is required and equals the length of the list.
   repeated bytes unjudged_databases = 4;
   optional uint64 unjudged_databases_count = 5;
+  // How many index keys this page passed that name no database this build can
+  // read. A deadline of the selection may stand behind each, so complete speaks
+  // of everything but these. The keys are not told, and a repeated question
+  // does not judge them: an operator is told of each as an incident. A sequence
+  // of pages may count one twice. Required, zero included.
+  optional uint64 unnamed_entries = 6;
 }
 
 // Opaque to clients. The binding covers the request's cell, pool and selection.

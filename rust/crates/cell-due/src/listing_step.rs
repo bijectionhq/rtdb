@@ -1,8 +1,8 @@
 //! What a pool-wide listing of row deadlines does with an entry that it cannot list: whether the entry goes, whether its
 //! database is named as not judged, and when a page ends.
 //!
-//! A page that leaves out a deadline that stands says so. It has a position to go on from, it names the database, or it is
-//! refused. One database that cannot be read never ends the page of the others.
+//! A page that leaves out a deadline that stands says so. It has a position to go on from, it names the database, it counts a key
+//! that names no database, or it is refused. One database or one key that cannot be read never ends the page of the others.
 //!
 //! `verification/verus/deadline_listing` mounts this file.
 
@@ -80,6 +80,29 @@ pub fn after_refusal(damaged: bool, moved: bool, tries: u32) -> AfterRefusal {
     if damaged || moved { AfterRefusal::Names } else { AfterRefusal::EndsPage }
 }
 
+/// What a key of the due queue says of the due behind it.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum KeyNames {
+    /// The due that it was written for.
+    Due,
+    /// Only that it is no row deadline.
+    OtherKind,
+    /// Nothing. A row deadline may stand behind it, so the page counts it.
+    Nothing,
+}
+
+/// What a key names. `reads` says that this build reads it, and `other_kind` that it carries the kind of another due.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Due <==> reads,
+        out is Nothing <==> !reads && !other_kind,
+))]
+pub fn key_names(reads: bool, other_kind: bool) -> KeyNames {
+    if reads { return KeyNames::Due; }
+    if other_kind { KeyNames::OtherKind } else { KeyNames::Nothing }
+}
+
 /// Whether a page ends after it listed `listed` deadlines of at most `limit` and examined `examined` entries of at most `scan`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -107,6 +130,14 @@ fn a_damaged_database_is_named_and_an_unavailable_store_ends_the_page() {
     assert_eq!(after_refusal(false, true, 3), AfterRefusal::ReadAgain { left: 2 });
     assert_eq!(after_refusal(false, true, 0), AfterRefusal::Names);
     assert_eq!(after_refusal(false, false, 3), AfterRefusal::EndsPage);
+}
+
+#[test]
+fn a_key_is_passed_in_silence_only_if_it_carries_another_kind() {
+    assert_eq!(key_names(true, false), KeyNames::Due);
+    assert_eq!(key_names(true, true), KeyNames::Due);
+    assert_eq!(key_names(false, true), KeyNames::OtherKind);
+    assert_eq!(key_names(false, false), KeyNames::Nothing);
 }
 
 #[test]

@@ -1,5 +1,5 @@
 // A page of a pool's deadlines that leaves out one which stands says so, and no database ends the page of the others.
-use crate::listing_step::{AfterRefusal, EntryLeft, EntrySeen, after_refusal, entry_left, page_ends};
+use crate::listing_step::{AfterRefusal, EntryLeft, EntrySeen, KeyNames, after_refusal, entry_left, key_names, page_ends};
 use vstd::prelude::*;
 
 verus! {
@@ -25,6 +25,15 @@ fn the_last_reading_decides(damaged: bool, moved: bool) {
     let after = after_refusal(damaged, moved, 0);
     assert(!(after is ReadAgain));
     assert(moved ==> after is Names);
+}
+
+/// A key that this build cannot read is passed in silence only where it says that it is of another kind.
+fn a_key_that_may_be_a_deadline_is_counted(reads: bool)
+    requires !reads,
+{
+    let unkind = key_names(reads, false);
+    let other = key_names(reads, true);
+    assert(unkind is Nothing && other is OtherKind);
 }
 
 /// A page that goes on has room for a deadline and an entry to examine.

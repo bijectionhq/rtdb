@@ -312,7 +312,7 @@ impl BoundHeads {
         let unjudged_databases_count = Some(rtdb_value::needed::counted(&unjudged_databases));
         let release = self.deadline_release(&request.pool, disclosed).await?;
         Ok((closure.over(proto::ArmedDeadlinesPage {
-            deadlines, remainder: Some(remainder), unjudged_databases, unjudged_databases_count,
+            deadlines, remainder: Some(remainder), unjudged_databases, unjudged_databases_count, unnamed_entries: Some(page.unnamed),
         }), release))
     }
 
@@ -329,15 +329,15 @@ impl BoundHeads {
         };
         let DecodedFiredSelection::Rows { table, purpose, row_key_prefix } = &request.selection else {
             let resume = after.map(|name| FiredDatabasePosition::from_name(&name).ok_or_else(invalid_cursor)).transpose()?;
-            let FiredDatabasePage { dues, unjudged, resume } = self.heads.access
+            let FiredDatabasePage { dues, unjudged, unnamed, resume } = self.heads.access
                 .fired_databases(request.pool.as_str(), resume.as_ref(), request.limit, admits)
                 .await.map_err(|error| refusal(&error))?;
             let listed: Vec<_> = dues.iter().map(|due| (due.db, due.id)).collect();
             let (standing, closure) = self.heads.clear_deadlines(request.pool.as_str(), dues, |_| true).await?.split();
             let (mut standing, stopped) = standing.through_first_withheld(&listed);
             standing.unjudged.extend(unjudged);
-            let resume = stopped.or(resume).map(|position| position.name());
-            return self.fired_page(watch, &request.pool, standing, closure, resume, binding).await;
+            let remainder = fired_remainder(stopped.or(resume).map(|position| position.name()), binding);
+            return self.fired_page(watch, &request.pool, standing, closure, remainder, unnamed).await;
         };
         let table = match table {
             FiredDeadlineTable::Exact(table) => FiredTables::Exact(table),
@@ -350,30 +350,35 @@ impl BoundHeads {
         let (standing, closure) = self.heads.clear_deadlines(request.pool.as_str(), page.dues, |_| true).await?.split();
         let mut standing = standing.within_bound().map_err(|error| refusal(&error))?;
         standing.unjudged.extend(page.unjudged);
-        self.fired_page(watch, &request.pool, standing, closure, page.resume.map(|position| position.name().to_owned()), binding).await
+        let remainder = fired_remainder(page.resume.map(|position| position.name().to_owned()), binding);
+        self.fired_page(watch, &request.pool, standing, closure, remainder, page.unnamed).await
     }
 
     /// The page of what stands. It names the databases that `standing` could not judge, to which the caller added those that
-    /// the listing passed, so a complete listing speaks of every other database that the capability reads.
+    /// the listing passed, so a complete listing speaks of every other database that the capability reads. `unnamed` counts the
+    /// keys that the listing passed without a database to name.
     async fn fired_page(
         &self, watch: &pool_watch::PoolWatch, pool: &Pool, standing: StandingDeadlines<FiredRowDue>, closure: Cleared<()>,
-        resume: Option<String>, binding: Bytes,
+        remainder: proto::fired_deadlines_page::Remainder, unnamed: u64,
     ) -> Reply<(Cleared<proto::FiredDeadlinesPage>, AnswerRelease)> {
         let unjudged = standing.unjudged;
         let disclosed: std::collections::BTreeSet<_> = standing.deadlines.iter().map(|(due, _, _)| due.db)
             .chain(unjudged.iter().copied()).map(|db| db.0).collect();
         let dues = standing.deadlines.into_iter()
             .map(|(due, _, lineage)| watch.wire_row_due(&self.heads, &self.principal, due, lineage)).collect::<Reply<_>>()?;
-        let remainder = match resume {
-            Some(after) => proto::fired_deadlines_page::Remainder::Continuation(encode_fired_cursor(after, binding)),
-            None => proto::fired_deadlines_page::Remainder::Complete(Empty {}),
-        };
         let unjudged_databases = database_ids(&unjudged);
         let unjudged_databases_count = Some(rtdb_value::needed::counted(&unjudged_databases));
         let release = self.deadline_release(pool, disclosed).await?;
         Ok((closure.over(proto::FiredDeadlinesPage {
-            dues, remainder: Some(remainder), unjudged_databases, unjudged_databases_count,
+            dues, remainder: Some(remainder), unjudged_databases, unjudged_databases_count, unnamed_entries: Some(unnamed),
         }), release))
+    }
+}
+
+fn fired_remainder(resume: Option<String>, binding: Bytes) -> proto::fired_deadlines_page::Remainder {
+    match resume {
+        Some(after) => proto::fired_deadlines_page::Remainder::Continuation(encode_fired_cursor(after, binding)),
+        None => proto::fired_deadlines_page::Remainder::Complete(Empty {}),
     }
 }
 

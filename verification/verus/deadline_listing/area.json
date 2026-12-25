@@ -1,5 +1,5 @@
 {
-  "summary": "A pool-wide listing of row deadlines names every database that it cannot judge, and one of them ends no page of the others. An index entry goes only where no deadline can stand behind it.",
+  "summary": "A pool-wide listing of row deadlines names every database that it cannot judge, and one of them ends no page of the others. A key that names no database is counted and ends no page either. An index entry goes only where no deadline can stand behind it.",
   "caller_sources": [
     "rust/crates/cell-due/src/fired_dues.rs",
     "rust/crates/cell-due/src/due_queue.rs",
@@ -17,7 +17,9 @@
     "proof::laws::a_deadline_that_may_stand_is_kept_and_named": "verification/verus/deadline_listing/laws.rs",
     "proof::laws::one_database_ends_no_page": "verification/verus/deadline_listing/laws.rs",
     "proof::laws::the_last_reading_decides": "verification/verus/deadline_listing/laws.rs",
-    "proof::laws::a_page_goes_on_only_with_room": "verification/verus/deadline_listing/laws.rs"
+    "proof::laws::a_page_goes_on_only_with_room": "verification/verus/deadline_listing/laws.rs",
+    "proof::listing_step::key_names": "rust/crates/cell-due/src/listing_step.rs",
+    "proof::laws::a_key_that_may_be_a_deadline_is_counted": "verification/verus/deadline_listing/laws.rs"
   },
   "controls": {
     "moving_entry_goes": {
@@ -118,6 +120,23 @@
         {
           "file": "rust/crates/cell-due/src/listing_step.rs",
           "function": "page_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unread_key_passed_in_silence": {
+      "defect": "A key that may be a row deadline is passed as if it carried another kind, so the page calls itself complete.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/listing_step.rs",
+          "find": "if other_kind { KeyNames::OtherKind } else { KeyNames::Nothing }",
+          "replace": "KeyNames::OtherKind"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/listing_step.rs",
+          "function": "key_names",
           "category": "postcondition not satisfied"
         }
       ]

@@ -10,6 +10,7 @@ use crate::asked_dues::PoolDues;
 use crate::due_queue::{DueBucketMaps, DueRegisters};
 use crate::due_runner::LocalTimerNotices;
 use crate::fired_dues::FiredDues;
+use crate::stray_keys::StrayKeys;
 use rtdb_cell_records::records::ControlRecords;
 use rtdb_cell_records::registers::Registers;
 
@@ -21,6 +22,7 @@ pub struct DueStore {
     entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
     timer_maps: Arc<DueBucketMaps>,
     timer_notices: Arc<LocalTimerNotices>,
+    strays: Arc<StrayKeys>,
     peers: Option<Arc<dyn PoolDues>>,
 }
 
@@ -39,7 +41,7 @@ impl DueStore {
         directory: Registers, entropy: Arc<dyn logkeeper_contract::effects::Entropy>, secrets: Option<Arc<DatabaseSecrets>>,
     ) -> Self {
         let deadlines = DeadlineStore::new(directory.shared().objects().clone(), secrets);
-        Self { directory, deadlines, entropy, timer_maps: Arc::default(), timer_notices: Arc::default(), peers: None }
+        Self { directory, deadlines, entropy, timer_maps: Arc::default(), timer_notices: Arc::default(), strays: Arc::default(), peers: None }
     }
 
     /// A node's store: it writes its own pool's queue and asks the others through `peers`.
@@ -55,11 +57,14 @@ impl DueStore {
     pub fn control_records(&self) -> ControlRecords { self.directory.control_records() }
 
     pub fn timers(&self) -> DueRegisters<'_> {
-        DueRegisters { entropy: self.entropy.as_ref(), store: self.directory.shared().objects(), maps: &self.timer_maps, notices: &self.timer_notices }
+        DueRegisters {
+            entropy: self.entropy.as_ref(), store: self.directory.shared().objects(), maps: &self.timer_maps,
+            notices: &self.timer_notices, strays: &self.strays,
+        }
     }
 
     /// The pool's index of fired, unclaimed row deadlines.
-    pub fn fired_dues(&self) -> FiredDues<'_> { FiredDues { store: self.directory.shared().objects() } }
+    pub fn fired_dues(&self) -> FiredDues<'_> { FiredDues { store: self.directory.shared().objects(), strays: &self.strays } }
 
     pub(crate) fn timer_notices(&self) -> &LocalTimerNotices { &self.timer_notices }
 }

@@ -3447,9 +3447,9 @@ class TransactionShellTests(ShellCase):
             ("a fired-deadline page applies the caller's authority to an entry before it is counted or named by a position (SHARD-v2 R30)",
              "FiredBody::Unread(_) => admits.admits_database(entry.db).await?,", ("FiredBody::Unread(_) => true,",)),
             ("a fired-deadline page applies the caller's authority to an entry before it is counted or named by a position (SHARD-v2 R30)",
-             "after = scan.clone();", ("after = Some(entry.at.clone());", "")),
+             "after = Some(entry.at);", ("after = FiredDuePosition::from_name(entry.at.name().to_owned());", "")),
             ("a fired-deadline page walks the index by its own scan position, so a refused entry is passed without naming it in a token (SHARD-v2 R30)",
-             "fired.row_page(&pool, selection, scan.as_ref(), want)", ("fired.row_page(&pool, selection, after.as_ref(), want)",)),
+             "fired.row_page(&pool, selection, scan.as_deref(), want)", ("fired.row_page(&pool, selection, after.as_ref().map(FiredDuePosition::name), want)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(

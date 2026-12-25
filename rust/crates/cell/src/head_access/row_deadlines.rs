@@ -208,6 +208,8 @@ pub struct FiredDuePage {
     pub dues: Vec<FiredRowDue>,
     /// The databases of which the page passed an entry that cannot be judged now. The caller asks again for their deadlines.
     pub unjudged: BTreeSet<Db>,
+    /// How many keys the page passed that name no database. A fired deadline may stand behind each.
+    pub unnamed: u64,
     pub resume: Option<FiredDuePosition>,
 }
 
@@ -255,7 +257,8 @@ impl HeadAccess {
     /// costs what the fired deadlines it reaches cost, never an armed deadline or a database without one. An entry found
     /// spurious is forgotten unless it was recorded again meanwhile, so it costs one page once.
     /// A fork's own slots may still hold a row an ancestor erased, so a page leaves only through [`Self::clear_deadlines`].
-    /// An entry that cannot be judged now is passed, and the page names its database.
+    /// An entry that cannot be judged now is passed, and the page names its database. A key that names no database is passed
+    /// and counted, and an operator is told of it.
     ///
     /// `admits` is the caller's authority and is applied to each entry first, before it is counted, verified or named
     /// by a position: an entry it refuses is skipped as though the index did not hold it, so it never shapes the order,
@@ -268,15 +271,19 @@ impl HeadAccess {
         let fired = self.registers.fired_dues();
         let mut dues = Vec::new();
         let mut unjudged = BTreeSet::new();
+        let mut unnamed = 0;
         let mut examined = 0;
         // `scan` walks the index; `after` is the position of the last entry the caller may see, the only one a token names.
-        let mut scan = resume.cloned();
+        let mut scan = resume.map(|resume| resume.name().to_owned());
         let mut after = resume.cloned();
         loop {
             let want = (FIRED_DEADLINE_SCAN - examined).min(rtdb_cell_due::fired_dues::LIST_PAGE);
-            let (entries, complete) = fired.row_page(&pool, selection, scan.as_ref(), want).await?;
-            for entry in entries {
-                scan = Some(entry.at);
+            let page = fired.row_page(&pool, selection, scan.as_deref(), want).await?;
+            for entry in page.names {
+                let Some(entry) = entry else {
+                    unnamed += 1;
+                    continue;
+                };
                 let admitted = match &entry.body {
                     FiredBody::Gone => continue,
                     FiredBody::Read(due) => admits.admits(due).await?,
@@ -284,7 +291,7 @@ impl HeadAccess {
                 };
                 if !admitted { continue; }
                 examined += 1;
-                after = scan.clone();
+                after = Some(entry.at);
                 let judged = match entry.body {
                     FiredBody::Gone => JudgedFired::Nothing,
                     FiredBody::Read(due) if !selection.admits(&due) => JudgedFired::Nothing,
@@ -297,10 +304,11 @@ impl HeadAccess {
                     JudgedFired::Unjudged => { unjudged.insert(entry.db); }
                 }
                 if page_ends(dues.len(), limit, examined, FIRED_DEADLINE_SCAN) {
-                    return Ok(FiredDuePage { dues, unjudged, resume: after });
+                    return Ok(FiredDuePage { dues, unjudged, unnamed, resume: after });
                 }
             }
-            if complete { return Ok(FiredDuePage { dues, unjudged, resume: None }); }
+            scan = page.through;
+            if scan.is_none() { return Ok(FiredDuePage { dues, unjudged, unnamed, resume: None }); }
         }
     }
 

@@ -29,4 +29,5 @@ mod pass_step;
 mod route_step;
 pub mod scan_step;
 pub mod selected_move;
+mod stray_keys;
 mod wait_step;

@@ -8,7 +8,7 @@ use rtdb_effects::plan::drive;
 
 use crate::arm_step::{brings_forward, fires_again_now};
 use crate::attempt_step::{Failing, Tried, Tries, failing_for, tries_after};
-use crate::listing_step::AfterRefusal;
+use crate::listing_step::{AfterRefusal, KeyNames, key_names};
 use crate::meet_step::{Meeting, answers, meeting};
 use crate::page_step::{earliest, lists_again, writes_minimum};
 use crate::pass_step::{Listed, Place, place_after};
@@ -18,6 +18,7 @@ use crate::database_dues::DatabaseDue;
 pub use crate::due_kind::DueKind;
 use crate::bucket_bits::{ROOT_BITS, child_digit, has_children, has_parent, is_bucket_depth, root_digits};
 use crate::due_runner::LocalTimerNotices;
+use crate::stray_keys::StrayKeys;
 use crate::selected_move::SelectedMove;
 use rtdb_cell_records::records::ControlFamily;
 use crate::marker_token;
@@ -703,6 +704,8 @@ pub struct ArmedDeadlinePage {
     /// The databases of which an armed deadline cannot be read. The page leaves out those of their deadlines, and only a
     /// database that the caller may see is named.
     pub unjudged: BTreeSet<Db>,
+    /// How many keys the page passed that name no database. A sequence of pages may meet one twice.
+    pub unnamed: u64,
     pub resume: Option<ArmedDeadlinePosition>,
 }
 
@@ -742,6 +745,7 @@ pub struct DueRegisters<'a> {
     pub(super) store: &'a RegisterStore,
     pub(super) maps: &'a DueBucketMaps,
     pub(super) notices: &'a LocalTimerNotices,
+    pub(crate) strays: &'a StrayKeys,
 }
 
 pub(crate) const REPAIR_PAGE: usize = 128;
@@ -1460,6 +1464,7 @@ impl DueRegisters<'_> {
     /// `admits` is the caller's authority. A deadline that it refuses takes no place among `limit` and gives no name to a
     /// position, and neither does a due of another kind. Where the budget ends at one of those, the position is its time
     /// alone. A page that would then stop where it began goes on past `scan` to the end of that one millisecond.
+    /// A key that names no database ends no page. The page counts it, and an operator is told of it.
     /// A page sequence is no snapshot: a deadline armed, fired, moved or re-sharded while it runs may be listed twice or
     /// not at all, so a reader polls.
     pub async fn armed_row_deadlines(
@@ -1472,6 +1477,7 @@ impl DueRegisters<'_> {
         shards.sort();
         let mut deadlines = Vec::new();
         let mut unjudged = BTreeSet::new();
+        let mut unnamed = 0u64;
         let mut examined = 0usize;
         for shard in shards.into_iter().filter(|shard| resume.is_none_or(|resume| *shard >= resume.shard)) {
             let prefix = queue_prefix(pool, &shard);
@@ -1483,7 +1489,7 @@ impl DueRegisters<'_> {
                 let named = resumed.as_ref().is_none_or(|start| told > *start);
                 let request = crate::scan_step::next_request(scan, examined, REPAIR_PAGE, named);
                 if request == 0 {
-                    return Ok(ArmedDeadlinePage { deadlines, unjudged, resume: Some(ArmedDeadlinePosition { shard, after: told }) });
+                    return Ok(ArmedDeadlinePage { deadlines, unjudged, unnamed, resume: Some(ArmedDeadlinePosition { shard, after: told }) });
                 }
                 let page = self.store.list(&prefix, Some(&after), request).await?;
                 let complete = page.is_last();
@@ -1491,15 +1497,18 @@ impl DueRegisters<'_> {
                     examined += 1;
                     let at = indexed_at(&prefix, &key);
                     if at > through { break 'shard; }
-                    let work = match DueWork::select(pool, &shard, &key) {
-                        Ok(work) => work,
-                        // A listing that left a row deadline out would call itself complete. A due of another kind is none.
-                        Err(error) if indexed_kind(&prefix, &key) == Some(DueKind::RowDeadline.as_str()) => return Err(error),
-                        Err(_) => {
-                            after = key;
-                            told = told.max(format!("{prefix}{at:020}"));
-                            continue;
+                    let selected = DueWork::select(pool, &shard, &key).ok();
+                    let other_kind = indexed_kind(&prefix, &key).is_some_and(|kind| kind != DueKind::RowDeadline.as_str());
+                    let named = key_names(selected.is_some(), other_kind);
+                    let Some(work) = selected else {
+                        // The page passes the key and counts it, so that it does not call itself complete over a row deadline.
+                        if let KeyNames::Nothing = named {
+                            unnamed += 1;
+                            self.strays.tell("due queue", &key);
                         }
+                        after = key;
+                        told = told.max(format!("{prefix}{at:020}"));
+                        continue;
                     };
                     after = key;
                     told = told.max(format!("{prefix}{:020}", work.marker.at.max(0)));
@@ -1526,13 +1535,13 @@ impl DueRegisters<'_> {
                     if !select(db, &timer) { continue; }
                     deadlines.push(ArmedRowDeadline { db, due_at: work.marker.at, timer });
                     if deadlines.len() >= limit {
-                        return Ok(ArmedDeadlinePage { deadlines, unjudged, resume: Some(ArmedDeadlinePosition { shard, after: told }) });
+                        return Ok(ArmedDeadlinePage { deadlines, unjudged, unnamed, resume: Some(ArmedDeadlinePosition { shard, after: told }) });
                     }
                 }
                 if complete { break; }
             }
         }
-        Ok(ArmedDeadlinePage { deadlines, unjudged, resume: None })
+        Ok(ArmedDeadlinePage { deadlines, unjudged, unnamed, resume: None })
     }
 
     /// The dues of `db`'s own subject that `pool` still holds, with the generation of each: what follows the database and is
@@ -2152,8 +2161,9 @@ mod tests {
         let store = RegisterStore::in_memory();
         let maps = DueBucketMaps::default();
         let notices = LocalTimerNotices::default();
+        let strays = StrayKeys::default();
         let entropy = rtdb_effects::system::entropy();
-        let timers = DueRegisters { entropy: entropy.as_ref(), store: &store, maps: &maps, notices: &notices };
+        let timers = DueRegisters { entropy: entropy.as_ref(), store: &store, maps: &maps, notices: &notices, strays: &strays };
         let pool = Pool::new("p");
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
         timers.arm_in_pool(&marker, "n", None).await.unwrap();
@@ -2203,8 +2213,9 @@ mod tests {
         let store = RegisterStore::in_memory();
         let maps = DueBucketMaps::default();
         let notices = LocalTimerNotices::default();
+        let strays = StrayKeys::default();
         let entropy = rtdb_effects::system::entropy();
-        let timers = DueRegisters { entropy: entropy.as_ref(), store: &store, maps: &maps, notices: &notices };
+        let timers = DueRegisters { entropy: entropy.as_ref(), store: &store, maps: &maps, notices: &notices, strays: &strays };
         let pool = Pool::new("p");
         store.create(&bucket_map_key(&pool).unwrap(), encode_envelope(1, &serde_json::json!({"splits": []})).unwrap()).await.unwrap();
         assert_eq!(timers.buckets(&pool).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
@@ -2635,6 +2646,24 @@ mod tests {
         timers.clear(&owner_a).await.unwrap();
         let page = timers.armed_row_deadlines(&pool, (0, 3_000), None, 64, 1024, everyone(), owners).await.unwrap();
         assert_eq!(page.deadlines.iter().map(|armed| armed.db).collect::<Vec<_>>(), [db(2)], "a cleared deadline is not armed");
+        assert_eq!(page.unnamed, 0);
+
+        let shard = DueMarker::of_row_deadline(pool.clone(), db(2), &timer("owner", 2_000, 12)).prefix();
+        for (at, kind) in [(1, "row_deadline"), (2, "a_newer_kind")] {
+            let key = format!("{}{at:020}/{kind}/x/y", queue_prefix(&pool, &shard));
+            registers.directory().shared().objects().create(&key, encode_envelope(1, &()).unwrap()).await.unwrap();
+        }
+        for scan in [1, 1024] {
+            let (mut listed, mut unnamed, mut resume) = (Vec::new(), 0, None);
+            loop {
+                let page = timers.armed_row_deadlines(&pool, (0, 3_000), resume.as_ref(), 64, scan, everyone(), owners).await.unwrap();
+                unnamed += page.unnamed;
+                listed.extend(page.deadlines.into_iter().map(|armed| armed.db));
+                match page.resume { Some(next) => resume = Some(next), None => break }
+            }
+            assert_eq!(listed, [db(2)], "scan {scan}: a key that names no database hides no deadline behind it");
+            assert!(unnamed >= 1, "scan {scan}: the pages count it, and a due of another kind is none");
+        }
     }
 
     #[tokio::test]

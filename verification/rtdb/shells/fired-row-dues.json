@@ -52,7 +52,8 @@
         "a reader lists an entry only while its slot holds that event fired and pending": "match index\\.named_slot\\(roots, due\\.timer\\.id\\)\\.await\\? \\{\\s*Some\\(NamedSlot \\{ row, role, slot: Slot::FiredPending\\(slot\\) \\}\\) =>\\s*FiredStanding::Pending \\{ writer_epoch: observed\\.writer_epoch, row: FiredRow \\{ row, role, slot \\} \\},",
         "a reader keeps an entry whose fire or adoption may still land": "Err\\(Refusal::NotFound\\) => return Ok\\(FiredStanding::Unlisted\\(entry_left\\(EntrySeen::NoHead\\)\\)\\),[\\s\\S]*?Some\\(NamedSlot \\{ slot: Slot::Armed\\(_\\), \\.\\. \\}\\) => FiredStanding::Unlisted\\(entry_left\\(EntrySeen::Armed\\)\\),",
         "a reader forgets only the entry it listed before it read the head again": "let listed = fired\\.listed\\(pool, due\\)\\.await\\?;\\s+if let FiredStanding::Unlisted\\(EntryLeft::Forget\\) = self\\.fired_standing\\(pool, &listed\\.due\\)\\.await\\?\\s+&& fired\\.forget_listed\\(&listed\\)\\.await\\?\\s+\\{\\s+return Ok\\(JudgedFired::Nothing\\);\\s+\\}\\s+Ok\\(JudgedFired::Unjudged\\)",
-        "a page examines at most its scan of the selection's fired index": "let want = \\(FIRED_DEADLINE_SCAN - examined\\)\\.min\\(rtdb_cell_due::fired_dues::LIST_PAGE\\);\\s+let \\(entries, complete\\) = fired\\.row_page\\(&pool, selection, scan\\.as_ref\\(\\), want\\)\\.await\\?;"
+        "a page examines at most its scan of the selection's fired index": "let want = \\(FIRED_DEADLINE_SCAN - examined\\)\\.min\\(rtdb_cell_due::fired_dues::LIST_PAGE\\);\\s+let page = fired\\.row_page\\(&pool, selection, scan\\.as_deref\\(\\), want\\)\\.await\\?;",
+        "a key of the fired index that names no database is counted by the page and ends none": "for entry in page\\.names \\{\\s*let Some\\(entry\\) = entry else \\{\\s*unnamed \\+= 1;\\s*continue;\\s*\\};[\\s\\S]*?scan = page\\.through;\\s*if scan\\.is_none\\(\\) \\{ return"
       }
     },
     {
@@ -138,7 +139,8 @@
       ],
       "require": {
         "a walk of the databases with a fire applies the caller's authority before it counts, verifies or names one": "if !admits\\.admits_database\\(db\\)\\.await\\? \\{ return Ok\\(FirstFired::Refused\\); \\}\\s*\\*examined \\+= 1;\\s*unread_fired\\(db, &error\\);\\s*return Ok\\(FirstFired::Unjudged\\);[\\s\\S]*?if !admits\\.admits\\(&due\\)\\.await\\? \\{ return Ok\\(FirstFired::Refused\\); \\}\\s*\\*examined \\+= 1;\\s*match self\\.judged_fired\\(pool, due\\)\\.await\\? \\{",
-        "a walk of the databases with a fire leaves a database only at a pending due, unjudged by name or at its last entry": "JudgedFired::Listed\\(due\\) => return Ok\\(FirstFired::Pending\\(due\\)\\),\\s*JudgedFired::Unjudged => return Ok\\(FirstFired::Unjudged\\),\\s*JudgedFired::Nothing => \\{\\}[\\s\\S]*?if \\*examined >= FIRED_DEADLINE_SCAN \\{ return Ok\\(FirstFired::Stopped\\(timer\\)\\); \\}\\s*\\}\\s*if complete \\{ return Ok\\(FirstFired::Nothing\\); \\}"
+        "a walk of the databases with a fire leaves a database only at a pending due, unjudged by name or at its last entry": "JudgedFired::Listed\\(due\\) => return Ok\\(FirstFired::Pending\\(due\\)\\),\\s*JudgedFired::Unjudged => return Ok\\(FirstFired::Unjudged\\),\\s*JudgedFired::Nothing => \\{\\}[\\s\\S]*?if \\*examined >= FIRED_DEADLINE_SCAN \\{ return Ok\\(FirstFired::Stopped\\(timer\\)\\); \\}\\s*\\}\\s*scan = page\\.through;\\s*if scan\\.is_none\\(\\) \\{ return Ok\\(FirstFired::Nothing\\); \\}",
+        "a name in the walk of the databases with a fire that is no database's is counted, and a stray timer names its database": "let Some\\(db\\) = db else \\{\\s*unnamed \\+= 1;\\s*continue;\\s*\\};\\s*let mut strayed = false;[\\s\\S]*?if strayed && !matches!\\(first, FirstFired::Refused\\) && admits\\.admits_database\\(db\\)\\.await\\? \\{ unjudged\\.insert\\(db\\); \\}[\\s\\S]*?let Some\\(timer\\) = timer else \\{\\s*\\*strayed = true;\\s*continue;\\s*\\};"
       }
     },
     {
@@ -146,7 +148,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
       ],
       "require": {
-        "a page of one fired due per database passes the common judgement and goes on at the first due it withheld": "\\.fired_databases\\([\\s\\S]*?self\\.heads\\.clear_deadlines\\(request\\.pool\\.as_str\\(\\), dues, \\|_\\| true\\)\\.await\\?\\.split\\(\\);\\s*let \\(mut standing, stopped\\) = standing\\.through_first_withheld\\(&listed\\);\\s*standing\\.unjudged\\.extend\\(unjudged\\);\\s*let resume = stopped\\.or\\(resume\\)"
+        "a page of one fired due per database passes the common judgement and goes on at the first due it withheld": "\\.fired_databases\\([\\s\\S]*?self\\.heads\\.clear_deadlines\\(request\\.pool\\.as_str\\(\\), dues, \\|_\\| true\\)\\.await\\?\\.split\\(\\);\\s*let \\(mut standing, stopped\\) = standing\\.through_first_withheld\\(&listed\\);\\s*standing\\.unjudged\\.extend\\(unjudged\\);\\s*let remainder = fired_remainder\\(stopped\\.or\\(resume\\)"
       }
     },
     {
@@ -154,8 +156,8 @@
         "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
       ],
       "require": {
-        "a page of armed deadlines names the databases that the listing or the judgement could not tell": "let mut unjudged = standing\\.unjudged;\\s*unjudged\\.extend\\(page\\.unjudged\\);[\\s\\S]*?let unjudged_databases = database_ids\\(&unjudged\\);\\s*let unjudged_databases_count = Some\\(rtdb_value::needed::counted\\(&unjudged_databases\\)\\);\\s*let release = self\\.deadline_release\\(&request\\.pool, disclosed\\)\\.await\\?;\\s*Ok\\(\\(closure\\.over\\(proto::ArmedDeadlinesPage \\{\\s*deadlines, remainder: Some\\(remainder\\), unjudged_databases, unjudged_databases_count,",
-        "a page of fired deadlines names the databases that the listing or the judgement could not tell": "let mut standing = standing\\.within_bound\\(\\)\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;\\s*standing\\.unjudged\\.extend\\(page\\.unjudged\\);[\\s\\S]*?let unjudged = standing\\.unjudged;[\\s\\S]*?let unjudged_databases = database_ids\\(&unjudged\\);\\s*let unjudged_databases_count = Some\\(rtdb_value::needed::counted\\(&unjudged_databases\\)\\);\\s*let release = self\\.deadline_release\\(pool, disclosed\\)\\.await\\?;\\s*Ok\\(\\(closure\\.over\\(proto::FiredDeadlinesPage \\{\\s*dues, remainder: Some\\(remainder\\), unjudged_databases, unjudged_databases_count,"
+        "a page of armed deadlines names the databases that the listing or the judgement could not tell": "let mut unjudged = standing\\.unjudged;\\s*unjudged\\.extend\\(page\\.unjudged\\);[\\s\\S]*?let unjudged_databases = database_ids\\(&unjudged\\);\\s*let unjudged_databases_count = Some\\(rtdb_value::needed::counted\\(&unjudged_databases\\)\\);\\s*let release = self\\.deadline_release\\(&request\\.pool, disclosed\\)\\.await\\?;\\s*Ok\\(\\(closure\\.over\\(proto::ArmedDeadlinesPage \\{\\s*deadlines, remainder: Some\\(remainder\\), unjudged_databases, unjudged_databases_count, unnamed_entries: Some\\(page\\.unnamed\\),",
+        "a page of fired deadlines names the databases that the listing or the judgement could not tell": "let mut standing = standing\\.within_bound\\(\\)\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;\\s*standing\\.unjudged\\.extend\\(page\\.unjudged\\);[\\s\\S]*?let unjudged = standing\\.unjudged;[\\s\\S]*?let unjudged_databases = database_ids\\(&unjudged\\);\\s*let unjudged_databases_count = Some\\(rtdb_value::needed::counted\\(&unjudged_databases\\)\\);\\s*let release = self\\.deadline_release\\(pool, disclosed\\)\\.await\\?;\\s*Ok\\(\\(closure\\.over\\(proto::FiredDeadlinesPage \\{\\s*dues, remainder: Some\\(remainder\\), unjudged_databases, unjudged_databases_count, unnamed_entries: Some\\(unnamed\\),"
       }
     },
     {
@@ -172,6 +174,22 @@
       ],
       "require": {
         "a fired deadline that cannot be judged names its database and ends no page": "JudgedFired::Unjudged => \\{ unjudged\\.insert\\(entry\\.db\\); \\}[\\s\\S]*?JudgedFired::Unjudged => clipped = true,[\\s\\S]*?Err\\(error\\) if matches!\\(after_error\\(&error, 0\\), AfterRefusal::Names\\) => Ok\\(unread_fired\\(db, &error\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-due/src/due_queue.rs"
+      ],
+      "require": {
+        "a key of the due queue that may be a row deadline and cannot be read is counted by the page and told to an operator": "let named = key_names\\(selected\\.is_some\\(\\), other_kind\\);\\s*let Some\\(work\\) = selected else \\{\\s*(?://[^\\n]*\\s*)*if let KeyNames::Nothing = named \\{\\s*unnamed \\+= 1;\\s*self\\.strays\\.tell\\(\"due queue\", &key\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-due/src/fired_dues.rs"
+      ],
+      "require": {
+        "a key of the fired index that names nothing is told to an operator and ends no listing": "fn named<T>\\(&self, key: &str, named: Option<T>\\) -> Option<T> \\{\\s*if named\\.is_none\\(\\) \\{ self\\.strays\\.tell\\(\"fired deadlines\", key\\); \\}\\s*named\\s*\\}"
       }
     }
   ]

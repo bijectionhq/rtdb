@@ -2200,6 +2200,20 @@ class ControlPlaneShellTests(ShellCase):
              "return Ok(FirstFired::Stopped(timer));", ("return Ok(FirstFired::Nothing);",)),
             ("a page of one fired due per database passes the common judgement and goes on at the first due it withheld",
              "stopped.or(resume)", ("resume",)),
+            ("a page of armed deadlines names the databases that the listing or the judgement could not tell",
+             "unnamed_entries: Some(page.unnamed),", ("unnamed_entries: Some(0),",)),
+            ("a page of fired deadlines names the databases that the listing or the judgement could not tell",
+             "unnamed_entries: Some(unnamed),", ("unnamed_entries: Some(0),",)),
+            ("a key of the fired index that names no database is counted by the page and ends none",
+             "let Some(entry) = entry else {\n                    unnamed += 1;", ("let Some(entry) = entry else {",)),
+            ("a name in the walk of the databases with a fire that is no database's is counted, and a stray timer names its database",
+             "*strayed = true;", ("",)),
+            ("a name in the walk of the databases with a fire that is no database's is counted, and a stray timer names its database",
+             "                    unnamed += 1;\n", ("",)),
+            ("a key of the due queue that may be a row deadline and cannot be read is counted by the page and told to an operator",
+             "                            unnamed += 1;\n", ("",)),
+            ("a key of the fired index that names nothing is told to an operator and ends no listing",
+             "if named.is_none() { self.strays.tell(\"fired deadlines\", key); }", ("",)),
         ):
             self.check_rejected_replacements("fired-row-dues", law, original, mutants)
 
