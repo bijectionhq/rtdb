@@ -30,6 +30,7 @@ use rtdb_format::relation_types::{absent_type, declare_column_types, merge_colum
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_step;
 mod index;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod masked_row;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rebind_step;

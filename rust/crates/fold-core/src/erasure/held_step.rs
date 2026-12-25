@@ -13,7 +13,8 @@ use vstd::prelude::*;
 /// How many records of each kind are held, or how many an erase adds. A record of any kind costs a subject at the most, on
 /// average over the kinds that always come together (`erase_ledger::SUBJECT_BYTES`).
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Held {
     /// Masks of rows and of versions, the boundaries that name them, and the versions that a boundary names.
     pub rows: usize,

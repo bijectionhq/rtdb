@@ -2,14 +2,19 @@
 //! erasure policy. No `async`, no store, no clock, and no ports.
 
 mod closed_runs;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod closes_step;
 pub mod dependency;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod held_step;
 mod ledger_mark;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod left_step;
 mod mask;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod mask_step;
 pub mod policy;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod posting_step;
 
 pub use closed_runs::{ReadingPage, RunsOfUnits};

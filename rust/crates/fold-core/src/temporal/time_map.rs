@@ -76,6 +76,7 @@ pub fn batch_pos(iid: Iid) -> Option<u64> {
 }
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod address;
 
 fn receipt_digest(namespace: Option<[u8; 32]>, key: &[u8]) -> [u8; 16] {

@@ -10,11 +10,16 @@ use basis::{Admission, Basis};
 use repr::Coverage;
 
 pub mod basis;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod basis_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ceiling_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod event_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod label_project;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod order_step;
 pub mod repr;
 pub mod table_class;
