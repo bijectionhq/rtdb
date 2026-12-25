@@ -1,0 +1,122 @@
+{
+  "summary": "When an operator's word that a segment is lost is complete: confirmed, with the instances and the grounds, and with each keeper named once. The keepers of the segment before the lost one are named only from its members. That the named keepers are a lost quorum is Logkeeper's to judge, and that they are terminated is the operator's word (X-4).",
+  "caller_sources": [
+    "rust/crates/cell/src/decide.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::evidence_step::each_once": "rust/crates/cell/src/decide/evidence_step.rs",
+    "proof::evidence_step::complete": "rust/crates/cell/src/decide/evidence_step.rs",
+    "proof::evidence_step::is_member": "rust/crates/cell/src/decide/evidence_step.rs",
+    "proof::evidence_step::names_only": "rust/crates/cell/src/decide/evidence_step.rs",
+    "proof::laws::silence_is_no_loss": "verification/verus/operator_evidence/laws.rs",
+    "proof::laws::a_repeated_keeper_is_refused": "verification/verus/operator_evidence/laws.rs",
+    "proof::laws::nobody_is_named_of_a_segment_without_members": "verification/verus/operator_evidence/laws.rs"
+  },
+  "controls": {
+    "an_unconfirmed_loss_is_complete": {
+      "defect": "Keepers that only fell silent are declared lost, and their log ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/decide/evidence_step.rs",
+          "find": "    stated.confirmed && stated.instances && stated.grounds && keepers.len() > 0",
+          "replace": "    stated.instances && stated.grounds && keepers.len() > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/decide/evidence_step.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loss_without_a_keeper_is_complete": {
+      "defect": "A statement that names no keeper passes as evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/decide/evidence_step.rs",
+          "find": "&& keepers.len() > 0 && each_once(keepers)",
+          "replace": "&& each_once(keepers)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/decide/evidence_step.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replaced_keeper_counts_twice": {
+      "defect": "A keeper of the segment before is named twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/decide/evidence_step.rs",
+          "find": "&& each_once(keepers) && each_once(replaced)\n}",
+          "replace": "&& each_once(keepers)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/decide/evidence_step.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repeated_keeper_passes": {
+      "defect": "One lost keeper that is named twice reads as two.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/decide/evidence_step.rs",
+          "find": "                assert(ids@[i] == ids@[at as int]);\n            }\n            return false;",
+          "replace": "                assert(ids@[i] == ids@[at as int]);\n            }\n            return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/decide/evidence_step.rs",
+          "function": "each_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_member_is_not_found": {
+      "defect": "A keeper that was compared and is a member is told as a stranger.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/decide/evidence_step.rs",
+          "find": "        if members[at] == named {\n            return true;",
+          "replace": "        if members[at] == named {\n            return false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/decide/evidence_step.rs",
+          "function": "is_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stranger_is_named": {
+      "defect": "A keeper outside the segment is stated as destroyed for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/decide/evidence_step.rs",
+          "find": "            proof! { assert(!members@.contains(named@[at as int])); }\n            return false;",
+          "replace": "            proof! { assert(!members@.contains(named@[at as int])); }\n            return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/decide/evidence_step.rs",
+          "function": "names_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

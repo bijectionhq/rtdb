@@ -4,7 +4,6 @@
 //! Nothing here reads or writes a register, a log or storage. [`crate::lifecycle::acts::LifecycleActs`] is the act: it takes
 //! the database's turn, reads, asks here, and executes the answer (the timers, the seal, the name, the writer).
 
-use std::collections::BTreeSet;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -14,7 +13,7 @@ use logkeeper_contract::{
     Predecessor, Replication, RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
 };
 use rtdb_log::log_address;
-use rtdb_value::error::{Anomaly, BusyKind, Kind, Result, UnavailableKind};
+use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_cell_membership::outcome::Outcome;
 
@@ -24,6 +23,7 @@ use crate::lifecycle::wake_step::{HeadAt, RefusedStep, WakeStep, refused_step, w
 pub use crate::lifecycle::wake_step::{Reseal, keeps_writer, reseal};
 
 mod continued;
+mod evidence_step;
 pub use continued::Continued;
 mod quiet_window;
 pub(crate) mod terminal_step;
@@ -87,16 +87,16 @@ impl LossEvidence {
     /// Whether every keeper that `replaced` names is a member of the segment `predecessor` names.
     pub fn names_members_of(&self, predecessor: &Predecessor) -> bool {
         let Predecessor::Segment { members, .. } = predecessor else { return false };
-        self.replaced.iter().all(|named| members.iter().any(|member| member.keeper.0 == *named))
+        evidence_step::names_only(&self.replaced, &members.iter().map(|member| member.keeper.0).collect::<Vec<_>>())
     }
 
     /// Confirmed, naming distinct keepers and their terminated instances, with a statement. Whether the keepers are a
     /// lost quorum is not decided here, before any segment is read.
     pub fn is_complete(&self) -> bool {
-        let keepers: BTreeSet<u128> = self.keepers.iter().copied().collect();
-        self.confirmed && !keepers.is_empty() && keepers.len() == self.keepers.len()
-            && self.replaced.iter().collect::<BTreeSet<_>>().len() == self.replaced.len()
-            && !self.terminated.is_empty() && !self.statement.trim().is_empty()
+        let stated = evidence_step::Stated {
+            confirmed: self.confirmed, instances: !self.terminated.is_empty(), grounds: !self.statement.trim().is_empty(),
+        };
+        evidence_step::complete(stated, &self.keepers, &self.replaced)
     }
 }
 
@@ -161,25 +161,6 @@ pub fn claim_refused(name: &str, db: Db, existing: &Head) -> Anomaly {
     }
 }
 
-/// What an `unbound` or `fork` timer does with the head of a database no name binds.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Unbound {
-    /// Parked at `through`: end it terminally at `version`, and dispose of it like any dropped database.
-    End { version: HeadVersion, through: Lsn },
-    /// Dropped already, by a seal whose disposal marker failed: arm that marker.
-    Disposal,
-    /// Never created, already ended otherwise, or awake (so it was bound once and woken): nothing to undo.
-    Nothing,
-}
-
-pub fn unbound(current: Option<&Versioned<Head>>) -> Unbound {
-    match current {
-        Some(Versioned { version, value: Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }), .. }) => Unbound::End { version: *version, through: *through },
-        Some(Versioned { value: Head::End { cause, .. }, .. }) if dropped(cause) => Unbound::Disposal,
-        _ => Unbound::Nothing,
-    }
-}
-
 // -------------------------------------------------------------------------------------------------
 // Wake, failover, handoff
 
@@ -240,32 +221,8 @@ pub fn wake_refused(error: &Anomaly, place: &Place, silence_waits: usize) -> Wak
     }
 }
 
-/// The code a declared-loss successor answers until its parent's `End` names it as a lost successor.
-
 // -------------------------------------------------------------------------------------------------
 // Park
-
-/// What a park does after it was refused.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ParkRefused {
-    /// The segment is fenced with a timed write that has no terminal record: only a writer can append it, so seal onto
-    /// a new segment of this node (`Hot → Hot{me}`) and answer the refusal, rather than retry the park.
-    SealOnward,
-    /// The segment expired under the park, which released the writer: seal onto a fresh segment of this node and park
-    /// from there, once. Logkeeper refuses a segment's appends once it is `D_SEG` old, before the writer tick rolls it,
-    /// and the park appended nothing of the refused batch.
-    Again,
-    /// The park fails with it.
-    Fail,
-}
-
-pub fn park_refused(kind: &Kind) -> ParkRefused {
-    match kind {
-        Kind::Busy(BusyKind::ParkUnsettled) => ParkRefused::SealOnward,
-        Kind::Unavailable(UnavailableKind::SegmentExpired) => ParkRefused::Again,
-        _ => ParkRefused::Fail,
-    }
-}
 
 /// Whether an `End` was a drop: terminal, with no memo (a `seal_terminal` decision carries one). Only a drop is
 /// disposed of.

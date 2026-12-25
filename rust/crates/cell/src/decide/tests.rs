@@ -117,25 +117,6 @@ fn a_withdrawn_writer_is_dropped_rather_than_resealed() {
 }
 
 #[test]
-fn an_expired_park_retries_once_and_an_unsettled_one_seals_onward() {
-    assert_eq!(park_refused(&rtdb_log::errors::SEGMENT_EXPIRED.kind), ParkRefused::Again);
-    assert_eq!(park_refused(&Kind::Busy(BusyKind::ParkUnsettled)), ParkRefused::SealOnward);
-    assert_eq!(park_refused(&Kind::Busy(BusyKind::Busy)), ParkRefused::Fail, "a plain busy refusal is not an unsettled park");
-    assert_eq!(park_refused(&Kind::Unavailable(UnavailableKind::Unavailable)), ParkRefused::Fail, "only an expired segment parks again");
-}
-
-#[test]
-fn an_unbound_timer_ends_only_a_parked_head() {
-    assert_eq!(unbound(Some(&cold(4))), Unbound::End { version: HeadVersion(4), through: Lsn(3) });
-    assert_eq!(unbound(Some(&ended(None, false))), Unbound::Disposal);
-    let decided = ended_by(EndCause::Terminal { last: None, held: None, memo: Bytes::from_static(b"decision") });
-    assert_eq!(unbound(Some(&decided)), Unbound::Nothing, "a terminal seal's decision is disposed of only by its drop");
-    assert_eq!(unbound(Some(&ended(Some((pool_b(), db_id(db(2)))), true))), Unbound::Nothing, "a declared loss is never disposed");
-    assert_eq!(unbound(Some(&ended(None, true))), Unbound::Nothing);
-    assert_eq!(unbound(None), Unbound::Nothing);
-}
-
-#[test]
 fn a_loss_of_a_parked_or_ended_head_is_refused_and_a_sealed_one_finishes() {
     let refused = |head: Head| match loss("a", db(1), head, db(2), &evidence(), Replication::Standard) {
         Loss::Refused(anomaly) => anomaly.code.name,

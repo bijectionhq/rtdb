@@ -9,7 +9,7 @@ use rtdb_effects::plan::drive;
 use rtdb_erasure::{SuspendWriter, suspend_writer_step};
 use rtdb_log::sealed_frame::SealedFrame;
 use rtdb_value::counter::next_u64;
-use rtdb_value::error::{BusyKind, Kind, Retry};
+use rtdb_value::error::{BusyKind, Kind, Retry, UnavailableKind};
 
 use crate::lifecycle::{OwnWrite, pool_heads::only_ends};
 
@@ -192,10 +192,10 @@ impl Seats {
             Act::Cut(ready) => match ready.serving.park_cold(ready.certify.clone()).await {
                 Ok(parked) => Told::Cut(CutRoot { ready, parked }),
                 Err(error) if error.is(&Kind::Busy(BusyKind::UncertifiedCoverage)) => Told::Uncertified(error),
-                Err(error) => match decide::park_refused(&error.kind) {
-                    decide::ParkRefused::Again => Told::Expired(ready, error),
-                    decide::ParkRefused::SealOnward | decide::ParkRefused::Fail => Told::Refused(error),
-                },
+                // The writer was released, and the park appended nothing of the refused batch. Logkeeper refuses the appends of
+                // a segment that is `D_SEG` old, before the writer tick rolls it.
+                Err(error) if error.is(&Kind::Unavailable(UnavailableKind::SegmentExpired)) => Told::Expired(ready, error),
+                Err(error) => Told::Refused(error),
             },
             Act::Seal(cut) => match self.seal_cut_root(db, &cut).await {
                 Ok((head, settled)) => Told::Sealed(Parked { head, settled, cut }),
