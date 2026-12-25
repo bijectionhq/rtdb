@@ -98,6 +98,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_list_without_a_match_lists_the_row": {
+      "defect": "The law holds for a row that passes no equality of the list.",
+      "mutate": [
+        {
+          "file": "verification/verus/tests_beneath/laws.rs",
+          "find": "        chained(false, equalities) == Some(Some(true))\n            <==>",
+          "replace": "        chained(false, equalities) is Some\n            <==>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/tests_beneath/laws.rs",
+          "function": "a_row_is_listed_where_one_equality_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
