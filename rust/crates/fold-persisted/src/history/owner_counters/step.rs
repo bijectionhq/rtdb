@@ -6,6 +6,14 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    /// When a counter is due: at once under a new tenure if no attempt settled it yet, else at `due_micros`.
+    pub(super) open spec fn due_at_spec(other_tenure: bool, due_micros: i64, tries: u32) -> i64 {
+        if other_tenure && tries == 0 { i64::MIN } else { due_micros }
+    }
+}
+
 /// When a counter is due. One that no attempt settled yet is due at once under another tenure than the one that it was opened in,
 /// because no add of the old tenure can come any more.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -61,6 +69,34 @@ pub(super) fn earliest(seen: Option<i64>, due: i64) -> i64 {
     match seen {
         Some(first) => if first < due { first } else { due },
         None => due,
+    }
+}
+
+/// Judges one pending counter for a page: returns `true` when it is closed and belongs on this page; otherwise updates
+/// `next_due` if it closes within `through`.
+#[cfg_attr(verus_keep_ghost, verus_spec(closed_now => ensures
+    closed_now <==> due_at_spec(other_tenure, due_micros, tries) <= floor
+        && due_at_spec(other_tenure, due_micros, tries) <= through,
+    closed_now ==> *final(next_due) == *old(next_due),
+    due_at_spec(other_tenure, due_micros, tries) > through ==> *final(next_due) == *old(next_due),
+    !closed_now && due_at_spec(other_tenure, due_micros, tries) <= through ==> match *final(next_due) {
+        Some(chosen) => chosen <= due_at_spec(other_tenure, due_micros, tries)
+            && (match *old(next_due) { Some(first) => chosen <= first, None => true })
+            && (chosen == due_at_spec(other_tenure, due_micros, tries) || *old(next_due) == Some(chosen)),
+        None => false,
+    },
+))]
+pub(super) fn visit_pending(
+    other_tenure: bool, due_micros: i64, tries: u32, floor: i64, through: i64, next_due: &mut Option<i64>,
+) -> bool {
+    let due_at = due(other_tenure, due_micros, tries);
+    match stand(due_at, floor, through) {
+        Stand::Closed => true,
+        Stand::Waits => {
+            *next_due = Some(earliest(*next_due, due_at));
+            false
+        }
+        Stand::Later => false,
     }
 }
 
@@ -147,6 +183,64 @@ pub(super) fn settled(owed: Owed, named: u64, retry: Option<(u32, u64)>, floor: 
     }
 }
 
+/// What a settlement asks to do with the counter.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Ask {
+    Retire,
+    Park,
+    Retry { attempt: u32, delay_micros: u64 },
+}
+
+/// The next image of a counter after a settlement, or why the settlement is refused.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum NextImage {
+    OtherRevision,
+    Refused,
+    Retired,
+    Parked,
+    Pending { due_micros: i64, attempt: u32 },
+}
+
+/// Judges a settlement of `owed` when `valid` and `same_owner` hold, and chooses its next image.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !(valid && same_owner) ==> out is Refused,
+    valid && same_owner ==> (out is OtherRevision <==> owed.revision != named),
+    out is Retired ==> valid && same_owner && ask is Retire,
+    out is Parked ==> valid && same_owner && ask is Park,
+    out matches NextImage::Pending { due_micros, attempt } ==> valid && same_owner
+        && match ask {
+            Ask::Retry { attempt: next, delay_micros } =>
+                attempt == next && attempt == owed.attempt + 1 && due_micros == at + delay_micros,
+            _ => false,
+        },
+    valid && same_owner && owed.revision == named && (ask is Retire || ask is Park)
+        && (owed.due_micros <= floor || (owed.other_tenure && owed.attempt == 0))
+        ==> (ask is Retire ==> out is Retired) && (ask is Park ==> out is Parked),
+))]
+pub(super) fn next_image(
+    valid: bool, same_owner: bool, owed: Owed, named: u64, ask: Ask, floor: i64, at: i64,
+) -> NextImage {
+    if !valid || !same_owner { return NextImage::Refused; }
+    let retry = match ask {
+        Ask::Retry { attempt, delay_micros } => Some((attempt, delay_micros)),
+        Ask::Retire | Ask::Park => None,
+    };
+    match settled(owed, named, retry, floor, at) {
+        Settled::OtherRevision => NextImage::OtherRevision,
+        Settled::Refused => NextImage::Refused,
+        Settled::Ends => match ask {
+            Ask::Retire => NextImage::Retired,
+            Ask::Park => NextImage::Parked,
+            Ask::Retry { .. } => NextImage::Refused,
+        },
+        Settled::Waits { due_micros, attempt } => NextImage::Pending { due_micros, attempt },
+    }
+}
+
 /// Whether an actor that holds `held` counters may open `opened` more. Adds to counters that stand are never refused.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> opened == 0 || held + opened <= most))]
 pub(super) fn has_room(held: u64, opened: u64, most: u64) -> bool {
@@ -163,6 +257,25 @@ mod tests {
         assert_eq!((settles_from(true, true, 9, 1), settles_from(false, true, 9, 1), settles_from(true, false, 9, 1)), (i64::MIN, 9, 9));
         assert_eq!((stand(5, 5, 5), stand(6, 5, 6), stand(6, 6, 5)), (Stand::Closed, Stand::Waits, Stand::Later));
         assert_eq!((earliest(None, 4), earliest(Some(3), 4), earliest(Some(5), 4)), (4, 3, 4));
+        let mut next_due = None;
+        assert!(visit_pending(false, 5, 0, 5, 10, &mut next_due) && next_due.is_none());
+        assert!(!visit_pending(false, 8, 0, 5, 10, &mut next_due) && next_due == Some(8));
+        assert!(!visit_pending(false, 12, 0, 5, 10, &mut next_due) && next_due == Some(8));
+        assert!(!visit_pending(false, 6, 0, 5, 10, &mut next_due) && next_due == Some(6));
+    }
+
+    #[test]
+    fn next_image_matches_owner_validity_revision_and_outcome() {
+        let owed = Owed { other_tenure: false, revision: 3, due_micros: 10, attempt: 1 };
+        assert_eq!(next_image(false, true, owed, 3, Ask::Retire, 10, 10), NextImage::Refused);
+        assert_eq!(next_image(true, false, owed, 3, Ask::Retire, 10, 10), NextImage::Refused);
+        assert_eq!(next_image(true, true, owed, 4, Ask::Retire, 10, 10), NextImage::OtherRevision);
+        assert_eq!(next_image(true, true, owed, 3, Ask::Retire, 10, 10), NextImage::Retired);
+        assert_eq!(next_image(true, true, owed, 3, Ask::Park, 10, 10), NextImage::Parked);
+        assert_eq!(
+            next_image(true, true, owed, 3, Ask::Retry { attempt: 2, delay_micros: 5 }, 10, 20),
+            NextImage::Pending { due_micros: 25, attempt: 2 },
+        );
     }
 
     #[test]

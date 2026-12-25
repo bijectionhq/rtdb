@@ -17,6 +17,13 @@ pub fn row_iid(
     })
 }
 
+fn column_locality_id(value: &Value) -> Result<Option<EntityId>> {
+    match value {
+        Value::Null | Value::Undefined => Ok(None),
+        value => value.owned_entity_id().map(Some),
+    }
+}
+
 /// The locality value that places a row of `table` under `class` (SHARD-v1 §7), the one derivation [`row_iid`] and
 /// [`sql_place_key`] share: `None` at `Home`, the row's `id` where it is placed by
 /// `_id`, otherwise the value its put's `document` holds in the locality column.
@@ -27,10 +34,10 @@ pub(super) fn locality_value(
     let by = class.placed_by();
     let column = class.column().unwrap_or_default();
     let held = document.filter(|_| matches!(by, PlacedBy::Column)).and_then(|document| document.get(column))
-        .filter(|value| !matches!(value, Value::Null | Value::Undefined))
-        .map(|value| value.owned_entity_id().map(Cow::Owned)).transpose()
+        .map(column_locality_id).transpose()
         .map_err(|_| Anomaly::from_code(crate::errors::PLACEMENT_LOCALITY,
-            format!("The locality column {column} of {table} holds a value no id takes")))?;
+            format!("The locality column {column} of {table} holds a value no id takes")))?
+        .flatten().map(Cow::Owned);
     match locality(by, Cow::Borrowed(id), held) {
         Locality::Home => Ok(None),
         Locality::At(value) => Ok(Some(value.into_owned())),

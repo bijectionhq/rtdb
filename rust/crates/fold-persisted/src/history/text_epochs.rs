@@ -17,7 +17,7 @@ use crate::{proto, schemas::{TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME}
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod erase_path;
 
-use erase_path::{ErasePath, erase_path, kept_in_shares};
+use erase_path::{ErasePath, InheritedPath, erase_path, inherited_erase_path, kept_in_shares, same_place};
 
 /// Where a partial an owner holds of a place came from (SHARD-v2 R57 §3.1): the giver's shard and the version of the `Place`
 /// that moved it to this owner. Never the shard alone, so a round trip of the same shards never overwrites one absorption
@@ -524,35 +524,31 @@ impl DbHead {
         &self, decision: Version, erases: &[([u8; 16], u64)], evidence: TextEraseCorrections, owner: Option<u32>,
     ) -> Result<Self> {
         let head = self.head();
-        let admitted = self.admitted_schemas().schemas()
-            .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID);
+        let admitted = self.admitted_schemas().require::<TextEraseCorrections>().is_ok();
         if !admitted || !decided_over(head, decision, evidence.cut()) { return Err(invalid()); }
         let floor = self.floor_version();
         let (places, mut sources) = evidence.into_transitions();
         if places.len() != sources.len() { return Err(invalid()); }
         let mut next = self.clone();
         for ((key, place), labels) in places {
-            let edit = sources.remove(&(key.clone(), place.clone()));
+            let edit = sources.remove(&(key.clone(), place.clone())).ok_or_else(invalid)?;
             let in_shares = self.keeps_in_shares(&key, &place, true);
-            match (erase_path(in_shares, edit.is_some(), !labels.is_empty(), owner), edit) {
+            match inherited_erase_path(in_shares, !labels.is_empty(), owner).ok_or_else(invalid)? {
                 // A split place's inherited erase subtracts from the partial of the owner of the erased rows' cells, with no
                 // label partition of the place, and is owed to the anchor like an erase's (SHARD-v2 R57 §3.1, R51).
-                (ErasePath::Share { owner }, Some(edit)) => next.erase_text_partial(&key, &place, decision, &edit, owner)?,
-                (ErasePath::Sources, Some(edit)) => {
+                InheritedPath::Share { owner } => next.erase_text_partial(&key, &place, decision, &edit, owner)?,
+                InheritedPath::Sources => {
                     let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;
                     let epochs = previous.apply_inherited_source_erasure(head, decision, &edit, labels, floor)?;
                     next.install_erased_text_epochs(key, place, epochs, &edit);
                 }
-                _ => return Err(invalid()),
             }
         }
         let index = next.index_mut();
         index.text_epochs.retire_unbacked();
         index.decided_through.decide(decision);
         index.erasure.record_lineage_masks(decision, erases);
-        if !erases.is_empty() {
-            index.structural_epochs.advance(decision, super::StructuralMask::ERASURE_ONLY);
-        }
+        if !erases.is_empty() { index.structural_epochs.advance(decision, super::StructuralMask::ERASURE_ONLY); }
         Ok(next)
     }
 
@@ -797,20 +793,17 @@ impl DbHead {
 
     pub fn clear_text_place_epochs(&mut self, table: &TableRef, place: &[u8]) {
         let epochs = &mut self.index_mut().text_epochs;
-        let partials: Vec<_> = epochs.partials.keys().filter(|(key, at, _)| key.table == *table && at == place).cloned().collect();
-        for key in partials {
-            epochs.partials.remove(&key);
-        }
+        let partials: Vec<_> = epochs.partials.keys()
+            .filter(|(key, at, _)| same_place(key.table == *table, at == place)).cloned().collect();
+        for key in partials { epochs.partials.remove(&key); }
         let corrections: Vec<_> = epochs.owed.keys().chain(epochs.settled.keys())
-            .filter(|(key, at, ..)| key.table == *table && at == place).cloned().collect();
+            .filter(|(key, at, ..)| same_place(key.table == *table, at == place)).cloned().collect();
         for key in corrections {
             epochs.owed.remove(&key);
             epochs.settled.remove(&key);
         }
-        if let Some(keys) = epochs.by_place.remove(&(table.clone(), place.to_vec())) {
-            for key in keys {
-                epochs.remove_image(key, place.to_vec());
-            }
+        for key in epochs.by_place.remove(&(table.clone(), place.to_vec())).into_iter().flatten() {
+            epochs.remove_image(key, place.to_vec());
         }
     }
 

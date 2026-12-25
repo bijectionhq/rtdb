@@ -6764,10 +6764,12 @@
         "rtdb_fold_persisted::history::owner_counters::step::earliest": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::found": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::has_room": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+        "rtdb_fold_persisted::history::owner_counters::step::next_image": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::retried": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::settled": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::settles_from": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::stand": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+        "rtdb_fold_persisted::history::owner_counters::step::visit_pending": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::pins::placing::fenced_until": "rust/crates/fold-persisted/src/history/pins/placing.rs",
         "rtdb_fold_persisted::history::pins::placing::judge": "rust/crates/fold-persisted/src/history/pins/placing.rs",
         "rtdb_fold_persisted::history::pins::placing::latest_freed": "rust/crates/fold-persisted/src/history/pins/placing.rs",
@@ -6843,7 +6845,9 @@
         "rtdb_fold_persisted::history::stepped_line::SteppedLine::restored": "rust/crates/fold-persisted/src/history/stepped_line.rs",
         "rtdb_fold_persisted::history::stepped_line::reached_are_upto": "rust/crates/fold-persisted/src/history/stepped_line.rs",
         "rtdb_fold_persisted::history::text_epochs::erase_path::erase_path": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs",
+        "rtdb_fold_persisted::history::text_epochs::erase_path::inherited_erase_path": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs",
         "rtdb_fold_persisted::history::text_epochs::erase_path::kept_in_shares": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs",
+        "rtdb_fold_persisted::history::text_epochs::erase_path::same_place": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs",
         "rtdb_fold_persisted::history::value_line::ValueLine::at": "rust/crates/fold-persisted/src/history/value_line.rs",
         "rtdb_fold_persisted::history::value_line::ValueLine::ends_by": "rust/crates/fold-persisted/src/history/value_line.rs",
         "rtdb_fold_persisted::history::value_line::ValueLine::enter": "rust/crates/fold-persisted/src/history/value_line.rs",
@@ -7237,7 +7241,9 @@
         "rtdb_fold_persisted::snapshot::drops::shown::ShownRows::all_since": "rust/crates/fold-persisted/src/snapshot/drops/shown.rs",
         "rtdb_fold_persisted::snapshot::read_caps::ReadCaps::admits": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
         "rtdb_fold_persisted::snapshot::read_caps::ReadCaps::lowered": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
-        "rtdb_fold_persisted::snapshot::read_caps::check_time": "rust/crates/fold-persisted/src/snapshot/read_caps.rs"
+        "rtdb_fold_persisted::snapshot::read_caps::check_time": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
+        "rtdb_fold_persisted::typed_cell::layout::decimal_shape": "rust/crates/fold-persisted/src/typed_cell/layout.rs",
+        "rtdb_fold_persisted::typed_cell::layout::keep_struct_field": "rust/crates/fold-persisted/src/typed_cell/layout.rs"
       },
       "controls": {
         "a_seal_is_written_under_the_number_of_a_boundary": {
@@ -7563,6 +7569,30 @@
           "file": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs",
           "find": "    shares || (published && placed)\n",
           "replace": "    { let _ = shares; published && placed }\n"
+        },
+        "an_inherited_mask_drops_a_shared_place_owner": {
+          "function": "rtdb_fold_persisted::history::text_epochs::erase_path::inherited_erase_path",
+          "file": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs",
+          "find": "ErasePath::Share { owner } => Some(InheritedPath::Share { owner }),",
+          "replace": "ErasePath::Share { owner: _ } => None,"
+        },
+        "same_place_ignores_the_place_bytes": {
+          "function": "rtdb_fold_persisted::history::text_epochs::erase_path::same_place",
+          "file": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs",
+          "find": "pub(super) fn same_place(same_table: bool, same_bytes: bool) -> bool { same_table && same_bytes }",
+          "replace": "pub(super) fn same_place(same_table: bool, same_bytes: bool) -> bool { let _ = same_bytes; same_table }"
+        },
+        "decimal_shape_uses_a_smaller_precision": {
+          "function": "rtdb_fold_persisted::typed_cell::layout::decimal_shape",
+          "file": "rust/crates/fold-persisted/src/typed_cell/layout.rs",
+          "find": "(DECIMAL_PRECISION, scale as i32, DECIMAL_BIT_WIDTH)",
+          "replace": "(37, scale as i32, DECIMAL_BIT_WIDTH)"
+        },
+        "keep_struct_field_keeps_nulls": {
+          "function": "rtdb_fold_persisted::typed_cell::layout::keep_struct_field",
+          "file": "rust/crates/fold-persisted/src/typed_cell/layout.rs",
+          "find": "pub(super) fn keep_struct_field(is_null: bool) -> bool { !is_null }",
+          "replace": "pub(super) fn keep_struct_field(is_null: bool) -> bool { let _ = is_null; true }"
         },
         "the ids of a place start after the first one": {
           "function": "rtdb_fold_persisted::persisted::read_set::feed::spans::place",

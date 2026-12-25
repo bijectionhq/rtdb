@@ -12,7 +12,9 @@
     "proof::step::closed": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
     "proof::step::stand": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
     "proof::step::earliest": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+    "proof::step::visit_pending": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
     "proof::step::retried": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+    "proof::step::next_image": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
     "proof::step::has_room": "rust/crates/fold-persisted/src/history/owner_counters/step.rs"
   },
   "controls": {
@@ -131,6 +133,40 @@
         {
           "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
           "function": "closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closed_counter_is_skipped_by_the_page": {
+      "defect": "`visit_pending` refuses to emit a closed counter.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "Stand::Closed => true,",
+          "replace": "Stand::Closed => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "visit_pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_owner_settles_a_counter": {
+      "defect": "`next_image` accepts a settlement whose serving owner differs from the tenure owner.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "if !valid || !same_owner { return NextImage::Refused; }",
+          "replace": "if !valid { let _ = same_owner; return NextImage::Refused; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "next_image",
           "category": "postcondition not satisfied"
         }
       ]

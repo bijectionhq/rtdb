@@ -2634,8 +2634,8 @@ rust/crates/fold-persisted/src/history/owner_counters.rs	pending	shell	gives the
 rust/crates/fold-persisted/src/history/owner_counters.rs	standing	shell	gives the close time and the pending fields of the last image
 rust/crates/fold-persisted/src/history/owner_counters.rs	plan	shell	hands each decision to its own plan
 rust/crates/fold-persisted/src/history/owner_counters.rs	plan_adds	shell	walks the adds in order; `found` says what each one finds, and the sum is refused where it does not fit
-rust/crates/fold-persisted/src/history/owner_counters.rs	plan_settlement	shell	has one image for each answer of `step::settled`
-rust/crates/fold-persisted/src/history/owner_counters.rs	page	shell	walks one page of addresses with `step::due`, `step::stand` and `step::earliest`
+rust/crates/fold-persisted/src/history/owner_counters.rs	plan_settlement	shell	has one image for each answer of `step::next_image`
+rust/crates/fold-persisted/src/history/owner_counters.rs	page	shell	walks one page of addresses with `step::visit_pending`
 rust/crates/fold-persisted/src/history/owner_counters.rs	from_histories	shell	indexes the last image of every history
 rust/crates/fold-persisted/src/history/owner_counters.rs	require_owner_counter_room	shell	counts the new addresses and refuses by `step::has_room`
 rust/crates/fold-persisted/src/history/owner_counters.rs	require_owner_counter_retry_bound	shell	names the refusal of `waits_within_bound`
@@ -2670,6 +2670,7 @@ rust/crates/fold-persisted/src/history/text_epochs.rs	clear_text_place_epochs	sh
 rust/crates/fold-persisted/src/history/text_epochs.rs	advance_text_epochs	shell	folds the changes at its own head and floor and hands the rows of the same changes, from `changed_rows`, to `insert`; open callees: apply_sources (text-epochs)
 rust/crates/fold-persisted/src/history/text_sample.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/live/state/index.rs	invalid_order	shell	gives each refusal of an advance its text
+rust/crates/fold-persisted/src/live/transaction/placement.rs	column_locality_id	shell	omits null or undefined column values and parses any other as an entity id
 rust/crates/fold-persisted/src/live/transaction/placement.rs	locality_value	shell	reads the id of the locality column and has one arm for each answer of `locality`
 rust/crates/fold-persisted/src/live/transaction/placement.rs	sql_place_key	shell	gives the bytes of the locality, and none for a row at home
 rust/crates/fold-persisted/src/meta/fold_meta.rs	unaddressed	shell	puts one fixed error code and its text together; its caller has already refused
@@ -2732,6 +2733,8 @@ rust/crates/fold-persisted/src/sections/addresses.rs	table_for_receipt	shell	giv
 rust/crates/fold-persisted/src/sections/ordered_codec.rs	decode	shell	refuses the bytes that `is_encoding` refuses
 rust/crates/fold-persisted/src/sections/text_erase.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/sections/text_writes.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/typed_cell.rs	stored_primitive	shell	one stored cell for each infallible primitive value
 rust/crates/fold-persisted/src/typed_cell.rs	stored	shell	one stored form for each form of a value
+rust/crates/fold-persisted/src/typed_cell.rs	stored_scalar_type	shell	one stored scalar type for each scalar column type
 rust/crates/fold-persisted/src/typed_cell.rs	stored_type	shell	one stored type for each type of a column
 rust/crates/session/src/serving/multi.rs	write_interrupted	shell	builds one refusal

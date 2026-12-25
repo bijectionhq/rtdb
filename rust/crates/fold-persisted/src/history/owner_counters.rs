@@ -108,6 +108,12 @@ pub struct ClosedCounter {
     pub attempt: u32,
 }
 
+impl ClosedCounter {
+    fn new(address: Address, revision: Version, amount: u128, tries: u32) -> Self {
+        Self { address, revision, amount, attempt: tries }
+    }
+}
+
 #[derive(Debug)]
 pub struct CounterPage {
     pub counters: Vec<ClosedCounter>,
@@ -202,71 +208,46 @@ impl OwnerCounterSnapshot {
     fn plan_settlement(
         &self, tenure: Tenure, settlement: &Settlement, witnessed_lo: Timestamp, at: Timestamp,
     ) -> Result<BTreeMap<Address, (i64, Image)>> {
-        if !settlement.valid() || settlement.serving_owner != tenure.owner {
-            return Err(moved());
-        }
         let history = self.0.histories.get(&settlement.address).ok_or_else(moved)?;
         let (revision, image) = history.images.last().ok_or_else(moved)?;
         let (amount, due_micros, attempt) = image.pending().ok_or_else(moved)?;
-        let retry = match settlement.outcome {
-            Outcome::Retry { delay_micros, attempt } => Some((attempt, delay_micros)),
-            Outcome::Retire | Outcome::Park { .. } => None,
+        let (ask, cause) = match &settlement.outcome {
+            Outcome::Retire => (step::Ask::Retire, ""),
+            Outcome::Park { cause } => (step::Ask::Park, cause.as_str()),
+            Outcome::Retry { delay_micros, attempt } => (step::Ask::Retry { attempt: *attempt, delay_micros: *delay_micros }, ""),
         };
-        let settled = step::settled(
-            step::Owed { other_tenure: settlement.address.tenure != tenure, revision: revision.0, due_micros, attempt },
-            settlement.revision.0, retry, witnessed_lo.0, at.0,
-        );
-        let image = match (settled, &settlement.outcome) {
-            (step::Settled::OtherRevision, _) => return Err(Anomaly::from_code(
+        let owed = step::Owed { other_tenure: settlement.address.tenure != tenure, revision: revision.0, due_micros, attempt };
+        let image = match step::next_image(settlement.valid(), settlement.serving_owner == tenure.owner, owed, settlement.revision.0, ask, witnessed_lo.0, at.0) {
+            step::NextImage::OtherRevision => return Err(Anomaly::from_code(
                 Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "A settlement must name the exact pending owner counter revision",
             )),
-            (step::Settled::Ends, Outcome::Retire) => Image::Retired,
-            (step::Settled::Ends, Outcome::Park { cause }) => Image::Parked { amount, cause: cause.clone() },
-            (step::Settled::Waits { due_micros, attempt }, Outcome::Retry { .. }) => Image::Pending { amount, due_micros, attempt },
-            (step::Settled::Refused | step::Settled::Ends | step::Settled::Waits { .. }, _) => return Err(moved()),
+            step::NextImage::Refused => return Err(moved()),
+            step::NextImage::Retired => Image::Retired,
+            step::NextImage::Parked => Image::Parked { amount, cause: cause.to_owned() },
+            step::NextImage::Pending { due_micros, attempt } => Image::Pending { amount, due_micros, attempt },
         };
         Ok(BTreeMap::from([(settlement.address.clone(), (history.close_at_micros, image))]))
     }
 
     fn page(
-        &self,
-        serving: Tenure,
-        through: Version,
-        floor: Timestamp,
-        due_through: Timestamp,
-        after: Option<&Address>,
+        &self, serving: Tenure, through: Version, floor: Timestamp, due_through: Timestamp, after: Option<&Address>,
     ) -> CounterPage {
         let lower = after.map_or(Bound::Unbounded, Bound::Excluded);
-        let mut rows = self
-            .0
-            .histories
-            .range::<Address, _>((lower, Bound::Unbounded))
-            .peekable();
+        let mut rows = self.0.histories.range::<Address, _>((lower, Bound::Unbounded)).peekable();
         let mut counters = Vec::new();
         let mut last = None;
         let mut next_due_micros = None;
         for (address, history) in rows.by_ref().take(PAGE_SIZE) {
             last = Some(address);
-            let Some((revision, image)) = history.images.entry_at(through) else { continue };
-            let Some((amount, due_micros, attempt)) = image.pending() else { continue };
-            let due = step::due(address.tenure != serving, due_micros, attempt);
-            match step::stand(due, floor.0, due_through.0) {
-                step::Stand::Closed => counters.push(ClosedCounter { address: address.clone(), revision: *revision, amount, attempt }),
-                step::Stand::Waits => next_due_micros = Some(step::earliest(next_due_micros, due)),
-                step::Stand::Later => {}
+            let Some((revision, (amount, due_micros, tries))) = history.images.entry_at(through)
+                .and_then(|(revision, image)| Some((*revision, image.pending()?))) else { continue };
+            if step::visit_pending(address.tenure != serving, due_micros, tries, floor.0, due_through.0, &mut next_due_micros) {
+                counters.push(ClosedCounter::new(address.clone(), revision, amount, tries));
             }
         }
-        let next = if rows.peek().is_some() {
-            last.cloned()
-        } else {
-            None
-        };
-        CounterPage {
-            counters,
-            next,
-            next_due_micros,
-        }
+        let next = rows.peek().is_some().then(|| last.cloned()).flatten();
+        CounterPage { counters, next, next_due_micros }
     }
 
     pub(super) fn fold(

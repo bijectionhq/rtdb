@@ -1,11 +1,14 @@
 //! The stored cell of a typed value and its type, shared by the writer and by the reads that take a table's columns from its
 //! definition.
 
-use rtdb_typed::model::{ColumnType, EXPIRES, MAX_DECIMAL_PRECISION, Value};
+use rtdb_typed::model::{ColumnType, EXPIRES, Value};
 use rtdb_value::{
     decimal_text::DecimalValue, error::Result, list_value::ListValue,
     logical::{ListKind, LogicalType, ScalarType, TimeUnit}, ordered::StructFields, value::Value as Stored,
 };
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod layout;
 
 pub const LONGITUDE: &str = "lon";
 pub const LATITUDE: &str = "lat";
@@ -28,50 +31,70 @@ pub fn micros(stored: &Stored) -> Option<i64> {
     }
 }
 
-/// The stored cell of a non-null value.
-pub fn stored(value: &Value) -> Result<Stored> {
-    Ok(match value {
+fn stored_primitive(value: &Value) -> Option<Stored> {
+    Some(match value {
         Value::Null => Stored::Null,
         Value::Bool(value) => Stored::Bool(*value),
         Value::Int64(value) => Stored::I64(*value),
         Value::Float64(value) => Stored::F64(value.0),
-        Value::Decimal { scale, unscaled } => Stored::Decimal(DecimalValue::new(
-            unscaled.to_be_bytes().to_vec(), i32::from(MAX_DECIMAL_PRECISION), i32::from(*scale), 128,
-        )?),
         Value::Utf8(value) => Stored::Utf8(value.clone()),
         Value::Binary(value) | Value::Id(value) | Value::Geometry(value) => Stored::Binary(value.clone()),
         Value::Timestamp(value) => timestamp(*value),
-        Value::Vector(values) => Stored::List(ListValue::try_from_cells(values.iter().map(|value| Ok(Stored::F32(value.0))))?),
-        Value::Point { lon, lat } => Stored::Struct(StructFields::from([(LONGITUDE.to_owned(), Stored::F64(lon.0)), (LATITUDE.to_owned(), Stored::F64(lat.0))])),
-        Value::List(values) => Stored::List(ListValue::try_from_cells(values.iter().map(stored))?),
-        Value::Struct(fields) => Stored::Struct(fields.iter().filter(|(_, value)| !value.is_null())
-            .map(|(name, value)| Ok((name.clone(), stored(value)?))).collect::<Result<_>>()?),
+        Value::Decimal { .. } | Value::Vector(_) | Value::Point { .. } | Value::List(_) | Value::Struct(_) => return None,
     })
 }
 
-/// The type of every cell that [`stored`] gives for a value of the declared type `ty`.
-pub fn stored_type(ty: &ColumnType) -> LogicalType {
-    let list = |element| LogicalType::List { kind: ListKind::List, element: Box::new(element) };
-    LogicalType::Scalar(match ty {
+/// The stored cell of a non-null value.
+pub fn stored(value: &Value) -> Result<Stored> {
+    if let Some(cell) = stored_primitive(value) { return Ok(cell); }
+    Ok(match value {
+        Value::Decimal { scale, unscaled } => {
+            let (precision, scale, bit_width) = layout::decimal_shape(*scale);
+            Stored::Decimal(DecimalValue::new(unscaled.to_be_bytes().to_vec(), precision, scale, bit_width)?)
+        }
+        Value::Vector(values) => Stored::List(ListValue::try_from_cells(values.iter().map(|value| Ok(Stored::F32(value.0))))?),
+        Value::Point { lon, lat } => Stored::Struct(StructFields::from([(LONGITUDE.to_owned(), Stored::F64(lon.0)), (LATITUDE.to_owned(), Stored::F64(lat.0))])),
+        Value::List(values) => Stored::List(ListValue::try_from_cells(values.iter().map(stored))?),
+        Value::Struct(fields) => Stored::Struct(fields.iter().filter(|(_, value)| layout::keep_struct_field(value.is_null()))
+            .map(|(name, value)| Ok((name.clone(), stored(value)?))).collect::<Result<_>>()?),
+        Value::Null | Value::Bool(_) | Value::Int64(_) | Value::Float64(_) | Value::Utf8(_)
+        | Value::Binary(_) | Value::Id(_) | Value::Geometry(_) | Value::Timestamp(_) => Stored::Null,
+    })
+}
+
+fn stored_scalar_type(ty: &ColumnType) -> Option<ScalarType> {
+    Some(match ty {
         ColumnType::Bool => ScalarType::Bool,
         ColumnType::Int64 => ScalarType::I64,
         ColumnType::Float64 => ScalarType::F64,
         ColumnType::Utf8 => ScalarType::Utf8,
         ColumnType::Binary | ColumnType::Id | ColumnType::Geometry => ScalarType::Binary,
         ColumnType::Timestamp => ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some(UTC.into()) },
-        ColumnType::Decimal { scale, .. } => ScalarType::Decimal {
-            precision: i32::from(MAX_DECIMAL_PRECISION), scale: i32::from(*scale), bit_width: 128,
-        },
-        ColumnType::Vector { .. } => return list(LogicalType::Scalar(ScalarType::F32)),
-        ColumnType::List(item) => return list(stored_type(item)),
-        ColumnType::Point => return LogicalType::Struct(
+        ColumnType::Decimal { scale, .. } => {
+            let (precision, scale, bit_width) = layout::decimal_shape(*scale);
+            ScalarType::Decimal { precision, scale, bit_width }
+        }
+        ColumnType::Vector { .. } | ColumnType::List(_) | ColumnType::Point | ColumnType::Struct(_) => return None,
+    })
+}
+
+/// The type of every cell that [`stored`] gives for a value of the declared type `ty`.
+pub fn stored_type(ty: &ColumnType) -> LogicalType {
+    if let Some(scalar) = stored_scalar_type(ty) { return LogicalType::Scalar(scalar); }
+    let list = |element| LogicalType::List { kind: ListKind::List, element: Box::new(element) };
+    match ty {
+        ColumnType::Vector { .. } => list(LogicalType::Scalar(ScalarType::F32)),
+        ColumnType::List(item) => list(stored_type(item)),
+        ColumnType::Point => LogicalType::Struct(
             [LONGITUDE, LATITUDE].into_iter().map(|name| (name.to_owned(), LogicalType::Scalar(ScalarType::F64))).collect(),
         ),
-        ColumnType::Struct(fields) => return LogicalType::Struct(fields.iter().map(|field| {
+        ColumnType::Struct(fields) => LogicalType::Struct(fields.iter().map(|field| {
             let ty = stored_type(&field.ty);
             (field.name.clone(), if field.nullable { ty.maybe() } else { ty })
         }).collect()),
-    })
+        ColumnType::Bool | ColumnType::Int64 | ColumnType::Float64 | ColumnType::Utf8 | ColumnType::Binary
+        | ColumnType::Id | ColumnType::Geometry | ColumnType::Timestamp | ColumnType::Decimal { .. } => LogicalType::Null,
+    }
 }
 
 #[cfg(test)]

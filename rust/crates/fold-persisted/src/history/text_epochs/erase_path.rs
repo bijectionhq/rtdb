@@ -52,6 +52,36 @@ pub(super) fn erase_path(in_shares: bool, sources: bool, labels: bool, owner: Op
     }
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum InheritedPath {
+    /// The rows of `owner` leave its own share, and the correction is owed to the place under that owner.
+    Share { owner: u32 },
+    /// The erased versions leave the sources of the whole set, and its labels are corrected with them.
+    Sources,
+}
+
+/// What an inherited lineage mask corrects at one place: never numbers alone, because an inherited mask carries
+/// source-backed evidence for every affected place.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(InheritedPath::Share { owner: signs }) ==> in_shares && !labels && owner == Some(signs),
+    in_shares && !labels && owner is Some ==> out == Some(InheritedPath::Share { owner: owner->Some_0 }),
+    out == Some(InheritedPath::Sources) <==> !in_shares,
+    out is None <==> in_shares && (labels || owner is None),
+))]
+pub(super) fn inherited_erase_path(in_shares: bool, labels: bool, owner: Option<u32>) -> Option<InheritedPath> {
+    match erase_path(in_shares, true, labels, owner) {
+        ErasePath::Share { owner } => Some(InheritedPath::Share { owner }),
+        ErasePath::Sources => Some(InheritedPath::Sources),
+        ErasePath::Numbers | ErasePath::Unfit => None,
+    }
+}
+
+/// Whether an entry belongs to the target table and place.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same_table && same_bytes))]
+pub(super) fn same_place(same_table: bool, same_bytes: bool) -> bool { same_table && same_bytes }
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -72,5 +102,14 @@ mod tests {
     fn a_published_history_is_kept_in_shares_only_in_a_placed_database() {
         assert!(kept_in_shares(true, false, false) && kept_in_shares(false, true, true));
         assert!(!kept_in_shares(false, true, false) && !kept_in_shares(false, false, true));
+    }
+
+    #[test]
+    fn inherited_erase_path_rejects_numbers_only_and_matches_same_place() {
+        assert_eq!(inherited_erase_path(true, false, Some(3)), Some(InheritedPath::Share { owner: 3 }));
+        assert_eq!(inherited_erase_path(true, true, Some(3)), None);
+        assert_eq!(inherited_erase_path(true, false, None), None);
+        assert_eq!(inherited_erase_path(false, true, None), Some(InheritedPath::Sources));
+        assert!(same_place(true, true) && !same_place(true, false) && !same_place(false, true));
     }
 }
