@@ -113,6 +113,9 @@
 -- Timestamp arithmetic applies duration offsets to elapsed time.
 -- Interval months and days shift a timestamp in its recorded timezone before applying the subday offset.
 -- Timestamp differences use the finer operand unit and require both timestamps to agree on whether a timezone is present.
+-- A date plus or minus an interval or a duration is a timestamp without a time zone: the midnight of the date, moved, in microseconds or in the finer unit of what moves it.
+-- The difference of two times is a duration, negative where the first is the earlier. Durations and intervals add and subtract, each part of an interval by itself, and either times an integer is exact. Neither is divided or scaled by a number with a fraction.
+-- An operator of arithmetic, a bitwise operator and a cast that no computation carries out for the types of its operands are refused when the statement is bound, at their place in it, whether or not a row is NULL. Where only some of the types that an operand can have are refused, the row that holds one is.
 -- Timestamp and interval arithmetic with a null operand yields null, including when a prepared Arrow parameter folds to null.
 -- AGE counts a month only once its day and its clock are reached, so where the end is not before the start, the start plus its months, days and clock is the end.
 -- The clock of an AGE whose end is before its start is zero or negative, also where it falls short of a day by less than a second.

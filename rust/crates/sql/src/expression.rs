@@ -380,9 +380,9 @@ impl ExpressionBinder<'_, '_> {
                 let expr = self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?;
                 match op {
                     ast::UnaryOp::Plus => expr,
-                    ast::UnaryOp::Minus => negated(expr),
+                    ast::UnaryOp::Minus => negated(expr)?,
                     ast::UnaryOp::Not => Expr::unary(UnaryOp::Not, expr),
-                    ast::UnaryOp::BitNot => Expr::unary(UnaryOp::BitNot, expr),
+                    ast::UnaryOp::BitNot => Expr::unary_operator(UnaryOp::BitNot, expr)?,
                 }
             }
             ast::ExprKind::Binary { left, op, right } => {
@@ -407,9 +407,9 @@ impl ExpressionBinder<'_, '_> {
                             comparison(op, left, right)?
                         } else if matches!(op, BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo) {
                             let (left, right) = arithmetic_operands(left, right)?;
-                            Expr::binary(op, left, right)
+                            Expr::operator(op, left, right)?
                         } else {
-                            Expr::binary(op, left, right)
+                            Expr::operator(op, left, right)?
                         }
                     }
                 }
@@ -474,10 +474,10 @@ impl ExpressionBinder<'_, '_> {
                 let right = self.expr_bound(right, input, replacements)?;
                 crate::period::predicate(period_predicate_name(*kind), left, right)?
             }
-            ast::ExprKind::Cast { expr, data_type } => Expr::cast_target(
+            ast::ExprKind::Cast { expr, data_type } => Expr::written_cast(
                 self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?,
                 self.cast_target(data_type)?,
-            ),
+            )?,
             ast::ExprKind::AtTimeZone { expr, zone } => {
                 let left = self.expr_bound(expr, input, replacements)?;
                 let right = self.expr_bound(zone, input, replacements)?;
@@ -616,7 +616,7 @@ impl ExpressionBinder<'_, '_> {
                             unit: rtdb_value::logical::TimeUnit::Millisecond,
                             precision: None,
                         };
-                        let source = Expr::cast_target(source, target);
+                        let source = Expr::written_cast(source, target)?;
                         let catalog = rtdb_lang::FunctionCatalog::shared_builtins();
                         let selected = catalog.select_scalar(B::Sleep, &[source.data_type()])?;
                         let args = vec![source];
@@ -1451,12 +1451,12 @@ fn arithmetic_operands(left: Expr, right: Expr) -> Result<(Expr, Expr)> {
     Ok((widened(left, left_real)?, widened(right, right_real)?))
 }
 
-fn negated(expr: Expr) -> Expr {
-    match expr {
+fn negated(expr: Expr) -> Result<Expr> {
+    Ok(match expr {
         Expr::Literal(Value::I64(value)) if value != i64::MIN => Expr::Literal(Value::I64(-value)),
         Expr::Literal(Value::F64(value)) => Expr::Literal(Value::F64(-value)),
-        expr => Expr::unary(UnaryOp::Negate, expr),
-    }
+        expr => Expr::unary_operator(UnaryOp::Negate, expr)?,
+    })
 }
 
 fn field_access(expr: Expr, name: String) -> Expr {

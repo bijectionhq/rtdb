@@ -1,6 +1,7 @@
-//! The type of `left + right`, `-`, `*`, `/` and `%`, for each pair of types.
+//! The type of `left + right`, `-`, `*`, `/` and `%` for each pair of types, and the kernel that computes it.
 //!
-//! The planner, the catalogue and the arithmetic of a row read this one table, so a row has the type of its plan. An
+//! The planner, the catalogue and the arithmetic of a row read this one table. A pair without a kernel has no type, so the
+//! binder refuses it and no plan holds an operator that every row refuses. A row has the type of its plan. An
 //! integer can grow past its planned type between operators; beside a decimal or an interval its width decides nothing, so
 //! the type stays the planned one there too. `verification/verus/operator_type` mounts this file.
 
@@ -50,6 +51,42 @@ pub enum Kind {
     Time(TimeUnit),
     Duration(TimeUnit),
     Interval(Span),
+}
+
+/// The computations behind the operators.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+pub enum Computation {
+    /// Whole numbers, exact up to BIGINT.
+    Integers,
+    /// Two numbers, one of them a float.
+    Floats,
+    /// Two exact numbers, one of them a decimal.
+    Decimals,
+    /// A timestamp moved by a duration or an interval.
+    MovedTimestamp,
+    /// The midnight of a date moved by a duration or an interval.
+    MovedDate,
+    /// The duration between two timestamps.
+    BetweenTimestamps,
+    /// The days between two dates.
+    BetweenDates,
+    /// The duration between two times of a day.
+    BetweenTimes,
+    Durations,
+    Intervals,
+    /// A duration times a whole number.
+    ScaledDuration,
+    /// An interval times a whole number.
+    ScaledInterval,
+}
+
+/// An operator over two types: what computes it, and the type of the result.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+pub struct Operator {
+    pub computation: Computation,
+    pub gives: Kind,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -108,8 +145,11 @@ pub open spec fn rest(precision: i32, scale: i32, bit_width: u16) -> Option<Numb
 }
 
 pub open spec fn number_result(op: Arithmetic, left: Number, right: Number) -> Option<Number> {
-    if is_float(left) || is_float(right) || (is_integer(left) && is_integer(right)) {
+    if is_float(left) || is_float(right) || (left is Signed && right is Signed) {
         common(left, right)
+    } else if is_integer(left) && is_integer(right) {
+        // An unsigned number is computed as a BIGINT, which is what a row gives.
+        Some(Number::Signed(Width::W64))
     } else if op is Remainder {
         match (left, right) {
             (Number::Decimal { precision, scale, bit_width }, Number::Signed(_)) => rest(precision, scale, bit_width),
@@ -149,8 +189,10 @@ pub open spec fn shifted(base: Kind, offset: Kind) -> Option<Kind> {
         (Kind::Timestamp { unit, zoned }, Kind::Duration(by)) => Some(Kind::Timestamp { unit: finer(unit, by), zoned }),
         (Kind::Timestamp { unit, zoned }, Kind::Interval(span)) =>
             Some(Kind::Timestamp { unit: finer(unit, held(span, unit)), zoned }),
-        (Kind::Date, Kind::Duration(_)) => Some(Kind::Timestamp { unit: TimeUnit::Microsecond, zoned: false }),
-        (Kind::Date, Kind::Interval(_)) => Some(Kind::Timestamp { unit: TimeUnit::Microsecond, zoned: false }),
+        (Kind::Date, Kind::Duration(by)) =>
+            Some(Kind::Timestamp { unit: finer(TimeUnit::Microsecond, by), zoned: false }),
+        (Kind::Date, Kind::Interval(span)) =>
+            Some(Kind::Timestamp { unit: finer(TimeUnit::Microsecond, held(span, TimeUnit::Microsecond)), zoned: false }),
         (Kind::Duration(one), Kind::Duration(other)) => Some(Kind::Duration(finer(one, other))),
         (Kind::Interval(one), Kind::Interval(other)) => Some(Kind::Interval(joined(one, other))),
         _ => None,
@@ -164,10 +206,10 @@ pub open spec fn result(op: Arithmetic, left: Kind, right: Kind) -> Option<Kind>
             Some(number) => Some(Kind::Number(number)),
             None => None,
         },
-        (Kind::Duration(_), Kind::Number(_)) => if op is Multiply || op is Divide { Some(left) } else { None },
-        (Kind::Interval(_), Kind::Number(_)) => if op is Multiply || op is Divide { Some(left) } else { None },
-        (Kind::Number(_), Kind::Duration(_)) => if op is Multiply { Some(right) } else { None },
-        (Kind::Number(_), Kind::Interval(_)) => if op is Multiply { Some(right) } else { None },
+        (Kind::Duration(_), Kind::Number(by)) => if op is Multiply && is_integer(by) { Some(left) } else { None },
+        (Kind::Interval(_), Kind::Number(by)) => if op is Multiply && is_integer(by) { Some(left) } else { None },
+        (Kind::Number(by), Kind::Duration(_)) => if op is Multiply && is_integer(by) { Some(right) } else { None },
+        (Kind::Number(by), Kind::Interval(_)) => if op is Multiply && is_integer(by) { Some(right) } else { None },
         _ => match op {
             Arithmetic::Add => if shifted(left, right) is Some { shifted(left, right) } else { shifted(right, left) },
             Arithmetic::Subtract => match (left, right) {
@@ -179,6 +221,35 @@ pub open spec fn result(op: Arithmetic, left: Kind, right: Kind) -> Option<Kind>
             },
             _ => None,
         },
+    }
+}
+
+pub open spec fn is_offset(kind: Kind) -> bool { kind is Duration || kind is Interval }
+
+pub open spec fn is_whole_number(kind: Kind) -> bool { kind matches Kind::Number(number) && is_integer(number) }
+
+pub open spec fn is_exact_number(kind: Kind) -> bool { kind matches Kind::Number(number) && !is_float(number) }
+
+/// What each computation can take. A row with other operands has none to refuse it with.
+pub open spec fn takes(computation: Computation, op: Arithmetic, left: Kind, right: Kind) -> bool {
+    let sum = op is Add || op is Subtract;
+    match computation {
+        Computation::Integers => is_whole_number(left) && is_whole_number(right),
+        Computation::Decimals => is_exact_number(left) && is_exact_number(right)
+            && !(is_whole_number(left) && is_whole_number(right)),
+        Computation::Floats => left is Number && right is Number && !(is_exact_number(left) && is_exact_number(right)),
+        Computation::MovedTimestamp => sum && left is Timestamp && is_offset(right)
+            || op is Add && is_offset(left) && right is Timestamp,
+        Computation::MovedDate => sum && left is Date && is_offset(right) || op is Add && is_offset(left) && right is Date,
+        Computation::BetweenTimestamps => op is Subtract && left is Timestamp && right is Timestamp,
+        Computation::BetweenDates => op is Subtract && left is Date && right is Date,
+        Computation::BetweenTimes => op is Subtract && left is Time && right is Time,
+        Computation::Durations => sum && left is Duration && right is Duration,
+        Computation::Intervals => sum && left is Interval && right is Interval,
+        Computation::ScaledDuration => op is Multiply && (left is Duration && is_whole_number(right)
+            || is_whole_number(left) && right is Duration),
+        Computation::ScaledInterval => op is Multiply && (left is Interval && is_whole_number(right)
+            || is_whole_number(left) && right is Interval),
     }
 }
 
@@ -213,6 +284,20 @@ pub proof fn a_moved_timestamp_loses_no_tick(op: Arithmetic, unit: TimeUnit, zon
             && (offset == Kind::Interval(Span::Days) ==> 1_000 <= units(moved))
             && (offset == Kind::Interval(Span::Micro) ==> 1_000_000 <= units(moved))
             && (offset == Kind::Interval(Span::Nano) ==> 1_000_000_000 <= units(moved)),
+{
+}
+
+/// Law OPERATOR-TYPE-5. A date moved by an offset is a local timestamp whose unit holds each tick of the offset.
+pub proof fn a_moved_date_loses_no_tick(op: Arithmetic, offset: Kind)
+    requires
+        op is Add || op is Subtract,
+        is_offset(offset),
+    ensures
+        result(op, Kind::Date, offset) matches Some(Kind::Timestamp { unit, zoned })
+            && !zoned
+            && 1_000_000 <= units(unit)
+            && (offset matches Kind::Duration(by) ==> units(by) <= units(unit))
+            && (offset == Kind::Interval(Span::Nano) ==> 1_000_000_000 <= units(unit)),
 {
 }
 
@@ -278,7 +363,8 @@ fn number_type(op: Arithmetic, left: Number, right: Number) -> Option<Number> {
             _ => op,
         },
         (Number::Decimal { .. }, Number::Decimal { .. }) => op,
-        _ => return common_number(left, right),
+        (Number::Signed(_), Number::Signed(_)) => return common_number(left, right),
+        _ => return Some(Number::Signed(Width::W64)),
     };
     let shape = match op {
         Arithmetic::Add | Arithmetic::Subtract => arithmetic_shape(DecimalOp::Sum, one, other),
@@ -318,43 +404,112 @@ fn moved(base: Kind, offset: Kind) -> Option<Kind> {
         (Kind::Timestamp { unit, zoned }, Kind::Duration(by)) => Some(Kind::Timestamp { unit: finer_unit(unit, by), zoned }),
         (Kind::Timestamp { unit, zoned }, Kind::Interval(span)) =>
             Some(Kind::Timestamp { unit: finer_unit(unit, held_unit(span, unit)), zoned }),
-        (Kind::Date, Kind::Duration(_) | Kind::Interval(_)) =>
-            Some(Kind::Timestamp { unit: TimeUnit::Microsecond, zoned: false }),
+        (Kind::Date, Kind::Duration(by)) => Some(Kind::Timestamp { unit: finer_unit(TimeUnit::Microsecond, by), zoned: false }),
+        (Kind::Date, Kind::Interval(span)) => Some(Kind::Timestamp {
+            unit: finer_unit(TimeUnit::Microsecond, held_unit(span, TimeUnit::Microsecond)),
+            zoned: false,
+        }),
         (Kind::Duration(one), Kind::Duration(other)) => Some(Kind::Duration(finer_unit(one, other))),
         (Kind::Interval(one), Kind::Interval(other)) => Some(Kind::Interval(joined_span(one, other))),
         _ => None,
     }
 }
 
-/// The type of `left op right`, or none where the pair has no such operator or no type holds the result.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == result(op, left, right)))]
-pub fn arithmetic_type(op: Arithmetic, left: Kind, right: Kind) -> Option<Kind> {
+/// The computation of `base` moved by `offset`, for a pair that [`moved`] has a type for.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> shifted(base, offset) is Some,
+    out matches Some(computation) ==> forall|op: Arithmetic| (op is Add || op is Subtract) ==> #[trigger] takes(computation, op, base, offset),
+    out matches Some(computation) ==> takes(computation, Arithmetic::Add, offset, base),
+))]
+fn moving(base: Kind, offset: Kind) -> Option<Computation> {
+    match (base, offset) {
+        (Kind::Timestamp { .. }, Kind::Duration(_) | Kind::Interval(_)) => Some(Computation::MovedTimestamp),
+        (Kind::Date, Kind::Duration(_) | Kind::Interval(_)) => Some(Computation::MovedDate),
+        (Kind::Duration(_), Kind::Duration(_)) => Some(Computation::Durations),
+        (Kind::Interval(_), Kind::Interval(_)) => Some(Computation::Intervals),
+        _ => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == is_integer(number)))]
+fn whole(number: Number) -> bool {
+    match number {
+        Number::Signed(_) | Number::Unsigned(_) => true,
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Floats || out is Integers || out is Decimals,
+    out is Floats <==> is_float(left) || is_float(right),
+    out is Integers <==> is_integer(left) && is_integer(right),
+))]
+fn over_numbers(left: Number, right: Number) -> Computation {
+    match (exact_operand(left), exact_operand(right)) {
+        (Some(_), Some(_)) => if whole(left) && whole(right) { Computation::Integers } else { Computation::Decimals },
+        _ => Computation::Floats,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> gives is None || computation is None,
+    out matches Some(operator) ==> gives == Some(operator.gives) && computation == Some(operator.computation),
+))]
+fn both(computation: Option<Computation>, gives: Option<Kind>) -> Option<Operator> {
+    match (computation, gives) {
+        (Some(computation), Some(gives)) => Some(Operator { computation, gives }),
+        _ => None,
+    }
+}
+
+/// What computes `left op right`, and its type. None where the pair has no such operator or no type holds the result: the
+/// binder refuses it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> result(op, left, right) is None,
+    out matches Some(operator) ==> result(op, left, right) == Some(operator.gives),
+    out matches Some(operator) ==> takes(operator.computation, op, left, right),
+))]
+pub fn operator_of(op: Arithmetic, left: Kind, right: Kind) -> Option<Operator> {
     match (left, right) {
         (Kind::Number(one), Kind::Number(other)) => match number_type(op, one, other) {
-            Some(number) => Some(Kind::Number(number)),
+            Some(number) => Some(Operator { computation: over_numbers(one, other), gives: Kind::Number(number) }),
             None => None,
         },
-        (Kind::Duration(_) | Kind::Interval(_), Kind::Number(_)) => match op {
-            Arithmetic::Multiply | Arithmetic::Divide => Some(left),
-            _ => None,
-        },
-        (Kind::Number(_), Kind::Duration(_) | Kind::Interval(_)) => match op {
-            Arithmetic::Multiply => Some(right),
-            _ => None,
-        },
+        (Kind::Duration(_), Kind::Number(by)) => scaled(op, by, Computation::ScaledDuration, left),
+        (Kind::Interval(_), Kind::Number(by)) => scaled(op, by, Computation::ScaledInterval, left),
+        (Kind::Number(by), Kind::Duration(_)) => scaled(op, by, Computation::ScaledDuration, right),
+        (Kind::Number(by), Kind::Interval(_)) => scaled(op, by, Computation::ScaledInterval, right),
         _ => match op {
-            Arithmetic::Add => match moved(left, right) {
-                Some(kind) => Some(kind),
-                None => moved(right, left),
+            Arithmetic::Add => match both(moving(left, right), moved(left, right)) {
+                Some(operator) => Some(operator),
+                None => both(moving(right, left), moved(right, left)),
             },
             Arithmetic::Subtract => match (left, right) {
-                (Kind::Timestamp { unit: one, zoned }, Kind::Timestamp { unit: other, zoned: both }) =>
-                    if zoned == both { Some(Kind::Duration(finer_unit(one, other))) } else { None },
-                (Kind::Time(one), Kind::Time(other)) => Some(Kind::Duration(finer_unit(one, other))),
-                (Kind::Date, Kind::Date) => Some(Kind::Number(Number::Signed(Width::W32))),
-                _ => moved(left, right),
+                (Kind::Timestamp { unit: one, zoned }, Kind::Timestamp { unit: other, zoned: beside }) =>
+                    if zoned == beside {
+                        Some(Operator { computation: Computation::BetweenTimestamps, gives: Kind::Duration(finer_unit(one, other)) })
+                    } else {
+                        None
+                    },
+                (Kind::Time(one), Kind::Time(other)) =>
+                    Some(Operator { computation: Computation::BetweenTimes, gives: Kind::Duration(finer_unit(one, other)) }),
+                (Kind::Date, Kind::Date) =>
+                    Some(Operator { computation: Computation::BetweenDates, gives: Kind::Number(Number::Signed(Width::W32)) }),
+                _ => both(moving(left, right), moved(left, right)),
             },
             _ => None,
         },
+    }
+}
+
+/// A duration or an interval of the type `gives` times a number. Only a whole one has an exact result.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> op is Multiply && is_integer(by),
+    out matches Some(operator) ==> operator == (Operator { computation, gives }),
+))]
+fn scaled(op: Arithmetic, by: Number, computation: Computation, gives: Kind) -> Option<Operator> {
+    match op {
+        Arithmetic::Multiply => if whole(by) { Some(Operator { computation, gives }) } else { None },
+        _ => None,
     }
 }

@@ -465,7 +465,7 @@ impl Compiler<'_, '_> {
             Expr::Cast { expr, target } => {
                 let expr = self.expr_with_demand(expr, bound, parameters, ExpressionDemand::NullOnly)?;
                 target.validate_source(&expr.data_type())?;
-                PExpr::cast_target(expr, target.bind_timezone(self.timezone))
+                PExpr::written_cast(expr, target.bind_timezone(self.timezone))?
             }
             Expr::Variable(name) => {
                 parameters.xtql(name).cloned()
@@ -690,7 +690,7 @@ fn scalar_call(name: &str, mut args: Vec<PExpr>) -> Result<PExpr> {
             return match name { "+" => Ok(PExpr::Literal(Value::I64(0))), "*" => Ok(PExpr::Literal(Value::I64(1))), "and" | "=" | "==" => Ok(PExpr::Literal(Value::Bool(true))), "or" => Ok(PExpr::Literal(Value::Bool(false))), _ => Err(error(crate::errors::MALFORMED_CALL, "Function requires arguments")) };
         }
         if let [arg] = args.as_slice() {
-            return Ok(match name { "-" => PExpr::unary(UnaryOp::Negate, arg.clone()), "/" => PExpr::binary(BinaryOp::Divide, PExpr::Literal(Value::I64(1)), arg.clone()), "=" | "==" | "<" | "<=" | ">" | ">=" => PExpr::Literal(Value::Bool(true)), _ => arg.clone() });
+            return Ok(match name { "-" => PExpr::unary_operator(UnaryOp::Negate, arg.clone())?, "/" => PExpr::operator(BinaryOp::Divide, PExpr::Literal(Value::I64(1)), arg.clone())?, "=" | "==" | "<" | "<=" | ">" | ">=" => PExpr::Literal(Value::Bool(true)), _ => arg.clone() });
         }
         if matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) {
             return and(args.iter().zip(args.iter().skip(1)).map(|(left, right)| PExpr::binary(op, left.clone(), right.clone())).collect()).ok_or_else(|| error(crate::errors::MALFORMED_CALL, "Comparison requires operands"));
@@ -706,7 +706,7 @@ fn scalar_call(name: &str, mut args: Vec<PExpr>) -> Result<PExpr> {
         }
         let mut args = args.into_iter();
         let first = args.next().ok_or_else(|| error(crate::errors::MALFORMED_CALL, "Function requires an operand"))?;
-        return Ok(args.fold(first, |left, right| PExpr::binary(op, left, right)));
+        return args.try_fold(first, |left, right| PExpr::operator(op, left, right));
     }
     let unary = match name {
         "not" => Some(UnaryOp::Not),

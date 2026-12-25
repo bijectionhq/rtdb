@@ -27,8 +27,8 @@ use crate::context::EvalContext;
 use crate::errors::overflow;
 use crate::integer_result::{common_width, result_width};
 use crate::kernel::{Kernel, Operand, RowFn};
-use crate::operator_type::Arithmetic;
-use crate::types::{arithmetic_result, arithmetic_scalar};
+use crate::operator_type::{Arithmetic, Computation};
+use crate::types::{arithmetic_result, operator_over};
 use crate::volatility::Volatility;
 
 fn div_zero() -> Anomaly {
@@ -53,88 +53,120 @@ fn signed_width(value: &Value) -> Option<Width> {
     }
 }
 
-/// The type that the plan gives the operator over the types of these two values.
-fn operator_type(op: Arithmetic, left: &Value, right: &Value) -> Result<ScalarType> {
-    match (left.logical_type(), right.logical_type()) {
-        (LogicalType::Scalar(left), LogicalType::Scalar(right)) => arithmetic_scalar(op, &left, &right),
-        _ => None,
-    }
-    .ok_or_else(|| type_mismatch("The operator does not take these types"))
-}
-
-fn binary_num(
-    op: Arithmetic,
-    args: &[Value],
-    int_op: fn(i128, i128) -> Result<i128>,
-    flt_op: fn(f64, f64) -> Result<f64>,
-) -> Result<Value> {
-    let [a, b] = args else {
-        return Err(type_mismatch("Binary arithmetic expects 2 arguments"));
+/// `left op right` over whole numbers. The result has the longer type of the two, or the shortest one that holds it.
+fn integers(op: Arithmetic, a: &Value, b: &Value) -> Result<Value> {
+    let (Some(ia), Some(ib)) = (integer(a), integer(b)) else { return Err(type_mismatch("Arithmetic requires numeric operands")); };
+    let out = match op {
+        Arithmetic::Add => ia.checked_add(ib).ok_or_else(overflow),
+        Arithmetic::Subtract => ia.checked_sub(ib).ok_or_else(overflow),
+        Arithmetic::Multiply => ia.checked_mul(ib).ok_or_else(overflow),
+        Arithmetic::Divide => integer_div(ia, ib),
+        Arithmetic::Remainder => integer_mod(ia, ib),
+    }?;
+    // An unsigned operand has no signed width, and its result is a BIGINT.
+    let (left, right) = (signed_width(a).unwrap_or(Width::W64), signed_width(b).unwrap_or(Width::W64));
+    let ty = match result_width(left, right, out)? {
+        Width::W8 => ScalarType::I8,
+        Width::W16 => ScalarType::I16,
+        Width::W32 => ScalarType::I32,
+        Width::W64 => ScalarType::I64,
     };
-    if is_null(a) || is_null(b) {
-        return Ok(Value::Null);
-    }
-    if let (Some(ia), Some(ib)) = (integer(a), integer(b)) {
-        let out = int_op(ia, ib)?;
-        // An unsigned operand has no signed width, and its result is a BIGINT.
-        let (left, right) = (signed_width(a).unwrap_or(Width::W64), signed_width(b).unwrap_or(Width::W64));
-        let ty = match result_width(left, right, out)? {
-            Width::W8 => ScalarType::I8,
-            Width::W16 => ScalarType::I16,
-            Width::W32 => ScalarType::I32,
-            Width::W64 => ScalarType::I64,
-        };
-        return integer_cell(out, &ty).map(NumericCell::into_value);
-    }
-    let (Some(fa), Some(fb)) = (number(a), number(b)) else {
-        return Err(type_mismatch("Arithmetic requires numeric operands"));
+    integer_cell(out, &ty).map(NumericCell::into_value)
+}
+
+/// `left op right` over two numbers of which one is a float, rounded once to `gives`.
+fn floats(op: Arithmetic, a: &Value, b: &Value, gives: &ScalarType) -> Result<Value> {
+    let (Some(a), Some(b)) = (number(a), number(b)) else { return Err(type_mismatch("Arithmetic requires numeric operands")); };
+    let out = match op {
+        Arithmetic::Add => a + b,
+        Arithmetic::Subtract => a - b,
+        Arithmetic::Multiply => a * b,
+        Arithmetic::Divide => float_div(a, b)?,
+        Arithmetic::Remainder => float_mod(a, b)?,
     };
-    let result = operator_type(op, a, b)?;
-    Ok(floating_value(flt_op(fa, fb)?, &result))
+    Ok(floating_value(out, gives))
 }
 
-/// The result over a decimal, or none where no operand is one or one is no exact number.
-fn exact(op: Arithmetic, args: &[Value]) -> Option<Result<Value>> {
-    let [left, right] = args else { return None; };
-    crate::value_ops::decimal_arithmetic(op, left, right)
-}
-
-fn eval_add(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    if let Some(result) = exact(Arithmetic::Add, args) { return result; }
-    binary_num(
-        Arithmetic::Add,
-        args,
-        |a, b| a.checked_add(b).ok_or_else(overflow),
-        |a, b| Ok(a + b),
-    )
-}
-
-fn eval_interval_add(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let [left, right] = args else { return Err(type_mismatch("Interval addition requires two operands")); };
-    if is_null(left) || is_null(right) { return Ok(Value::Null); }
+/// The sum or the difference of the three parts of two intervals.
+fn intervals(op: Arithmetic, left: &Value, right: &Value, gives: &ScalarType) -> Result<Value> {
     let (Some((lm, ld, ln)), Some((rm, rd, rn))) = (interval_parts(left), interval_parts(right)) else {
-        return Err(type_mismatch("Interval addition requires interval operands"));
+        return Err(type_mismatch("Interval arithmetic requires interval operands"));
     };
-    let months = lm.checked_add(rm).ok_or_else(overflow)?;
-    let days = ld.checked_add(rd).ok_or_else(overflow)?;
-    let nanoseconds = ln.checked_add(rn).ok_or_else(overflow)?;
-    match operator_type(Arithmetic::Add, left, right)? {
+    let (months, days, nanoseconds) = if op == Arithmetic::Subtract {
+        (lm.checked_sub(rm), ld.checked_sub(rd), ln.checked_sub(rn))
+    } else {
+        (lm.checked_add(rm), ld.checked_add(rd), ln.checked_add(rn))
+    };
+    let (months, days) = (months.ok_or_else(overflow)?, days.ok_or_else(overflow)?);
+    let nanoseconds = nanoseconds.ok_or_else(overflow)?;
+    match gives {
         ScalarType::Interval(IntervalUnit::YearMonth) => Ok(Value::IntervalYearMonth(months)),
         ScalarType::Interval(IntervalUnit::MonthDayNano) => Ok(Value::IntervalMonthDayNano { months, days, nanoseconds }),
         ScalarType::IntervalMonthDayMicro => Ok(Value::IntervalMonthDayMicro { months, days, nanoseconds }),
-        _ => Err(type_mismatch("Interval addition requires interval operands")),
+        _ => Err(type_mismatch("Interval arithmetic requires interval operands")),
     }
 }
 
-fn eval_sub(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    if let Some(result) = exact(Arithmetic::Subtract, args) { return result; }
-    binary_num(
-        Arithmetic::Subtract,
-        args,
-        |a, b| a.checked_sub(b).ok_or_else(overflow),
-        |a, b| Ok(a - b),
-    )
+/// The nanoseconds of a value that counts ticks.
+fn ticks_in_nanos(value: &Value) -> Result<i128> {
+    match value {
+        Value::Timestamp { value, unit, .. } | Value::Time { value, unit, .. } | Value::Duration { value, unit } => Ok(nanos(*value, *unit)),
+        _ => Err(type_mismatch("Time arithmetic requires a timestamp, a time or a duration")),
+    }
 }
+
+/// The sum or the difference of two values that count ticks, as the duration `gives`.
+fn duration(op: Arithmetic, left: &Value, right: &Value, gives: &ScalarType) -> Result<Value> {
+    let ScalarType::Duration(unit) = gives else { return Err(type_mismatch("Time arithmetic must give a duration")); };
+    let (left, right) = (ticks_in_nanos(left)?, ticks_in_nanos(right)?);
+    let nanoseconds = if op == Arithmetic::Subtract { left - right } else { left + right };
+    Ok(Value::Duration { value: timestamp_ticks(nanoseconds, *unit)?, unit: *unit })
+}
+
+fn scaled(left: &Value, right: &Value) -> Result<Value> {
+    let (value, factor) = match (integer(left), integer(right)) {
+        (Some(factor), None) => (right, factor),
+        (None, Some(factor)) => (left, factor),
+        _ => return Err(type_mismatch("Scaling requires one integer")),
+    };
+    match value {
+        Value::Duration { value, unit } => {
+            let ticks = i128::from(*value).checked_mul(factor).and_then(|ticks| i64::try_from(ticks).ok()).ok_or_else(overflow)?;
+            Ok(Value::Duration { value: ticks, unit: *unit })
+        }
+        _ => scale_interval(value, factor),
+    }
+}
+
+/// `left op right` for two values of any type: the computation that the table names, with the type that it gives.
+fn operate(op: Arithmetic, args: &[Value]) -> Result<Value> {
+    let [left, right] = args else { return Err(type_mismatch("Binary arithmetic expects 2 arguments")); };
+    if is_null(left) || is_null(right) { return Ok(Value::Null); }
+    let refused = || type_mismatch("The operator does not take these types");
+    let (LogicalType::Scalar(left_type), LogicalType::Scalar(right_type)) = (left.logical_type(), right.logical_type()) else {
+        return Err(refused());
+    };
+    let Some((computation, gives)) = operator_over(op, &left_type, &right_type) else {
+        let numbers = crate::types::is_numeric_scalar(&left_type) && crate::types::is_numeric_scalar(&right_type);
+        return Err(if numbers { overflow() } else { refused() });
+    };
+    match computation {
+        Computation::Integers => integers(op, left, right),
+        Computation::Floats => floats(op, left, right, &gives),
+        Computation::Decimals => crate::value_ops::decimal_arithmetic(op, left, right, &gives),
+        Computation::MovedTimestamp | Computation::MovedDate => shift_timestamp(op, left, right, gives),
+        Computation::BetweenTimestamps | Computation::BetweenTimes | Computation::Durations => duration(op, left, right, &gives),
+        Computation::BetweenDates => date_difference(left, right),
+        Computation::Intervals => intervals(op, left, right, &gives),
+        Computation::ScaledDuration | Computation::ScaledInterval => scaled(left, right),
+    }
+}
+
+fn eval_add(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { operate(Arithmetic::Add, args) }
+
+fn eval_sub(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { operate(Arithmetic::Subtract, args) }
+
+fn eval_mul(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { operate(Arithmetic::Multiply, args) }
 
 fn scalar_operand(ty: &LogicalType) -> Option<ScalarType> {
     match ty.unencoded() {
@@ -164,23 +196,33 @@ fn calendar_shift(value: i64, unit: TimeUnit, timezone: Option<&str>, months: i6
     Ok(i128::from(shifted.seconds()) * 1_000_000_000 + i128::from(shifted.nanos()))
 }
 
-fn shift_timestamp(op: Arithmetic, timestamp: &Value, offset: &Value) -> Result<Value> {
-    let Value::Timestamp { value, unit, .. } = timestamp else {
-        return Err(type_mismatch("Timestamp arithmetic requires a timestamp"));
-    };
-    let ScalarType::Timestamp { unit: output, timezone } = operator_type(op, timestamp, offset)? else {
+/// The ticks of a timestamp, or of the midnight of a date. None for an offset.
+fn moved_ticks(value: &Value) -> Result<Option<(i64, TimeUnit)>> {
+    if let Value::Timestamp { value, unit, .. } = value { return Ok(Some((*value, *unit))); }
+    let Some(day) = value.date_days() else { return Ok(None); };
+    Ok(Some((TimeUnit::Microsecond.midnight_ticks(day)?, TimeUnit::Microsecond)))
+}
+
+/// A timestamp, or the midnight of a date, moved by a duration or an interval, as the timestamp `gives`.
+fn shift_timestamp(op: Arithmetic, left: &Value, right: &Value, gives: ScalarType) -> Result<Value> {
+    let ScalarType::Timestamp { unit: output, timezone } = gives else {
         return Err(type_mismatch("Timestamp offset must preserve the timestamp type"));
     };
-    let direction = if op == Arithmetic::Add { 1 } else { -1 };
+    let ((value, unit), offset) = match (moved_ticks(left)?, moved_ticks(right)?) {
+        (Some(base), None) => (base, right),
+        (None, Some(base)) => (base, left),
+        _ => return Err(type_mismatch("Timestamp arithmetic requires one timestamp or date")),
+    };
+    let direction = if op == Arithmetic::Subtract { -1 } else { 1 };
     let (base, offset) = if let Value::Duration { value: offset, unit: duration_unit } = offset {
-        (nanos(*value, *unit), nanos(*offset, *duration_unit))
+        (nanos(value, unit), nanos(*offset, *duration_unit))
     } else {
         let (months, days, subday) = interval_parts(offset)
             .ok_or_else(|| type_mismatch("Timestamp offset must be a duration or interval"))?;
         let base = if months == 0 && days == 0 {
-            nanos(*value, *unit)
+            nanos(value, unit)
         } else {
-            calendar_shift(*value, *unit, timezone.as_deref(), i64::from(months) * direction, i64::from(days) * direction)?
+            calendar_shift(value, unit, timezone.as_deref(), i64::from(months) * direction, i64::from(days) * direction)?
         };
         (base, i128::from(subday))
     };
@@ -188,48 +230,12 @@ fn shift_timestamp(op: Arithmetic, timestamp: &Value, offset: &Value) -> Result<
     Value::timestamp(value, output, timezone)
 }
 
-fn eval_timestamp_add(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let [left, right] = args else { return Err(type_mismatch("Timestamp addition requires two operands")); };
-    if is_null(left) || is_null(right) { return Ok(Value::Null); }
-    let (timestamp, offset) = if matches!(left, Value::Timestamp { .. }) { (left, right) } else { (right, left) };
-    shift_timestamp(Arithmetic::Add, timestamp, offset)
-}
-
-fn eval_timestamp_sub(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let [left, right] = args else { return Err(type_mismatch("Timestamp subtraction requires two operands")); };
-    if is_null(left) || is_null(right) { return Ok(Value::Null); }
-    if let (Value::Timestamp { value: a, unit: a_unit, .. }, Value::Timestamp { value: b, unit: b_unit, .. }) = (left, right) {
-        let ScalarType::Duration(unit) = operator_type(Arithmetic::Subtract, left, right)? else {
-            return Err(type_mismatch("Timestamp difference must produce a duration"));
-        };
-        let value = timestamp_ticks(nanos(*a, *a_unit) - nanos(*b, *b_unit), unit)?;
-        return Ok(Value::Duration { value, unit });
-    }
-    shift_timestamp(Arithmetic::Subtract, left, right)
-}
-
-fn eval_date_difference(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let [left, right] = args else {
-        return Err(type_mismatch("Date subtraction expects two operands"));
-    };
-    if is_null(left) || is_null(right) {
-        return Ok(Value::Null);
-    }
+fn date_difference(left: &Value, right: &Value) -> Result<Value> {
     let (Some(left), Some(right)) = (left.date_days(), right.date_days()) else {
         return Err(type_mismatch("Date subtraction requires two dates"));
     };
     let days = left.checked_sub(right).ok_or_else(overflow)?;
     i32::try_from(days).map(Value::I32).map_err(|_| overflow())
-}
-
-fn eval_mul(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    if let Some(result) = exact(Arithmetic::Multiply, args) { return result; }
-    binary_num(
-        Arithmetic::Multiply,
-        args,
-        |a, b| a.checked_mul(b).ok_or_else(overflow),
-        |a, b| Ok(a * b),
-    )
 }
 
 fn scale_interval(value: &Value, factor: i128) -> Result<Value> {
@@ -253,21 +259,6 @@ fn scale_interval(value: &Value, factor: i128) -> Result<Value> {
         }
         _ => return Err(type_mismatch("Interval scaling requires an interval")),
     })
-}
-
-fn eval_interval_product(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let [left, right] = args else {
-        return Err(type_mismatch("Interval multiplication expects two operands"));
-    };
-    if is_null(left) || is_null(right) {
-        return Ok(Value::Null);
-    }
-    if let Some(factor) = integer(left) {
-        scale_interval(right, factor)
-    } else {
-        let factor = integer(right).ok_or_else(|| type_mismatch("Interval multiplication requires an integer"))?;
-        scale_interval(left, factor)
-    }
 }
 
 fn refused(refusal: Refusal) -> Anomaly {
@@ -304,15 +295,9 @@ fn float_mod(a: f64, b: f64) -> Result<f64> {
     Ok(a % b)
 }
 
-fn eval_div(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    if let Some(result) = exact(Arithmetic::Divide, args) { return result; }
-    binary_num(Arithmetic::Divide, args, integer_div, float_div)
-}
+fn eval_div(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { operate(Arithmetic::Divide, args) }
 
-fn eval_mod(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    if let Some(result) = exact(Arithmetic::Remainder, args) { return result; }
-    binary_num(Arithmetic::Remainder, args, integer_mod, float_mod)
-}
+fn eval_mod(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { operate(Arithmetic::Remainder, args) }
 
 fn division_column(
     args: &[Operand<'_>],
@@ -822,9 +807,10 @@ fn sql_math_pair_def(id: ScalarId, kernel: RowFn) -> FunctionDef {
     }
 }
 
-fn operator_overload(op: Arithmetic, params: [TypePattern; 2], kernel: Kernel) -> ComputeOverload {
+/// The one overload of an operator. Its table refuses the pairs that nothing computes, and names the kernel of the others.
+fn operator_overload(op: Arithmetic, kernel: Kernel) -> ComputeOverload {
     ComputeOverload {
-        params: Params::fixed(params),
+        params: Params::fixed([TypePattern::Any, TypePattern::Any]),
         result: ResultRule::Derived(match op {
             Arithmetic::Add => |args| arithmetic_result(Arithmetic::Add, args),
             Arithmetic::Subtract => |args| arithmetic_result(Arithmetic::Subtract, args),
@@ -855,42 +841,22 @@ fn round_def(id: ScalarId, names: Nameable, kernel: Kernel) -> FunctionDef {
 
 pub fn defs() -> Vec<FunctionDef> {
     vec![
-        {
-            let mut overloads = vec![operator_overload(Arithmetic::Add, [TypePattern::Numeric, TypePattern::Numeric], Kernel::Elementwise(eval_add))];
-            overloads.push(operator_overload(Arithmetic::Add, [TypePattern::Interval, TypePattern::Interval], Kernel::Elementwise(eval_interval_add)));
-            for offset in [TypePattern::Duration, TypePattern::Interval] {
-                for params in [[TypePattern::Timestamp, offset.clone()], [offset, TypePattern::Timestamp]] {
-                    overloads.push(operator_overload(Arithmetic::Add, params, Kernel::Elementwise(eval_timestamp_add)));
-                }
-            }
-            arithmetic_def(ScalarId::Add, overloads)
-        },
-        {
-            let mut overloads = vec![operator_overload(Arithmetic::Subtract, [TypePattern::Numeric, TypePattern::Numeric], Kernel::Elementwise(eval_sub))];
-            overloads.push(operator_overload(Arithmetic::Subtract, [TypePattern::Date, TypePattern::Date], Kernel::Elementwise(eval_date_difference)));
-            for offset in [TypePattern::Duration, TypePattern::Interval, TypePattern::Timestamp] {
-                overloads.push(operator_overload(Arithmetic::Subtract, [TypePattern::Timestamp, offset], Kernel::Elementwise(eval_timestamp_sub)));
-            }
-            arithmetic_def(ScalarId::Sub, overloads)
-        },
-        {
-            let mut overloads = vec![operator_overload(Arithmetic::Multiply, [TypePattern::Numeric, TypePattern::Numeric], Kernel::Elementwise(eval_mul))];
-            for params in [[TypePattern::Interval, TypePattern::Int], [TypePattern::Int, TypePattern::Interval]] {
-                overloads.push(operator_overload(Arithmetic::Multiply, params, Kernel::Elementwise(eval_interval_product)));
-            }
-            overloads.push(ComputeOverload {
+        arithmetic_def(ScalarId::Add, vec![operator_overload(Arithmetic::Add, Kernel::Elementwise(eval_add))]),
+        arithmetic_def(ScalarId::Sub, vec![operator_overload(Arithmetic::Subtract, Kernel::Elementwise(eval_sub))]),
+        arithmetic_def(ScalarId::Mul, vec![
+            ComputeOverload {
                 params: Params::fixed([TypePattern::Period, TypePattern::Period]),
                 result: ResultRule::FixedNullable(super::period::period_ty().maybe()),
                 kernel: Kernel::Elementwise(super::period::eval_intersection),
                 volatility: Volatility::Immutable,
-            });
-            arithmetic_def(ScalarId::Mul, overloads)
-        },
-        arithmetic_def(ScalarId::Div, vec![operator_overload(Arithmetic::Divide, [TypePattern::Numeric, TypePattern::Numeric], Kernel::column(div_column, eval_div))]),
+            },
+            operator_overload(Arithmetic::Multiply, Kernel::Elementwise(eval_mul)),
+        ]),
+        arithmetic_def(ScalarId::Div, vec![operator_overload(Arithmetic::Divide, Kernel::column(div_column, eval_div))]),
         FunctionDef {
             id: ScalarId::Mod,
             names: Nameable::named("mod"),
-            body: Body::Compute(vec![operator_overload(Arithmetic::Remainder, [TypePattern::Numeric, TypePattern::Numeric], Kernel::column(mod_column, eval_mod))]),
+            body: Body::Compute(vec![operator_overload(Arithmetic::Remainder, Kernel::column(mod_column, eval_mod))]),
         },
         FunctionDef {
             id: ScalarId::Negate,
@@ -1043,10 +1009,66 @@ fn an_interval_keeps_its_fraction_beside_a_timestamp_in_seconds() {
         (Arithmetic::Add, TimeUnit::Second, 0, &Value::IntervalYearMonth(1), at(2_678_400, TimeUnit::Second)),
         (Arithmetic::Add, TimeUnit::Nanosecond, 1, &half, at(500_000_001, TimeUnit::Nanosecond)),
     ] {
-        let sum = shift_timestamp(op, &at(ticks, unit), offset).unwrap();
+        let sum = operate(op, &[at(ticks, unit), offset.clone()]).unwrap();
         assert_eq!(sum, expected, "{unit:?} {offset:?}");
         let planned = arithmetic_result(op, &[at(ticks, unit).logical_type(), offset.logical_type()]).unwrap();
         assert_eq!(sum.logical_type(), planned);
+    }
+}
+
+/// Every pair of types: where the table names a computation the row has a value of the planned type, and else it is refused.
+/// (Unrun.)
+#[cfg(test)]
+#[test]
+fn a_row_computes_exactly_the_pairs_of_the_table() {
+    let values = [
+        Value::I32(2), Value::U8(2), Value::F64(2.0), Value::DateDay(3), Value::timestamp(5, TimeUnit::Second, None).unwrap(),
+        Value::instant(5, TimeUnit::Second, "UTC"), Value::Time { value: 7, unit: TimeUnit::Nanosecond, bit_width: 64 },
+        Value::Time { value: 1, unit: TimeUnit::Second, bit_width: 32 }, Value::Duration { value: 3, unit: TimeUnit::Millisecond },
+        Value::Duration { value: 3, unit: TimeUnit::Nanosecond }, Value::IntervalYearMonth(1),
+        Value::IntervalDayTime { days: 1, milliseconds: 2 }, Value::IntervalMonthDayMicro { months: 1, days: 2, nanoseconds: 3_000 },
+        Value::IntervalMonthDayNano { months: 1, days: 2, nanoseconds: 3 }, Value::Bool(true), Value::Utf8("2".into()),
+    ];
+    for op in [Arithmetic::Add, Arithmetic::Subtract, Arithmetic::Multiply, Arithmetic::Divide, Arithmetic::Remainder] {
+        for left in &values {
+            for right in &values {
+                let planned = arithmetic_result(op, &[left.logical_type(), right.logical_type()]);
+                match (operate(op, &[left.clone(), right.clone()]), planned) {
+                    (Ok(row), Ok(planned)) => assert_eq!(row.logical_type(), planned, "{left:?} {op:?} {right:?}"),
+                    (row, planned) => assert!(row.is_err() && planned.is_err(), "{left:?} {op:?} {right:?}: {row:?} {planned:?}"),
+                }
+            }
+        }
+    }
+}
+
+/// (Unrun.)
+#[cfg(test)]
+#[test]
+fn dates_times_durations_and_intervals_compute_exactly() {
+    use Arithmetic::{Add, Multiply, Subtract};
+    let local = |value, unit| Value::timestamp(value, unit, None).unwrap();
+    let span = |value, unit| Value::Duration { value, unit };
+    let interval = |months, days, nanoseconds| Value::IntervalMonthDayMicro { months, days, nanoseconds };
+    let day = 86_400_000_000;
+    for (op, left, right, expected) in [
+        (Add, Value::DateDay(30), Value::IntervalYearMonth(1), local(58 * day, TimeUnit::Microsecond)),
+        (Add, interval(0, 1, 0), Value::DateDay(1), local(2 * day, TimeUnit::Microsecond)),
+        (Subtract, Value::DateDay(1), span(1, TimeUnit::Nanosecond), local(day * 1_000 - 1, TimeUnit::Nanosecond)),
+        (Subtract, interval(3, 1, 5_000), interval(1, 2, 7_000), interval(2, -1, -2_000)),
+        (Subtract, span(1, TimeUnit::Second), span(1, TimeUnit::Millisecond), span(999, TimeUnit::Millisecond)),
+        (Multiply, Value::I32(-3), span(7, TimeUnit::Second), span(-21, TimeUnit::Second)),
+        (Subtract, Value::Time { value: 1, unit: TimeUnit::Second, bit_width: 32 },
+            Value::Time { value: 3, unit: TimeUnit::Second, bit_width: 32 }, span(-2, TimeUnit::Second)),
+    ] {
+        assert_eq!(operate(op, &[left.clone(), right.clone()]).unwrap(), expected, "{left:?} {op:?} {right:?}");
+    }
+    for (op, left, right) in [
+        (Add, span(i64::MAX, TimeUnit::Second), span(1, TimeUnit::Second)),
+        (Multiply, span(i64::MAX, TimeUnit::Second), Value::I8(2)),
+        (Subtract, interval(i32::MIN, 0, 0), interval(1, 0, 0)),
+    ] {
+        assert_eq!(operate(op, &[left, right]).unwrap_err().code.name, OVERFLOW_ERROR.name);
     }
 }
 

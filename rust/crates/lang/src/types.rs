@@ -10,7 +10,7 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 
 use crate::common_type::{CommonZone, Number, common_number, common_zone, finer_unit};
-use crate::operator_type::{Arithmetic, Kind, Span, arithmetic_type};
+use crate::operator_type::{Arithmetic, Computation, Kind, Operator, Span, operator_of};
 
 /// Only reachable COALESCE arguments contribute result types.
 /// An unbound parameter cannot rule out later arguments.
@@ -948,10 +948,16 @@ fn kind_of(ty: &ScalarType) -> Option<Kind> {
     })
 }
 
-/// The type of `left op right`, or none ([`crate::operator_type`]). A moved timestamp keeps its zone.
+/// The type of `left op right`, or none where nothing computes it ([`crate::operator_type`]).
 pub fn arithmetic_scalar(op: Arithmetic, left: &ScalarType, right: &ScalarType) -> Option<ScalarType> {
+    operator_over(op, left, right).map(|(_, gives)| gives)
+}
+
+/// What computes `left op right`, and its type. A moved timestamp keeps its zone.
+pub(crate) fn operator_over(op: Arithmetic, left: &ScalarType, right: &ScalarType) -> Option<(Computation, ScalarType)> {
     use ScalarType as S;
-    Some(match arithmetic_type(op, kind_of(left)?, kind_of(right)?)? {
+    let Operator { computation, gives } = operator_of(op, kind_of(left)?, kind_of(right)?)?;
+    Some((computation, match gives {
         Kind::Number(number) => scalar_of(number),
         Kind::Timestamp { unit, .. } => S::Timestamp {
             unit,
@@ -967,7 +973,7 @@ pub fn arithmetic_scalar(op: Arithmetic, left: &ScalarType, right: &ScalarType) 
         Kind::Interval(Span::Micro) => S::IntervalMonthDayMicro,
         // No operator gives one.
         Kind::Date | Kind::Time(_) => return None,
-    })
+    }))
 }
 
 /// The type of an operator over two logical types, leg by leg, as a plan gives it.

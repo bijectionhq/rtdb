@@ -271,6 +271,13 @@ impl Expr {
         Self::Cast { expr: Box::new(expr), plan }
     }
 
+    /// A cast as a statement writes it. One that the table of casts does not have is refused here, so that the binder can say
+    /// where. What only a value or a parameter decides is refused when it runs.
+    pub fn written_cast(expr: Self, target: rtdb_lang::CastTarget) -> Result<Self> {
+        rtdb_lang::CastPlan::check_exists(&expr.data_type(), &target)?;
+        Ok(Self::cast_target(expr, target))
+    }
+
     /// Whether two evaluations can differ in one run. This is the one question that the rewrites ask: none copies, drops or
     /// merges such an expression, or moves it across a change of the rows. Each function states its volatility in its
     /// definition, which has no default, so a new one does not compile without it.
@@ -296,6 +303,20 @@ impl Expr {
     }
 
     pub fn column(id: ColumnId, data_type: LogicalType) -> Self { Self::Column { id, data_type } }
+
+    /// `left op right` as a statement writes it. An operator that nothing computes for these types is refused here, so that the
+    /// binder can say where, whether or not a row is NULL.
+    pub fn operator(op: BinaryOp, left: Self, right: Self) -> Result<Self> {
+        check_operator(&BuiltinTypes::default(), op, &left.data_type(), &right.data_type())?;
+        Ok(Self::binary(op, left, right))
+    }
+
+    /// `op expr` as a statement writes it, refused as in [`Self::operator`].
+    pub fn unary_operator(op: UnaryOp, expr: Self) -> Result<Self> {
+        check_unary_operator(&BuiltinTypes::default(), op, &expr.data_type())?;
+        Ok(Self::unary(op, expr))
+    }
+
     pub fn binary(op: BinaryOp, left: Self, right: Self) -> Self { Self::Binary { op, left: Box::new(left), right: Box::new(right) } }
     pub fn unary(op: UnaryOp, expr: Self) -> Self { Self::Unary { op, expr: Box::new(expr) } }
 
@@ -637,31 +658,15 @@ impl Expr {
             }
             if let Self::Binary { op, left, right } = expr {
                 let is_order = matches!(op, BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq);
-                let bitwise = bitwise_scalar_id(*op);
-                let is_decimal_scale = matches!(op, BinaryOp::Multiply | BinaryOp::Divide);
-                if is_order || bitwise.is_some() || is_decimal_scale {
+                if is_order || bitwise_scalar_id(*op).is_some() || arithmetic_of(*op).is_some() {
                     let (left, right) = (left.data_type_with(builtins), right.data_type_with(builtins));
                     if is_order {
                         if let Err(error) = rtdb_lang::validate_predicate_comparison_types(&left, &right) {
                             failure = Some(error);
                         }
                     }
-                    if let Some(id) = bitwise {
-                        if let Err(error) = builtins.catalog().select_scalar(id, &[left.clone(), right.clone()]) {
-                            failure = Some(error);
-                        }
-                    }
-                    if is_decimal_scale {
-                        let right_legs = right.legs();
-                        for left in left.legs() {
-                            for right in &right_legs {
-                                if let (LogicalType::Scalar(left @ ScalarType::Decimal { .. }), LogicalType::Scalar(right @ ScalarType::Decimal { .. })) = (&left, right)
-                                    && arithmetic_of(*op).is_some_and(|op| rtdb_lang::arithmetic_scalar(op, left, right).is_none())
-                                {
-                                    failure = Some(decimal_scale_error());
-                                }
-                            }
-                        }
+                    if let Err(error) = check_operator(builtins, *op, &left, &right) {
+                        failure = Some(error);
                     }
                 }
             }
@@ -672,10 +677,10 @@ impl Expr {
                     }
                 }
             }
-            if let Self::Unary { op: UnaryOp::BitNot, expr } = expr {
-                if let Err(error) = builtins.catalog().select_scalar(ScalarId::BitNot, &[expr.data_type_with(builtins)]) {
-                    failure = Some(error);
-                }
+            if let Self::Unary { op: op @ (UnaryOp::BitNot | UnaryOp::Negate), expr } = expr
+                && let Err(error) = check_unary_operator(builtins, *op, &expr.data_type_with(builtins))
+            {
+                failure = Some(error);
             }
             if let Self::Like { expr, pattern, case_insensitive, .. } = expr {
                 let id = if *case_insensitive { ScalarId::Ilike } else { ScalarId::Like };
@@ -820,6 +825,64 @@ fn arithmetic_of(op: BinaryOp) -> Option<Arithmetic> {
     })
 }
 
+/// Refuses a bitwise operator or one of arithmetic that nothing computes for these types.
+fn check_operator(builtins: &BuiltinTypes, op: BinaryOp, left: &LogicalType, right: &LogicalType) -> Result<()> {
+    if let Some(op) = arithmetic_of(op) { return check_arithmetic(op, left, right); }
+    let Some(id) = bitwise_scalar_id(op) else { return Ok(()); };
+    builtins.catalog().select_scalar(id, &[left.clone(), right.clone()]).map(drop)
+}
+
+/// Refuses `-` where it computes no type of its operand but NULL, and `~` where it does not compute each of them.
+fn check_unary_operator(builtins: &BuiltinTypes, op: UnaryOp, operand: &LogicalType) -> Result<()> {
+    match op {
+        UnaryOp::BitNot => builtins.catalog().select_scalar(ScalarId::BitNot, std::slice::from_ref(operand)).map(drop),
+        UnaryOp::Negate => {
+            let mut refused = None;
+            for leg in operand.legs().into_iter().filter(|leg| *leg != LogicalType::Null) {
+                match builtins.catalog().select_scalar(ScalarId::Negate, &[leg]) {
+                    Ok(_) => return Ok(()),
+                    Err(error) => refused = Some(error),
+                }
+            }
+            refused.map_or(Ok(()), Err)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Refuses an operator that nothing computes for any row: no pair of types of its operands is in the table of
+/// `rtdb_lang::arithmetic_scalar`, or a decimal and another exact number have no type for their result. An operand of an
+/// unknown type or of NULL alone refuses nothing.
+fn check_arithmetic(op: Arithmetic, left: &LogicalType, right: &LogicalType) -> Result<()> {
+    let right_legs = right.legs();
+    let (mut computed, mut refused) = (false, None);
+    for left in left.legs() {
+        for right in &right_legs {
+            match (&left, right) {
+                (LogicalType::Null, _) | (_, LogicalType::Null) => {}
+                (LogicalType::Scalar(one), LogicalType::Scalar(other)) => {
+                    if rtdb_lang::arithmetic_scalar(op, one, other).is_some() {
+                        computed = true;
+                    } else if rtdb_lang::is_numeric_scalar(one) && rtdb_lang::is_numeric_scalar(other) {
+                        return Err(decimal_scale_error());
+                    } else {
+                        refused = Some((left.clone(), right.clone()));
+                    }
+                }
+                (LogicalType::List { kind: ListKind::TimestampTzRange, .. }, LogicalType::List { kind: ListKind::TimestampTzRange, .. })
+                    if op == Arithmetic::Multiply => computed = true,
+                _ => refused = Some((left.clone(), right.clone())),
+            }
+        }
+    }
+    match refused {
+        Some((left, right)) if !computed => Err(Anomaly::from_code(
+            rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, format!("The operator {op:?} does not take {left:?} and {right:?}"),
+        )),
+        _ => Ok(()),
+    }
+}
+
 fn equality_nullable(left: &LogicalType, right: &LogicalType) -> bool {
     if left.nullable() || right.nullable() { return true; }
     if matches!(left, LogicalType::Scalar(_)) || matches!(right, LogicalType::Scalar(_)) {
@@ -856,16 +919,13 @@ fn arithmetic_type_with(builtins: &BuiltinTypes, op: BinaryOp, left: &LogicalTyp
                 results.push(left.clone().maybe());
                 continue;
             }
-            let result = match (arithmetic, &left, &right) {
-                (Some(op), LogicalType::Scalar(one), LogicalType::Scalar(other)) => match rtdb_lang::arithmetic_scalar(op, one, other) {
-                    Some(result) => Some(LogicalType::Scalar(result)),
-                    // No decimal type holds the result, which `validate` refuses.
-                    None if rtdb_lang::is_numeric_scalar(one) && rtdb_lang::is_numeric_scalar(other) => None,
-                    None => rtdb_lang::least_upper_bound(&[left.clone(), right.clone()]),
-                },
-                _ => rtdb_lang::least_upper_bound(&[left.clone(), right.clone()]),
-            };
-            results.push(result.unwrap_or_else(|| left.join(&right)));
+            // A pair that nothing computes has no row, so it adds nothing to the type. `check_arithmetic` refuses an operator
+            // that has no other pair.
+            if let (Some(op), LogicalType::Scalar(one), LogicalType::Scalar(other)) = (arithmetic, &left, &right)
+                && let Some(result) = rtdb_lang::arithmetic_scalar(op, one, other)
+            {
+                results.push(LogicalType::Scalar(result));
+            }
         }
     }
     LogicalType::join_all(&results)

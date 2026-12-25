@@ -174,6 +174,44 @@ async fn interval_overflow_uses_the_same_diagnostic_for_arithmetic_and_casts() {
     }
 }
 
+/// A NULL or an absent row does not hide it. (Unrun.)
+#[test]
+fn an_operator_or_a_cast_that_nothing_computes_is_refused_where_it_is_written() {
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
+    for (expression, code) in [
+        ("DATE '2020-01-01' * 2", "rtdb.lang/function-type-mismatch"),
+        ("DATE '2020-01-01' + 1", "rtdb.lang/function-type-mismatch"),
+        ("TIME '01:00:00' + TIME '01:00:00'", "rtdb.lang/function-type-mismatch"),
+        ("INTERVAL '1' DAY / 2", "rtdb.lang/function-type-mismatch"),
+        ("INTERVAL '1' DAY * 1.5e0", "rtdb.lang/function-type-mismatch"),
+        ("- DATE '2020-01-01'", "rtdb.lang/function-type-mismatch"),
+        ("~ DATE '2020-01-01'", "rtdb.lang/function-type-mismatch"),
+        ("CASE WHEN false THEN DATE '2020-01-01' END * 2", "rtdb.lang/function-type-mismatch"),
+        ("CAST(DATE '2020-01-01' AS INTEGER)", "rtdb.lang/cast-error"),
+        ("CAST(CASE WHEN false THEN TIME '01:00:00' END AS DATE)", "rtdb.lang/cast-error"),
+    ] {
+        let error = prepare(&format!("SELECT {expression}"), &catalog, &PrepareOptions::default()).unwrap_err();
+        assert_eq!(error.code.name, code, "{expression}");
+        assert_eq!(error.context["position"], serde_json::json!(8), "{expression}");
+    }
+}
+
+/// (Unrun.)
+#[tokio::test]
+async fn dates_times_and_durations_have_the_sums_and_differences_of_the_table() {
+    let day = 86_400_000_000;
+    for (expression, expected) in [
+        ("DATE '1970-01-31' + INTERVAL '1' MONTH", V::timestamp(58 * day, U::Microsecond, None).unwrap()),
+        ("DATE '1970-01-02' - DURATION 'PT1S'", V::timestamp(day - 1_000_000, U::Microsecond, None).unwrap()),
+        ("INTERVAL '3' MONTH - INTERVAL '1' MONTH", V::IntervalYearMonth(2)),
+        ("DURATION 'PT3S' - DURATION 'PT1S'", V::Duration { value: 2_000_000, unit: U::Microsecond }),
+        ("TIME '01:00:01' - TIME '01:00:03'", V::Duration { value: -2_000_000, unit: U::Microsecond }),
+    ] {
+        assert_eq!(query(&format!("SELECT {expression}"), "America/New_York").await.unwrap(), (expected.logical_type(), expected), "{expression}");
+    }
+}
+
 #[tokio::test]
 async fn interval_casts_validate_the_bound_qualifier() {
     for (start, end, message) in [

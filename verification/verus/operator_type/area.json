@@ -1,5 +1,5 @@
 {
-  "summary": "The type of + - * / % for each pair of types, which the planner, the catalogue and a row read. A sum and a product have the same type in either order (OPERATOR-TYPE-1). A moved timestamp and a difference hold each tick of both sides (OPERATOR-TYPE-2, OPERATOR-TYPE-3). The width of an integer beside a decimal, a date or a time decides nothing, so a row whose integer grew past its plan has the planned type (OPERATOR-TYPE-4). Not claimed: beside a REAL the width does decide, and between integers a row can be longer than its plan; both are judged where the value leaves. Not claimed: that a date moved by nanoseconds holds them, which no kernel computes. Read, not proved: the conversion between these kinds and ScalarType in types.rs, and that each kernel builds the type that it reads here.",
+  "summary": "The type of + - * / % for each pair of types and the computation behind it, which the planner, the catalogue and a row read. A pair has a computation exactly where it has a type, so the binder refuses what no row could compute, and the computation takes the operands of the pair (operator_of). A sum and a product have the same type in either order (OPERATOR-TYPE-1). A moved timestamp, a moved date and a difference hold each tick of both sides (OPERATOR-TYPE-2, 3 and 5). The width of an integer beside a decimal, a date or a time decides nothing, so a row whose integer grew past its plan has the planned type (OPERATOR-TYPE-4). Not claimed: beside a REAL the width does decide, and between integers a row can be longer than its plan; both are judged where the value leaves. Read, not proved: the conversion between these kinds and ScalarType in types.rs, and that each computation in functions/arithmetic.rs builds the type that it is given.",
   "caller_sources": [
     "rust/crates/lang/src/types.rs"
   ],
@@ -18,7 +18,13 @@
     "proof::operator_type::held_unit": "rust/crates/lang/src/operator_type.rs",
     "proof::operator_type::joined_span": "rust/crates/lang/src/operator_type.rs",
     "proof::operator_type::moved": "rust/crates/lang/src/operator_type.rs",
-    "proof::operator_type::arithmetic_type": "rust/crates/lang/src/operator_type.rs"
+    "proof::operator_type::a_moved_date_loses_no_tick": "rust/crates/lang/src/operator_type.rs",
+    "proof::operator_type::moving": "rust/crates/lang/src/operator_type.rs",
+    "proof::operator_type::whole": "rust/crates/lang/src/operator_type.rs",
+    "proof::operator_type::over_numbers": "rust/crates/lang/src/operator_type.rs",
+    "proof::operator_type::both": "rust/crates/lang/src/operator_type.rs",
+    "proof::operator_type::operator_of": "rust/crates/lang/src/operator_type.rs",
+    "proof::operator_type::scaled": "rust/crates/lang/src/operator_type.rs"
   },
   "controls": {
     "a_moved_timestamp_keeps_its_coarse_unit": {
@@ -82,7 +88,7 @@
         },
         {
           "file": "rust/crates/lang/src/operator_type.rs",
-          "function": "arithmetic_type",
+          "function": "operator_of",
           "category": "postcondition not satisfied"
         }
       ]
@@ -126,7 +132,7 @@
         },
         {
           "file": "rust/crates/lang/src/operator_type.rs",
-          "function": "arithmetic_type",
+          "function": "operator_of",
           "category": "postcondition not satisfied"
         }
       ]
@@ -166,18 +172,18 @@
       ]
     },
     "a_number_divided_by_an_interval": {
-      "defect": "2 / INTERVAL has the type of the interval.",
+      "defect": "2 / INTERVAL has the type of the interval, and no row computes it.",
       "mutate": [
         {
           "file": "rust/crates/lang/src/operator_type.rs",
-          "find": "        (Kind::Number(_), Kind::Duration(_) | Kind::Interval(_)) => match op {\n            Arithmetic::Multiply => Some(right),",
-          "replace": "        (Kind::Number(_), Kind::Duration(_) | Kind::Interval(_)) => match op {\n            Arithmetic::Multiply | Arithmetic::Divide => Some(right),"
+          "find": "        Arithmetic::Multiply => if whole(by) {",
+          "replace": "        Arithmetic::Multiply | Arithmetic::Divide => if whole(by) {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/lang/src/operator_type.rs",
-          "function": "arithmetic_type",
+          "function": "scaled",
           "category": "postcondition not satisfied"
         }
       ]
@@ -195,6 +201,96 @@
         {
           "file": "rust/crates/lang/src/operator_type.rs",
           "function": "joined_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_interval_times_a_fraction": {
+      "defect": "An interval times a double is planned, though only a whole number scales it exactly.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "    match number {\n        Number::Signed(_) | Number::Unsigned(_) => true,\n        _ => false,",
+          "replace": "    match number {\n        Number::Signed(_) | Number::Unsigned(_) | Number::Double => true,\n        _ => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_date_moved_by_nanoseconds_is_cut": {
+      "defect": "A date moved by a duration in nanoseconds is planned in microseconds, and the rest is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "            Some(Kind::Timestamp { unit: finer(TimeUnit::Microsecond, by), zoned: false }),\n        (Kind::Date, Kind::Interval(span)) =>\n            Some(Kind::Timestamp { unit: finer(",
+          "replace": "            Some(Kind::Timestamp { unit: TimeUnit::Microsecond, zoned: false }),\n        (Kind::Date, Kind::Interval(span)) =>\n            Some(Kind::Timestamp { unit: finer("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "a_moved_date_loses_no_tick",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_date_is_moved_as_a_timestamp": {
+      "defect": "A date and an interval are given to the computation of timestamps.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "        (Kind::Date, Kind::Duration(_) | Kind::Interval(_)) => Some(Computation::MovedDate),",
+          "replace": "        (Kind::Date, Kind::Duration(_) | Kind::Interval(_)) => Some(Computation::MovedTimestamp),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "moving",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_integer_beside_a_decimal_is_computed_as_an_integer": {
+      "defect": "An integer and a decimal are given to the computation of whole numbers.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "if whole(left) && whole(right) { Computation::Integers }",
+          "replace": "if whole(left) || whole(right) { Computation::Integers }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "over_numbers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_difference_of_times_without_a_computation": {
+      "defect": "The table has a type for TIME - TIME and no computation, so the binder and the row part.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "                (Kind::Time(one), Kind::Time(other)) =>\n                    Some(Operator { computation: Computation::BetweenTimes, gives: Kind::Duration(finer_unit(one, other)) }),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "operator_of",
           "category": "postcondition not satisfied"
         }
       ]

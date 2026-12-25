@@ -39,7 +39,6 @@ use rtdb_value::{
 use crate::{
     CastPlan, CastTarget, EmptyCatalogNames, EvalContext, NeverCancelled, StatementInstant,
     operator_type::Arithmetic,
-    types::arithmetic_scalar,
 };
 
 fn overflow() -> Anomaly {
@@ -529,25 +528,16 @@ fn align(value: BigInt, shift: i64, maximum: usize) -> Result<BigInt> {
     Ok(value * power10(shift)?)
 }
 
-/// `+ - * / %` over exact numbers when one of them is a decimal, else none. The result has the type that the plan gives
-/// it ([`arithmetic_scalar`]). A result with more digits than the precision of that type is an overflow.
-pub(crate) fn decimal_arithmetic(op: Arithmetic, left: &Value, right: &Value) -> Option<Result<Value>> {
-    fn parts(value: &Value) -> Option<(BigInt, i32)> {
-        match value {
-            Value::Decimal(value) => Some((coefficient(value), value.scale)),
-            _ => Some((BigInt::from(rtdb_value::numeric::integer(value)?), 0)),
-        }
-    }
-
-    if !matches!(left, Value::Decimal(_)) && !matches!(right, Value::Decimal(_)) {
-        return None;
-    }
-    let (one, other) = (parts(left)?, parts(right)?);
-    let (LogicalType::Scalar(left), LogicalType::Scalar(right)) = (left.logical_type(), right.logical_type()) else { return None; };
-    let Some(ScalarType::Decimal { precision, scale, bit_width }) = arithmetic_scalar(op, &left, &right) else {
-        return Some(Err(overflow()));
+/// `+ - * / %` over exact numbers, as the decimal `gives`. A result with more digits than its precision is an overflow.
+pub(crate) fn decimal_arithmetic(op: Arithmetic, left: &Value, right: &Value, gives: &ScalarType) -> Result<Value> {
+    let parts = |value: &Value| match value {
+        Value::Decimal(value) => Some((coefficient(value), value.scale)),
+        _ => rtdb_value::numeric::integer(value).map(|value| (BigInt::from(value), 0)),
     };
-    Some(decimal_result(op, one, other, scale).and_then(|coefficient| within_precision(coefficient, precision, scale, bit_width)))
+    let (ScalarType::Decimal { precision, scale, bit_width }, Some(left), Some(right)) = (gives, parts(left), parts(right)) else {
+        return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Decimal arithmetic takes exact numbers"));
+    };
+    within_precision(decimal_result(op, left, right, *scale)?, *precision, *scale, *bit_width)
 }
 
 /// The coefficient of the result at `scale`.

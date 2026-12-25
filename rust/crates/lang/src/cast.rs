@@ -23,7 +23,7 @@ use rtdb_value::{
     error::{Anomaly, Result},
     id::Keyword,
     instant_text::Instant,
-    logical::{LogicalType, ScalarType, TimeUnit},
+    logical::{ListKind, LogicalType, ScalarType, TimeUnit},
     numeric::{integer, number, real},
     temporal_text,
     value::Value,
@@ -73,6 +73,39 @@ impl CastPlan {
             result_type,
             volatility: volatile,
         })
+    }
+
+    /// Refuses a cast that exists for no value of `source` but NULL. It reads the table that [`Self::apply_value`] reads, so
+    /// what it refuses would fail for every such value. A source of an unknown type refuses nothing.
+    pub fn check_exists(source: &LogicalType, target: &CastTarget) -> Result<()> {
+        match target {
+            CastTarget::WithTemporalPrecision { target, .. } | CastTarget::SqlTemporal { target, .. } => return Self::check_exists(source, target),
+            CastTarget::List(element) => {
+                let mut refused = None;
+                for leg in source.legs() {
+                    match leg {
+                        LogicalType::Null => {}
+                        LogicalType::List { kind: ListKind::List, element: from } => match Self::check_exists(&from, element) {
+                            Ok(()) => return Ok(()),
+                            Err(error) => refused = Some(error),
+                        },
+                        _ => return Ok(()),
+                    }
+                }
+                return refused.map_or(Ok(()), Err);
+            }
+            _ => {}
+        }
+        let Some(to) = kind_of_target(target) else { return Ok(()); };
+        let mut refused = None;
+        for leg in source.legs() {
+            match &leg {
+                LogicalType::Null => {}
+                LogicalType::Scalar(from) if cast_of(kind_of(from), to) != Cast::Missing => return Ok(()),
+                _ => refused = Some(leg),
+            }
+        }
+        refused.map_or(Ok(()), |leg| Err(cast_err(format!("Unsupported cast: {leg:?} -> {:?}", target.logical_type()))))
     }
 
     /// Constructs a [`CastPlan`] without rejecting unknown/deferred parameter source legs.
