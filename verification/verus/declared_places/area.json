@@ -63,19 +63,19 @@
       ]
     },
     "the_place_decides_nothing": {
-      "defect": "A name at another place goes before the one at the declared place.",
+      "defect": "A column is searched by its name though it stands at its declared place.",
       "mutate": [
         {
           "file": "rust/crates/columnar/src/declared_places.rs",
           "find": "if own < given && same(own, own) {",
-          "replace": "if own < given && own > 0 && same(own, own - 1) { found = Some(own - 1); } else if own < given && same(own, own) {"
+          "replace": "if own < given && own != 1 && same(own, own) {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/columnar/src/declared_places.rs",
           "function": "declared_places",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "invariant not satisfied before loop"
         }
       ]
     },
@@ -92,6 +92,23 @@
         {
           "file": "verification/verus/declared_places/laws.rs",
           "function": "each_given_column_is_shown_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_in_order_is_refused": {
+      "defect": "A page in the declared order is refused, because two columns next to each other have one name.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/declared_places.rs",
+          "find": "            found = Some(own);\n",
+          "replace": "            if own > 0 && same(own - 1, own) { return Placed::Ambiguous(own); }\n            found = Some(own);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/declared_places.rs",
+          "function": "declared_places",
           "category": "postcondition not satisfied"
         }
       ]

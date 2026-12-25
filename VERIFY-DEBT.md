@@ -9329,9 +9329,10 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes the Verus area `publication_step` with three new controls, the shell `stage-leases`, and the build and tests of `rtdb-writer` (`a_staged_part_gives_its_room_back_once_its_lease_is_over`, the staging and lease tests, flushes with staged parts).
 - **A fork filter opens only from the pool where its database lives, named epoch or not (cell, 2026-12-25, by reading).** `filter_head` in `head_access/filter_step.rs`.
   Owes the new Verus area `fork_filter_head`, the shell `fork-filter-opening`, and the build and tests of `rtdb-cell`.
-- **A name that a page has twice is matched only at its declared place (columnar, 2026-12-25, by reading).** `declared_places.rs`, area `declared_places` with five controls and one law. `conform.rs::adapt_batch` took the last of two columns of one name, left a second one out in silence, or showed one column twice; each of these is now the error `rtdb.columnar/page-column-ambiguous` with the name.
+- **A name that a page has twice is matched only at its declared place (columnar, 2026-12-25, by reading).** `declared_places.rs`, area `declared_places` with six controls and one law. `conform.rs::adapt_batch` took the last of two columns of one name, left a second one out in silence, or showed one column twice; each of these is now the error `rtdb.columnar/page-column-ambiguous` with the name.
   Read, not tested: the pages of the wire, of COPY, of Flight and of the C interface come in the order of the schema that is declared from them, so an answer with two columns of one name goes on as before.
-  Owes the proof and the controls of `declared_places`, and the build and tests of `rtdb-columnar`.
+  A page in the declared order is accepted whatever names it repeats (`in_order`); this is a part of the contract now.
+  Owes the proof and the six controls of `declared_places`, and the build and tests of `rtdb-columnar`.
 - **A copy that a query keeps is charged by its real size (columnar, 2026-12-25, by reading).** This corrects the entry above on what stays without a contract: `admit_relayout`, `compact_arrow_rows`, `uniform_fragment_vector`, the copies of documents and those of `format` and `fold-persisted` did compare the real size already. Not so `take_arrow_rows`, `relayout_output`, `copy_mixed_result`, `gather_scalar_result`, `relayout`, `documents/canonical.rs::align` and the values of `first_query_row`. `memory::cover_built` now charges there what the estimate lacked; a relayout that the budget refuses then answers `None`, as before the copy.
   Reason for the rest: `conform/physical.rs` and the reads of single values in a scratch charge give the memory back before the function answers, and what stays is measured. Until then an estimate that is too low lets the budget be passed.
   `picks::Named` is the function `place_of`, and the law `absent_rows_read_as_null` has a control. Owes the proof and controls of `picked_rows`, and the build and tests of `rtdb-columnar`.
@@ -9491,7 +9492,7 @@ rust/crates/columnar decide no scalar type. They stay for these reasons:
 - **A size is counted.** `batch::flat_copy_bytes`, `copy_flat_ranges` and
   `rows_only.rs` ask how many bytes a cell or a buffer has. Where the size is an
   estimate, `memory::cover_built` compares it with what was built.
-Owed: `verus` for area `scalar_table` with 21 controls, and the tests of
+Owed: `verus` for area `scalar_table` with 26 controls, and the tests of
 rtdb-columnar. `schema::list_of`, `schema::run_width`, `raw_cell::read` and
 `parts::held` take Arrow's own types and have no contract.
 - **An erase accepted during or after a restore still removes its bytes (2026-12-25, by reading).** The new Verus area `restored_erase` binds the restored root to `frame_bound.rs`, by which the erase review judges it, and to `mask_step.rs`, by which a read hides the value.

@@ -38,6 +38,14 @@ pub open spec fn two_meanings(declared: int, given: int, names: spec_fn(int, int
     ||| exists|d: int, t: int| 0 <= d < declared && 0 <= t < given && t != s && #[trigger] names(d, s) && #[trigger] names(d, t)
 }
 
+/// Each given column stands at the place of the declared one of its name, and no declared column beyond them has the name of
+/// one. Such a page is accepted, whatever names it repeats.
+pub open spec fn in_order(declared: int, given: int, names: spec_fn(int, int) -> bool) -> bool {
+    &&& given <= declared
+    &&& forall|s: int| 0 <= s < given ==> #[trigger] names(s, s)
+    &&& forall|d: int, s: int| given <= d < declared && 0 <= s < given ==> !#[trigger] names(d, s)
+}
+
 }
 
 /// The given column of each of the `declared` columns. `same` says whether a declared and a given column have one name.
@@ -55,6 +63,7 @@ pub open spec fn two_meanings(declared: int, given: int, names: spec_fn(int, int
             Placed::Undeclared(s) => s < given && forall|d: int| 0 <= d < declared ==> !#[trigger] names(d, s as int),
             Placed::Ambiguous(s) => s < given && two_meanings(declared as int, given as int, names, s as int),
         },
+        in_order(declared as int, given as int, names) ==> out is All,
 ))]
 pub fn declared_places<F: Fn(usize, usize) -> bool>(declared: usize, given: usize, same: F) -> Placed {
     let mut taken: Vec<bool> = Vec::new();
@@ -84,6 +93,7 @@ pub fn declared_places<F: Fn(usize, usize) -> bool>(declared: usize, given: usiz
                 invariant
                     at <= given,
                     own < declared,
+                    own < given ==> !names(own as int, own as int),
                     found matches Some(s) ==> s < at && names(own as int, s as int),
                     found is None ==> forall|s: int| 0 <= s < at ==> !#[trigger] names(own as int, s),
                     forall|d: usize, s: usize| d < declared && s < given ==> #[trigger] call_requires(same, (d, s)),
@@ -94,12 +104,23 @@ pub fn declared_places<F: Fn(usize, usize) -> bool>(declared: usize, given: usiz
                 if same(own, at) {
                     if let Some(other) = found {
                         #[cfg(verus_keep_ghost)]
-                        proof! { assert(names(own as int, at as int) && names(own as int, other as int)); }
+                        proof! {
+                            assert(names(own as int, at as int) && names(own as int, other as int));
+                            assert(!in_order(declared as int, given as int, names));
+                        }
                         return Placed::Ambiguous(at);
                     }
                     found = Some(at);
                 }
                 at += 1;
+            }
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            // A page in order never needs the scan to name a column.
+            if in_order(declared as int, given as int, names) {
+                if own < given { assert(names(own as int, own as int)); }
+                assert(found is Some ==> own < given && found == Some(own));
             }
         }
         if let Some(s) = found {
@@ -110,6 +131,11 @@ pub fn declared_places<F: Fn(usize, usize) -> bool>(declared: usize, given: usiz
                     let first = choose|d: int| 0 <= d < places@.len() && places@[d] == Some(s);
                     assert(places@[first] == Some(s));
                     assert(names(first, s as int) && names(own as int, s as int));
+                    if in_order(declared as int, given as int, names) {
+                        assert(own < given && s == own);
+                        assert(names(first, first));
+                        assert(places@[first] == Some(first as usize));
+                    }
                 }
                 return Placed::Ambiguous(s);
             }
@@ -168,11 +194,17 @@ pub fn declared_places<F: Fn(usize, usize) -> bool>(declared: usize, given: usiz
                         let other = places@[by as int];
                         assert(other is Some);
                         assert(names(by as int, other->0 as int));
+                        if in_order(declared as int, given as int, names) {
+                            assert(names(left as int, left as int));
+                            assert(places@[left as int] == Some(left));
+                        }
                     }
                     return Placed::Ambiguous(left);
                 }
                 by += 1;
             }
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(in_order(declared as int, given as int, names) ==> names(left as int, left as int)); }
             return Placed::Undeclared(left);
         }
         left += 1;

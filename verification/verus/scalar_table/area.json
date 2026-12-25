@@ -393,6 +393,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_struct_is_not_nested": {
+      "defect": "A struct is taken for a column that no copy goes into.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "find": "        ColumnKind::Struct | ColumnKind::List |",
+          "replace": "        ColumnKind::List |"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "function": "is_nested",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_list_has_a_signed_kind": {
+      "defect": "A list is read as a column of signed integers.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "find": "        ColumnKind::UInt64 => Some(ColumnKind::Int64),\n",
+          "replace": "        ColumnKind::UInt64 | ColumnKind::List => Some(ColumnKind::Int64),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "function": "signed_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_list_is_judged": {
+      "defect": "A list is judged as one timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "find": "zoned } => !zoned,\n",
+          "replace": "zoned } => !zoned,\n        ColumnKind::List => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "function": "is_judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_long_text_is_a_number": {
+      "defect": "A column of long texts is taken for one of numbers.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "find": "ColumnKind::Decimal256(..) => true,\n        _ => false,\n    }\n}\n\n/// Whether the values of a column of `kind` have",
+          "replace": "ColumnKind::Decimal256(..) | ColumnKind::LargeUtf8 => true,\n        _ => false,\n    }\n}\n\n/// Whether the values of a column of `kind` have"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "function": "is_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_list_is_read_as_a_map": {
+      "defect": "One reader is given to a list and a map.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "find": "        _ => a == b,\n",
+          "replace": "        (ColumnKind::List, ColumnKind::Map { .. }) => true,\n        _ => a == b,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "function": "read_alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -98,6 +98,22 @@ pub open spec fn plain(kind: ColumnKind, scalar: ScalarType) -> bool {
     }
 }
 
+/// A value of ours can stand in a column of `kind` without an extension name.
+pub open spec fn has_type(kind: ColumnKind) -> bool { exists|scalar: ScalarType| #[trigger] plain(kind, scalar) }
+
+/// `kind` without what a reader of its cells need not know: a size of bytes, a zone, a precision and a scale.
+pub open spec fn bare(kind: ColumnKind) -> ColumnKind {
+    match kind {
+        ColumnKind::FixedSizeBinary(_) => ColumnKind::FixedSizeBinary(0),
+        ColumnKind::Decimal32(..) => ColumnKind::Decimal32(0, 0),
+        ColumnKind::Decimal64(..) => ColumnKind::Decimal64(0, 0),
+        ColumnKind::Decimal128(..) => ColumnKind::Decimal128(0, 0),
+        ColumnKind::Decimal256(..) => ColumnKind::Decimal256(0, 0),
+        ColumnKind::Timestamp { unit, .. } => ColumnKind::Timestamp { unit, zoned: false },
+        _ => kind,
+    }
+}
+
 /// An extension name stands on a column of this kind and on no other.
 pub open spec fn carries(kind: ColumnKind, extension: ExtensionType) -> bool {
     match extension {
@@ -174,6 +190,11 @@ pub open spec fn holds_columns(kind: ColumnKind) -> bool {
         | ColumnKind::Map { .. } | ColumnKind::RunEnds(_) => true,
         _ => false,
     }
+}
+
+/// A layout that Arrow knows and that no page of ours has.
+pub open spec fn foreign(kind: ColumnKind) -> bool {
+    kind is ListView || kind is LargeList || kind is LargeListView || kind is Dictionary
 }
 
 }
@@ -360,7 +381,7 @@ fn decimal_of(p: u8, s: i8, bits: u16, parameters: Option<(i32, i32)>) -> Option
 
 /// Whether one reader serves columns of both kinds, though they may differ in a size, a zone, a precision or a scale.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    a == b ==> out,
+    out == (bare(a) == bare(b)),
     forall|x: ScalarType, y: ScalarType| #[trigger] plain(a, x) && #[trigger] plain(b, y) ==> out == (as_read(x) == as_read(y)),
 ))]
 pub fn read_alike(a: ColumnKind, b: ColumnKind) -> bool {
@@ -392,10 +413,18 @@ pub fn signed_type(scalar: &ScalarType) -> Option<ScalarType> {
 
 /// The kind of column that holds the bits of an unsigned one as signed integers. `None` for a column that stays.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
-    Some(own) => forall|scalar: ScalarType| #[trigger] plain(kind, scalar) ==> plain(own, opened(scalar)) && opened(scalar) != scalar,
+    Some(own) => has_type(kind)
+        && forall|scalar: ScalarType| #[trigger] plain(kind, scalar) ==> plain(own, opened(scalar)) && opened(scalar) != scalar,
     None => forall|scalar: ScalarType| #[trigger] plain(kind, scalar) ==> opened(scalar) == scalar,
 }))]
 pub fn signed_kind(kind: ColumnKind) -> Option<ColumnKind> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(kind is UInt8 ==> plain(kind, ScalarType::U8));
+        assert(kind is UInt16 ==> plain(kind, ScalarType::U16));
+        assert(kind is UInt32 ==> plain(kind, ScalarType::U32));
+        assert(kind is UInt64 ==> plain(kind, ScalarType::U64));
+    }
     match kind {
         ColumnKind::UInt8 => Some(ColumnKind::Int8),
         ColumnKind::UInt16 => Some(ColumnKind::Int16),
@@ -410,8 +439,14 @@ pub fn signed_kind(kind: ColumnKind) -> Option<ColumnKind> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     forall|scalar: ScalarType| #[trigger] plain(kind, scalar) ==>
         out == (opened(scalar) != scalar || scalar == (ScalarType::Timestamp { unit: TimeUnit::Second, timezone: None })),
+    out ==> has_type(kind),
 ))]
 pub fn is_judged(kind: ColumnKind) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let local = ColumnKind::Timestamp { unit: column_type::TimeUnit::Second, zoned: false };
+        assert(kind == local ==> plain(kind, ScalarType::Timestamp { unit: TimeUnit::Second, timezone: None }));
+    }
     match kind {
         ColumnKind::Timestamp { unit: column_type::TimeUnit::Second, zoned } => !zoned,
         _ => signed_kind(kind).is_some(),
@@ -420,9 +455,38 @@ pub fn is_judged(kind: ColumnKind) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     forall|scalar: ScalarType| #[trigger] plain(kind, scalar) ==> out == number(scalar),
-    out ==> !holds_columns(kind) && !(kind is Null),
+    out ==> has_type(kind),
 ))]
 pub fn is_number(kind: ColumnKind) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        match kind {
+            ColumnKind::Int8 => { assert(plain(kind, ScalarType::I8)); }
+            ColumnKind::Int16 => { assert(plain(kind, ScalarType::I16)); }
+            ColumnKind::Int32 => { assert(plain(kind, ScalarType::I32)); }
+            ColumnKind::Int64 => { assert(plain(kind, ScalarType::I64)); }
+            ColumnKind::UInt8 => { assert(plain(kind, ScalarType::U8)); }
+            ColumnKind::UInt16 => { assert(plain(kind, ScalarType::U16)); }
+            ColumnKind::UInt32 => { assert(plain(kind, ScalarType::U32)); }
+            ColumnKind::UInt64 => { assert(plain(kind, ScalarType::U64)); }
+            ColumnKind::Float16 => { assert(plain(kind, ScalarType::F16)); }
+            ColumnKind::Float32 => { assert(plain(kind, ScalarType::F32)); }
+            ColumnKind::Float64 => { assert(plain(kind, ScalarType::F64)); }
+            ColumnKind::Decimal32(p, s) => {
+                assert(plain(kind, ScalarType::Decimal { precision: p as i32, scale: s as i32, bit_width: 32 }));
+            }
+            ColumnKind::Decimal64(p, s) => {
+                assert(plain(kind, ScalarType::Decimal { precision: p as i32, scale: s as i32, bit_width: 64 }));
+            }
+            ColumnKind::Decimal128(p, s) => {
+                assert(plain(kind, ScalarType::Decimal { precision: p as i32, scale: s as i32, bit_width: 128 }));
+            }
+            ColumnKind::Decimal256(p, s) => {
+                assert(plain(kind, ScalarType::Decimal { precision: p as i32, scale: s as i32, bit_width: 256 }));
+            }
+            _ => {}
+        }
+    }
     match kind {
         ColumnKind::Int8 | ColumnKind::Int16 | ColumnKind::Int32 | ColumnKind::Int64
         | ColumnKind::UInt8 | ColumnKind::UInt16 | ColumnKind::UInt32 | ColumnKind::UInt64
@@ -465,8 +529,7 @@ pub fn is_flat(kind: ColumnKind) -> bool {
 
 /// Whether a column of `kind` holds columns that this crate copies cell by cell.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out ==> holds_columns(kind),
-    forall|extension: ExtensionType| #[trigger] carries(kind, extension) && holds_columns(kind) ==> out,
+    out == (holds_columns(kind) && !foreign(kind)),
 ))]
 pub fn is_nested(kind: ColumnKind) -> bool {
     match kind {
