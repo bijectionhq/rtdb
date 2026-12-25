@@ -59,6 +59,7 @@ mod key_sides;
 mod node_walk;
 mod one_page;
 mod optimize;
+mod output_sources;
 pub mod pushdown;
 mod rewrite;
 mod row_estimate;

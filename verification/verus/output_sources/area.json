@@ -1,0 +1,161 @@
+{
+  "summary": "A selection beneath a projection reads the column that each output copies, so it answers the same. A projection that becomes part of the one beneath it picks each output once and leaves out no volatile one.",
+  "caller_sources": [
+    "rust/crates/plan/src/rules.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::output_sources::place_of": "rust/crates/plan/src/output_sources.rs",
+    "proof::output_sources::source_of": "rust/crates/plan/src/output_sources.rs",
+    "proof::output_sources::sources": "rust/crates/plan/src/output_sources.rs",
+    "proof::output_sources::reads_each_draw": "rust/crates/plan/src/output_sources.rs",
+    "proof::output_sources::picked": "rust/crates/plan/src/output_sources.rs",
+    "proof::laws::a_test_answers_the_same_beneath": "verification/verus/output_sources/laws.rs",
+    "proof::laws::each_draw_is_made_once": "verification/verus/output_sources/laws.rs"
+  },
+  "controls": {
+    "a_computed_output_is_its_input": {
+      "defect": "WHERE a > 1 over SELECT a + 1 AS a tests the column a of the table.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/output_sources.rs",
+          "find": "let source = output.copy_of?;",
+          "replace": "let source = match output.copy_of { Some(source) => source, None => read };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/output_sources.rs",
+          "function": "source_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_column_of_no_input_is_read": {
+      "defect": "The test reads a column that the input of the projection does not have.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/output_sources.rs",
+          "find": "return if place_of(inputs, source).is_some() { Some(source) } else { None };",
+          "replace": "return Some(source);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/output_sources.rs",
+          "function": "source_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_column_that_the_projection_drops_is_read": {
+      "defect": "A projection that shows only its own outputs passes for one that adds columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/output_sources.rs",
+          "find": "if passes && place_of(inputs, read).is_some() {",
+          "replace": "if place_of(inputs, read).is_some() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/output_sources.rs",
+          "function": "source_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_dropped_draw_is_no_loss": {
+      "defect": "SELECT a FROM (SELECT a, random() ...) stops drawing.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/output_sources.rs",
+          "find": "if output.volatile && place_of(read, output.id).is_none() {",
+          "replace": "if false && output.volatile && place_of(read, output.id).is_none() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/output_sources.rs",
+          "function": "reads_each_draw",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "one_draw_is_picked_twice": {
+      "defect": "SELECT r, r FROM (SELECT random() AS r) draws two numbers for a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/output_sources.rs",
+          "find": "        if place_of(used.as_slice(), id).is_some() { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/output_sources.rs",
+          "function": "picked",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_wrong_output_is_picked": {
+      "defect": "Each wanted column is the first output of the inner projection.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/output_sources.rs",
+          "find": "places.push(place);",
+          "replace": "places.push(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/output_sources.rs",
+          "function": "picked",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_test_may_read_a_column_without_a_source": {
+      "defect": "The law holds for a test that reads more columns than were replaced.",
+      "mutate": [
+        {
+          "file": "verification/verus/output_sources/laws.rs",
+          "find": "        depends_on(test, reads),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/output_sources/laws.rs",
+          "function": "a_test_answers_the_same_beneath",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_id_names_two_outputs": {
+      "defect": "With two inner outputs of one id, the volatile one is not the one that is picked.",
+      "mutate": [
+        {
+          "file": "verification/verus/output_sources/laws.rs",
+          "find": "        inner.no_duplicates(),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/output_sources/laws.rs",
+          "function": "each_draw_is_made_once",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/output_sources/laws.rs",
+          "function": "each_draw_is_made_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

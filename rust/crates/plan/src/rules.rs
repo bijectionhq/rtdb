@@ -29,6 +29,7 @@ use crate::{BinaryOp, ColumnId, Expr, JoinKind, NamedExpr, Relation, RelationNod
 use crate::backfill::{beneath_backfill, passes_rows};
 use crate::join_order::{Alike, Joins, Part, further_tests, run_of};
 use crate::key_sides::{Operand, Side, key_side, side_of};
+use crate::output_sources::{self, Drawn, Output};
 use crate::plan_shape::{Parts, Plans, Selects, Shown};
 use crate::rule_shapes;
 use crate::can_fail::{Tests, decides};
@@ -267,14 +268,14 @@ impl Plans for Arc<Relation> {
     /// Each output that the test reads is a copy of an input column.
     fn beneath(&self, test: &Expr) -> Option<Expr> {
         let (input, expressions, keeps_inputs) = projection(self)?;
-        let mut sources = BTreeMap::new();
-        for id in test.referenced_columns() {
-            match expressions.iter().find(|named| named.field.id == id) {
-                Some(NamedExpr { expr: Expr::Column { id: source, data_type }, .. }) => { sources.insert(id, (*source, data_type.clone())); }
-                None if keeps_inputs && input.schema().get(id).is_some() => {}
-                _ => return None,
-            }
-        }
+        let reads: Vec<_> = test.referenced_columns().into_iter().map(|id| id.0).collect();
+        let outputs: Vec<_> = expressions.iter()
+            .map(|named| Output { id: named.field.id.0, copy_of: named.expr.direct_column_id().map(|id| id.0) }).collect();
+        let inputs: Vec<_> = input.schema().fields().iter().map(|field| field.id.0).collect();
+        let found = output_sources::sources(&reads, &outputs, &inputs, keeps_inputs)?;
+        // The type of a column that is passed on stays what it is.
+        let types = |id: u32| expressions.iter().find(|named| named.field.id.0 == id).map(|named| named.expr.data_type());
+        let sources = found.into_iter().filter_map(|(read, source)| Some((ColumnId(read), (ColumnId(source), types(read)?)))).collect();
         Some(replace(test.clone(), &sources))
     }
 
@@ -286,8 +287,10 @@ impl Plans for Arc<Relation> {
 
     fn keeps_each_draw(&self, lower: &Self) -> bool {
         let (Some((_, expressions, _)), Some((_, inner, _))) = (projection(self), projection(lower)) else { return false };
-        let read: BTreeSet<ColumnId> = expressions.iter().flat_map(|named| named.expr.referenced_columns()).collect();
-        inner.iter().all(|named| !named.expr.is_volatile() || read.contains(&named.field.id))
+        let read: BTreeSet<_> = expressions.iter().flat_map(|named| named.expr.referenced_columns()).map(|id| id.0).collect();
+        let read: Vec<_> = read.into_iter().collect();
+        let drawn: Vec<_> = inner.iter().map(|named| Drawn { id: named.field.id.0, volatile: named.expr.is_volatile() }).collect();
+        output_sources::reads_each_draw(&drawn, &read)
     }
 
     fn picked_from(&self, inner: &Self) -> Result<Option<Self>> {
@@ -469,11 +472,14 @@ pub(crate) fn condition_by_conjuncts(query: &Arc<Relation>) -> Result<Option<Rew
 /// Folds a projection that only selects distinct columns of an inner projection into that inner projection.
 fn superseded(outer: &[NamedExpr], input: &Arc<Relation>) -> Option<(Arc<Relation>, Vec<NamedExpr>)> {
     let RelationNode::Project { input: inner_input, expressions: inner } = input.node() else { return None; };
-    let mut used = BTreeSet::new();
-    let expressions = outer.iter().map(|named| {
-        let Expr::Column { id, data_type } = &named.expr else { return None; };
-        let source = inner.iter().find(|source| source.field.id == *id && source.field.data_type == *data_type && named.field.data_type == *data_type)?;
-        used.insert(*id).then(|| NamedExpr { field: named.field.clone(), expr: source.expr.clone() })
+    let wanted: Vec<_> = outer.iter().map(|named| match &named.expr {
+        Expr::Column { id, data_type } if named.field.data_type == *data_type => Some(id.0),
+        _ => None,
+    }).collect();
+    let ids: Vec<_> = inner.iter().map(|source| source.field.id.0).collect();
+    let expressions = output_sources::picked(&wanted, &ids)?.into_iter().zip(outer).map(|(place, named)| {
+        let source = inner.get(place).filter(|source| source.field.data_type == named.field.data_type)?;
+        Some(NamedExpr { field: named.field.clone(), expr: source.expr.clone() })
     }).collect::<Option<Vec<_>>>()?;
     Some((Arc::clone(inner_input), expressions))
 }
