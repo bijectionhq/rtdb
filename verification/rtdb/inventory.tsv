@@ -13056,3 +13056,11 @@ verification/verus/like_runs/area.json	-	verus	keep	r-w4-query	A text is LIKE a 
 verification/verus/like_runs/area.json	like_runs	verus	keep	r-w4-query	A text is LIKE a pattern exactly where its runs stand in it in order, the first at the start and the last at the end (like_runs).	design	active
 verification/verus/like_runs/proof.rs	-	verus	keep	r-w4-query	A text is LIKE a pattern exactly where its runs stand in it in order, the first at the start and the last at the end (like_runs).	design	active
 verification/verus/like_runs/proof.rs	like_runs	verus	keep	r-w4-query	A text is LIKE a pattern exactly where its runs stand in it in order, the first at the start and the last at the end (like_runs).	design	active
+rust/crates/query-operators/src/frame_fill.rs	frame_fill	verus	keep	r-w4-query	FRAME-FILL-1: a hash spill keeps what it holds within its limit, and its writes end (frame_fill)	design	active
+rust/crates/query-operators/src/hash_spill.rs	frame_fill	verus	keep	r-w4-query	FRAME-FILL-1: a hash spill keeps what it holds within its limit, and its writes end (frame_fill)	design	active
+verification/verus/frame_fill/area.json	-	verus	keep	r-w4-query	FRAME-FILL-1: a hash spill keeps what it holds within its limit, and its writes end (frame_fill)	design	active
+verification/verus/frame_fill/area.json	frame_fill	verus	keep	r-w4-query	FRAME-FILL-1: a hash spill keeps what it holds within its limit, and its writes end (frame_fill)	design	active
+verification/verus/frame_fill/laws.rs	-	verus	keep	r-w4-query	FRAME-FILL-1: a hash spill keeps what it holds within its limit, and its writes end (frame_fill)	design	active
+verification/verus/frame_fill/laws.rs	frame_fill	verus	keep	r-w4-query	FRAME-FILL-1: a hash spill keeps what it holds within its limit, and its writes end (frame_fill)	design	active
+verification/verus/frame_fill/proof.rs	-	verus	keep	r-w4-query	FRAME-FILL-1: a hash spill keeps what it holds within its limit, and its writes end (frame_fill)	design	active
+verification/verus/frame_fill/proof.rs	frame_fill	verus	keep	r-w4-query	FRAME-FILL-1: a hash spill keeps what it holds within its limit, and its writes end (frame_fill)	design	active

@@ -62,6 +62,7 @@ mod truth_rows;
 mod cell_scan;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod flat_scan;
+mod frame_fill;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod slot_table;
 mod take_once;

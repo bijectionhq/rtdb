@@ -10,13 +10,13 @@ use rtdb_value::error::Result;
 
 use crate::{
     keys::{KeyWork, partition_hashes},
+    frame_fill::{FRAME_ROWS, Fill, overfull},
     hash_split::{Hashes, Split},
     spill::{SpillAccess, SpillFile, SpillPosition, SpillReader, SpillWriter},
 };
 
 const HASH_RADIX_BITS: u32 = 4;
 const PARTITIONS: usize = 1 << HASH_RADIX_BITS;
-const FRAME_ROWS: usize = 1024;
 
 /// Keep the rest of the statement budget available for input, encoding, and the reducer's
 /// transient allocations. The bound is based on free query bytes when the hash operator opens.
@@ -130,15 +130,10 @@ pub(crate) struct HashWriter {
     layout: HashLayout,
     split: Split,
     manifest: Manifest,
-    frames: [PendingFrame; PARTITIONS],
-    pending_bytes: usize,
+    /// The pages of each part that no frame has yet, and how much they hold.
+    pages: [FundedVec<ColumnBatch>; PARTITIONS],
+    fills: [Fill; PARTITIONS],
     buffer_limit: usize,
-}
-
-struct PendingFrame {
-    pages: FundedVec<ColumnBatch>,
-    rows: usize,
-    bytes: usize,
 }
 
 /// The split of the first pass. A part that stays too large splits again by the next bits.
@@ -155,11 +150,9 @@ impl HashWriter {
         let reservation = memory.reserve(size_of::<Manifest>())?;
         let writer = spill.create(memory).await?;
         let buffer_limit = (hash_memory(memory) / 2).min(2 << 20);
-        let frames = std::array::from_fn(|_| PendingFrame {
-            pages: FundedVec::new_in(Credit::with_chunk(memory, 0).allocator()), rows: 0, bytes: 0,
-        });
+        let pages = std::array::from_fn(|_| FundedVec::new_in(Credit::with_chunk(memory, 0).allocator()));
         Ok(Self { writer, layout, split, manifest: Manifest { partitions: Default::default(), reservation },
-            frames, pending_bytes: 0, buffer_limit })
+            pages, fills: [Fill::empty(); PARTITIONS], buffer_limit })
     }
 
     pub(crate) async fn extend(&mut self, mut input: BoxBatchCursor, work: &(dyn KeyWork + Send)) -> Result<()> {
@@ -197,24 +190,21 @@ impl HashWriter {
                 for &(_, row) in &positions {
                     inventory.hashes = inventory.hashes.with(hashes[row]);
                 }
-                if self.frames[index].rows + positions.len() > FRAME_ROWS {
+                if self.fills[index].with(positions.len(), 0).is_none() {
                     self.flush(index, work).await?;
                 }
                 let selected = gather_rows(&[&window], &positions, &fields, GatherCustody::Compact, memory)?;
                 let bytes = batch_cost(&selected, memory)?;
-                let frame = &mut self.frames[index];
-                try_reserve(&mut frame.pages, 1)?;
-                frame.pages.push(selected);
-                frame.rows += positions.len();
-                frame.bytes = frame.bytes.saturating_add(bytes);
-                self.pending_bytes = self.pending_bytes.saturating_add(bytes);
+                let fill = self.fills[index].with(positions.len(), bytes)
+                    .ok_or_else(|| crate::broken("A part of a hash spill has more rows than a frame"))?;
+                try_reserve(&mut self.pages[index], 1)?;
+                self.pages[index].push(selected);
+                self.fills[index] = fill;
 
-                if frame.rows == FRAME_ROWS || rtdb_effects::buggify!("query_operators::flush_partial_partition") {
+                if fill.rows == FRAME_ROWS || rtdb_effects::buggify!("query_operators::flush_partial_partition") {
                     self.flush(index, work).await?;
                 }
-                while self.pending_bytes > self.buffer_limit {
-                    let (largest, _) = self.frames.iter().enumerate().max_by_key(|(_, frame)| frame.bytes)
-                        .ok_or_else(|| crate::broken("A hash spill has no partitions"))?;
+                while let Some(largest) = overfull(&self.fills, self.buffer_limit) {
                     self.flush(largest, work).await?;
                 }
             }
@@ -224,28 +214,26 @@ impl HashWriter {
 
     #[allow(clippy::indexing_slicing, reason = "Partition numbers are below `PARTITIONS`.")]
     async fn flush(&mut self, index: usize, work: &(dyn KeyWork + Send)) -> Result<()> {
-        let frame = &mut self.frames[index];
-        if frame.rows == 0 { return Ok(()); }
+        let (held, rows) = (&mut self.pages[index], self.fills[index].rows);
+        if rows == 0 { return Ok(()); }
         work.check_cancelled()?;
         let memory = work.memory();
-        let batch = if frame.pages.len() == 1 && let Some(page) = frame.pages.pop() {
+        let batch = if held.len() == 1 && let Some(page) = held.pop() {
             page
         } else {
             let width = self.layout.schema.len();
-            let scratch = frame.rows * size_of::<(usize, usize)>()
-                + frame.pages.len() * (size_of::<&ColumnBatch>() + size_of::<std::ops::Range<usize>>()) + width * size_of::<usize>();
+            let scratch = rows * size_of::<(usize, usize)>()
+                + held.len() * (size_of::<&ColumnBatch>() + size_of::<std::ops::Range<usize>>()) + width * size_of::<usize>();
             let _reservation = memory.reserve(scratch)?;
-            let pages = frame.pages.iter().collect::<Vec<_>>();
+            let pages = held.iter().collect::<Vec<_>>();
             let spans: Vec<_> = pages.iter().map(|page| 0..page.len).collect();
-            let picks = rtdb_columnar::picks::laid_out(&spans, frame.rows);
+            let picks = rtdb_columnar::picks::laid_out(&spans, rows);
             let fields: Vec<_> = (0..width).collect();
             let batch = gather_rows(&pages, &picks, &fields, GatherCustody::Compact, memory)?;
-            frame.pages.clear();
+            held.clear();
             batch
         };
-        self.pending_bytes -= frame.bytes;
-        frame.bytes = 0;
-        frame.rows = 0;
+        self.fills[index] = Fill::empty();
         let at = self.writer.position()?;
         let estimate = self.layout.cost(&batch, memory)?;
         let reservation = crate::sole(&mut self.manifest.reservation)?;

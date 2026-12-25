@@ -1,0 +1,120 @@
+{
+  "summary": "A frame of a hash spill has at most 1024 rows. When the parts in memory hold more than the limit, the largest is written, each write lowers what is held, and the writes end.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/hash_spill.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::frame_fill::Fill::empty": "rust/crates/query-operators/src/frame_fill.rs",
+    "proof::frame_fill::Fill::with": "rust/crates/query-operators/src/frame_fill.rs",
+    "proof::frame_fill::overfull": "rust/crates/query-operators/src/frame_fill.rs",
+    "proof::laws::one_part_changes_the_sum": "verification/verus/frame_fill/laws.rs",
+    "proof::laws::writing_ends": "verification/verus/frame_fill/laws.rs"
+  },
+  "controls": {
+    "an_empty_part_has_a_row": {
+      "defect": "The first frame of each part counts one row that it does not have.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/frame_fill.rs",
+          "find": "Self { rows: 0, bytes: 0 } }",
+          "replace": "Self { rows: 1, bytes: 0 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/frame_fill.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_frame_takes_one_row_too_many": {
+      "defect": "A frame gets 1025 rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/frame_fill.rs",
+          "find": "if rows > FRAME_ROWS || self.rows > FRAME_ROWS - rows { return None; }",
+          "replace": "if rows > FRAME_ROWS || self.rows > FRAME_ROWS - rows + 1 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/frame_fill.rs",
+          "function": "with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_smallest_part_is_written": {
+      "defect": "A part without bytes is written again and again, and the statement never ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/frame_fill.rs",
+          "find": "bytes >= parts[largest].bytes",
+          "replace": "bytes <= parts[largest].bytes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/frame_fill.rs",
+          "function": "overfull",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_part_above_the_limit_stays": {
+      "defect": "The parts hold more than the limit, and nothing is written.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/frame_fill.rs",
+          "find": "if over { Some(largest) } else { None }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/frame_fill.rs",
+          "function": "overfull",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_without_bytes_is_written": {
+      "defect": "The law holds for a part that holds nothing.",
+      "mutate": [
+        {
+          "file": "verification/verus/frame_fill/laws.rs",
+          "find": ", parts[part].bytes > 0,",
+          "replace": ","
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/frame_fill/laws.rs",
+          "function": "writing_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sum_forgets_the_part_that_left": {
+      "defect": "The sum after a write still counts the part that was written.",
+      "mutate": [
+        {
+          "file": "verification/verus/frame_fill/laws.rs",
+          "find": "ensures held(parts.update(part, fill)) == held(parts) - parts[part].bytes + fill.bytes,",
+          "replace": "ensures held(parts.update(part, fill)) == held(parts) + fill.bytes,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/frame_fill/laws.rs",
+          "function": "one_part_changes_the_sum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
