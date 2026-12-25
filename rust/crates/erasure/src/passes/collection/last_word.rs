@@ -17,7 +17,7 @@ use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 use uuid::Uuid;
 
 use self::word::{Asked, Word, waits, word};
-use super::{Reclamation, damage_told, disposal_evidence, is_damaged};
+use super::{Reclamation, disposal_evidence, is_damaged};
 use crate::settlement::{CommittedErase, ErasureRecords};
 
 /// What an open line waits for, now that its issuer has no root left.
@@ -64,6 +64,21 @@ fn stays_unread(error: &Anomaly) -> bool {
         || error.code.is_one_of(&[rtdb_erase_ledger::errors::ERASE_LEDGER, crate::errors::ERASE_PROGRESS])
 }
 
+/// What ends the wait of the erase at `position`, a record of which failed with `error`, as an operator is told it.
+fn way_out(position: u64, error: &Anomaly) -> String {
+    let object = error.context.get("key").and_then(|key| key.as_str()).unwrap_or("not named");
+    let newer = if is_damaged(error) || FailedRead::of(error) == FailedRead::Lost { "Put" } else {
+        "A node of a build that knows its format ends the wait. If the bytes are damaged, put"
+    };
+    format!(
+        "The database ended, and its erase at {position} gets no last word, because a record of it cannot be read (object: {object}). {} \
+         {newer} the object and its keyring back from a version of the bucket or from the recovery copy, with the same names \
+         and bytes, and the next pass goes on. Where no copy opens, no act ends the wait: the erase stays pending, and its ledger \
+         and progress stay. Do not remove them. Everything else of the database is deleted, and its other erases go on",
+        error.message.as_deref().unwrap_or_default(),
+    )
+}
+
 impl Reclamation<'_> {
     /// Gives each erase of the ended `issuer` its last word where it has none, and answers whether one still waits, so that the
     /// ledger and the progress have to stay. `read` says that a relative can still read the ledger.
@@ -81,7 +96,7 @@ impl Reclamation<'_> {
         for &position in self.storage.active_erases(issuer).await?.listed.iter() {
             match self.owing(&records, position).await {
                 Ok(owed) => owing.extend(owed),
-                Err(error) => words.push(self.set_aside(issuer, error)?),
+                Err(error) => words.push(self.set_aside(issuer, position, error)?),
             }
         }
         if owing.is_empty() { return Ok(waits(&words)); }
@@ -94,7 +109,7 @@ impl Reclamation<'_> {
         for committed in &owing {
             words.push(match self.last_word(&records, issuer, committed, held, gone, read).await {
                 Ok(said) => said,
-                Err(error) => self.set_aside(issuer, error)?,
+                Err(error) => self.set_aside(issuer, committed.position(), error)?,
             });
         }
         Ok(waits(&words))
@@ -110,12 +125,9 @@ impl Reclamation<'_> {
     /// A record that stays unread keeps its erase waiting until it is restored or a build that knows it runs, as it keeps the
     /// ledger, and an operator is told. The other erases go on, and so does the sweep of everything else. Any other failure ends
     /// the pass.
-    fn set_aside(&self, issuer: Uuid, error: Anomaly) -> Result<Word> {
+    fn set_aside(&self, issuer: Uuid, position: u64, error: Anomaly) -> Result<Word> {
         if !stays_unread(&error) { return Err(error); }
-        match damage_told(issuer, &error) {
-            Some(incident) => incident.raise(self.storage.incidents()),
-            None => self.storage.raise_unread_record(issuer, &error),
-        }
+        self.storage.raise_ledger_short(issuer, &error, way_out(position, &error));
         Ok(Word::Wait)
     }
 
@@ -246,7 +258,10 @@ mod tests {
             rtdb_blob::error::CORRUPT_UNIT, rtdb_blob::error::UNIT_UNREADABLE, rtdb_erase_ledger::errors::ERASE_LEDGER,
             crate::errors::ERASE_PROGRESS,
         ] {
-            assert!(stays_unread(&Anomaly::from_code(code.clone(), "read")), "{code:?}");
+            let error = Anomaly::from_code(code.clone(), "read");
+            assert!(stays_unread(&error), "{code:?}");
+            let newer = code.is_one_of(&[rtdb_erase_ledger::errors::ERASE_LEDGER, crate::errors::ERASE_PROGRESS]);
+            assert_eq!(way_out(9, &error).contains("A node of a build"), newer, "no newer build opens damaged bytes: {code:?}");
         }
         for code in [rtdb_blob::error::REMOTE, rtdb_blob::error::KEY_HOME_BUSY, rtdb_blob::error::MISSING_OBJECT] {
             assert!(!stays_unread(&Anomaly::from_code(code.clone(), "read")), "the next pass can read it: {code:?}");

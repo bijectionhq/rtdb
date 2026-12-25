@@ -243,16 +243,14 @@ impl ErasureStorage {
     pub(crate) fn told_of_ledger<T>(&self, issuer: Uuid, read: Result<T>) -> Result<T> {
         read.inspect_err(|error| {
             if error.code == rtdb_erase_ledger::errors::ERASE_LEDGER || FailedRead::of(error) == FailedRead::Lost {
-                self.raise_unread_record(issuer, error);
+                self.raise_ledger_short(issuer, error, error.message.clone().unwrap_or_default());
             }
         })
     }
 
-    /// Raises [`ErasureIncident::LedgerShort`] for a record of an erase of `issuer` that no retry of this build reads.
-    pub(crate) fn raise_unread_record(&self, issuer: Uuid, error: &Anomaly) {
-        ErasureIncident::LedgerShort {
-            issuer, code: error.code.name.to_owned(), refusal: error.message.clone().unwrap_or_default(),
-        }.raise(self.incidents());
+    /// Raises [`ErasureIncident::LedgerShort`] for `error`, with what an operator has to know as `refusal`.
+    pub(crate) fn raise_ledger_short(&self, issuer: Uuid, error: &Anomaly, refusal: String) {
+        ErasureIncident::LedgerShort { issuer, code: error.code.name.to_owned(), refusal }.raise(self.incidents());
     }
 
     /// Raises [`ErasureIncident::LedgerSilent`] while the loss that a writer of `issuer` stored over a ledger that read as

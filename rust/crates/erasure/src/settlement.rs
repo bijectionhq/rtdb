@@ -37,6 +37,8 @@ pub struct CommittedErase { basis: Basis, entry: Entry }
 
 impl CommittedErase {
     pub fn entry(&self) -> &Entry { &self.entry }
+
+    pub(crate) fn position(&self) -> u64 { self.basis.position() }
 }
 
 /// What a published receipt answers.
