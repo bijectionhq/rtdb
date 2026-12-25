@@ -92,7 +92,6 @@ Each needs a compiler check before deletion, and they stay in scope until delete
 
 | Function | Raw lines |
 | --- | ---: |
-| `maintenance/src/unit_purge.rs` `publish_parquet_row_group_patch`, `plan_row_group_patch` | 203 |
 | `cell/src/handoff.rs` `activate_after_fence` (named in `TRACE.md` and `spec/log.allium`) | 112 |
 | `fold-persisted/src/persisted/timeseries_store.rs` `retract_range`, `retract_batch` | 109 |
 | `format/src/ipc/write.rs` `split_event_file` | 78 |

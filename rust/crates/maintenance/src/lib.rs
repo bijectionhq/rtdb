@@ -27,12 +27,11 @@ pub mod unit_purge;
 mod walk;
 
 pub use compact::cold_tier::{
-    ARCHIVE_COLD_ROW_GROUP_ROWS, ClusteredRow, ColdClusterPlan, ColdTableProfile,
-    ColdTarget, ColdTierPolicy, CompartmentClusterConfig, CompartmentId, CompartmentRun,
+    ARCHIVE_COLD_ROW_GROUP_ROWS, ColdTableProfile, ColdTarget, ColdTierPolicy,
     DEFAULT_MAX_PATCH_RATIO_BPS,
     DEFAULT_TARGET_COLD_FILE_BYTES, DEFAULT_WARM_WINDOW_MICROS, DataFormat,
     INDEXED_COLD_ROW_GROUP_ROWS, MAX_TARGET_COLD_FILE_BYTES, MIN_TARGET_COLD_FILE_BYTES,
-    cluster_cold_rows, cold_data_key, publish_cold_manifest_offload, select_offloadable_cold_runs,
+    cold_data_key, publish_cold_manifest_offload, select_offloadable_cold_runs,
 };
 
 pub use derived_lane::{DerivedJob, build_derived_job, plan_derived_jobs, uncovered_records};

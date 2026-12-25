@@ -1,14 +1,10 @@
-//! Cold-tier Parquet promotion policy, Row-Group sizing, and compartment-aligned cold clustering.
+//! Cold-tier Parquet promotion policy and Row-Group sizing.
 //!
 //! Hot current files (`rc`) and recent warm historical runs (`r<date>`) stay in Arrow IPC with small
 //! ~1,024-row pages for low-latency OLTP point reads. Once a historical run's newest recency bound ages
 //! past `ColdTierPolicy::warm_window`, compaction graduates it to cold Parquet (16,384-row Row Groups
 //! for indexed tables, 65,536-row Row Groups for append-heavy archives) without dual-format copies.
-//!
-//! When compartment clustering is enabled, cold compaction partitions single-compartment entities into
-//! dedicated cold outputs (preserving canonical ascending `_iid`, descending `_system_from` order).
 
-use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -26,7 +22,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::calendar::CivilDate;
 use rtdb_value::coord::Version;
 use rtdb_value::error::Result;
-use rtdb_value::id::{Iid, TableRef};
+use rtdb_value::id::TableRef;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_value::unit_digest::UnitDigest;
 
@@ -71,8 +67,6 @@ pub struct ColdTierPolicy {
     pub indexed_row_group_rows: usize,
     /// Row Group size for append-heavy cold archive / series runs (default [`ARCHIVE_COLD_ROW_GROUP_ROWS`]).
     pub archive_row_group_rows: usize,
-    /// Whether cold compaction clusters pure single-compartment rows into dedicated crypto-shreddable runs.
-    pub compartment_clustering: bool,
 }
 
 impl Default for ColdTierPolicy {
@@ -83,7 +77,6 @@ impl Default for ColdTierPolicy {
             max_patch_ratio_bps: DEFAULT_MAX_PATCH_RATIO_BPS,
             indexed_row_group_rows: INDEXED_COLD_ROW_GROUP_ROWS,
             archive_row_group_rows: ARCHIVE_COLD_ROW_GROUP_ROWS,
-            compartment_clustering: true,
         }
     }
 }
@@ -93,7 +86,6 @@ impl Default for ColdTierPolicy {
 pub struct ColdTarget {
     pub format: DataFormat,
     pub row_group_rows: usize,
-    pub compartment_clustered: bool,
 }
 
 impl ColdTarget {
@@ -102,7 +94,6 @@ impl ColdTarget {
         Self {
             format: DataFormat::ArrowIpc,
             row_group_rows: page_size,
-            compartment_clustered: false,
         }
     }
 
@@ -160,11 +151,6 @@ impl ColdTierPolicy {
         Ok(self)
     }
 
-    pub fn with_compartment_clustering(mut self, enabled: bool) -> Self {
-        self.compartment_clustering = enabled;
-        self
-    }
-
     /// The warm window expressed in microseconds, checked against signed 64-bit timestamp arithmetic.
     pub fn warm_window_micros(&self) -> Result<i64> {
         i64::try_from(self.warm_window.as_micros())
@@ -185,7 +171,7 @@ impl ColdTierPolicy {
         }
     }
 
-    /// Selects the output format, page/Row-Group row count, and compartment-clustering mode for one compaction target.
+    /// Selects the output format and page/Row-Group row count for one compaction target.
     ///
     /// - L0 and current (`rc`) outputs always remain Arrow IPC at `warm_page_size`.
     /// - Historical (`r<date>`) runs with `max_recency < now - warm_window` graduate to Parquet with
@@ -213,7 +199,6 @@ impl ColdTierPolicy {
             Ok(ColdTarget {
                 format: DataFormat::Parquet,
                 row_group_rows,
-                compartment_clustered: self.compartment_clustering,
             })
         } else {
             let row_group_rows = if rtdb_effects::buggify!("maintenance.cold.small_warm_page", 150_000) {
@@ -224,7 +209,6 @@ impl ColdTierPolicy {
             Ok(ColdTarget {
                 format: DataFormat::ArrowIpc,
                 row_group_rows,
-                compartment_clustered: false,
             })
         }
     }
@@ -281,141 +265,6 @@ pub fn table_cold_profile(
     } else {
         ColdTableProfile::Indexed
     }
-}
-
-/// Stable 32-byte erasure compartment identity (a single erasure unit digest, e.g., tenant/place unit).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CompartmentId(pub UnitDigest);
-
-impl CompartmentId {
-    pub const fn new(unit: UnitDigest) -> Self {
-        Self(unit)
-    }
-
-    pub const fn as_bytes(&self) -> &[u8; 32] {
-        &self.0.0
-    }
-}
-
-/// One compacted row together with its canonical sort coordinates and attached erasure units.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ClusteredRow<T> {
-    pub iid: Iid,
-    pub system_from: Timestamp,
-    pub ordinal: u64,
-    pub valid_from: Timestamp,
-    /// Exact erasure units attached to this row (`rtdb_catalog::erasure_units_of`).
-    pub units: Vec<UnitDigest>,
-    pub payload: T,
-}
-
-impl<T> ClusteredRow<T> {
-    /// Canonical compaction key: ascending `_iid`, descending `_system_from`, descending ordinal, ascending `_valid_from`.
-    pub fn canonical_key(&self) -> (Iid, Reverse<i64>, Reverse<u64>, i64) {
-        (self.iid, Reverse(self.system_from.0), Reverse(self.ordinal), self.valid_from.0)
-    }
-}
-
-/// Controls when a single-compartment group is emitted as its own dedicated cold file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CompartmentClusterConfig {
-    /// Minimum number of rows a pure single compartment must hold to justify its own cold file.
-    /// Smaller compartments coalesce into the shared multi-subject output to avoid tiny S3 objects.
-    pub min_compartment_rows: usize,
-}
-
-impl Default for CompartmentClusterConfig {
-    fn default() -> Self {
-        Self { min_compartment_rows: 1 }
-    }
-}
-
-/// One pure single-compartment cold output whose rows all belong exclusively to `compartment`,
-/// ordered strictly in canonical `(iid ASC, system_from DESC, ordinal DESC, valid_from ASC)` order.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CompartmentRun<T> {
-    pub compartment: CompartmentId,
-    pub rows: Vec<ClusteredRow<T>>,
-}
-
-/// Output of the compartment-aligned cold clustering planner.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ColdClusterPlan<T> {
-    /// Pure single-compartment runs eligible to be sealed under dedicated compartment `keyhome` keys
-    /// for O(1) cryptographic erasure without S3 file rewrites.
-    pub compartment_runs: Vec<CompartmentRun<T>>,
-    /// Shared multi-subject, unattached, cross-compartment, or below-threshold rows kept together
-    /// in canonical compaction order for Row-Group `PageView` redaction.
-    pub shared_rows: Vec<ClusteredRow<T>>,
-}
-
-/// Partitions compacted cold rows into pure single-compartment runs and a shared multi-subject run.
-///
-/// Guarantees:
-/// - **Entity atomicity:** all retained versions of a single `_iid` stay together; an `_iid` whose
-///   rows span multiple compartments or include any unattached/multi-unit row routes to `shared_rows`.
-/// - **Canonical order:** every [`CompartmentRun`] and `shared_rows` is strictly sorted by
-///   `(iid ASC, system_from DESC, ordinal DESC, valid_from ASC)`.
-/// - **Lossless disjoint partition:** every input row appears in exactly one output collection.
-pub fn cluster_cold_rows<T>(
-    rows: Vec<ClusteredRow<T>>,
-    config: CompartmentClusterConfig,
-) -> ColdClusterPlan<T> {
-    let min_rows = config.min_compartment_rows.max(1);
-    let mut by_iid = BTreeMap::<Iid, Vec<ClusteredRow<T>>>::new();
-    for row in rows {
-        rtdb_value::rows::push_under(&mut by_iid, row.iid, row);
-    }
-
-    let mut per_compartment = BTreeMap::<CompartmentId, Vec<ClusteredRow<T>>>::new();
-    let mut shared_rows = Vec::new();
-
-    for (_iid, mut entity_rows) in by_iid {
-        entity_rows.sort_by_key(ClusteredRow::canonical_key);
-        match exclusive_entity_compartment(&entity_rows) {
-            Some(compartment) => {
-                per_compartment.entry(compartment).or_default().extend(entity_rows);
-            }
-            None => {
-                shared_rows.extend(entity_rows);
-            }
-        }
-    }
-
-    let mut compartment_runs = Vec::new();
-    let mut coalesced_any = false;
-    for (compartment, comp_rows) in per_compartment {
-        if comp_rows.len() >= min_rows {
-            compartment_runs.push(CompartmentRun { compartment, rows: comp_rows });
-        } else {
-            shared_rows.extend(comp_rows);
-            coalesced_any = true;
-        }
-    }
-
-    if coalesced_any {
-        shared_rows.sort_by_key(ClusteredRow::canonical_key);
-    }
-
-    ColdClusterPlan { compartment_runs, shared_rows }
-}
-
-/// Returns `Some(compartment)` iff every row of `entity_rows` attaches to the exact same single erasure unit.
-fn exclusive_entity_compartment<T>(entity_rows: &[ClusteredRow<T>]) -> Option<CompartmentId> {
-    let mut sole: Option<UnitDigest> = None;
-    for row in entity_rows {
-        let mut distinct = row.units.iter().copied();
-        let first = distinct.next()?;
-        if distinct.any(|other| other != first) {
-            return None;
-        }
-        match sole {
-            None => sole = Some(first),
-            Some(existing) if existing == first => {}
-            Some(_) => return None,
-        }
-    }
-    sole.map(CompartmentId::new)
 }
 
 /// Selects aged historical (`r<date>`, level > 0) hot runs from `tries` eligible to offload out of
@@ -494,27 +343,6 @@ mod tests {
 
     const DAY_MICROS: i64 = 86_400 * 1_000_000;
 
-    fn iid(byte: u8) -> Iid {
-        let mut raw = [0u8; 16];
-        raw[15] = byte;
-        Iid(raw)
-    }
-
-    fn unit(tag: &[u8]) -> UnitDigest {
-        UnitDigest::of(tag)
-    }
-
-    fn row(entity: u8, system_from: i64, ordinal: u64, valid_from: i64, units: Vec<UnitDigest>, label: &'static str) -> ClusteredRow<&'static str> {
-        ClusteredRow {
-            iid: iid(entity),
-            system_from: Timestamp(system_from),
-            ordinal,
-            valid_from: Timestamp(valid_from),
-            units,
-            payload: label,
-        }
-    }
-
     #[test]
     fn cold_tier_policy_selects_16k_for_indexed_and_64k_for_archive_on_aged_historical_runs() {
         let policy = ColdTierPolicy::default();
@@ -532,21 +360,21 @@ mod tests {
         // L0 and current (rc) always remain Arrow IPC.
         assert_eq!(
             policy.select_target(FileClass::L0, 0, Some(aged_cold), now, 1024, ColdTableProfile::Archive).unwrap(),
-            ColdTarget { format: DataFormat::ArrowIpc, row_group_rows: 1024, compartment_clustered: false }
+            ColdTarget { format: DataFormat::ArrowIpc, row_group_rows: 1024 }
         );
         assert_eq!(
             policy.select_target(FileClass::Current, 1, Some(aged_cold), now, 1024, ColdTableProfile::Indexed).unwrap(),
-            ColdTarget { format: DataFormat::ArrowIpc, row_group_rows: 1024, compartment_clustered: false }
+            ColdTarget { format: DataFormat::ArrowIpc, row_group_rows: 1024 }
         );
 
         // Warm recent and exact boundary historical runs stay Arrow IPC.
         assert_eq!(
             policy.select_target(FileClass::Historical, 1, Some(warm_recent), now, 1024, ColdTableProfile::Indexed).unwrap(),
-            ColdTarget { format: DataFormat::ArrowIpc, row_group_rows: 1024, compartment_clustered: false }
+            ColdTarget { format: DataFormat::ArrowIpc, row_group_rows: 1024 }
         );
         assert_eq!(
             policy.select_target(FileClass::Historical, 1, Some(exact_boundary), now, 1024, ColdTableProfile::Archive).unwrap(),
-            ColdTarget { format: DataFormat::ArrowIpc, row_group_rows: 1024, compartment_clustered: false }
+            ColdTarget { format: DataFormat::ArrowIpc, row_group_rows: 1024 }
         );
 
         // Aged historical runs graduate to Parquet with profile-appropriate Row Group sizes.
@@ -555,7 +383,6 @@ mod tests {
             ColdTarget {
                 format: DataFormat::Parquet,
                 row_group_rows: INDEXED_COLD_ROW_GROUP_ROWS,
-                compartment_clustered: true,
             }
         );
         assert_eq!(
@@ -563,7 +390,6 @@ mod tests {
             ColdTarget {
                 format: DataFormat::Parquet,
                 row_group_rows: ARCHIVE_COLD_ROW_GROUP_ROWS,
-                compartment_clustered: true,
             }
         );
 
@@ -575,7 +401,6 @@ mod tests {
             ColdTarget {
                 format: DataFormat::Parquet,
                 row_group_rows: ARCHIVE_COLD_ROW_GROUP_ROWS,
-                compartment_clustered: true,
             }
         );
     }
@@ -600,80 +425,16 @@ mod tests {
     }
 
     #[test]
-    fn compartment_clustering_separates_pure_compartments_from_shared_and_preserves_canonical_order() {
-        let tenant_a = unit(b"tenant-a");
-        let tenant_b = unit(b"tenant-b");
-
-        // Deliberately supply rows out of order across entities and versions.
-        let input = vec![
-            // Entity 3: pure tenant_a, two versions (t=10 and t=30)
-            row(3, 10, 1, 0, vec![tenant_a], "e3-old"),
-            row(3, 30, 2, 0, vec![tenant_a], "e3-new"),
-            // Entity 1: pure tenant_a (should sort before Entity 3 in tenant_a's compartment run)
-            row(1, 20, 1, 0, vec![tenant_a], "e1"),
-            // Entity 2: pure tenant_b (duplicate identical unit entry deduplicates to single compartment)
-            row(2, 50, 1, 0, vec![tenant_b, tenant_b], "e2"),
-            // Entity 4: spans tenant_a and tenant_b across two versions -> must stay atomic in shared_rows
-            row(4, 15, 1, 0, vec![tenant_a], "e4-a"),
-            row(4, 25, 2, 0, vec![tenant_b], "e4-b"),
-            // Entity 5: multi-subject row (two distinct units on one row) -> shared_rows
-            row(5, 40, 1, 0, vec![tenant_a, tenant_b], "e5-multi"),
-            // Entity 6: unattached/public row -> shared_rows
-            row(6, 5, 1, 0, vec![], "e6-public"),
-        ];
-
-        let plan = cluster_cold_rows(input, CompartmentClusterConfig::default());
-        assert_eq!(plan.compartment_runs.len(), 2);
-
-        let run_a = plan.compartment_runs.iter().find(|r| r.compartment == CompartmentId::new(tenant_a)).unwrap();
-        let payloads_a: Vec<&str> = run_a.rows.iter().map(|r| r.payload).collect();
-        // Ascending _iid (1 then 3), descending _system_from (30 then 10).
-        assert_eq!(payloads_a, vec!["e1", "e3-new", "e3-old"]);
-        assert!(run_a.rows.windows(2).all(|w| w[0].canonical_key() < w[1].canonical_key()));
-
-        let run_b = plan.compartment_runs.iter().find(|r| r.compartment == CompartmentId::new(tenant_b)).unwrap();
-        let payloads_b: Vec<&str> = run_b.rows.iter().map(|r| r.payload).collect();
-        assert_eq!(payloads_b, vec!["e2"]);
-
-        let shared_payloads: Vec<&str> = plan.shared_rows.iter().map(|r| r.payload).collect();
-        // Ascending _iid (4, 5, 6), with entity 4 ordered descending _system_from (25 then 15).
-        assert_eq!(shared_payloads, vec!["e4-b", "e4-a", "e5-multi", "e6-public"]);
-        assert!(plan.shared_rows.windows(2).all(|w| w[0].canonical_key() < w[1].canonical_key()));
-    }
-
-    #[test]
-    fn compartment_clustering_coalesces_tiny_compartments_into_shared_in_iid_order() {
-        let tenant_a = unit(b"tenant-a");
-        let tenant_b = unit(b"tenant-b");
-
-        let input = vec![
-            row(10, 100, 1, 0, vec![tenant_a], "a1"),
-            row(11, 100, 1, 0, vec![tenant_a], "a2"),
-            row(5, 100, 1, 0, vec![tenant_b], "b1-tiny"),
-            row(20, 100, 1, 0, vec![], "public"),
-        ];
-        let plan = cluster_cold_rows(input, CompartmentClusterConfig { min_compartment_rows: 2 });
-        assert_eq!(plan.compartment_runs.len(), 1);
-        assert_eq!(plan.compartment_runs[0].compartment, CompartmentId::new(tenant_a));
-
-        let shared_payloads: Vec<&str> = plan.shared_rows.iter().map(|r| r.payload).collect();
-        // Coalesced tiny compartment row (iid 5) sorts before public row (iid 20).
-        assert_eq!(shared_payloads, vec!["b1-tiny", "public"]);
-    }
-
-    #[test]
     fn cold_target_write_options_and_table_slug_data_key_use_canonical_format() {
         let indexed = ColdTarget {
             format: DataFormat::Parquet,
             row_group_rows: INDEXED_COLD_ROW_GROUP_ROWS,
-            compartment_clustered: true,
         };
         assert_eq!(indexed.parquet_write_options(), ParquetWriteOptions::indexed_cold());
 
         let archive = ColdTarget {
             format: DataFormat::Parquet,
             row_group_rows: ARCHIVE_COLD_ROW_GROUP_ROWS,
-            compartment_clustered: true,
         };
         assert_eq!(archive.parquet_write_options(), ParquetWriteOptions::archive_cold());
 
@@ -730,11 +491,11 @@ mod tests {
             )
             .unwrap();
 
-        let tenant_a = CompartmentId::new(unit(b"tenant-a"));
-        let tenant_b = CompartmentId::new(unit(b"tenant-b"));
+        let tenant_a = UnitDigest::of(b"tenant-a");
+        let tenant_b = UnitDigest::of(b"tenant-b");
         let compartments = BTreeMap::from([
-            (old_key_a.clone(), tenant_a.0),
-            (old_key_b.clone(), tenant_b.0),
+            (old_key_a.clone(), tenant_a),
+            (old_key_b.clone(), tenant_b),
         ]);
         let policy = ColdTierPolicy::default();
         let now = Timestamp(100 * DAY_MICROS);
@@ -760,7 +521,7 @@ mod tests {
         // Both manifests read back cleanly from UnitStore and only the warm run remains hot.
         let decoded_a = read_cold_manifest(&store, &manifest_a_key, &memory).await.unwrap();
         assert_eq!(decoded_a.entries.len(), 1);
-        assert_eq!(decoded_a.entries[0].compartment_unit, Some(tenant_a.0));
+        assert_eq!(decoded_a.entries[0].compartment_unit, Some(tenant_a));
         assert_eq!(out_b.catalog.current_tries(&table).len(), 1);
         assert_eq!(out_b.catalog.cold_archive(&table).unwrap().len(), 2);
     }
