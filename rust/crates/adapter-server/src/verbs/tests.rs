@@ -1654,18 +1654,18 @@ async fn pinned_changes_warn_while_idle_and_move_only_on_a_delivered_acknowledge
     let backend = FeedBackend::at(4);
     let (commands, mut replies) = open_feed(&backend, proto::ChangesOpen { cursor_pin_id: Some(23), cursor_account: Some(proto::PinAccount { holder: Bytes::from_static(b"reader"), quota: Some(2) }), ..feed_open(1) }, 1 << 20);
     let Outcome::CursorPinned(pinned) = next_outcome(&mut replies).await else { panic!("pin admission"); };
-    assert_eq!(pinned.cursor.unwrap().position, 1);
+    assert_eq!(pinned.cursor.unwrap().position, Some(1));
     register(&commands, 1, at_home());
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
     let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("a delivered page"); };
     assert_eq!(*backend.pin_commands.lock().unwrap(), [(23, CursorPinCommand::Enroll { after: Version(1), account: Some(rtdb_history::history_pin::PinAccount::of(b"reader", 2)) })]);
 
-    let cursor = proto::ChangeCursor { position: page.through.unwrap().position.unwrap(), event: page.through_event };
+    let cursor = proto::ChangeCursor { position: page.through.unwrap().position, event: page.through_event };
     let ack = |cursor| Ok(proto::ChangesCommand { command: Some(Command::AcknowledgeCursor(cursor)) });
     commands.unbounded_send(ack(cursor.clone())).unwrap();
     assert_eq!(next_outcome(&mut replies).await, Outcome::CursorAcknowledged(cursor.clone()));
     assert_eq!(backend.pin_commands.lock().unwrap()[1], (23, CursorPinCommand::Acknowledge {
-        enrollment: Version(12), after: Version(cursor.position),
+        enrollment: Version(12), after: Version(cursor.position.unwrap()),
     }));
 
     tokio::time::advance(CURSOR_PIN_MAX_LIFETIME - CURSOR_PIN_NOTICE).await;
@@ -1673,7 +1673,7 @@ async fn pinned_changes_warn_while_idle_and_move_only_on_a_delivered_acknowledge
     assert_eq!(notice.cursor, Some(cursor));
     assert_eq!(notice.expires_at_micros, pinned.expires_at_micros);
 
-    commands.unbounded_send(ack(proto::ChangeCursor { position: 5, event: None })).unwrap();
+    commands.unbounded_send(ack(proto::ChangeCursor { position: Some(5), event: None })).unwrap();
     assert_eq!(replies.next().await.unwrap().unwrap_err().code(), tonic::Code::InvalidArgument);
     assert_eq!(backend.pin_commands.lock().unwrap().len(), 2);
 }

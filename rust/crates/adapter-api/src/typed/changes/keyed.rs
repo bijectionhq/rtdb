@@ -122,9 +122,10 @@ fn lane_guard(wire: Option<&proto::ReactionLaneGuard>) -> Result<LaneGuard, Stat
 
 fn change_cursor(wire: Option<&proto::ChangeCursor>) -> Result<WriterChangeCursor, Status> {
     let cursor = wire.ok_or_else(|| invalid("A lane edit requires its consumed cursor"))?;
-    let version = Version(cursor.position);
+    let position = present("change_cursor.position", cursor.position).map_err(field_refused)?;
+    let version = Version(position);
     match &cursor.event {
-        Some(event) if cursor.position != 0 => {
+        Some(event) if position != 0 => {
             let receipt = event.event_key.as_ref().try_into().map_err(|_| invalid("A writer receipt is 32 bytes"))?;
             Ok(WriterChangeCursor::event(version, receipt))
         }
@@ -135,7 +136,7 @@ fn change_cursor(wire: Option<&proto::ChangeCursor>) -> Result<WriterChangeCurso
 
 fn change_cursor_to_wire(cursor: WriterChangeCursor, interest: u64) -> proto::ChangeCursor {
     proto::ChangeCursor {
-        position: cursor.version().0,
+        position: Some(cursor.version().0),
         event: cursor.receipt().map(|receipt| proto::ChangeEventPosition { event_key: receipt.to_vec().into(), interest }),
     }
 }
@@ -246,7 +247,7 @@ mod tests {
             }),
             event_id: Uuid::from_u128(2).as_bytes().to_vec().into(), host, ..Default::default()
         };
-        let host = || Some(proto::ChangeCursor { position: 7, event: None });
+        let host = || Some(proto::ChangeCursor { position: Some(7), event: None });
         assert_eq!(member_wake(&request(&address, host())).unwrap(), Some(MemberWake {
             address: address.clone(), event: Uuid::from_u128(2), host: WriterChangeCursor::commit(Version(7)),
         }));
@@ -290,12 +291,12 @@ mod tests {
             proto::reaction_lane_cursor::Window {
                 range: Some(proto::CoordinateRange { start: Some(0), end: u64::from(pivot) }),
                 after: Some(proto::ChangeCursor {
-                    position: 4, event: Some(proto::ChangeEventPosition { event_key: receipt.to_vec().into(), interest: 0 }),
+                    position: Some(4), event: Some(proto::ChangeEventPosition { event_key: receipt.to_vec().into(), interest: 0 }),
                 }),
             },
             proto::reaction_lane_cursor::Window {
                 range: Some(proto::CoordinateRange { start: Some(pivot), end }),
-                after: Some(proto::ChangeCursor { position: 1, event: None }),
+                after: Some(proto::ChangeCursor { position: Some(1), event: None }),
             },
         ]);
 

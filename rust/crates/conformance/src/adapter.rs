@@ -192,7 +192,7 @@ impl Adapter {
                 Outcome::Registered(registered) if registered.id == 1 && registered.after == after => {}
                 Outcome::Ended(ended) if ended.id == 1 => {}
                 Outcome::CursorPinned(pinned) if cursor_pin.is_some()
-                    && pinned.cursor.as_ref().is_some_and(|cursor| cursor.position == after) => {}
+                    && pinned.cursor.as_ref().is_some_and(|cursor| cursor.position == Some(after)) => {}
                 Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_) => {}
                 Outcome::WitnessInvalidated(invalidated) if invalidated.id == 1 && observed.invalidated.is_none() => {
                     let cut = invalidated.observed.ok_or("an invalidation lacks its observed cut")?.told().map_err(|refused| refused.to_string())?;
@@ -634,7 +634,7 @@ impl Runner for Adapter {
         let mut feed = self.data.changes(request).await?.into_inner();
         match feed.message().await?.and_then(|reply| reply.outcome) {
             Some(Outcome::CursorPinned(pinned))
-                if pinned.cursor.as_ref().is_some_and(|cursor| cursor.position == after && cursor.event.is_none()) => Ok(()),
+                if pinned.cursor.as_ref().is_some_and(|cursor| cursor.position == Some(after) && cursor.event.is_none()) => Ok(()),
             other => Err(format!("expected the enrolled cursor pin, received {other:?}").into()),
         }
     }

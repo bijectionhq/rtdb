@@ -21,7 +21,7 @@
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
-        "indexed Changes captures from the preceding complete cut of a partial cursor": "(?s)let\\s+after\\s+=\\s+proto::ChangeCursor\\s+\\{\\s+position,\\s+event:\\s+after_event\\.clone\\(\\)\\s+\\};\\s+let\\s+report\\s+=\\s+ReadReport::default\\(\\);\\s+match\\s+register\\(port\\.as_ref\\(\\),\\s+\\&mut\\s+interests,\\s+\\&memory,\\s+\\&registration,\\s+interest,\\s+\\&after,\\s+\\&open,\\s+\\&report\\)\\.await.*?typed_wire::ChangeSelection::Indexed\\(selection\\)\\s+=>\\s+\\{\\s+let\\s+basis\\s+=\\s+after\\.position\\.saturating_sub\\(u64::from\\(after\\.event\\.is_some\\(\\)\\)\\);\\s+let\\s+witness\\s+=\\s+port\\.admit_indexed_selection\\(admission,\\s+selection,\\s+basis,\\s+positioned,\\s+reservation,\\s+report\\)\\.await\\?;\\s+Target::Witnessed\\(witness\\)\\s+\\}"
+        "indexed Changes captures from the preceding complete cut of a partial cursor": "(?s)let\\s+after\\s+=\\s+FeedCursor\\s+\\{\\s+position,\\s+event:\\s+after_event\\.clone\\(\\)\\s+\\};\\s+let\\s+report\\s+=\\s+ReadReport::default\\(\\);\\s+match\\s+register\\(port\\.as_ref\\(\\),\\s+\\&mut\\s+interests,\\s+\\&memory,\\s+\\&registration,\\s+interest,\\s+\\&after,\\s+\\&open,\\s+\\&report\\)\\.await.*?typed_wire::ChangeSelection::Indexed\\(selection\\)\\s+=>\\s+\\{\\s+let\\s+basis\\s+=\\s+after\\.position\\.saturating_sub\\(u64::from\\(after\\.event\\.is_some\\(\\)\\)\\);\\s+let\\s+witness\\s+=\\s+port\\.admit_indexed_selection\\(admission,\\s+selection,\\s+basis,\\s+positioned,\\s+reservation,\\s+report\\)\\.await\\?;\\s+Target::Witnessed\\(witness\\)\\s+\\}"
       }
     },
     {

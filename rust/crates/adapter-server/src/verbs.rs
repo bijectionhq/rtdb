@@ -35,7 +35,7 @@ use crate::cell::heads::route::{BoundHeads, NodeHeads, OpenedScope};
 use crate::cell::lifecycle::{BoundLifecycle, BoundLifecycleReads, LossHoldsOrder, LossHoldsQuestion, Verb as LifecycleVerb};
 use crate::protocol::decode::data::{
     DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
-    DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedReleaseFeedPin, PinFeedOrder, SealedChangeRange, SealedReadDecodeError,
+    DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedReleaseFeedPin, FeedCursor, PinFeedOrder, SealedChangeRange, SealedReadDecodeError,
 };
 use logkeeper_contract::effects::WallTime;
 use rtdb_history::history_pin::{CursorPinCommand, FeedPinRequest};
@@ -250,7 +250,7 @@ pub(crate) fn floors_rose(previous: &proto::RestorableFloors, next: &proto::Rest
 }
 
 /// How the event that `through` ends at stands to the one that `after` ends at, for two cursors of one commit.
-fn reach(through: &proto::ChangeCursor, after: &proto::ChangeCursor) -> Reach {
+fn reach(through: &FeedCursor, after: &FeedCursor) -> Reach {
     match (&through.event, &after.event) {
         (None, _) => Reach::Whole,
         (Some(_), None) => Reach::Part,
@@ -261,7 +261,7 @@ fn reach(through: &proto::ChangeCursor, after: &proto::ChangeCursor) -> Reach {
 }
 
 /// Whether a reader that acknowledged `last` may acknowledge `cursor` once the feed has delivered through `delivered`.
-fn acknowledges(cursor: &proto::ChangeCursor, last: &proto::ChangeCursor, delivered: &proto::ChangeCursor, splits: bool) -> bool {
+fn acknowledges(cursor: &FeedCursor, last: &FeedCursor, delivered: &FeedCursor, splits: bool) -> bool {
     let event = cursor.event.as_ref()
         .map_or(Event::None, |event| Event::Named { key_is_digest: event.event_key.len() == 32 });
     may_acknowledge(
@@ -383,7 +383,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                     let remaining = grant.window.warn_at.0.saturating_sub(grant.witnessed_upper.0).max(0);
                     let deadline = sent.saturating_add(std::time::Duration::from_micros(remaining as u64));
                     let pinned = proto::ChangeCursorPin {
-                        cursor: Some(starting.clone()), expires_at_micros: grant.window.expires.0,
+                        cursor: Some(starting.clone().into()), expires_at_micros: grant.window.expires.0,
                     };
                     warning = Some((deadline, pinned.clone()));
                     yield FeedFrame::Control(reply(Reply::CursorPinned(pinned)));
@@ -472,7 +472,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                         let interest = registration.interest.as_ref()
                             .ok_or_else(|| invalid_request_status("A registration names its interest"))?;
                         let id = interest.id;
-                        let after = proto::ChangeCursor { position, event: after_event.clone() };
+                        let after = FeedCursor { position, event: after_event.clone() };
                         let report = ReadReport::default();
                         match register(port.as_ref(), &mut interests, &memory, &registration, interest, &after, &open, &report).await {
                             Ok((lapses_at, lane_cursor)) => {
@@ -520,9 +520,10 @@ pub fn change_feed<P: ChangeFeedPort>(
                         yield FeedFrame::Control(reply(Reply::Unregistered(id)));
                     }
                     Some(Command::AcknowledgeCursor(cursor)) => {
+                        let cursor = FeedCursor::try_from(cursor)?;
                         let (id, grant) = open.cursor_pin_id.zip(grant)
                             .ok_or_else(|| invalid_request_status("A cursor acknowledgement requires a pinned feed"))?;
-                        let delivered = proto::ChangeCursor { position, event: after_event.clone() };
+                        let delivered = FeedCursor { position, event: after_event.clone() };
                         if !acknowledges(&cursor, &acknowledged, &delivered, open.event_limits.is_some()) {
                             Err(invalid_request_status("A cursor acknowledgement must advance through delivered coverage"))?;
                         }
@@ -535,7 +536,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                                     Err(internal_status("The writer moved the cursor pin to another enrollment", RefusalEffect::NotApplied))?;
                                 }
                                 acknowledged = cursor.clone();
-                                yield FeedFrame::Control(reply(Reply::CursorAcknowledged(cursor)));
+                                yield FeedFrame::Control(reply(Reply::CursorAcknowledged(cursor.into())));
                             }
                             Err(reason) => {
                                 yield FeedFrame::Control(reply(refused(reason)));
@@ -645,8 +646,8 @@ pub fn change_feed<P: ChangeFeedPort>(
                         };
                         data::change_page(&page, &open, position, after_event.as_ref(), &interests)?;
                         let through = page.through.as_ref().and_then(|cut| cut.position).unwrap_or(position);
-                        let ends = proto::ChangeCursor { position: through, event: page.through_event.clone() };
-                        let cursor = proto::ChangeCursor { position, event: after_event.clone() };
+                        let ends = FeedCursor { position: through, event: page.through_event.clone() };
+                        let cursor = FeedCursor { position, event: after_event.clone() };
                         let progress = progress(position, through, reach(&ends, &cursor), ends.event == cursor.event);
                         if matches!(progress, Progress::Regresses) {
                             Err(internal_status("a change page ends before its cursor", RefusalEffect::NotApplied))?;
@@ -752,7 +753,7 @@ async fn register<P: ChangeFeedPort>(
     memory: &Arc<rtdb_budget::memory::MemoryBudget>,
     registration: &proto::RegisterInterest,
     interest: &proto::Interest,
-    after: &proto::ChangeCursor,
+    after: &FeedCursor,
     open: &DecodedChangesOpen,
     report: &ReadReport,
 ) -> Outcome<(Option<WallTime>, Option<proto::ReactionLaneCursor>)> {

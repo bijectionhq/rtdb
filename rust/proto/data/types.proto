@@ -631,7 +631,8 @@ message ChangeEventPosition {
 }
 
 message ChangeCursor {
-  uint64 position = 1;
+  // Required: 0 is the empty database.
+  optional uint64 position = 1;
   // If absent, the entire commit at position has been consumed.
   ChangeEventPosition event = 2;
 }

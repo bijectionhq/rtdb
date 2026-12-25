@@ -442,11 +442,32 @@ impl TryFrom<&proto::RaiseFloorRequest> for DecodedRaiseFloor {
     }
 }
 
+/// Where a reader of a change feed stands. Its position was said: a cursor that lost it is never the empty database.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FeedCursor {
+    pub position: u64,
+    /// The last event of the commit at `position` that is consumed. None if the whole commit is.
+    pub event: Option<proto::ChangeEventPosition>,
+}
+
+impl TryFrom<proto::ChangeCursor> for FeedCursor {
+    type Error = Status;
+
+    fn try_from(cursor: proto::ChangeCursor) -> std::result::Result<Self, Status> {
+        let position = present("change_cursor.position", cursor.position).map_err(field_refused)?;
+        Ok(Self { position, event: cursor.event })
+    }
+}
+
+impl From<FeedCursor> for proto::ChangeCursor {
+    fn from(cursor: FeedCursor) -> Self { Self { position: Some(cursor.position), event: cursor.event } }
+}
+
 /// One admitted live change feed's routing, starting position and page requirements.
 pub struct DecodedChangesOpen {
     pub name: String,
     pub database: DatabaseId,
-    pub starting: proto::ChangeCursor,
+    pub starting: FeedCursor,
     pub limit_groups: u32,
     pub event_limits: Option<ChangeLimits>,
     /// Whether each page carries the frame at its end under its Exact seal.
@@ -495,7 +516,7 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
         Ok(Self {
             name: open.database.clone(),
             database,
-            starting: proto::ChangeCursor { position, event },
+            starting: FeedCursor { position, event },
             limit_groups: open.limit_groups,
             event_limits: open.event_pages.as_ref().map(|options| ChangeLimits {
                 groups: 0, events: options.limit_events, bytes: options.limit_bytes,
@@ -1341,7 +1362,8 @@ mod tests {
         let admitted = DecodedChangesOpen::try_from(&open).unwrap();
         assert_eq!(admitted.name, "orders");
         assert_eq!(admitted.database, DatabaseId([6; 16]));
-        assert_eq!(admitted.starting, proto::ChangeCursor { position: 12, event: Some(event) });
+        assert_eq!(admitted.starting, FeedCursor { position: 12, event: Some(event) });
+        assert!(FeedCursor::try_from(proto::ChangeCursor { position: None, event: None }).is_err());
         assert_eq!(admitted.limit_groups, 3);
         assert_eq!(admitted.event_limits, Some(ChangeLimits { groups: 0, events: 9, bytes: 4096 }));
         assert_eq!(admitted.cursor_pin_id, Some(0));
