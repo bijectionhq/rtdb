@@ -101,6 +101,8 @@ pub open spec fn keeps_to(principal: Principal, class: GrantClass, out: Grant) -
     // In another pool, and in the records that rule the cell, only Control writes.
     &&& !(principal is Control) ==> (out.write matches Some((_, reach)) ==> !(reach is EveryPool) && !rules_the_cell(class))
     &&& !(principal is Control) && class is CellControlOnly ==> out.read is None
+    // Only the writers, which judge a commit by the trust facts, and Control read them.
+    &&& !(principal is Control || principal is Node) && class is CellTrustCreateOnly ==> out.read is None
     &&& !(principal is Control) && creates_only(class) ==> !overwrites(out.write)
     // Trust is told once, also by Control.
     &&& class is CellTrustCreateOnly ==> !overwrites(out.write)
@@ -162,6 +164,11 @@ pub const fn grant(principal: Principal, class: GrantClass) -> Grant {
         (Control, PoolCreateOnly | CellMutable | DomainMutable) => Grant::NONE,
     }
 }
+
+/// Whether a role that lists the records of a cell by class lists this one, given its grant there. The names of records say
+/// something too, so who may not read a class doesn't learn its names.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (own.read is Some)))]
+pub(super) const fn may_list(own: Grant) -> bool { own.read.is_some() }
 
 /// Whether the bucket's own policy refuses a node every replacement and deletion in a class, given the node's grant there: it
 /// reads the records and may overwrite none. So a wrong role policy alone gives no node such a right.

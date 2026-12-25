@@ -216,6 +216,13 @@ fn terminal_revocations_are_cell_scoped_and_create_only_for_control() {
         assert_eq!(grant(principal, class).write, None);
     }
 
+    let prefix = format!("registers/{}", declaration.prefix("c1", &[]).unwrap());
+    for (name, lists) in [("node", true), ("follower", false), ("worker", false)] {
+        let sid = format!("{}{}BucketList", name[..1].to_uppercase(), &name[1..]);
+        let prefixes = strings(&statement(&section(Some("p1"), name), &sid)["Condition"]["StringLike"]["s3:prefix"]);
+        assert_eq!(prefixes.iter().any(|pattern| covers(pattern, &prefix)), lists, "{name}");
+    }
+
     let scope = format!("{REGISTERS}/registers/{}*", declaration.prefix("c1", &[]).unwrap());
     let control = section(None, "control");
     let list = statement(&control, "ControlTerminalPrincipalRevocationList");

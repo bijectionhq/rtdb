@@ -1,5 +1,5 @@
 {
-  "summary": "What a role may do with the register records of a grant class. A process of a pool writes only in its own pool and none of the records by which Control rules the cell, an ingress writes nothing, trust is written once, and the bucket's own policy refuses a node every replacement of what it may only read or create. Premises: the statements that iam.rs renders from the table mean to S3 what their names say, and Principal::ALL and CLASSES name every role and class.",
+  "summary": "What a role may do with the register records of a grant class. A process of a pool writes only in its own pool and none of the records by which Control rules the cell, an ingress writes nothing, trust is written once, no role lists a class of the cell that it may not read, and the bucket's own policy refuses a node every replacement of what it may only read or create. Premises: the statements that iam.rs renders from the table mean to S3 what their names say, and Principal::ALL and CLASSES name every role and class.",
   "caller_sources": [
     "rust/crates/deploy/src/iam.rs"
   ],
@@ -14,12 +14,14 @@
     "proof::right_step::Grant::read": "rust/crates/deploy/src/iam/right_step.rs",
     "proof::right_step::Grant::write": "rust/crates/deploy/src/iam/right_step.rs",
     "proof::right_step::grant": "rust/crates/deploy/src/iam/right_step.rs",
+    "proof::right_step::may_list": "rust/crates/deploy/src/iam/right_step.rs",
     "proof::right_step::shields": "rust/crates/deploy/src/iam/right_step.rs",
     "proof::right_step::scope_of": "rust/crates/deploy/src/iam/right_step.rs",
     "proof::laws::a_pool_stays_within_itself": "verification/verus/register_rights/laws.rs",
     "proof::laws::the_bucket_shields_what_a_node_must_not_replace": "verification/verus/register_rights/laws.rs",
     "proof::laws::every_grant_has_a_pattern": "verification/verus/register_rights/laws.rs",
-    "proof::laws::a_writer_reads_what_it_writes": "verification/verus/register_rights/laws.rs"
+    "proof::laws::a_writer_reads_what_it_writes": "verification/verus/register_rights/laws.rs",
+    "proof::laws::nobody_lists_what_it_may_not_read": "verification/verus/register_rights/laws.rs"
   },
   "controls": {
     "a_node_writes_in_every_pool": {
@@ -188,6 +190,40 @@
         {
           "file": "rust/crates/deploy/src/iam/right_step.rs",
           "function": "shields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_follower_reads_trust": {
+      "defect": "A follower reads the trust facts, and so lists them.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "find": "(Follower, CellTrustCreateOnly) => Grant::NONE,",
+          "replace": "(Follower, CellTrustCreateOnly) => Grant::read(Scope),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "function": "grant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unreadable_class_is_listed": {
+      "defect": "A role lists the names of records that it may not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "find": "-> bool { own.read.is_some() }",
+          "replace": "-> bool { own.read.is_some() || own.write.is_none() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "function": "may_list",
           "category": "postcondition not satisfied"
         }
       ]

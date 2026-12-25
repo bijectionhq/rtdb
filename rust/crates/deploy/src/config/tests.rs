@@ -266,6 +266,29 @@ fn a_cloud_deployment_keeps_its_keys_under_kms() {
 }
 
 #[test]
+fn no_two_roles_of_a_cell_share_a_bucket() {
+    let shipping = "    recoveryShipping: {pool: recovery, class: standard, widthSeconds: 3600, windowSeconds: 14400, \
+        shipperPeriodSeconds: 600, bucketPeriodSeconds: 300, servingBucket: serving, historyRoot: recovery}\n    metrics:";
+    let document = CLOUD.replace("    metrics:", shipping);
+    Config::decode(&document).unwrap();
+    let roles = [
+        ("registers.bucket", "registers: {bucket: registers}", "registers"), ("keys.primaryBucket", "primaryBucket: keys", "keys"),
+        ("keys.replicaBucket", "replicaBucket: replica", "replica"), ("recoveryHistoryBucket", "recoveryHistoryBucket: history", "history"),
+        ("objects.s3.bucket", "objects: {s3: {bucket: data", "data"), ("recoveryShipping.servingBucket", "servingBucket: serving", "serving"),
+    ];
+    for (at, (role, line, bucket)) in roles.iter().enumerate() {
+        for (other, _, taken) in roles.iter().skip(at + 1) {
+            let shared = document.replace(line, &line.replace(&format!(": {bucket}"), &format!(": {taken}")));
+            assert_ne!(shared, document);
+            let error = Config::decode(&shared).unwrap_err();
+            assert_eq!(error.code, crate::errors::INVALID_DEPLOYMENT, "{role} and {other}");
+            let message = error.message.unwrap_or_default();
+            assert!(message.contains(role) && message.contains(other), "{message}");
+        }
+    }
+}
+
+#[test]
 fn a_local_cell_lives_under_absolute_directories_on_loopback() {
     let config = Config::decode(&local(LOCAL_NODE)).unwrap();
     assert!(config.is_local());

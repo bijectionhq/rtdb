@@ -235,6 +235,8 @@ class ControlPlaneShellTests(ShellCase):
             ("member list prefixes exclude the private class",
              "GrantClass::CellAdmin, GrantClass::CellTrustCreateOnly];",
              "GrantClass::CellAdmin, GrantClass::CellTrustCreateOnly, GrantClass::CellControlOnly];"),
+            ("member list prefixes exclude the private class",
+             ".filter(|class| may_list(grant(principal, *class)))", ""),
         ):
             self.check_rejected_replacements("authz-receipt-birth", law, original, (mutant,))
         self.check_forbidden_replacements(

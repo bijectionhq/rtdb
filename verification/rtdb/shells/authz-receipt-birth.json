@@ -212,7 +212,7 @@
         "rust/crates/deploy/src/iam.rs"
       ],
       "require": {
-        "member list prefixes exclude the private class": "(?s)let listed_cell_classes = \\[GrantClass::CellCreateOnly, GrantClass::CellMutable, GrantClass::CellAdmin, GrantClass::CellTrustCreateOnly\\];.*?prefixes\\.extend\\(listed_cell_classes\\.into_iter\\(\\)\\.map\\(.*?Some\\(Condition::Prefixes\\(prefixes\\)\\)"
+        "member list prefixes exclude the private class": "(?s)let listed_cell_classes = \\[GrantClass::CellCreateOnly, GrantClass::CellMutable, GrantClass::CellAdmin, GrantClass::CellTrustCreateOnly\\];.*?prefixes\\.extend\\(listed_cell_classes\\.into_iter\\(\\)\\.filter\\(\\|class\\| may_list\\(grant\\(principal, \\*class\\)\\)\\)\\.map\\(.*?Some\\(Condition::Prefixes\\(prefixes\\)\\)"
       },
       "forbid": {
         "member list does not include a wildcard cell ancestor": "every\\(ScopeKind::Cell, Reach::Scope\\)"

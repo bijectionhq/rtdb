@@ -27,7 +27,7 @@ use serde_json::{Map, Value, json};
 mod register_access;
 mod right_step;
 pub use right_step::{Grant, Principal, Reach, Write, grant};
-use right_step::{RegisterScope, scope_of, shields};
+use right_step::{RegisterScope, may_list, scope_of, shields};
 
 #[cfg(test)]
 mod tests;
@@ -260,7 +260,7 @@ fn role_statements(principal: Principal) -> Vec<Statement> {
         let every = |kind, reach| register_resource(RegisterNamespace::Scope(kind), reach, RegisterSelection::Descendants);
         let listed_cell_classes = [GrantClass::CellCreateOnly, GrantClass::CellMutable, GrantClass::CellAdmin, GrantClass::CellTrustCreateOnly];
         let mut prefixes = vec![every(ScopeKind::Pool, Reach::OwnPool)];
-        prefixes.extend(listed_cell_classes.into_iter().map(|class| {
+        prefixes.extend(listed_cell_classes.into_iter().filter(|class| may_list(grant(principal, *class))).map(|class| {
             register_resource(RegisterNamespace::Class(class), Reach::Scope, RegisterSelection::Descendants)
         }));
         prefixes.push(every(ScopeKind::Domain, Reach::Scope));

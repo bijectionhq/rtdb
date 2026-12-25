@@ -89,6 +89,17 @@ impl RetiredAt {
     pub(crate) fn from_epoch_ms(epoch_ms: u64) -> Self { Self(epoch_ms) }
 }
 
+/// Refuses a document in which two of `roles` name one bucket. Each role has its own rights, versioning and deletion there.
+fn own_buckets(roles: &[(&str, &str)]) -> Result<()> {
+    for (at, (role, bucket)) in roles.iter().enumerate() {
+        if bucket.is_empty() { return Err(invalid(format!("{role} names no bucket"))); }
+        if let Some((other, _)) = roles.iter().take(at).find(|(_, named)| named == bucket) {
+            return Err(invalid(format!("{other} and {role} both name the bucket {bucket}. Each needs its own")));
+        }
+    }
+    Ok(())
+}
+
 /// Refuses a list that names a CA. The log client judges kept evidence apart from the reply that it just asked for, so
 /// it could take the list. The keepers of the cell check kept evidence too, and nothing gives them the same list: none of
 /// them would accept what this one is for.
@@ -144,18 +155,12 @@ pub struct RecoveryShipping {
 }
 
 impl RecoveryShipping {
-    fn validate(&self, cloud: &Cloud, objects: Option<&String>) -> Result<()> {
-        let bucket = &self.serving_bucket;
+    fn validate(&self) -> Result<()> {
         if self.pool.is_empty() || self.class.is_empty() || self.history_root.is_empty() || self.history_root.ends_with('/')
             || [self.width_seconds, self.window_seconds, self.shipper_period_seconds, self.bucket_period_seconds].contains(&0)
             || self.window_seconds < self.width_seconds
         {
             return Err(invalid("recoveryShipping needs its designated pool, a class, a history root, positive periods and a window at least its width"));
-        }
-        if bucket.is_empty() || bucket == &cloud.recovery_history_bucket || bucket == &cloud.registers.bucket
-            || bucket == &cloud.keys.primary_bucket || bucket == &cloud.keys.replica_bucket || Some(bucket) == objects
-        {
-            return Err(invalid("recoveryShipping.servingBucket must be its own bucket"));
         }
         Ok(())
     }
@@ -456,21 +461,20 @@ impl Deployment {
                     rtdb_blob::ObjectKey::new(prefix).map_err(|_| invalid(format!(
                         "The object prefix {prefix} must be a key without a slash at either end")))?;
                 }
-                if objects == Some(&cloud.keys.primary_bucket) || objects == Some(&cloud.keys.replica_bucket)
-                {
-                    return Err(invalid("The key home's buckets must not be the domain's object bucket"));
-                }
-                let recovery = &cloud.recovery_history_bucket;
-                if recovery.is_empty() || recovery == &cloud.registers.bucket
-                    || recovery == &cloud.keys.primary_bucket || recovery == &cloud.keys.replica_bucket
-                    || Some(recovery) == objects
-                {
-                    return Err(invalid("Recovery history needs its own bucket"));
-                }
+                let mut roles = vec![
+                    ("registers.bucket", cloud.registers.bucket.as_str()),
+                    ("keys.primaryBucket", cloud.keys.primary_bucket.as_str()),
+                    ("keys.replicaBucket", cloud.keys.replica_bucket.as_str()),
+                    ("recoveryHistoryBucket", cloud.recovery_history_bucket.as_str()),
+                ];
+                // Azure and Google keep their buckets under names of their own.
+                roles.extend(objects.map(|bucket| ("objects.s3.bucket", bucket.as_str())));
+                roles.extend(cloud.recovery_shipping.as_ref().map(|shipping| ("recoveryShipping.servingBucket", shipping.serving_bucket.as_str())));
+                own_buckets(&roles)?;
                 no_retired_ca("deployment.cloud.retiredTrust", &cloud.retired_trust)?;
                 cloud.recovery_witness.validate()?;
                 if let Some(shipping) = &cloud.recovery_shipping {
-                    shipping.validate(cloud, objects)?;
+                    shipping.validate()?;
                 }
                 if let Some(partner) = &cloud.recovery_partner {
                     partner.validate(cloud)?;

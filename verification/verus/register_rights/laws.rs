@@ -46,4 +46,13 @@ fn a_writer_reads_what_it_writes(principal: Principal, class: GrantClass) {
     assert(out.write matches Some((_, there)) ==> (out.read matches Some(seen) && (seen == there || seen is EveryPool)));
 }
 
+/// REGISTER-RIGHTS-5: a role lists no class of the cell that it may not read. A follower, a worker and an ingress neither read
+/// nor list the trust facts.
+fn nobody_lists_what_it_may_not_read(principal: Principal, class: GrantClass) {
+    let own = grant(principal, class);
+    let listed = may_list(own);
+    assert(own.read is None ==> !listed);
+    assert(class is CellTrustCreateOnly && !(principal is Control || principal is Node) ==> !listed);
+}
+
 }
