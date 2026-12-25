@@ -14954,3 +14954,18 @@ verification/verus/record_bounds/laws.rs	-	verus	keep	r-w1-core	RECORD-BOUNDS-1.
 verification/verus/record_bounds/laws.rs	record_bounds	verus	keep	r-w1-core	RECORD-BOUNDS-1..4: The bounds that a record of the cell has to keep before it is written (record_bounds)	design	active
 verification/verus/record_bounds/proof.rs	-	verus	keep	r-w1-core	RECORD-BOUNDS-1..4: The bounds that a record of the cell has to keep before it is written (record_bounds)	design	active
 verification/verus/record_bounds/proof.rs	record_bounds	verus	keep	r-w1-core	RECORD-BOUNDS-1..4: The bounds that a record of the cell has to keep before it is written (record_bounds)	design	active
+rust/crates/value/src/lex.rs	run_read	verus	keep	r-w4-query	RUN-READ-1..2: a read of a stored run gets every entry of its range that the run holds (run_read)	design	active
+rust/crates/value/src/byte_order_keys.rs	run_read	verus	keep	r-w4-query	RUN-READ-1..2: a read of a stored run gets every entry of its range that the run holds (run_read)	design	active
+rust/crates/value/src/lex_native.rs	run_read	verus	keep	r-w4-query	RUN-READ-1..2: a read of a stored run gets every entry of its range that the run holds (run_read)	design	active
+rust/crates/value/src/index_key/span.rs	run_read	verus	keep	r-w4-query	RUN-READ-1..2: a read of a stored run gets every entry of its range that the run holds (run_read)	design	active
+rust/crates/value/src/big_endian.rs	run_read	verus	keep	r-w4-query	RUN-READ-1..2: a read of a stored run gets every entry of its range that the run holds (run_read)	design	active
+rust/crates/value/src/field.rs	run_read	verus	keep	r-w4-query	RUN-READ-1..2: a read of a stored run gets every entry of its range that the run holds (run_read)	design	active
+rust/crates/value/src/byte_reader.rs	run_read	verus	keep	r-w4-query	RUN-READ-1..2: a read of a stored run gets every entry of its range that the run holds (run_read)	design	active
+rust/crates/index/src/section/run_read.rs	run_read	verus	keep	r-w4-query	RUN-READ-1..2: a read of a stored run gets every entry of its range that the run holds (run_read)	design	active
+rust/crates/index/src/section.rs	run_read	verus	keep	r-w4-query	RUN-READ-1..2: a read of a stored run gets every entry of its range that the run holds (run_read)	design	active
+verification/verus/run_read/area.json	-	verus	keep	r-w4-query	RUN-READ-1..2: a read of a stored run gets every entry of its range that the run holds (run_read)	design	active
+verification/verus/run_read/area.json	run_read	verus	keep	r-w4-query	RUN-READ-1..2: a read of a stored run gets every entry of its range that the run holds (run_read)	design	active
+verification/verus/run_read/laws.rs	-	verus	keep	r-w4-query	RUN-READ-1..2: a read of a stored run gets every entry of its range that the run holds (run_read)	design	active
+verification/verus/run_read/laws.rs	run_read	verus	keep	r-w4-query	RUN-READ-1..2: a read of a stored run gets every entry of its range that the run holds (run_read)	design	active
+verification/verus/run_read/proof.rs	-	verus	keep	r-w4-query	RUN-READ-1..2: a read of a stored run gets every entry of its range that the run holds (run_read)	design	active
+verification/verus/run_read/proof.rs	run_read	verus	keep	r-w4-query	RUN-READ-1..2: a read of a stored run gets every entry of its range that the run holds (run_read)	design	active

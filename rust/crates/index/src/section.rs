@@ -34,6 +34,8 @@ pub mod key_order;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod key_run;
 mod page_rows;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod run_read;
 pub mod part;
 mod selection;
 
@@ -589,69 +591,17 @@ impl Section {
     /// Appends the entries of `range` in `rest` to `entries`, whose keys all lie below it. `rest` holds the entries from the
     /// first of `restarts` to `restarts.end`, and `count` entries of the section stand before that end.
     fn decode_run(
-        mut rest: &[u8], restarts: &Restarts<'_>, count: u64, range: Option<&KeyRange>, entries: &mut Vec<SignedEntry>,
+        rest: &[u8], restarts: &Restarts<'_>, count: u64, range: Option<&KeyRange>, entries: &mut Vec<SignedEntry>,
         charge: &mut impl FnMut(u64) -> Result<()>,
     ) -> Result<()> {
-        let mut slot = 0;
-        let mut next_restart = restarts.record(slot);
-        let (first, mut offset) = next_restart.unwrap_or((count, ENTRIES_START));
-        let mut block = BlockReader::default();
-        let mut skipped: Option<Vec<u8>> = None;
-        let mut last = None;
-        let mut plan = RestartPlan::default();
-        for index in first..count {
-            let [header] = take_entry::<1>(&mut rest)?;
-            let sign = if header & 1 == 0 { Sign::Minus } else { Sign::Plus };
-            let shared = usize::from(header >> 1);
-            let opened = next_restart.filter(|(at, _)| *at == index);
-            let restart = opened.is_some();
-            if opened.is_some_and(|(_, expected)| offset != expected || shared != 0) {
-                return Err(corrupt("An index restart does not start its entry"));
-            }
-            let previous = skipped.as_deref().or_else(|| entries.last().map(|entry| entry.key.as_slice())).unwrap_or_default();
-            let prefix = previous.get(..shared).filter(|_| shared <= MAX_PREFIX)
-                .ok_or_else(|| corrupt("An index key prefix exceeds its predecessor or limit"))?;
-            let suffix = take_bytes(&mut rest)?;
-            if !restart && shared < MAX_PREFIX && suffix.first().is_some_and(|byte| previous.get(shared) == Some(byte)) {
-                return Err(corrupt("An index key prefix is not maximal"));
-            }
-            if shared != 0 { charge(shared as u64)?; }
-            let key = [prefix, suffix].concat();
-            if range.is_some_and(|(_, hi)| !hi.is_empty() && key.as_slice() >= hi.as_slice()) { return Ok(()); }
-            let continuing = block.frame.continuing(&key);
-            if range.is_none() && plan.restarts(usize::try_from(index).unwrap_or(usize::MAX), continuing) != restart {
-                return Err(corrupt("An index section's restart directory disagrees with its blocks"));
-            }
-            if restart {
-                if continuing { return Err(corrupt("An index restart falls inside a payload block")); }
-                slot += 1;
-                next_restart = restarts.record(slot);
-            }
-            let version = VersionId::decode(&take_entry::<{ VersionId::ENCODED }>(&mut rest)?);
-            let at = u64::from_be_bytes(take_entry::<8>(&mut rest)?);
-            let time = i64::from_be_bytes(take_entry::<8>(&mut rest)?);
-            if last.is_some_and(|tail| (previous, tail) > (key.as_slice(), (version, at, sign))) {
-                return Err(corrupt("An index section's entries are out of order"));
-            }
-            last = Some((version, at, sign));
-            let selected = range.is_none_or(|bounds| KeySpan::of(bounds).holds(&key));
-            let payload = block.read(continuing, &mut rest, selected, charge)?;
-            let rows = i64::from_be_bytes(take_entry::<8>(&mut rest)?);
-            let length = i64::from_be_bytes(take_entry::<8>(&mut rest)?);
-            let width = u32::from_be_bytes(take_entry::<4>(&mut rest)?) as usize;
-            let (_, after_sums) = rest.split_at_checked(width.saturating_mul(16)).ok_or_else(|| corrupt("Truncated section sums"))?;
-            if !selected {
-                skipped = Some(key);
-                rest = after_sums;
-                offset = restarts.end - rest.len();
-                continue;
-            }
-            let sums = (0..width).map(|_| take_entry::<16>(&mut rest).map(i128::from_be_bytes)).collect::<Result<Vec<_>>>()?;
-            skipped = None;
-            offset = restarts.end - rest.len();
-            entries.push(SignedEntry { key, version, at, time, sign, payload, summary: Summary { rows, length, sums } });
-        }
-        if !rest.is_empty() || next_restart.is_some() { return Err(corrupt("An index section has bytes past its last entry")); }
+        let none = (Vec::new(), Vec::new());
+        let (lo, hi) = range.unwrap_or(&none);
+        let run = run_read::Run { bytes: rest, end: restarts.end, count, whole: range.is_none() };
+        let mut stored = StoredRun { restarts, block: BlockReader::default(), plan: RestartPlan::default(), charge };
+        let read = run_read::read_run(&mut stored, run, restarts.record(0), lo, hi, MAX_PREFIX)?;
+        let read = read.into_iter().map(SignedEntry::from);
+        // The first run keeps its allocation.
+        if entries.is_empty() { *entries = read.collect(); } else { entries.extend(read); }
         Ok(())
     }
 
@@ -936,6 +886,47 @@ impl<'a> Restarts<'a> {
     /// below its key, so none of them can lie in a range starting at `lo`.
     fn seek(&self, bytes: &'a [u8], lo: &[u8]) -> Result<usize> {
         key_run::seek(self.len(), |slot| self.key(bytes, slot), lo)
+    }
+}
+
+/// The stored section that the entries of a run are read from.
+struct StoredRun<'r, 'a, C> {
+    restarts: &'r Restarts<'r>,
+    block: BlockReader<'a>,
+    plan: RestartPlan,
+    charge: &'r mut C,
+}
+
+impl<'a, C: FnMut(u64) -> Result<()>> run_read::Stored<'a> for StoredRun<'_, 'a, C> {
+    type Refusal = Anomaly;
+
+    fn restart(&self, slot: usize) -> Option<(u64, usize)> { self.restarts.record(slot) }
+
+    fn continuing(&mut self, key: &[u8]) -> bool { self.block.frame.continuing(key) }
+
+    fn planned(&mut self, index: u64, continuing: bool) -> bool {
+        self.plan.restarts(usize::try_from(index).unwrap_or(usize::MAX), continuing)
+    }
+
+    fn charge(&mut self, bytes: usize) -> Result<()> { (self.charge)(bytes as u64) }
+
+    fn payload(&mut self, continuing: bool, rest: &'a [u8], selected: bool) -> Result<(usize, Vec<u8>)> {
+        let mut left = rest;
+        let payload = self.block.read(continuing, &mut left, selected, self.charge)?;
+        Ok((rest.len() - left.len(), payload))
+    }
+
+    fn damage(&self, what: &'static str) -> Anomaly { corrupt(what) }
+}
+
+impl From<run_read::Read> for SignedEntry {
+    fn from(read: run_read::Read) -> Self {
+        let run_read::Read { key, tail, time, payload, rows, length, sums } = read;
+        let run_read::Tail { iid, system_from, version, ordinal, at, plus } = tail;
+        SignedEntry {
+            key, version: VersionId { iid, system_from, version, ordinal }, at, time,
+            sign: if plus { Sign::Plus } else { Sign::Minus }, payload, summary: Summary { rows, length, sums },
+        }
     }
 }
 

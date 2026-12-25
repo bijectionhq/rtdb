@@ -1,0 +1,178 @@
+{
+  "summary": "The entries that a stored run of an index section gives back for a key range: the bytes spell entries whose keys do not fall, each behind the bytes that it shares with the one before it; those in the range are given back in order and no others, and the reading ends at the end of the run or past the range. So a seek loses no row that the index holds.",
+  "caller_sources": [
+    "rust/crates/index/src/section.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::run_read::a_part_leaves_an_end": "rust/crates/index/src/section/run_read.rs",
+    "proof::run_read::one_more": "rust/crates/index/src/section/run_read.rs",
+    "proof::run_read::one_more_chosen": "rust/crates/index/src/section/run_read.rs",
+    "proof::run_read::one_more_rises": "rust/crates/index/src/section/run_read.rs",
+    "proof::run_read::stands_after": "rust/crates/index/src/section/run_read.rs",
+    "proof::run_read::in_order": "rust/crates/index/src/section/run_read.rs",
+    "proof::run_read::event": "rust/crates/index/src/section/run_read.rs",
+    "proof::run_read::summary": "rust/crates/index/src/section/run_read.rs",
+    "proof::run_read::numbers": "rust/crates/index/src/section/run_read.rs",
+    "proof::run_read::read_run": "rust/crates/index/src/section/run_read.rs",
+    "proof::laws::an_entry_of_the_range_is_given_back": "verification/verus/run_read/laws.rs",
+    "proof::laws::a_later_entry_lies_past_the_range": "verification/verus/run_read/laws.rs"
+  },
+  "controls": {
+    "a_kept_entry_is_dropped": {
+      "defect": "The first entry of a range is read and not given back.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "find": "let selected = KeySpan::new(lo, hi).holds(key.as_slice());",
+          "replace": "let selected = KeySpan::new(lo, hi).holds(key.as_slice()) && last.is_some();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "function": "read_run",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_entry_before_the_range_is_given_back": {
+      "defect": "An entry below the start of the range is given back.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "find": "let selected = KeySpan::new(lo, hi).holds(key.as_slice());",
+          "replace": "let selected = KeySpan::new(lo, hi).reaches(key.as_slice());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "function": "read_run",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_run_ends_early": {
+      "defect": "Entries that are left in a run after its last counted one are passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "find": "    if rest.left().len() != 0 || opened.is_some() {",
+          "replace": "    if opened.is_some() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "function": "read_run",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_key_loses_its_shared_bytes": {
+      "defect": "A key is read without the bytes that it shares with the one before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "find": "        key.extend_from_slice(prefix);\n",
+          "replace": "        let _ = prefix;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "function": "read_run",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_falling_key_is_taken": {
+      "defect": "An entry below the one before it is taken, so the reading may stop before an entry of the range.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "find": "        Ordering::Greater => false,\n        Ordering::Equal => !stands_after",
+          "replace": "        Ordering::Greater => true,\n        Ordering::Equal => !stands_after"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "function": "in_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_event_is_read_past": {
+      "defect": "The bytes of an event are taken from the front of its identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "find": "    Some((Tail { iid, system_from: system_from as i64",
+          "replace": "    let Some((front, _)) = rest.left().split_at_checked(1) else { return None };\n    *rest = Reader::new(front);\n    Some((Tail { iid, system_from: system_from as i64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "function": "event",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_short_summary_moves_the_rest": {
+      "defect": "The sums of an entry are taken twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "find": "    Some((rows as i64, length as i64, sums))",
+          "replace": "    *rest = Reader::new(sums);\n    Some((rows as i64, length as i64, sums))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "function": "summary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_past_the_end_is_expected": {
+      "defect": "The law expects an entry at the end of the range to be given back.",
+      "mutate": [
+        {
+          "file": "verification/verus/run_read/laws.rs",
+          "find": "ensures !lies(later, lo, hi),",
+          "replace": "ensures lies(later, lo, hi),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/run_read/laws.rs",
+          "function": "a_later_entry_lies_past_the_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_is_given_back_at_its_place": {
+      "defect": "The law expects an entry to stand among those given back where it stands in the run.",
+      "mutate": [
+        {
+          "file": "verification/verus/run_read/laws.rs",
+          "find": "0 <= j < chosen(read, lo, hi).len() && #[trigger] chosen(read, lo, hi)[j] == read[i].key,",
+          "replace": "0 <= j < i && #[trigger] chosen(read, lo, hi)[j] == read[i].key,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/run_read/laws.rs",
+          "function": "an_entry_of_the_range_is_given_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
