@@ -2042,6 +2042,10 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn unnamed_versions(&self, _table: &TableName, _key: &[u8]) -> usize { 0 }
     /// The ends of the versions of a row that [`Self::unit_versions`] names, and which of them another stored version has.
     fn row_ends(&self, table: &TableName, key: &[u8]) -> Result<RowEnds, Refusal>;
+    /// How many entries of the unit index name one of `units` and lead to no version that [`Self::unit_versions`] names
+    /// ([`crate::erase::stray_posting::goes_alone`]). A later record ends them, so only a store that
+    /// [erases in parts](Self::erases_in_parts) tells of any.
+    fn stray_postings(&self, _units: &BTreeSet<Vec<u8>>) -> usize { 0 }
     /// Whether an erase of more versions than one record names may close its units and leave versions to later records
     /// ([`crate::erase::parts`]). Only a store that writes those records by itself answers true.
     fn erases_in_parts(&self) -> bool;

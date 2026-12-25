@@ -187,6 +187,7 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     unit_versions: Vec<UnitVersion>,
     /// How many more versions than `unit_versions` holds a row has that carry an erased unit.
     unnamed_versions: BTreeMap<(TableName, Vec<u8>), usize>,
+    strays: BTreeMap<Vec<u8>, usize>,
     /// The ends of the rows of `unit_versions`.
     row_ends: BTreeMap<(TableName, Vec<u8>), rtdb_typed::submit::RowEnds>,
     hold_family: Option<std::sync::Arc<[adapter::FamilyHoldVersion]>>,
@@ -278,7 +279,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             binding_time: Default::default(),
             binding_adoption: request.binding_adoption.clone(),
             unique_counts: BTreeMap::new(), scoped_holders: BTreeMap::new(), sought: BTreeMap::new(),
-            changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), unnamed_versions: BTreeMap::new(), erased: BTreeMap::new(), not_known: BTreeSet::new(),
+            changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), unnamed_versions: BTreeMap::new(), strays: BTreeMap::new(), erased: BTreeMap::new(), not_known: BTreeSet::new(),
             hold_family: request.hold_family.clone(), family_lookup: Default::default(),
             coverage: BTreeMap::new(), deadlines: BTreeMap::new(), asked: BTreeMap::new(),
             has_open_ancestor: !view.meta().ancestors().is_empty() && !request.closed_ancestors, lacking: Default::default(), awaited: Default::default(),
@@ -315,6 +316,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             predecessor.unit_versions = found.versions;
             predecessor.unnamed_versions = found.beyond;
             predecessor.row_ends = found.ends;
+            predecessor.strays = found.strays;
             let erased = predecessor.unit_versions.iter().map(|version| (version.table.clone(), version.key.clone())).collect();
             predecessor.read_erased_rows(erased, assigned)?;
         }
@@ -851,6 +853,10 @@ impl Predecessor for ViewPredecessor<'_, '_> {
 
     fn row_ends(&self, table: &TableName, key: &[u8]) -> std::result::Result<rtdb_typed::submit::RowEnds, Refusal> {
         self.row_ends.get(&(table.clone(), key.to_vec())).cloned().ok_or(Refusal::EvidenceUnavailable)
+    }
+
+    fn stray_postings(&self, units: &BTreeSet<Vec<u8>>) -> usize {
+        units.iter().filter_map(|unit| self.strays.get(unit)).fold(0, |all, strays| all.saturating_add(*strays))
     }
 
     fn erases_in_parts(&self) -> bool { true }

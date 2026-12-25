@@ -181,6 +181,14 @@ pub fn expiry_ends(table: &TableName, key: &[u8], expiries: &BTreeSet<i64>) -> V
     expiries.iter().map(|expires| Entry::End { index: Index::Expires.of(table), key: expires_key(place, *expires, id), place: place.to_vec() }).collect()
 }
 
+/// The entries of the units with `digests` that name the row at storage key `key`, for an erase that takes them and no version of
+/// the row ([`crate::erase::stray_posting::goes_alone`]). `None` for a key that names no row.
+pub fn posting_ends(table: &TableName, key: &[u8], digests: impl IntoIterator<Item = [u8; 32]>) -> Option<Vec<Entry>> {
+    let (place, _) = split_key(key)?;
+    let digests = digests.into_iter().map(|digest| (Index::Units.of(table), digest)).collect();
+    Some(row_postings::unit_postings(digests, place, key, true))
+}
+
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod choices;

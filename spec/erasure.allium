@@ -263,6 +263,7 @@ rule EraseByUnit {
     -- The issuer and each descendant remove the named event contributions from their census timelines, including future valid-time slices of those events.
     -- The totals of a group then count the rows that stay. Its moment, from which use over time is measured, keeps what the erased version used from its write to its erase, as it does for a deleted row (census GroupTotals.transition). The size of the version follows from that number and the two times, if no other row of the group changed. No value of a column follows, except that of a counter field, and the counter of an erased row holds the purge (PurgeWaitsForCensusKeys).
     -- The unit index, marker and ledger use the same domain-separated digest, which suffices to seek a unit's rows without its plaintext.
+    -- An erase of a unit also ends an entry of that unit that leads to no version, unless an ancestor's erase took it. A later part of the erase does it, and the erase stays open until then (area stray_posting).
     -- The erase ends unit index entries and records a change at each reached row's place, so guards conflict only there.
     -- The selected erase reads the existing valid-time slices at each generated sys.held destination at its deciding predecessor before replacing that slice.
     -- From the erase cut, the ledger masks signed ordered index entries and retractions of the erased versions.

@@ -684,7 +684,7 @@ class TransactionShellTests(ShellCase):
             ("units.iter().map(index::digest_entries).collect::<Vec<KeyRange>>()", ("Vec::new()",)),
             ("Names::Copies(unit) => ([*unit].into(), Told::Every)", ("Names::Copies(_) => (BTreeSet::new(), Told::Every)",)),
             ("matches!(names, Names::Units(_));", ("false;",)),
-            ("left.take(key.len(), carriers, found)", ("left.take(key.len(), carriers, &BTreeSet::new())",)),
+            ("left.take(key.len(), carriers, &found)", ("left.take(key.len(), carriers, &BTreeSet::new())",)),
             ("if !whole { return Ok((part, true)); }", ("if !whole { return Ok((part, false)); }",)),
         ):
             self.check_rejected_replacements("erased-units", law, original, mutants)

@@ -386,6 +386,14 @@ Before, a version whose valid time was over did not count, and an erase of its s
 Reset a database in which an earlier build erased rows that had an end: a repeated erase does not find these entries, because the versions of the row are gone.
 The decided submit of the embedded engine has a new form (`rtdb.memory/decided-submit/v5`), and one in the form before is refused by its name.
 
+=== An erase of a unit ends the entries of that unit that lead to no version
+
+The index table `<table>$units` names the key of a row once for each unit that a version of the row carried.
+An erase of one unit empties the version of all its units, and the entries of the others stay with the row's key.
+Before, a later erase of such another unit found no version by its entry, passed over the entry, and was told as done.
+Now it ends the entry too, and the review of the erase searches these entries.
+An entry of a unit that nobody erases still stays, with the key of the erased row.
+
 === The copies of a hold are listed by the place of their source
 
 The ordered index `by_hold` of `sys.held` has the key `hold`, `source_table`, `source_place`, `source_id`. The place is new in it.

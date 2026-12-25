@@ -1020,6 +1020,12 @@ impl LineageErasures {
         self.table(table).is_some_and(|iids| iids.hides(iid, system_from, version, ordinal, valid))
     }
 
+    /// Whether another database of the chain erased the entry `iid` of the posting table `table`. A read of a family resolution
+    /// shows such an entry ([`Self::for_family_resolution_reads`]), and no other read of this history does.
+    pub fn took_posting(&self, table: &TableRef, iid: Iid) -> bool {
+        self.table(table).is_some_and(|rows| rows.taken.contains_key(&iid))
+    }
+
     /// Whether the masks hide every version a page of `table` whose key is lost may hold.
     pub fn explains(&self, table: &TableRef, page: &MissingPage) -> bool {
         self.table(table).is_some_and(|iids| iids.explain(page))
@@ -1274,6 +1280,9 @@ mod tests {
         let units = |table: &TableRef| *table == postings;
         assert_eq!(seen(&member, Some(5)), [true, true], "an ordinary read takes the closed posting from neither");
         assert_eq!(seen(&member.for_family_resolution_reads(units), Some(5)), [false, false]);
+        let took = |masks: &LineageErasures| masks.on_history([2; 16], |_| Some(5), |_, _| None).into_owned().took_posting(&postings, iid);
+        assert!(took(&member.for_family_resolution_reads(units)), "the resolution still knows that the issuer took the entry");
+        assert!(!took(&member), "an ordinary read does not show it, so nobody asks there");
         assert_eq!(seen(&member.before_resolution(units), Some(5)), [false, false], "a root cut before the resolution keeps them");
         assert_eq!(seen(&member.for_family_resolution_reads(units), None), [false, false], "nothing is shared");
         member.resolve([1; 16], 8, Version(10));

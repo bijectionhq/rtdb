@@ -1773,6 +1773,7 @@ fn materialize<'v, V: Predecessor>(
     let mut adds = Vec::new();
     let mut row_deadlines = Vec::new();
     let mut erasures = Vec::new();
+    let mut closed_units = BTreeSet::new();
     let mut tallies = BTreeMap::new();
     // The held copies whose standing version an erase of this batch ended: the erase and the hold of each.
     let mut ended_copies = BTreeMap::new();
@@ -2132,6 +2133,7 @@ fn materialize<'v, V: Predecessor>(
                         expiries: BTreeSet::new(),
                     });
                 }
+                closed_units.extend(erase.units.iter().cloned());
                 erasures.push(erasure_id(identity.position, ordinal));
                 tallies.insert(ordinal, losses);
             }
@@ -2269,7 +2271,7 @@ fn materialize<'v, V: Predecessor>(
     let left = if view.erases_in_parts() && !erasures.is_empty() {
         crate::erase::parts::leave(
             &mut writes, mutation_starts.iter_mut().map(|(_, start)| start), crate::erase::parts::ERASE_PART_BYTES,
-            |table, key| view.unnamed_versions(table, key),
+            |table, key| view.unnamed_versions(table, key), view.stray_postings(&closed_units),
         )
     } else {
         None

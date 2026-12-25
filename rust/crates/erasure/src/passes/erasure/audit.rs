@@ -613,7 +613,9 @@ impl<'a> ErasureAudit<'a> {
         let mut missed = BTreeSet::new();
         for entry in catalog.table_catalog().entries() {
             let table = &entry.table;
-            let posted = rtdb_typed::client_write::posts_units(table);
+            // An entry of the unit index names a row's key too, and the decision can miss one whose version another erase emptied.
+            let indexes = rtdb_typed::seek::is_units(table) && !rtdb_typed::seek::is_held_units(table);
+            let posted = rtdb_typed::client_write::posts_units(table) || indexes;
             let attached = super::plan::searched_by_attachment(table);
             if !unnamed_step::is_read(posted, attached, true) { continue; }
             for file in catalog.erasure_tries(table).await?.files() {

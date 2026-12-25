@@ -4716,6 +4716,7 @@
         "rtdb_typed::erase::row_ends::one_more_stood": "rust/crates/typed/src/erase/row_ends.rs",
         "rtdb_typed::erase::row_ends::one_more_told": "rust/crates/typed/src/erase/row_ends.rs",
         "rtdb_typed::erase::row_ends::takes_up": "rust/crates/typed/src/erase/row_ends.rs",
+        "rtdb_typed::erase::stray_posting::goes_alone": "rust/crates/typed/src/erase/stray_posting.rs",
         "rtdb_typed::fence::actor::FenceActor::cmp": "rust/crates/typed/src/fence/actor.rs",
         "rtdb_typed::fence::actor::FenceActor::digest": "rust/crates/typed/src/fence/actor.rs",
         "rtdb_typed::fence::actor::FenceActor::eq": "rust/crates/typed/src/fence/actor.rs",

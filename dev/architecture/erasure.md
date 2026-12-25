@@ -659,6 +659,8 @@ A publication the opened root already holds owes nothing, so most failovers run 
 
 **The search by unit needs a root past the erase.**
 The audit does not trust the unit index: it reads the files of the issuer's roots by unit and fails on a row that no ledger entry names.
+It reads the entries of that index in the same way, because an entry names the key of its row. An erase of a unit ends an entry of it that leads to no version (`goes_alone`, Verus area `stray_posting`).
+An entry of another unit of an erased version stays until its own unit is erased. An erase can not end it whole: a fork that wrote the row itself with that unit would lose its own entry.
 Only a root at or past the erase can show such a miss, and the pass that runs right after the erase finds none, since the next root comes with the next flush.
 That pass is neither passed nor failed (`EraseOutcome::unsearched`). Its rewrite counts, and the due of the erase stays without counting as a failure.
 The first audit that passes and that read such a root records `EraseProgress::Searched`. The receipt, the review of a published receipt and through it the record of settled erases ask for that fact (`EraseEvidence::owes_search`, verified `searched_step::search_owed`).

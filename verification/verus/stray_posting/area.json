@@ -1,0 +1,70 @@
+{
+  "summary": "Which entry of a closed unit goes from the unit index without a version. An erase of one unit empties a version of all its units and leaves the entries of the others. A later erase of another one finds no version by its entry and takes the entry by itself, so the row's key does not stay there. An entry that a version still needs goes with the version, and one that an ancestor's erase took is not named again. That the read lists each version of the row, and that the entries reach a record, stays with the callers.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/adapter_resolve/erasure.rs",
+    "rust/crates/typed/src/seek.rs",
+    "rust/crates/typed/src/submit.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::stray_posting::goes_alone": "rust/crates/typed/src/erase/stray_posting.rs",
+    "proof::carried_step::takes": "rust/crates/fold-persisted/src/persisted/read_set/carried_step.rs",
+    "proof::laws::an_entry_that_leads_nowhere_goes": "verification/verus/stray_posting/laws.rs",
+    "proof::laws::no_other_entry_goes_by_itself": "verification/verus/stray_posting/laws.rs"
+  },
+  "controls": {
+    "an_entry_that_leads_nowhere_stays": {
+      "defect": "An erase of a unit passes over an entry that leads to no version, so the key of the erased row stays for good.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/stray_posting.rs",
+          "find": "{ !carried && !taken }",
+          "replace": "{ false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/stray_posting.rs",
+          "function": "goes_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_needed_entry_goes": {
+      "defect": "The entry of a version that a later part has to name goes first, and the part does not find the version.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/stray_posting.rs",
+          "find": "{ !carried && !taken }",
+          "replace": "{ !taken }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/stray_posting.rs",
+          "function": "goes_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ancestors_erase_is_named_again": {
+      "defect": "Each fork names every entry that an ancestor's erase took.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/stray_posting.rs",
+          "find": "{ !carried && !taken }",
+          "replace": "{ !carried }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/stray_posting.rs",
+          "function": "goes_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
