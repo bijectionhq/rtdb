@@ -44,6 +44,7 @@ mod operator_type;
 mod overload_choice;
 pub mod pg_catalog;
 pub mod places;
+mod privilege_words;
 pub mod regex;
 mod row_codes;
 mod row_failure;

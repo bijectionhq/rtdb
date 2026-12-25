@@ -1,0 +1,119 @@
+{
+  "summary": "An inquiry about privileges is true exactly where the connection holds one of those that it lists, and refused exactly where a word is none that PostgreSQL allows for the kind of object. Without a write only SELECT and USAGE are held, and no right to grant is held at all. Read, not proved: that `asked` of session_info.rs reads each word as the privilege of its name, and that the catalog says rightly whether the connection may write the object.",
+  "caller_sources": [
+    "rust/crates/lang/src/functions/session_info.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::privilege_words::allows": "rust/crates/lang/src/privilege_words.rs",
+    "proof::privilege_words::gives": "rust/crates/lang/src/privilege_words.rs",
+    "proof::privilege_words::any_held": "rust/crates/lang/src/privilege_words.rs",
+    "proof::privilege_words::without_a_write_only_reading_is_held": "rust/crates/lang/src/privilege_words.rs"
+  },
+  "controls": {
+    "a_reader_may_insert": {
+      "defect": "A connection that only reads is told that it may write.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/privilege_words.rs",
+          "find": "| Privilege::Create => writes,",
+          "replace": "| Privilege::Create => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/privilege_words.rs",
+          "function": "gives",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_writer_may_truncate": {
+      "defect": "A connection that writes is told that it may TRUNCATE, which RTDB does not have.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/privilege_words.rs",
+          "find": "| Privilege::Trigger | Privilege::Maintain => false,",
+          "replace": "| Privilege::Trigger | Privilege::Maintain => writes,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/privilege_words.rs",
+          "function": "gives",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_schema_may_be_selected": {
+      "defect": "SELECT is taken for a privilege of a schema, and answered with yes.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/privilege_words.rs",
+          "find": "Object::Schema => matches!(privilege, Privilege::Usage | Privilege::Create),",
+          "replace": "Object::Schema => matches!(privilege, Privilege::Usage | Privilege::Create | Privilege::Select),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/privilege_words.rs",
+          "function": "allows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_privilege_may_be_passed_on": {
+      "defect": "SELECT WITH GRANT OPTION is held.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/privilege_words.rs",
+          "find": "let has = !one.grants && gives(privilege, writes);",
+          "replace": "let has = gives(privilege, writes);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/privilege_words.rs",
+          "function": "any_held",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_list_is_held_by_its_last_word": {
+      "defect": "'SELECT, TRUNCATE' is not held.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/privilege_words.rs",
+          "find": "any = any || has;",
+          "replace": "any = has;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/privilege_words.rs",
+          "function": "any_held",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_unknown_word_is_passed_over": {
+      "defect": "'SELCT' is no and not refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/privilege_words.rs",
+          "find": "if !allows(object, privilege) { return Err(at); }",
+          "replace": "if !allows(object, privilege) { return Ok(any); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/privilege_words.rs",
+          "function": "any_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

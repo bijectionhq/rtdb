@@ -12,6 +12,7 @@ use rtdb_value::{
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::context::EvalContext;
 use crate::kernel::Kernel;
+use crate::privilege_words::{Asked, Object, Privilege, any_held};
 use crate::volatility::Volatility;
 
 fn is_null(v: &Value) -> bool {
@@ -105,33 +106,28 @@ fn eval_null_stub(_args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::Null)
 }
 
-/// What a privilege asks of the connection.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Asked {
-    /// Whoever may run SQL here reads what the catalog shows.
-    Read,
-    Write,
-    /// An act that RTDB does not have, or a right to grant, which no statement gives.
-    Never,
-}
-
-/// The privilege that `word` names among `reads`, `writes` and `never`, in any case, or `None` for another word.
-fn asked(word: &str, [reads, writes, never]: [&[&str]; 3]) -> Option<Asked> {
+/// The privilege that `word` names in any case, and whether it asks for the right to grant it.
+fn asked(word: &str) -> Asked {
     let word = word.trim().to_ascii_uppercase();
     let (word, grants) = match word.strip_suffix("WITH GRANT OPTION") {
         Some(word) if word.ends_with(char::is_whitespace) => (word.trim_end(), true),
         _ => (word.as_str(), false),
     };
-    let asked = if reads.contains(&word) { Asked::Read }
-        else if writes.contains(&word) { Asked::Write }
-        else if never.contains(&word) { Asked::Never }
-        else { return None };
-    Some(if grants { Asked::Never } else { asked })
+    let privilege = match word {
+        "SELECT" => Some(Privilege::Select),
+        "INSERT" => Some(Privilege::Insert),
+        "UPDATE" => Some(Privilege::Update),
+        "DELETE" => Some(Privilege::Delete),
+        "TRUNCATE" => Some(Privilege::Truncate),
+        "REFERENCES" => Some(Privilege::References),
+        "TRIGGER" => Some(Privilege::Trigger),
+        "MAINTAIN" => Some(Privilege::Maintain),
+        "USAGE" => Some(Privilege::Usage),
+        "CREATE" => Some(Privilege::Create),
+        _ => None,
+    };
+    Asked { privilege, grants }
 }
-
-const TABLE_PRIVILEGES: [&[&str]; 3] = [&["SELECT"], &["INSERT", "UPDATE", "DELETE"], &["TRUNCATE", "REFERENCES", "TRIGGER", "MAINTAIN"]];
-const COLUMN_PRIVILEGES: [&[&str]; 3] = [&["SELECT"], &["INSERT", "UPDATE"], &["REFERENCES"]];
-const SCHEMA_PRIVILEGES: [&[&str]; 3] = [&["USAGE"], &["CREATE"], &[]];
 
 /// The id that `value` holds, or `None` where it is no number that an id can be.
 fn object_id(value: &Value) -> Option<i32> {
@@ -144,7 +140,7 @@ fn object_id(value: &Value) -> Option<i32> {
 /// Whether the connection has one of the privileges that the last argument lists, on the object before it. `writes` finds the
 /// object and says whether the connection may write it. An object, a user or a privilege that nothing knows is refused.
 fn has_privilege(
-    args: &[Value], ctx: &EvalContext<'_>, words: [&[&str]; 3], writes: impl FnOnce(&Value) -> Result<bool>,
+    args: &[Value], ctx: &EvalContext<'_>, kind: Object, writes: impl FnOnce(&Value) -> Result<bool>,
 ) -> Result<Value> {
     if args.iter().any(is_null) { return Ok(Value::Null); }
     let (user, object, privileges) = match args {
@@ -164,16 +160,14 @@ fn has_privilege(
     let Value::Utf8(privileges) = privileges else {
         return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "A privilege must be text"));
     };
-    let mut held = false;
-    for word in privileges.split(',') {
-        held |= match asked(word, words) {
-            Some(Asked::Read) => true,
-            Some(Asked::Write) => writes,
-            Some(Asked::Never) => false,
-            None => return Err(Anomaly::from_code(crate::errors::INVALID_ARGUMENT, format!("unrecognized privilege type: \"{}\"", word.trim()))),
-        };
+    let words = privileges.split(',').map(asked).collect::<Vec<_>>();
+    match any_held(kind, &words, writes) {
+        Ok(held) => Ok(Value::Bool(held)),
+        Err(place) => {
+            let word = privileges.split(',').nth(place).unwrap_or_default().trim();
+            Err(Anomaly::from_code(crate::errors::INVALID_ARGUMENT, format!("unrecognized privilege type: \"{word}\"")))
+        }
     }
-    Ok(Value::Bool(held))
 }
 
 fn writes_relation(relation: &Value, ctx: &EvalContext<'_>) -> Result<bool> {
@@ -186,15 +180,15 @@ fn writes_relation(relation: &Value, ctx: &EvalContext<'_>) -> Result<bool> {
 }
 
 fn eval_has_table_privilege(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    has_privilege(args, ctx, TABLE_PRIVILEGES, |relation| writes_relation(relation, ctx))
+    has_privilege(args, ctx, Object::Table, |relation| writes_relation(relation, ctx))
 }
 
 fn eval_has_any_column_privilege(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    has_privilege(args, ctx, COLUMN_PRIVILEGES, |relation| writes_relation(relation, ctx))
+    has_privilege(args, ctx, Object::AnyColumn, |relation| writes_relation(relation, ctx))
 }
 
 fn eval_has_schema_privilege(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    has_privilege(args, ctx, SCHEMA_PRIVILEGES, |schema| {
+    has_privilege(args, ctx, Object::Schema, |schema| {
         let name = match schema {
             Value::Utf8(name) => crate::SchemaName::Name(name),
             _ => crate::SchemaName::Oid(object_id(schema)
