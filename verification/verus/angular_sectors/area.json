@@ -1,0 +1,233 @@
+{
+  "summary": "Around a point of an arrangement, every way that leaves it is along a ray, or one of the headings that are looked at is in its sector, and no heading is along a ray. A ray is written by its parts in a basis of the tangent plane, and the parts name the ray itself whatever the lengths of the two vectors are. That the arithmetic is exact (`Exact`) and that the sort follows the order that it is given (`Keeps`) are premises, and so is that the rays are different tangents at the point.",
+  "caller_sources": [
+    "rust/crates/geometry/src/topology/relation.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::sectors::turned_back": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::one_is_earlier": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::upper_turns_add_up": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::turns_add_up": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::earlier_through": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::the_other_half_is_not_between": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::two_short_turns": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::the_sum_is_on_the_short_side": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::a_quarter_turn_is_between": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::opposed": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::neighbours_have_none_between": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::a_later_way_has_a_sector": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::a_way_has_a_sector": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::sectors_have_no_order": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::parts_along": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::a_square_is_above_zero": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::is_lower": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::turned": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::compared": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::heading": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::headings": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::dot": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::size": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::Basis::new": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::Basis::flattened": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::Basis::raised": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::sectors::Basis::raised_part": "rust/crates/geometry/src/topology/sectors.rs",
+    "proof::laws::a_ray_alone_has_one_sector": "verification/verus/angular_sectors/laws.rs",
+    "proof::laws::two_rays_have_two_sectors": "verification/verus/angular_sectors/laws.rs"
+  },
+  "controls": {
+    "the_western_ray_is_early": {
+      "defect": "The ray opposite to the first one is taken for one of the upper half.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "y < 0 || y == 0 && by.sign(&a.x) < 0",
+          "replace": "y < 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "function": "is_lower",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_turn_has_the_other_sign": {
+      "defect": "A turn counterclockwise is taken for one clockwise.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "by.minus(&by.times(&a.x, &b.y), &by.times(&a.y, &b.x))",
+          "replace": "by.minus(&by.times(&a.y, &b.x), &by.times(&a.x, &b.y))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "function": "turned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_lower_half_comes_first": {
+      "defect": "The rays of the lower half stand before those of the upper one.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "if of_a { Ordering::Greater } else { Ordering::Less }",
+          "replace": "if of_a { Ordering::Less } else { Ordering::Greater }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "function": "compared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wide_sector_is_looked_at_from_behind": {
+      "defect": "The heading of a sector wider than a half turn is on its other side.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "    if turn < 0 {\n        // The sector",
+          "replace": "    if false && turn < 0 {\n        // The sector"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "function": "heading",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "each_ray_is_its_own_neighbour": {
+      "defect": "The sector of a ray ends at the ray itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "heading(&rays[i], &rays[after], by)",
+          "replace": "heading(&rays[i], &rays[i], by)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "function": "headings",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_third_part_is_left_out": {
+      "defect": "The product of two vectors is that of their first two parts.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "&by.times(&a[2], &b[2]))",
+          "replace": "&by.times(&a[2], &by.minus(&b[2], &b[2])))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "function": "dot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_size_is_below_zero": {
+      "defect": "The size of a number has the other sign.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "if by.sign(a) < 0 { by.opposite(a)",
+          "replace": "if by.sign(a) > 0 { by.opposite(a)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "function": "size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_squares_are_exchanged": {
+      "defect": "Each vector of the basis has the other's square.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "(dot(&first, &first, by), dot(&quarter, &quarter, by))",
+          "replace": "(dot(&quarter, &quarter, by), dot(&first, &first, by))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_lengths_of_the_basis_are_forgotten": {
+      "defect": "A part has no factor for the length of the other vector, as it was before the repair.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "by.times(&dot(ray, &self.quarter, by), &self.of_first)",
+          "replace": "dot(ray, &self.quarter, by)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "function": "flattened",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_part_stands_twice": {
+      "defect": "The heading has its first part twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "self.raised_part(parts, 1, by)",
+          "replace": "self.raised_part(parts, 0, by)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_second_vector_is_the_first": {
+      "defect": "Both parts go along the first vector.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "&by.times(&parts.y, &self.quarter[i])",
+          "replace": "&by.times(&parts.y, &self.first[i])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "function": "raised_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -6,7 +6,7 @@ use num_traits::{
 };
 
 pub use super::matrix::Predicate;
-use super::{matrix::{apart_cells, evaluate_matrix, line_place, note, point_cells, symbol, turned_matrix, walked}, regions::merged, *};
+use super::{matrix::{apart_cells, evaluate_matrix, line_place, note, point_cells, symbol, turned_matrix, walked}, regions::merged, sectors::{Basis, Flat, Keeps, compared, headings}, *};
 use crate::{
     arcs::Exact,
     spatial_tree::PackedEdges,
@@ -120,6 +120,51 @@ fn cross(a: &Exact, b: &Exact) -> Exact {
 
 fn refs<'a>(vectors: &[&'a Exact]) -> Vec<&'a Rational> {
     vectors.iter().flat_map(|v| v.iter()).collect()
+}
+
+/// The arithmetic of rational numbers, which is exact.
+struct Numbers;
+
+impl super::sectors::Exact<Rational> for Numbers {
+    fn plus(&self, a: &Rational, b: &Rational) -> Rational { a + b }
+
+    fn minus(&self, a: &Rational, b: &Rational) -> Rational { a - b }
+
+    fn times(&self, a: &Rational, b: &Rational) -> Rational { a * b }
+
+    fn over(&self, a: &Rational, b: &Rational) -> Rational { a / b }
+
+    fn opposite(&self, a: &Rational) -> Rational { -a }
+
+    fn copied(&self, a: &Rational) -> Rational { a.clone() }
+
+    fn sign(&self, a: &Rational) -> i8 { i8::from(a.is_positive()) - i8::from(a.is_negative()) }
+}
+
+impl Keeps<Rational, GeometryRefusal, Numbers> for GeometryWork {
+    fn arrange(&mut self, rays: &mut Vec<Flat<Rational>>, by: &Numbers) -> Result<(), GeometryRefusal> {
+        let words = rays
+            .iter()
+            .flat_map(|ray| [&ray.x, &ray.y])
+            .map(|value| value.numer().bits().max(value.denom().bits()) as usize)
+            .max()
+            .unwrap_or(1)
+            .max(1)
+            .div_ceil(64);
+        self.charge(
+            rays.len()
+                .saturating_mul(rays.len())
+                .saturating_mul(words)
+                .saturating_mul(words)
+                .saturating_mul(32),
+        )?;
+        rays.sort_by(|a, b| compared(a, b, by));
+        Ok(())
+    }
+
+    fn account(&mut self, a: &Flat<Rational>, b: &Flat<Rational>) -> Result<(), GeometryRefusal> {
+        crate::exact::arithmetic(self, &[&a.x, &a.y, &b.x, &b.y], || ())
+    }
 }
 
 impl PreparedTopology {
@@ -382,7 +427,8 @@ impl PreparedTopology {
         Ok(result)
     }
 
-    /// One heading inside each angular sector the rays cut around p.
+    /// One heading inside each angular sector the rays cut around p. The rays
+    /// are tangents at p, and no two go one way, as `rays` gives them.
     fn sectors(
         &self,
         p: &Point,
@@ -393,9 +439,8 @@ impl PreparedTopology {
             return Ok(vec![]);
         };
         let p = p.value(work)?;
-        // A basis of the tangent plane at p: the first ray, and that ray a
-        // quarter turn counterclockwise. The two have different lengths, since
-        // p is a direction of any length.
+        // The rays are tangents at p, so they are in the plane of the first one
+        // and of that one a quarter turn counterclockwise.
         let quarter = crate::exact::arithmetic(work, &refs(&[&p, &first]), || {
             if self.geographic() {
                 cross(&p, &first)
@@ -403,69 +448,22 @@ impl PreparedTopology {
                 [-first[1].clone(), first[0].clone(), Rational::zero()]
             }
         })?;
-        // With each part times the other vector's square, a ray is
-        // proportional to `part[0] * first + part[1] * quarter`, and a pair
-        // between two rays is a heading between them.
-        let squares = crate::exact::arithmetic(work, &refs(&[&first, &quarter]), || {
-            [dot(&quarter, &quarter), dot(&first, &first)]
+        let basis = crate::exact::arithmetic(work, &refs(&[&first, &quarter]), || {
+            Basis::new(first.clone(), quarter.clone(), &Numbers)
         })?;
-        work.allocate(squares.iter().map(crate::exact::bytes).sum())?;
-        type Plane = [Rational; 2];
-        let mut planar: Vec<Plane> = Vec::with_capacity(rays.len());
+        let mut flat = Vec::with_capacity(rays.len());
         for ray in &rays {
-            let mut values = refs(&[ray, &first, &quarter]);
-            values.extend(&squares);
-            let point = crate::exact::arithmetic(work, &values, || {
-                let point = [dot(ray, &first) * &squares[0], dot(ray, &quarter) * &squares[1]];
-                let norm = point[0].abs() + point[1].abs();
-                [&point[0] / &norm, &point[1] / &norm]
-            })?;
-            work.allocate(crate::exact::bytes(&point[0]) + crate::exact::bytes(&point[1]))?;
-            planar.push(point);
+            let values = refs(&[&first, &quarter, ray]);
+            let parts = crate::exact::arithmetic(work, &values, || basis.flattened(ray, &Numbers))?;
+            work.allocate(crate::exact::bytes(&parts.x) + crate::exact::bytes(&parts.y))?;
+            flat.push(parts);
         }
-        let half = |p: &Plane| p[1].is_negative() || p[1].is_zero() && p[0].is_negative();
-        let turn = |a: &Plane, b: &Plane| &a[0] * &b[1] - &a[1] * &b[0];
-        let words = planar
-            .iter()
-            .flatten()
-            .map(|value| value.numer().bits().max(value.denom().bits()) as usize)
-            .max()
-            .unwrap_or(1)
-            .max(1)
-            .div_ceil(64);
-        work.charge(
-            planar
-                .len()
-                .saturating_mul(planar.len())
-                .saturating_mul(words)
-                .saturating_mul(words)
-                .saturating_mul(32),
-        )?;
-        planar.sort_by(|a, b| {
-            half(a)
-                .cmp(&half(b))
-                .then_with(|| turn(a, b).cmp(&Rational::zero()).reverse())
-        });
-        let mut result = Vec::with_capacity(planar.len());
-        for index in 0..planar.len() {
-            let a = &planar[index];
-            let b = &planar[(index + 1) % planar.len()];
-            let values = [&a[0], &a[1], &b[0], &b[1]];
-            let direction = crate::exact::arithmetic(work, &values, || {
-                let mut direction = [&a[0] + &b[0], &a[1] + &b[1]];
-                if planar.len() == 1 {
-                    direction = [-&a[1], a[0].clone()];
-                } else if turn(a, b).is_negative() {
-                    direction = direction.map(|value| -value);
-                } else if direction.iter().all(Zero::is_zero) {
-                    direction = [-&a[1], a[0].clone()];
-                }
-                direction
-            })?;
-            let values = refs(&[&first, &quarter]);
-            let heading = crate::exact::arithmetic(work, &values, || {
-                [0, 1, 2].map(|i| &first[i] * &direction[0] + &quarter[i] * &direction[1])
-            })?;
+        let inside = headings(flat, &Numbers, work)?;
+        let mut result = Vec::with_capacity(inside.len());
+        for parts in &inside {
+            let mut values = refs(&[&first, &quarter]);
+            values.extend([&parts.x, &parts.y]);
+            let heading = crate::exact::arithmetic(work, &values, || basis.raised(parts, &Numbers))?;
             work.allocate(heading.iter().map(crate::exact::bytes).sum())?;
             result.push(heading);
         }

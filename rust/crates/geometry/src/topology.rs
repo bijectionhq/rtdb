@@ -5,6 +5,7 @@
 pub(crate) mod matrix;
 pub(crate) mod regions;
 pub(crate) mod relation;
+pub(crate) mod sectors;
 
 use regions::{
     defect,

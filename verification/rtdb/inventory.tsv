@@ -12446,3 +12446,11 @@ verification/verus/swap_or_mark/proof.rs	swap_or_mark	verus	keep	r-w1-core	No sw
 rust/crates/erasure/src/passes/collection.rs	swap_or_mark	verus	keep	r-w1-core	No swap of an erase job lands after its issuer's disposal ended the erases, and a relative that reads keeps it possible (swap_or_mark)	inferred	active
 rust/crates/erasure/src/passes/erasure/swap.rs	swap_or_mark	verus	keep	r-w1-core	No swap of an erase job lands after its issuer's disposal ended the erases, and a relative that reads keeps it possible (swap_or_mark)	inferred	active
 rust/crates/effects/src/plan/contract.rs	swap_or_mark	verus	keep	r-w1-core	No swap of an erase job lands after its issuer's disposal ended the erases, and a relative that reads keeps it possible (swap_or_mark)	inferred	active
+rust/crates/geometry/src/topology/sectors.rs	angular_sectors	verus	keep	r-w4-query	Every way that leaves a point is along a ray or in a sector that is looked at (angular_sectors)	design	active
+rust/crates/geometry/src/topology/relation.rs	angular_sectors	verus	keep	r-w4-query	Every way that leaves a point is along a ray or in a sector that is looked at (angular_sectors)	inferred	active
+verification/verus/angular_sectors/area.json	-	verus	keep	r-w4-query	Every way that leaves a point is along a ray or in a sector that is looked at (angular_sectors)	design	active
+verification/verus/angular_sectors/area.json	angular_sectors	verus	keep	r-w4-query	Every way that leaves a point is along a ray or in a sector that is looked at (angular_sectors)	design	active
+verification/verus/angular_sectors/laws.rs	-	verus	keep	r-w4-query	Every way that leaves a point is along a ray or in a sector that is looked at (angular_sectors)	design	active
+verification/verus/angular_sectors/laws.rs	angular_sectors	verus	keep	r-w4-query	Every way that leaves a point is along a ray or in a sector that is looked at (angular_sectors)	design	active
+verification/verus/angular_sectors/proof.rs	-	verus	keep	r-w4-query	Every way that leaves a point is along a ray or in a sector that is looked at (angular_sectors)	design	active
+verification/verus/angular_sectors/proof.rs	angular_sectors	verus	keep	r-w4-query	Every way that leaves a point is along a ray or in a sector that is looked at (angular_sectors)	design	active
