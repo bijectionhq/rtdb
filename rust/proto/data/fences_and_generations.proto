@@ -324,4 +324,6 @@ message GlobalChangesPage {
   GlobalChangesCursor cursor = 1;
   // In ascending Home generation, then ascending key bytes. A page never splits a commit.
   repeated Change changes = 2;
+  // The origin's keeper witness for this page on a routed hop only; a relay refuses a page without one.
+  RelayWitness relay_witness = 3;
 }

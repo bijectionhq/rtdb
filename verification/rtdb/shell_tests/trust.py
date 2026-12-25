@@ -1607,6 +1607,8 @@ class TrustShellTests(ShellCase):
              "stream.lock().unwrap_or_else(PoisonError::into_inner).take()", "redial()"),
             ("ingress spends each Changes frame through the pool channel that answered",
              "relayed_feed(Box::pin(stream), upstream.peer,", "relayed_feed(Box::pin(stream), other.peer,"),
+            ("ingress spends each page of a global subscription through the pool channel that answered",
+             "relayed_globals(Box::pin(stream), upstream.peer,", "relayed_globals(Box::pin(stream), other.peer,"),
             ("ingress requires one keeper witness on bounded adapter answers",
              "*response.body_mut() = Body::empty();", ""),
             ("ingress requires one keeper witness on bounded adapter answers",

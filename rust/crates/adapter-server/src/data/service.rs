@@ -15,6 +15,7 @@ use crate::dispatch::{streaming_route, unary_route};
 mod publication;
 mod fences;
 mod globals;
+pub(crate) use globals::relayed_globals;
 mod owner_counters;
 mod index_coverage;
 mod reaction_lanes;
@@ -25,7 +26,7 @@ mod unary;
 mod call_step;
 mod index_step;
 mod directory;
-use call_step::{Carried, Leaves, Listener, Needed, ReplyKind, Sweep, Values, carried, enters_scoped, has, leaves, page_fits, reads_parked, sweeps_on};
+use call_step::{Carried, Leaves, Listener, Needed, PageWitness, ReplyKind, Sweep, Values, carried, enters_scoped, has, leaves, page_fits, page_witness, reads_parked, sweeps_on};
 use index_step::{Asked, Named, Served, serve};
 use super::writer_step::{Entry, Needs, WriterVerb, enter, needs, read_needs, reopens};
 use unary::{UnaryBudget, UnaryRequest, WriterRoute, refusal, relay_effect, relay_unary};
@@ -2510,6 +2511,27 @@ mod tests {
             assert!(replies.next().await.is_none());
         }
         let mut routed = feed(vec![frame(Some(open))], true);
+        assert_eq!(routed.next().await.unwrap().unwrap().relay_witness, Some(to_wire_witness(&open)));
+    }
+
+    #[tokio::test]
+    async fn a_relayed_page_of_globals_requires_the_origin_witness() {
+        let session = relay_session().await;
+        let open = RelayWitness { floor_us: 0, ceiling_us: 0, deadline_us: i64::MAX };
+        let past = RelayWitness { floor_us: 10, ceiling_us: 10, deadline_us: 5 };
+        let page = |witness: Option<RelayWitness>| Ok::<_, Status>(proto::GlobalChangesPage {
+            relay_witness: witness.as_ref().map(to_wire_witness), ..Default::default()
+        });
+        let monotonic = rtdb_effects::system::monotonic();
+        let pages = |pages, routed| relayed_globals(futures::stream::iter(pages).boxed(), session.clone(),
+            RelayAnchor::sample(&monotonic), Arc::clone(&monotonic), rtdb_effects::system::wall(), routed);
+        for bad in [None, Some(past)] {
+            let mut relayed = pages(vec![page(Some(open)), page(bad), page(Some(open))], false);
+            assert_eq!(relayed.next().await.unwrap().unwrap().relay_witness, None);
+            assert!(relayed.next().await.unwrap().is_err());
+            assert!(relayed.next().await.is_none());
+        }
+        let mut routed = pages(vec![page(Some(open))], true);
         assert_eq!(routed.next().await.unwrap().unwrap().relay_witness, Some(to_wire_witness(&open)));
     }
 

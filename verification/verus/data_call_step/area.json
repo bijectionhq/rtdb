@@ -1,6 +1,7 @@
 {
-  "summary": "What the data service decides about a call beside its port: which certificate of the writer a read carries, how a reply leaves, which features the listener serves, when a suspended head is read from the parked one, and which pages and cursors a sweep takes.",
+  "summary": "What the data service decides about a call beside its port: which certificate of the writer a read carries, how a reply leaves, which features the listener serves, when a suspended head is read from the parked one, which pages and cursors a sweep takes, and with which keeper witness a page of a subscription leaves.",
   "caller_sources": [
+    "rust/crates/adapter-server/src/ingress.rs",
     "rust/crates/adapter-server/src/data/service.rs",
     "rust/crates/adapter-server/src/data/service/fences.rs",
     "rust/crates/adapter-server/src/data/service/globals.rs",
@@ -19,12 +20,14 @@
     "proof::call_step::enters_scoped": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::page_fits": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::sweeps_on": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::call_step::page_witness": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::laws::only_a_peer_certifies": "verification/verus/data_call_step/laws.rs",
     "proof::laws::a_signed_cut_was_asked_for": "verification/verus/data_call_step/laws.rs",
     "proof::laws::a_page_leaves_under_its_grant": "verification/verus/data_call_step/laws.rs",
     "proof::laws::a_read_at_an_epoch_wants_its_writer": "verification/verus/data_call_step/laws.rs",
     "proof::laws::another_pool_enters_by_scope_alone": "verification/verus/data_call_step/laws.rs",
-    "proof::laws::a_sweep_does_not_outlive_its_epoch": "verification/verus/data_call_step/laws.rs"
+    "proof::laws::a_sweep_does_not_outlive_its_epoch": "verification/verus/data_call_step/laws.rs",
+    "proof::laws::a_relayed_page_has_a_witness": "verification/verus/data_call_step/laws.rs"
   },
   "controls": {
     "a_client_brings_a_certificate": {
@@ -227,6 +230,40 @@
         {
           "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
           "function": "sweeps_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_is_given_on_without_a_witness": {
+      "defect": "A page that came from a peer without a keeper witness is given to its reader, and nothing bounds how old it is.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+          "find": "    if from_peer && !arrived { return PageWitness::Missing; }\n",
+          "replace": "    if from_peer && !arrived && routed { return PageWitness::Missing; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+          "function": "page_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_relay_takes_a_witness_of_its_own": {
+      "defect": "A hop puts a round of its own on a page that another node read, which makes the page look younger.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+          "find": "    if from_peer { PageWitness::Arrived } else { PageWitness::Fresh }",
+          "replace": "    PageWitness::Fresh"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+          "function": "page_witness",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 
-use crate::call_step::{carried, enters_scoped, leaves, reads_parked, sweeps_on, Carried, Leaves, ReplyKind, Sweep, Values};
+use crate::call_step::{carried, enters_scoped, leaves, page_witness, reads_parked, sweeps_on, Carried, Leaves, ReplyKind, Sweep, Values};
 
 verus! {
 
@@ -33,6 +33,12 @@ pub(crate) fn a_read_at_an_epoch_wants_its_writer(suspended: bool, head: bool, c
 pub(crate) fn another_pool_enters_by_scope_alone() {
     let out = enters_scoped(true, false);
     assert(!out);
+}
+
+/// A page that another node read is given to nobody without the witness that it came with, whoever asks.
+pub(crate) fn a_relayed_page_has_a_witness(routed: bool) {
+    let out = page_witness(true, false, routed);
+    assert(out is Missing);
 }
 
 /// A cursor of an earlier writer epoch starts the sweep anew.

@@ -1512,7 +1512,8 @@ This section records how release is gated, the endgame in which every release sp
     A reply with no live witness is refused.
     The cell ingress requires the same witness of these six reads.
     The cost is one joined keeper round for each reply that a hop relays, and none for a reply served to its own caller.
-    A `SubscribeGlobalChanges` page relayed from a peer writer carries no witness; its origin released it when it entered the stream.
+    A `SubscribeGlobalChanges` page carries the witness itself (`GlobalChangesPage.relay_witness`), since a subscription outlives any one page.
+    The relaying node and the cell ingress judge each page by it (`relayed_globals`) and refuse a page without one.
 - `rtdb_database::delivery::cleared` ties the erasure closure check to the value it covers.
   `Answer<T>` pairs a computed answer with its own view and only `Answer::clear`, which rechecks that view's closure, yields a `Cleared<T>`.
   `Cleared::unerasable` is the other mint: it names why no erase can reach the reply (`NoErasable`).

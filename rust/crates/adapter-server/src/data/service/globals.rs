@@ -59,7 +59,8 @@ impl GlobalSubscription {
             self.cursor = page.cursor;
             if !page.changes.is_empty() {
                 let release = read_release(&self.admitted, &self.call).await?;
-                return Ok(Some((self.service.released_globals(page, release)?, self)));
+                let page = self.service.released_globals(&self.admitted, self.call.database(), page, release).await?;
+                return Ok(Some((page, self)));
             }
             run(&self.admitted, progress.local_changed(), RefusalEffect::NotApplied).await?.map_err(pre)?;
         }
@@ -87,14 +88,56 @@ fn global_changes_to_wire(page: Page) -> proto::GlobalChangesPage {
         changes: page.changes.into_iter().map(|change| proto::global_changes_page::Change {
             key: change.key.into(), generation: change.generation.0,
         }).collect(),
+        relay_witness: None,
     }
 }
 
+/// The pages of a peer, each judged by the origin's witness that it carries, as a hop judges the frames of a change feed
+/// ([`relayed_feed`]). `anchor` was sampled before the subscription was opened upstream. A page without a witness is refused.
+pub(crate) fn relayed_globals(
+    mut pages: Replies<proto::GlobalChangesPage>, session: RelaySession, anchor: RelayAnchor,
+    monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>, routed: bool,
+) -> Replies<proto::GlobalChangesPage> {
+    Box::pin(async_stream::try_stream! {
+        let mut held: Option<RelayWitness> = None;
+        while let Some(page) = pages.next().await {
+            let mut page = page?;
+            let arrived = page.relay_witness.take();
+            let sends = page_witness(true, arrived.is_some(), routed);
+            let arrived = arrived.filter(|_| sends != PageWitness::Missing).ok_or_else(relay_read_deadline)?;
+            let witness = from_wire_witness(&arrived);
+            let judged = held.map_or(witness, |held| held.meet(&witness));
+            held = Some(judged);
+            let release = AnswerRelease::relayed(session.answer(), &judged, &anchor, &monotonic).ok_or_else(relay_read_deadline)?;
+            let answer = UnaryAnswer::cleared(Cleared::relayed(page, &judged), release);
+            let mut page = released_reply(answer, Arc::clone(&monotonic), Arc::clone(&wall))?;
+            page.relay_witness = (sends == PageWitness::Arrived).then_some(arrived);
+            yield page;
+        }
+    })
+}
+
 impl DataService {
-    /// One page enters the stream under the caller's read authority minted for it.
-    fn released_globals(&self, page: Page, release: AnswerRelease) -> Result<proto::GlobalChangesPage, Status> {
+    /// One page enters the stream under the caller's read authority minted for it. For another hop it carries a keeper round
+    /// of `database`, whose window ends no later than that authority.
+    async fn released_globals(
+        &self, admitted: &Admitted, database: &Reading, page: Page, release: AnswerRelease,
+    ) -> Result<proto::GlobalChangesPage, Status> {
         let page = Cleared::unerasable(global_changes_to_wire(page), NoErasable::GlobalGenerations);
-        released_reply(UnaryAnswer::cleared(page, release), Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))
+        let answer = UnaryAnswer::cleared(page, release);
+        let witness = match page_witness(false, false, admitted.routed_delivery()) {
+            PageWitness::Fresh => {
+                let cutoff = answer.relay_cutoff(Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall)).ok_or_else(relay_read_deadline)?;
+                let witness = origin_witness(database.serving(), &cutoff).await?;
+                self.check_read(admitted, database)?;
+                Some(to_wire_witness(&witness))
+            }
+            PageWitness::Nothing => None,
+            PageWitness::Arrived | PageWitness::Missing => return Err(relay_read_deadline()),
+        };
+        let mut page = released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))?;
+        page.relay_witness = witness;
+        Ok(page)
     }
 
     pub(super) async fn subscribe_global_changes(
@@ -125,15 +168,20 @@ impl DataService {
         let (call, held) = match self.at_writer(&admitted, &body.database, body.writer_epoch).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
-                let request = relayed_with_deadline(&metadata, body, monotonic.as_ref(), deadline, RefusalEffect::NotApplied)?;
+                let session = peer.relay_member(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;
+                let mut request = relayed_with_deadline(&metadata, body, monotonic.as_ref(), deadline, RefusalEffect::NotApplied)?;
+                request.metadata_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
                 let mut client = relay_to_peer(peer).await?;
+                let routed = admitted.routed_delivery();
+                let anchor = RelayAnchor::sample(&monotonic);
                 let peer = run_until(&admitted, monotonic.as_ref(), deadline, client.subscribe_global_changes(request), RefusalEffect::NotApplied).await?
                     .map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?.into_inner();
                 let stream = futures::stream::try_unfold((admitted, monotonic, peer, charge), move |(admitted, monotonic, mut peer, charge)| async move {
                     Ok::<_, Status>(next_until(&admitted, monotonic.as_ref(), deadline, &mut peer, RefusalEffect::NotApplied).await?
                         .map(|page| (page, (admitted, monotonic, peer, charge))))
                 }).boxed();
-                return Ok(Response::new(stream));
+                let pages = relayed_globals(stream, session, anchor, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall), routed);
+                return Ok(Response::new(pages));
             }
         };
         let refused = |reason| status_from_refusal(
@@ -143,11 +191,15 @@ impl DataService {
         let (first, _) = run_until(&admitted, monotonic.as_ref(), deadline, global_page(&call, &admitted, &keys, cursor), RefusalEffect::NotApplied).await??;
         self.check_read(&admitted, call.database())?;
         let release = read_release(&admitted, &call).await?;
-        let service = self.clone();
+        let (service, opener, database) = (self.clone(), admitted.clone(), call.database().clone());
+        let clock = Arc::clone(&monotonic);
         let subscription = GlobalSubscription {
             service: self.clone(), admitted, call, keys, cursor: first.cursor, deadline, _held: held, _charge: charge,
         };
-        let pages = futures::stream::once(async move { service.released_globals(first, release) })
+        let pages = futures::stream::once(async move {
+            let page = service.released_globals(&opener, &database, first, release);
+            run_until(&opener, clock.as_ref(), deadline, page, RefusalEffect::NotApplied).await?
+        })
             .chain(futures::stream::try_unfold(subscription, GlobalSubscription::next_page)).boxed();
         Ok(Response::new(pages))
     }

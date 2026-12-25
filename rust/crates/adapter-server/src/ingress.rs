@@ -11,7 +11,7 @@ use rtdb_cell::peer::Dialer;
 use rtdb_cell_membership::routing::{Candidate, CellRouter};
 use rtdb_database::delivery::egress::StreamEgress;
 use rtdb_identity::network_caps::RelaySession;
-use crate::data::service::{MAX_MESSAGE_BYTES, RelayAnswer, deadline_exceeded_status, forwarded_commands, from_wire_witness, relay_witness, relayed_feed, set_relay_witness, to_wire_witness};
+use crate::data::service::{MAX_MESSAGE_BYTES, RelayAnswer, deadline_exceeded_status, forwarded_commands, from_wire_witness, relay_witness, relayed_feed, relayed_globals, set_relay_witness, to_wire_witness};
 use rtdb_database::delivery::RelayWitness;
 use logkeeper_contract::effects::{RelayAnchor, Tick};
 use rtdb_effects::Effects;
@@ -160,6 +160,9 @@ impl RoutedIngress {
             if request.uri().path() == rtdb_adapter_api::data_paths::CHANGES {
                 return Ok(self.forward_changes(request, channel, report_deadline).await);
             }
+            if request.uri().path() == rtdb_adapter_api::data_paths::SUBSCRIBE_GLOBAL_CHANGES {
+                return Ok(self.forward_globals(request, channel, report_deadline).await);
+            }
             let after_handoff = forwarded_effect(request.uri().path());
             let anchor = RelayAnchor::sample(self.effects.monotonic());
             let mut response = Self::send(&mut channel.channel, request, after_handoff, &sent).await?;
@@ -223,6 +226,34 @@ impl RoutedIngress {
         };
         crate::dispatch::grpc(CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES))
             .streaming(crate::dispatch::Handler::new(call), request).await
+    }
+
+    /// Forwards a subscription to named globals. Each page is spent through the pool channel that answered.
+    async fn forward_globals(
+        &self, request: http::Request<Body>, upstream: PoolChannel, report_deadline: bool,
+    ) -> http::Response<Body> {
+        use crate::protocol::{decode::data::CheckedRequestCodec, proto};
+        let monotonic = Arc::clone(self.effects.monotonic());
+        let wall = Arc::clone(self.effects.wall());
+        let call = move |request: tonic::Request<proto::SubscribeGlobalChangesRequest>| async move {
+            let (metadata, _, body) = request.into_parts();
+            let mut client = rtdb_adapter_api::DataClient::new(upstream.channel)
+                .max_decoding_message_size(MAX_MESSAGE_BYTES).max_encoding_message_size(MAX_MESSAGE_BYTES);
+            let request = tonic::Request::from_parts(metadata, Default::default(), body);
+            let anchor = RelayAnchor::sample(&monotonic);
+            let response = client.subscribe_global_changes(request).await.map_err(lost_subscription)?;
+            let (mut metadata, mut pages, extensions) = response.into_parts();
+            metadata.remove(GATEWAY_RELAY_WITNESS_HEADER);
+            let stream = async_stream::try_stream! {
+                while let Some(page) = pages.message().await.map_err(lost_subscription)? {
+                    yield page;
+                }
+            };
+            let released = relayed_globals(Box::pin(stream), upstream.peer, anchor, monotonic, wall, report_deadline);
+            Ok::<_, Status>(tonic::Response::from_parts(metadata, released, extensions))
+        };
+        crate::dispatch::grpc(CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES))
+            .server_streaming(crate::dispatch::Handler::new(call), request).await
     }
 
     fn admit_answer(
@@ -321,6 +352,15 @@ fn lost_open(pin: FeedPin, error: Status) -> Status {
         feed_status(pin, deadline_exceeded_status(RefusalEffect::NotApplied))
     } else {
         feed_open_status(pin, error)
+    }
+}
+
+/// The answer to a subscription that the pool refused or did not answer. It changes nothing.
+fn lost_subscription(error: Status) -> Status {
+    if passed_deadline(&error) {
+        deadline_exceeded_status(RefusalEffect::NotApplied)
+    } else {
+        status_from_external(error, RefusalEffect::NotApplied)
     }
 }
 
