@@ -1157,7 +1157,7 @@ class ControlPlaneShellTests(ShellCase):
             )
         for law, original, mutant in (
             ("a stager checks its move again after its last write and takes back what a finished move left",
-             "if staged.is_err() || current.is_err() {", "if staged.is_err() {"),
+             "if is_given_back(staged.is_ok(), current.is_ok()) {", "if is_given_back(staged.is_ok(), true) {"),
             ("a review waits until no move is selected",
              "if log.move_control(&observed).await.map_err(rtdb_log::log_error)?.is_some() { return Ok(EndedCopies::Stored); }", ""),
             ("a whole index goes only on a record that nothing reads this database again",
@@ -1258,7 +1258,7 @@ class ControlPlaneShellTests(ShellCase):
         shell = "row-deadline-move"
         self.check_rejected_replacements(
             shell, "a source invitation settles only when the published route matches the new head pool",
-            "return Ok(records.read_route(&cell, db).await?.is_some_and(|route| route.value.pool.as_str() == observed.pool.name.as_str()));",
+            "return Ok(ends_with_the_move(routed));",
             ("return Ok(true);",),
         )
         self.check_rejected_replacements(
@@ -3710,7 +3710,7 @@ class ControlPlaneShellTests(ShellCase):
             ("an arm that meets a claim marks it re-armed in the subject index's CAS, and a settle re-times a re-armed claim instead of retiring it",
              "if clearing == Clearing::Settle && entry.body.claim", "if false && entry.body.claim"),
             ("a reconciliation keeps a claimed or backed-off row deadline and clears one only by its id and the deadline it was armed for",
-             "!desired.contains(&(listed.marker.id.clone(), listed.deadline))", "!desired.contains(&(listed.marker.id.clone(), listed.marker.at))"),
+             "reaction, desired.contains(&(listed.marker.id.clone(), listed.deadline))", "reaction, desired.contains(&(listed.marker.id.clone(), listed.marker.at))"),
             ("the due runner rejects zero backoff or escalation durations",
              "if escalation_ceiling.is_zero() || initial_backoff.is_zero()", "if initial_backoff.is_zero()"),
             ("the due runner rejects zero backoff or escalation durations",

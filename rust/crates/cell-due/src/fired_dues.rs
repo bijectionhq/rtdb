@@ -327,7 +327,8 @@ impl FiredDues<'_> {
             self.record(pool, &FiredDue { db, timer: timer.clone() }).await?;
         }
         for indexed in stored {
-            if !pending.iter().chain(armed).any(|timer| timer.id == indexed.due.timer.id) {
+            let names = |timers: &[EventTimer]| timers.iter().any(|timer| timer.id == indexed.due.timer.id);
+            if crate::due_runner::row_step::entry_goes(names(pending), names(armed)) {
                 self.forget_listed(indexed).await?;
             }
         }

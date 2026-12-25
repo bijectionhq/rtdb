@@ -195,7 +195,7 @@
         "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
       ],
       "require": {
-        "a reconciliation keeps a claimed or backed-off row deadline and clears one only by its id and the deadline it was armed for": "pub\\(super\\)\\s*async\\s*fn\\s*reconcile_timers\\((?:(?!\\n\\}\\n)[\\s\\S])*?desired\\.insert\\(\\(marker\\.id,\\s*marker\\.at\\)\\);(?:(?!\\n\\}\\n)[\\s\\S])*?for\\s*listed\\s*in\\s*stored\\s*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?if\\s*ordinary\\s*&&\\s*!desired\\.contains\\(&\\(listed\\.marker\\.id\\.clone\\(\\),\\s*listed\\.deadline\\)\\)\\s*\\{\\s*(?://[^\\n]*\\s+)*timers\\.clear_listed\\(listed\\)\\.await\\?;"
+        "a reconciliation keeps a claimed or backed-off row deadline and clears one only by its id and the deadline it was armed for": "pub\\(super\\)\\s*async\\s*fn\\s*reconcile_timers\\((?:(?!\\n\\}\\n)[\\s\\S])*?desired\\.insert\\(\\(marker\\.id,\\s*marker\\.at\\)\\);(?:(?!\\n\\}\\n)[\\s\\S])*?for\\s*listed\\s*in\\s*stored\\s*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?if\\s+timer_goes\\(timer\\.is_some\\(\\),\\s+reaction,\\s+desired\\.contains\\(\\&\\(listed\\.marker\\.id\\.clone\\(\\),\\s+listed\\.deadline\\)\\)\\)\\s+\\{\\s*(?://[^\\n]*\\s+)*timers\\.clear_listed\\(listed\\)\\.await\\?;"
       }
     }
   ]

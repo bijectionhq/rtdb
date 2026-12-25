@@ -1,0 +1,201 @@
+{
+  "summary": "What the fire of a row deadline does, which copies of a deadline go from a pool, and when a pass over the wakes of earlier layouts is over. A copy that the head names never goes.",
+  "caller_sources": [
+    "rust/crates/cell-due/src/due_runner/row_deadlines.rs",
+    "rust/crates/cell-due/src/fired_dues.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::row_step::timer_goes": "rust/crates/cell-due/src/due_runner/row_step.rs",
+    "proof::row_step::entry_goes": "rust/crates/cell-due/src/due_runner/row_step.rs",
+    "proof::row_step::ends_with_the_move": "rust/crates/cell-due/src/due_runner/row_step.rs",
+    "proof::row_step::is_converted": "rust/crates/cell-due/src/due_runner/row_step.rs",
+    "proof::row_step::is_early": "rust/crates/cell-due/src/due_runner/row_step.rs",
+    "proof::row_step::moves_the_head_first": "rust/crates/cell-due/src/due_runner/row_step.rs",
+    "proof::row_step::is_given_back": "rust/crates/cell-due/src/due_runner/row_step.rs",
+    "proof::row_step::clearing": "rust/crates/cell-due/src/due_runner/row_step.rs",
+    "proof::row_step::pass_ends": "rust/crates/cell-due/src/due_runner/row_step.rs",
+    "proof::laws::what_the_head_names_stays": "verification/verus/due_row/laws.rs",
+    "proof::laws::a_deadline_fires_only_after_its_time": "verification/verus/due_row/laws.rs",
+    "proof::laws::no_timer_ends_before_the_route_follows": "verification/verus/due_row/laws.rs",
+    "proof::laws::a_wake_is_converted_only_forward": "verification/verus/due_row/laws.rs",
+    "proof::laws::an_unnamed_reaction_moves_the_head": "verification/verus/due_row/laws.rs",
+    "proof::laws::a_live_database_is_cleared_behind_a_moved_head": "verification/verus/due_row/laws.rs",
+    "proof::laws::a_late_stager_leaves_nothing": "verification/verus/due_row/laws.rs",
+    "proof::laws::a_full_page_is_not_the_end": "verification/verus/due_row/laws.rs"
+  },
+  "controls": {
+    "a_named_timer_goes": {
+      "defect": "A review clears the timer of a deadline that the head names, and the row is never told.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
+          "find": "{ readable && !reaction && !named }",
+          "replace": "{ readable && !reaction }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
+          "function": "timer_goes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_timer_of_a_reaction_goes": {
+      "defect": "A review clears the timer that a conversion armed before its head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
+          "find": "{ readable && !reaction && !named }",
+          "replace": "{ readable && !named }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
+          "function": "timer_goes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_goes_before_its_head": {
+      "defect": "A fired entry goes while the head that publishes the fire is on its way.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
+          "find": "{ !pending && !armed }",
+          "replace": "{ !pending }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
+          "function": "entry_goes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_timer_ends_without_a_route": {
+      "defect": "A timer ends in the pool that the database left although no route names the new one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
+          "find": "        None => false,\n    }\n}\n\n/// Whether a wake",
+          "replace": "        None => true,\n    }\n}\n\n/// Whether a wake"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
+          "function": "ends_with_the_move",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wake_is_converted_for_ever": {
+      "defect": "A wake of the layout that won is converted again and again, and never fires.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
+          "find": "Some(current) => held < current,",
+          "replace": "Some(current) => held <= current,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
+          "function": "is_converted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_deadline_fires_early": {
+      "defect": "A deadline fires before the keepers witnessed it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
+          "find": "{ now < at }",
+          "replace": "{ false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
+          "function": "is_early",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reaction_ends_quietly": {
+      "defect": "The timer of a reaction ends while the conversion that armed it is on its way.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
+          "find": "{ reaction && !named }",
+          "replace": "{ false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
+          "function": "moves_the_head_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_stager_keeps_its_writes": {
+      "defect": "A stager that was suspended leaves copies of a move that ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
+          "find": "{ !staged || !selected }",
+          "replace": "{ !staged }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
+          "function": "is_given_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_live_database_is_cleared_at_once": {
+      "defect": "The timer of a publication that is under way is cleared, because the head did not move.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
+          "find": "        Clearing::UnnamedAfterMove\n",
+          "replace": "        Clearing::Unnamed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
+          "function": "clearing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_page_ends_the_pass": {
+      "defect": "The pass ends at a full page, and the wakes behind it wait for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
+          "find": "listed >= limit {",
+          "replace": "listed > limit {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
+          "function": "pass_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

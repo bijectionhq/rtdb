@@ -47,7 +47,7 @@
       ],
       "require": {
         "an adopted head's roots stage only armed work through the destination due queue": "(?s)index\\.visit_armed\\(roots, \\|row\\| async move \\{.*?let marker = DueMarker::of_row_deadline\\(to\\.clone\\(\\), db, &timer\\);\\s*timers\\.arm_at_move\\(&marker, armed_by, Some\\(&payload\\), guard\\)\\.await\\s*\\}\\)\\.await",
-        "a source invitation settles only when the published route matches the new head pool": "if\\ observed\\.pool\\ !=\\ log\\.db\\.pool\\ \\{[\\s\\S]*?return\\ Ok\\(records\\.read_route\\(\\&cell,\\ db\\)\\.await\\?\\.is_some_and\\(\\|route\\|\\ route\\.value\\.pool\\.as_str\\(\\)\\ ==\\ observed\\.pool\\.name\\.as_str\\(\\)\\)\\);",
+        "a source invitation settles only when the published route matches the new head pool": "if\\ observed\\.pool\\ !=\\ log\\.db\\.pool\\ \\{[\\s\\S]*?let\\s+routed\\s+=\\s+records\\.read_route\\(\\&cell,\\s+db\\)\\.await\\?\\.map\\(\\|route\\|\\s+route\\.value\\.pool\\.as_str\\(\\)\\s+==\\s+observed\\.pool\\.name\\.as_str\\(\\)\\);\\s+return\\s+Ok\\(ends_with_the_move\\(routed\\)\\);",
         "destination work before the head exists remains eligible for retry": "let mut observed = log\\.head\\(\\)\\.await\\.map_err\\(\\|error\\| \\{\\s+rtdb_log::log_error\\(if error == Refusal::NotFound \\{ Refusal::Busy \\} else \\{ error \\}\\)\\s+\\}\\)\\?;"
       }
     }

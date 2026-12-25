@@ -16,6 +16,9 @@ use crate::due_queue::{DueKind, DueMarker, ListedDeadline};
 use crate::pacing::pacing_millis;
 use crate::fired_dues::{FiredDue, ListedFired};
 use crate::due_store::DueStore;
+use super::row_step::{
+    Clearing, Pass, clearing, ends_with_the_move, is_converted, is_early, is_given_back, moves_the_head_first, pass_ends, timer_goes,
+};
 use crate::selected_move::SelectedMove;
 
 /// `pool` is the caller's, for a database that has no route yet.
@@ -80,9 +83,9 @@ pub(super) async fn reconcile_timers(
     if !dues.is_empty() { registers.arm_database_dues(cell, db, Some(pool), &dues).await?; }
     let timers = registers.timers();
     for listed in stored {
-        let ordinary = listed.payload.as_deref().and_then(|payload| serde_json::from_str::<EventTimer>(payload).ok())
-            .is_some_and(|timer| timer.role != rtdb_history::row_deadline::REACTION_PURPOSE);
-        if ordinary && !desired.contains(&(listed.marker.id.clone(), listed.deadline)) {
+        let timer = listed.payload.as_deref().and_then(|payload| serde_json::from_str::<EventTimer>(payload).ok());
+        let reaction = timer.as_ref().is_some_and(|timer| timer.role == rtdb_history::row_deadline::REACTION_PURPOSE);
+        if timer_goes(timer.is_some(), reaction, desired.contains(&(listed.marker.id.clone(), listed.deadline))) {
             // One armed or claimed since is another writer's, or its fire ends it.
             timers.clear_listed(listed).await?;
         }
@@ -181,7 +184,7 @@ pub async fn stage_move(
 ) -> Result<()> {
     let staged = stage_copies(registers, guard, log, owed, armed_by, memory).await;
     let current = guard.check().await;
-    if staged.is_err() || current.is_err() {
+    if is_given_back(staged.is_ok(), current.is_ok()) {
         clear_unselected(registers, log, guard.destination(), guard.database(), memory).await?;
     }
     staged.and(current)
@@ -270,7 +273,8 @@ async fn clear_unselected(registers: &DueStore, log: &DatabaseLog, pool: &Pool, 
     for _ in 0..8 {
         let copies = StoredCopies::list(registers, pool, db).await?;
         let observed = log.head().await.map_err(rtdb_log::log_error)?;
-        if observed.pool.name.as_str() != pool.as_str() || matches!(observed.value, Head::End { .. }) {
+        let (elsewhere, ended) = (observed.pool.name.as_str() != pool.as_str(), matches!(observed.value, Head::End { .. }));
+        if clearing(elsewhere, ended, false) == Clearing::All {
             if clear_unnamed(registers, &copies.timers.iter().collect::<Vec<_>>(), &copies.fired.iter().collect::<Vec<_>>()).await? { return Ok(()); }
             continue;
         }
@@ -285,7 +289,8 @@ async fn clear_unselected(registers: &DueStore, log: &DatabaseLog, pool: &Pool, 
         let index = RowDeadlineIndex::new(registers.deadlines(), memory, log.db.cell.as_str(), db);
         let named = NamedCopies::read(&index, pool, db, annex.row_deadlines, false).await?;
         // A selected move freezes the head, so nothing can publish then. Otherwise the head moves first, as in a review.
-        if log.move_control(&observed).await.map_err(rtdb_log::log_error)?.is_none() {
+        let selected = log.move_control(&observed).await.map_err(rtdb_log::log_error)?.is_some();
+        if clearing(elsewhere, ended, selected) == Clearing::UnnamedAfterMove {
             let before = observed.version;
             match log.publish_head_roots(HeadRoots::of(observed).map_err(rtdb_log::log_error)?).await {
                 Ok(moved) if rtdb_row_deadlines::fences_publication(before.0, moved.version.0) => {}
@@ -577,7 +582,8 @@ async fn fire_timer(
         if observed.pool != log.db.pool {
             let records = registers.control_records();
             let cell = Cell::new(log.db.cell.as_str());
-            return Ok(records.read_route(&cell, db).await?.is_some_and(|route| route.value.pool.as_str() == observed.pool.name.as_str()));
+            let routed = records.read_route(&cell, db).await?.map(|route| route.value.pool.as_str() == observed.pool.name.as_str());
+            return Ok(ends_with_the_move(routed));
         }
         if matches!(observed.value, Head::End { .. }) { return Ok(true); }
         rtdb_cell_records::standing::Standing::read_live(&log, &observed).await?.require_due_work(&log)?;
@@ -600,14 +606,13 @@ async fn fire_timer(
         if let Some(named) = &named
             && named.role == rtdb_history::row_deadline::REACTION_PURPOSE
             && let Some((_, id, generation, _)) = rtdb_typed::submit::reaction::ReactionAddress::lane_parts(&named.row.row_key)
-            && index.reaction_enrollment(roots, id).await?.and_then(|entry| entry.layout())
-                .is_some_and(|layout| layout.generation > generation)
         {
+            let layout = index.reaction_enrollment(roots, id).await?.and_then(|entry| entry.layout().map(|layout| layout.generation.0));
             // Conversion reopens this exact event against the winning layout.
-            return Ok(false);
+            if is_converted(layout, generation.0) { return Ok(false); }
         }
         let now = KeeperTime::new(&log).witness().await?.lower().0;
-        if now < due.at_micros {
+        if is_early(now, due.at_micros) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::ROW_DEADLINE_EARLY, "The witnessed lower bound has not reached the row deadline"));
         }
         let staged = match &named {
@@ -616,7 +621,7 @@ async fn fire_timer(
         };
         let Some((next, _fired)) = staged else {
             // The event was re-armed, cancelled, already fired, or ended with its row.
-            if named.is_none() && due.role == rtdb_history::row_deadline::REACTION_PURPOSE {
+            if moves_the_head_first(named.is_some(), due.role == rtdb_history::row_deadline::REACTION_PURPOSE) {
                 // A conversion arms before its head CAS and holds no reservation. The move makes one still in flight
                 // lose that CAS and arm again, so this fire ends no wake that the head is about to name.
                 match log.publish_head_roots(HeadRoots::of(observed).map_err(rtdb_log::log_error)?).await {
@@ -686,7 +691,7 @@ pub async fn convert_reaction_due(
         let (place, id) = ReactionAddress::parts(&named.row.row_key).ok_or_else(|| invalid("Invalid keyed reaction address"))?;
         let Some(entry) = index.reaction_enrollment(roots, id).await? else { return Ok(false); };
         let Some(layout) = entry.layout() else { return Ok(false); };
-        if layout.generation <= firing.generation() { return Ok(false); }
+        if !is_converted(Some(layout.generation.0), firing.generation().0) { return Ok(false); }
         if index.reaction_firing_slot(roots, &firing).await?.is_none_or(|slot| slot.schedule().event_id != event_id) {
             return Ok(true);
         }
@@ -735,9 +740,12 @@ pub async fn convert_reaction_firings(
             failure.get_or_insert(error);
         }
     }
-    if let Some(error) = failure { return Err(error); }
     // A committed conversion removes its exact fired key, so retry and takeover resume at the next outstanding key.
-    Ok(if page.len() == limit.get() { super::FireOutcome::NotYet } else { super::FireOutcome::Done })
+    match (pass_ends(failure.is_some(), page.len(), limit.get()), failure) {
+        (_, Some(error)) => Err(error),
+        (Pass::Done, None) => Ok(super::FireOutcome::Done),
+        (Pass::Again | Pass::Failed, None) => Ok(super::FireOutcome::NotYet),
+    }
 }
 
 

@@ -61,6 +61,7 @@ mod leave_step;
 pub mod limits;
 mod ranges;
 pub mod row_deadlines;
+pub(crate) mod row_step;
 mod tenure;
 
 /// What a control replica answered a node's register disposal.
