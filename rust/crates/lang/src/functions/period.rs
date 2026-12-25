@@ -3,7 +3,7 @@
 use rtdb_value::{
     error::{Anomaly, Result},
     logical::{ListKind, LogicalType, ScalarType, TimeUnit},
-    period_relation,
+    period_relation::{self, Relation},
     value::Value,
 };
 
@@ -82,7 +82,7 @@ fn eval_upper_inf(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::Bool(*upper == i64::MAX))
 }
 
-fn period_pair(args: &[Value], pred: fn((i64, i64), (i64, i64)) -> bool) -> Result<Value> {
+fn period_pair(args: &[Value], relation: Relation) -> Result<Value> {
     let [a, b] = args else { return Err(period_err("Period predicate expects 2 arguments")); };
     if is_null(a) || is_null(b) { return Ok(Value::Null); }
     let (
@@ -92,7 +92,7 @@ fn period_pair(args: &[Value], pred: fn((i64, i64), (i64, i64)) -> bool) -> Resu
     else {
         return Err(period_err("Period predicate requires period operands"));
     };
-    Ok(Value::Bool(pred((*l1, *u1), (*l2, *u2))))
+    Ok(Value::Bool(period_relation::relates(relation, *l1, *u1, *l2, *u2)))
 }
 
 fn eval_contains(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
@@ -112,9 +112,6 @@ fn eval_contains(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     }
 }
 
-fn eval_equals(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
-    period_pair(args, |(l1, u1), (l2, u2)| l1 == l2 && u1 == u2)
-}
 fn eval_overlaps(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
     let (mut lower, mut upper) = (i64::MIN, i64::MAX);
     for value in args {
@@ -138,48 +135,6 @@ pub(super) fn eval_intersection(args: &[Value], _: &EvalContext<'_>) -> Result<V
         (left, right) else { return Err(period_err("Period intersection requires period operands")); };
     let (lower, upper) = period_relation::narrow(*l1, *u1, *l2, *u2);
     Ok(if period_relation::nonempty(lower, upper) { Value::TimestampTzRange { lower, upper } } else { Value::Null })
-}
-fn eval_strictly_contains(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
-    period_pair(args, |(l1, u1), (l2, u2)| l1 < l2 && u1 > u2)
-}
-fn eval_strictly_overlaps(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
-    period_pair(args, |(l1, u1), (l2, u2)| l1 < u2 && l2 < u1 && !(l1 == l2 && u1 == u2))
-}
-fn eval_precedes(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
-    period_pair(args, |(_, u1), (l2, _)| u1 <= l2)
-}
-fn eval_strictly_precedes(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
-    period_pair(args, |(_, u1), (l2, _)| u1 < l2)
-}
-fn eval_immediately_precedes(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
-    period_pair(args, |(_, u1), (l2, _)| u1 == l2)
-}
-fn eval_succeeds(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
-    period_pair(args, |(l1, _), (_, u2)| l1 >= u2)
-}
-fn eval_strictly_succeeds(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
-    period_pair(args, |(l1, _), (_, u2)| l1 > u2)
-}
-fn eval_immediately_succeeds(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
-    period_pair(args, |(l1, _), (_, u2)| l1 == u2)
-}
-fn eval_lags(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
-    period_pair(args, |(l1, u1), (l2, u2)| l1 >= l2 && u1 >= u2)
-}
-fn eval_strictly_lags(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
-    period_pair(args, |(l1, u1), (l2, u2)| l1 > l2 && u1 > u2)
-}
-fn eval_immediately_lags(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
-    period_pair(args, |(l1, u1), (l2, u2)| l1 > l2 && u1 == u2)
-}
-fn eval_leads(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
-    period_pair(args, |(l1, u1), (l2, u2)| l1 <= l2 && u1 <= u2)
-}
-fn eval_strictly_leads(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
-    period_pair(args, |(l1, u1), (l2, u2)| l1 < l2 && u1 < u2)
-}
-fn eval_immediately_leads(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
-    period_pair(args, |(l1, u1), (l2, u2)| l1 == l2 && u1 < u2)
 }
 
 pub(super) fn period_ty() -> LogicalType {
@@ -290,7 +245,7 @@ pub fn defs() -> Vec<FunctionDef> {
                 },
             ]),
         },
-        period_pred_def(ScalarId::PeriodEquals, "equals", &["equals?"], eval_equals),
+        period_pred_def(ScalarId::PeriodEquals, "equals", &["equals?"], |args, _| period_pair(args, Relation::Equals)),
         FunctionDef {
             id: ScalarId::PeriodOverlaps,
             names: Nameable::with_aliases("overlaps", &["overlaps?"]),
@@ -301,19 +256,19 @@ pub fn defs() -> Vec<FunctionDef> {
                 volatility: Volatility::Immutable,
             }]),
         },
-        period_pred_def(ScalarId::PeriodStrictlyContains, "strictly_contains", &["strictly_contains?"], eval_strictly_contains),
-        period_pred_def(ScalarId::PeriodStrictlyOverlaps, "strictly_overlaps", &["strictly_overlaps?"], eval_strictly_overlaps),
-        period_pred_def(ScalarId::PeriodPrecedes, "precedes", &["precedes?"], eval_precedes),
-        period_pred_def(ScalarId::PeriodStrictlyPrecedes, "strictly_precedes", &["strictly_precedes?"], eval_strictly_precedes),
-        period_pred_def(ScalarId::PeriodImmediatelyPrecedes, "immediately_precedes", &["immediately_precedes?"], eval_immediately_precedes),
-        period_pred_def(ScalarId::PeriodSucceeds, "succeeds", &["succeeds?"], eval_succeeds),
-        period_pred_def(ScalarId::PeriodStrictlySucceeds, "strictly_succeeds", &["strictly_succeeds?"], eval_strictly_succeeds),
-        period_pred_def(ScalarId::PeriodImmediatelySucceeds, "immediately_succeeds", &["immediately_succeeds?"], eval_immediately_succeeds),
-        period_pred_def(ScalarId::PeriodLags, "lags", &["lags?"], eval_lags),
-        period_pred_def(ScalarId::PeriodStrictlyLags, "strictly_lags", &["strictly_lags?"], eval_strictly_lags),
-        period_pred_def(ScalarId::PeriodImmediatelyLags, "immediately_lags", &["immediately_lags?"], eval_immediately_lags),
-        period_pred_def(ScalarId::PeriodLeads, "leads", &["leads?"], eval_leads),
-        period_pred_def(ScalarId::PeriodStrictlyLeads, "strictly_leads", &["strictly_leads?"], eval_strictly_leads),
-        period_pred_def(ScalarId::PeriodImmediatelyLeads, "immediately_leads", &["immediately_leads?"], eval_immediately_leads),
+        period_pred_def(ScalarId::PeriodStrictlyContains, "strictly_contains", &["strictly_contains?"], |args, _| period_pair(args, Relation::StrictlyContains)),
+        period_pred_def(ScalarId::PeriodStrictlyOverlaps, "strictly_overlaps", &["strictly_overlaps?"], |args, _| period_pair(args, Relation::StrictlyOverlaps)),
+        period_pred_def(ScalarId::PeriodPrecedes, "precedes", &["precedes?"], |args, _| period_pair(args, Relation::Precedes)),
+        period_pred_def(ScalarId::PeriodStrictlyPrecedes, "strictly_precedes", &["strictly_precedes?"], |args, _| period_pair(args, Relation::StrictlyPrecedes)),
+        period_pred_def(ScalarId::PeriodImmediatelyPrecedes, "immediately_precedes", &["immediately_precedes?"], |args, _| period_pair(args, Relation::ImmediatelyPrecedes)),
+        period_pred_def(ScalarId::PeriodSucceeds, "succeeds", &["succeeds?"], |args, _| period_pair(args, Relation::Succeeds)),
+        period_pred_def(ScalarId::PeriodStrictlySucceeds, "strictly_succeeds", &["strictly_succeeds?"], |args, _| period_pair(args, Relation::StrictlySucceeds)),
+        period_pred_def(ScalarId::PeriodImmediatelySucceeds, "immediately_succeeds", &["immediately_succeeds?"], |args, _| period_pair(args, Relation::ImmediatelySucceeds)),
+        period_pred_def(ScalarId::PeriodLags, "lags", &["lags?"], |args, _| period_pair(args, Relation::Lags)),
+        period_pred_def(ScalarId::PeriodStrictlyLags, "strictly_lags", &["strictly_lags?"], |args, _| period_pair(args, Relation::StrictlyLags)),
+        period_pred_def(ScalarId::PeriodImmediatelyLags, "immediately_lags", &["immediately_lags?"], |args, _| period_pair(args, Relation::ImmediatelyLags)),
+        period_pred_def(ScalarId::PeriodLeads, "leads", &["leads?"], |args, _| period_pair(args, Relation::Leads)),
+        period_pred_def(ScalarId::PeriodStrictlyLeads, "strictly_leads", &["strictly_leads?"], |args, _| period_pair(args, Relation::StrictlyLeads)),
+        period_pred_def(ScalarId::PeriodImmediatelyLeads, "immediately_leads", &["immediately_leads?"], |args, _| period_pair(args, Relation::ImmediatelyLeads)),
     ]
 }

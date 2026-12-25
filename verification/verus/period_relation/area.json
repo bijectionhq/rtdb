@@ -1,5 +1,5 @@
 {
-  "summary": "SQL:2011 period relations over half-open [lower, upper) microsecond spans: contains_point (holds, Lean Span.mem), contains (covers, Lean Periods.covers, containment of instants for a nonempty inner period by covers_iff), narrow (the bounds Span.inter reads) and nonempty (spans, Lean Span.nonempty). Link area period_relation proves the specs equal to the Lean definitions.",
+  "summary": "SQL:2011 period relations over half-open [lower, upper) microsecond spans: contains_point (holds, Lean Span.mem), contains (covers, Lean Periods.covers, containment of instants for a nonempty inner period by covers_iff), narrow (the bounds Span.inter reads) and nonempty (spans, Lean Span.nonempty). relates decides the other predicates by the bounds, and the laws say PRECEDES, STRICTLY OVERLAPS and STRICTLY CONTAINS by the instants of the periods. Link area period_relation proves the specs equal to the Lean definitions.",
   "caller_sources": [
     "rust/crates/lang/src/functions/period.rs",
     "rust/crates/query-operators/src/batch_join.rs"
@@ -7,13 +7,21 @@
   "flags": [
     "--no-external-by-default",
     "--verify-module",
-    "production"
+    "production",
+    "--verify-module",
+    "laws"
   ],
   "required_functions": {
     "proof::production::contains_point": "rust/crates/value/src/period_relation.rs",
     "proof::production::contains": "rust/crates/value/src/period_relation.rs",
     "proof::production::narrow": "rust/crates/value/src/period_relation.rs",
-    "proof::production::nonempty": "rust/crates/value/src/period_relation.rs"
+    "proof::production::nonempty": "rust/crates/value/src/period_relation.rs",
+    "proof::production::relates": "rust/crates/value/src/period_relation.rs",
+    "proof::laws::preceding_is_earlier_at_every_instant": "verification/verus/period_relation/laws.rs",
+    "proof::laws::overlapping_is_a_shared_instant": "verification/verus/period_relation/laws.rs",
+    "proof::laws::strict_containment_leaves_an_instant_on_each_side": "verification/verus/period_relation/laws.rs",
+    "proof::laws::a_mirrored_relation_holds_the_other_way": "verification/verus/period_relation/laws.rs",
+    "proof::laws::preceding_is_strict_or_immediate": "verification/verus/period_relation/laws.rs"
   },
   "controls": {
     "upper_inclusive": {
@@ -80,6 +88,74 @@
         {
           "file": "rust/crates/value/src/period_relation.rs",
           "function": "nonempty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_period_does_not_precede_the_one_that_it_meets": {
+      "defect": "[1, 5) does not precede [5, 6), although it holds no instant of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "Relation::Precedes => upper <= other_lower,",
+          "replace": "Relation::Precedes => upper < other_lower,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "relates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_period_strictly_overlaps_itself": {
+      "defect": "STRICTLY OVERLAPS is OVERLAPS.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "Relation::StrictlyOverlaps => lower < other_upper && other_lower < upper && !(lower == other_lower && upper == other_upper),",
+          "replace": "Relation::StrictlyOverlaps => lower < other_upper && other_lower < upper,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "relates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shared_start_is_strictly_contained": {
+      "defect": "[1, 9) strictly contains [1, 5).",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "Relation::StrictlyContains => lower < other_lower && upper > other_upper,",
+          "replace": "Relation::StrictlyContains => lower <= other_lower && upper > other_upper,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "relates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_period_lags_one_that_ends_later": {
+      "defect": "LAGS compares the starts alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "Relation::Lags => lower >= other_lower && upper >= other_upper,",
+          "replace": "Relation::Lags => lower >= other_lower,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "relates",
           "category": "postcondition not satisfied"
         }
       ]

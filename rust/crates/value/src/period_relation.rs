@@ -12,8 +12,39 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// The relations of two periods that a predicate names, beside `CONTAINS` and `OVERLAPS`.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Relation {
+    Equals, StrictlyContains, StrictlyOverlaps, Precedes, StrictlyPrecedes, ImmediatelyPrecedes, Succeeds,
+    StrictlySucceeds, ImmediatelySucceeds, Lags, StrictlyLags, ImmediatelyLags, Leads, StrictlyLeads,
+    ImmediatelyLeads,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+/// Whether the period `left` stands in `relation` to `right`, by the bounds of both. The laws of area `period_relation` say
+/// it by their instants.
+pub open spec fn related(relation: Relation, left: (int, int), right: (int, int)) -> bool {
+    match relation {
+        Relation::Equals => left == right,
+        Relation::StrictlyContains => left.0 < right.0 && right.1 < left.1,
+        Relation::StrictlyOverlaps => left.0 < right.1 && right.0 < left.1 && left != right,
+        Relation::Precedes => left.1 <= right.0,
+        Relation::StrictlyPrecedes => left.1 < right.0,
+        Relation::ImmediatelyPrecedes => left.1 == right.0,
+        Relation::Succeeds => right.1 <= left.0,
+        Relation::StrictlySucceeds => right.1 < left.0,
+        Relation::ImmediatelySucceeds => right.1 == left.0,
+        Relation::Lags => right.0 <= left.0 && right.1 <= left.1,
+        Relation::StrictlyLags => right.0 < left.0 && right.1 < left.1,
+        Relation::ImmediatelyLags => right.0 < left.0 && right.1 == left.1,
+        Relation::Leads => left.0 <= right.0 && left.1 <= right.1,
+        Relation::StrictlyLeads => left.0 < right.0 && left.1 < right.1,
+        Relation::ImmediatelyLeads => left.0 == right.0 && left.1 < right.1,
+    }
+}
 
 /// The period `[lower, upper)` holds the instant `point`. Lean `RTDB.Core.Span.mem`.
 // lean-link: period_relation = RTDB.Core.Span.mem
@@ -70,6 +101,30 @@ pub fn nonempty(lower: i64, upper: i64) -> bool {
     lower < upper
 }
 
+/// Whether the period `[lower, upper)` stands in `relation` to `[other_lower, other_upper)`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == related(relation, (lower as int, upper as int), (other_lower as int, other_upper as int)),
+))]
+pub fn relates(relation: Relation, lower: i64, upper: i64, other_lower: i64, other_upper: i64) -> bool {
+    match relation {
+        Relation::Equals => lower == other_lower && upper == other_upper,
+        Relation::StrictlyContains => lower < other_lower && upper > other_upper,
+        Relation::StrictlyOverlaps => lower < other_upper && other_lower < upper && !(lower == other_lower && upper == other_upper),
+        Relation::Precedes => upper <= other_lower,
+        Relation::StrictlyPrecedes => upper < other_lower,
+        Relation::ImmediatelyPrecedes => upper == other_lower,
+        Relation::Succeeds => lower >= other_upper,
+        Relation::StrictlySucceeds => lower > other_upper,
+        Relation::ImmediatelySucceeds => lower == other_upper,
+        Relation::Lags => lower >= other_lower && upper >= other_upper,
+        Relation::StrictlyLags => lower > other_lower && upper > other_upper,
+        Relation::ImmediatelyLags => lower > other_lower && upper == other_upper,
+        Relation::Leads => lower <= other_lower && upper <= other_upper,
+        Relation::StrictlyLeads => lower < other_lower && upper < other_upper,
+        Relation::ImmediatelyLeads => lower == other_lower && upper < other_upper,
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -83,5 +138,8 @@ mod tests {
         assert_eq!(narrow(0, 10, 5, 20), (5, 10));
         assert!(nonempty(5, 10));
         assert!(!nonempty(10, 10));
+        assert!(relates(Relation::Precedes, 1, 5, 5, 6) && relates(Relation::ImmediatelyPrecedes, 1, 5, 5, 6));
+        assert!(!relates(Relation::StrictlyPrecedes, 1, 5, 5, 6) && !relates(Relation::StrictlyOverlaps, 1, 5, 5, 6));
+        assert!(relates(Relation::StrictlyOverlaps, 1, 5, 1, 6) && !relates(Relation::StrictlyOverlaps, 1, 5, 1, 5));
     }
 }
