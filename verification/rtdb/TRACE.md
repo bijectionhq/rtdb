@@ -823,7 +823,7 @@ The table says what is registered. A run record says what passed.
 | [`answer_evidence`](../verus/answer_evidence/area.json) | 4 | 11 | `rust/crates/adapter-api/src/evidence/cut/judge.rs` |
 | [`answer_fit`](../verus/answer_fit/area.json) | 13 | 9 | `rust/crates/adapter-server/src/verbs/answer_step.rs` |
 | [`answer_footprint`](../verus/answer_footprint/area.json) | 30 | 27 | `rust/crates/index-witness/src/witness/parts.rs`, `rust/crates/index/src/section/key.rs` |
-| [`append_landing`](../verus/append_landing/area.json) | 11 | 10 | `rust/crates/log/src/segment_log/authority.rs`, `rust/crates/log/src/segment_log/landing.rs` |
+| [`append_landing`](../verus/append_landing/area.json) | 16 | 19 | `rust/crates/log/src/segment_log/authority.rs`, `rust/crates/log/src/segment_log/landing.rs` |
 | [`append_pacing`](../verus/append_pacing/area.json) | 35 | 35 | `rust/crates/log/src/append_capacity/pacing.rs`, `rust/crates/log/src/append_capacity/samples.rs` |
 | [`append_settlement`](../verus/append_settlement/area.json) | 4 | 3 | `rust/crates/log/src/seat/settlement.rs` |
 | [`apply_before_observe`](../verus/apply_before_observe/area.json) | 5 | 4 | `rust/crates/tx/src/transact/publication.rs` |

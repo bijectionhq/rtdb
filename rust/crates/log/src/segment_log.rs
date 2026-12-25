@@ -213,6 +213,7 @@ const FRESH_ROUNDS: u8 = 3;
 const ROLL_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 mod authority;
 pub use authority::ObservedAuthority;
+pub(crate) use authority::{Asked, Unfenced, holds_head, resends, unfenced};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod groups;
 pub(crate) use groups::{APPEND_BYTES, claim_rows};
@@ -379,13 +380,11 @@ impl SeatedLog {
     fn require_sending_authority(
         &self, packets: &[PacketSettlement], current: Arc<crate::seat::Stand>,
     ) -> SegmentLogResult<()> {
-        if packets.iter().any(|packet| {
-            packet.authority == ObservedAuthority::HistoricalOnly
-                || !packet.writer.ptr_eq(&Arc::downgrade(&self.writer))
-                || !packet.witnessed.ptr_eq(&Arc::downgrade(&self.witnessed))
-                || sending_authority(&self.writer, &self.log.db, &current, &packet.stand, packet.end())
-                    == ObservedAuthority::HistoricalOnly
-        }) {
+        if !packets.iter().all(|packet| authority::speaks(
+            packet.authority,
+            packet.writer.ptr_eq(&Arc::downgrade(&self.writer)) && packet.witnessed.ptr_eq(&Arc::downgrade(&self.witnessed)),
+            sending_authority(&self.writer, &self.log.db, &current, &packet.stand, packet.end()),
+        )) {
             return Err(SegmentLogError::Unavailable);
         }
         self.require_current()?;
@@ -412,7 +411,7 @@ impl SeatedLog {
         if !self.writer.accepts_epoch(self.epoch.0) { return Err(Refusal::Fenced); }
         if self.has_head_lease() { return Ok((self.epoch.0, true)) }
         let (recorded, owns_head) = self.writer.observe_head_at(&self.log, self.epoch.0).await?;
-        Ok((if owns_head { self.epoch.0 } else { recorded.0 }, owns_head))
+        Ok((authority::named_epoch(self.epoch.0, recorded.0, owns_head), owns_head))
     }
 
     /// This writer's ownership of the head under its lease, with no round.

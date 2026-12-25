@@ -3843,7 +3843,7 @@ class WriterShellTests(ShellCase):
             ("suspension", "writer scope is checked against the held admission and the live writer seat",
              "seat.head_epoch().await", "cached_head(log).await"),
             ("suspension", "the scope epoch is the seat's own only while it holds or owns the head",
-             "Ok((if owns_head { self.epoch.0 } else { recorded.0 }, owns_head))", "Ok((self.epoch.0, owns_head))"),
+             "Ok((authority::named_epoch(self.epoch.0, recorded.0, owns_head), owns_head))", "Ok((self.epoch.0, owns_head))"),
             ("restorable-floor", "reconciliation requires both the follower and a regional tombstone",
              "KeyTombstone::Pending => key_step::Port::Pending,", "KeyTombstone::Pending => key_step::Port::Retired,"),
             ("restorable-floor", "reconciliation requires both the follower and a regional tombstone",

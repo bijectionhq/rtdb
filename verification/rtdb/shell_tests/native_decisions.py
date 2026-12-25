@@ -201,7 +201,7 @@ class NativeDecisions(ShellCase):
             ("verified packet ends exactly at the expected record",
              "verified.end().0, at.0, expected.0)", "expected.0, at.0, expected.0)"),
             ("historical packets and sibling origins have no sending authority",
-             "packet.authority == ObservedAuthority::HistoricalOnly", "false"),
+             "            packet.authority,\n            packet.writer", "            ObservedAuthority::CurrentActive,\n            packet.writer"),
             ("coverage precedes current sending authority",
              "self.require_sending_authority(packets, self.stand())?;", ""),
             ("the successor uses checked replay order",

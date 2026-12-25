@@ -1583,14 +1583,13 @@ class LogShellTests(ShellCase):
     def test_seat_append_retries_only_definite_expiry_once_at_the_same_position(self):
         shell = "seat-roll"
         law = "only a definite expiry gets a single resend at the same position"
-        expired = "Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Expired)))"
         self.check_rejected_replacements(
-            shell, law, "if records.iter().all(|record| crate::segment_log::commitment::StoredFrame::bound_segment(&record.bytes).is_none()) => {}",
-            ("=> {}",),
+            shell, law, ".any(|record| crate::segment_log::commitment::StoredFrame::bound_segment(&record.bytes).is_some());",
+            (".any(|_| false);",),
         )
         self.check_rejected_replacements(
-            shell, law, f"{expired}\n                if records.iter().all(",
-            ("Err(WriteError::Definite(Refusal::Expired) | WriteError::Unknown(_))\n                if records.iter().all(",),
+            shell, law, "let expired = matches!(outcome, Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Expired))));",
+            ("let expired = outcome.is_err();",),
         )
         self.check_rejected_replacements(
             shell, "the seat rejects sealed frames bound to another segment before sending",

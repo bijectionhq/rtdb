@@ -137,3 +137,60 @@ impl ObservedAuthority {
         }
     }
 }
+
+/// Whether a settled packet still speaks for the seat that is about to use it. `at_reply` is its authority when the reply
+/// came, and `now` the one that it has under the seat's present stand. `same_seat` says that this very seat sent it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (same_seat && !(at_reply is HistoricalOnly) && !(now is HistoricalOnly)),
+))]
+pub(super) fn speaks(at_reply: ObservedAuthority, same_seat: bool, now: ObservedAuthority) -> bool {
+    same_seat && !matches!(at_reply, ObservedAuthority::HistoricalOnly) && !matches!(now, ObservedAuthority::HistoricalOnly)
+}
+
+/// Whether records may be sent once more at the same position after the seat rolled. `expired` says that every keeper
+/// refused them for the lease, so nothing of them is stored. A record that names its segment can't go to another one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (expired && !bound)))]
+pub(crate) fn resends(expired: bool, bound: bool) -> bool { expired && !bound }
+
+/// Whether the seat still holds the head that was just read. `named` says that this head names its segment and tenure.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (named && !fenced && !withdrawn)))]
+pub(crate) fn holds_head(named: bool, fenced: bool, withdrawn: bool) -> bool { named && !fenced && !withdrawn }
+
+/// What the keepers said of the segment that a seat writes.
+#[derive(Clone, Copy)]
+pub(crate) enum Asked {
+    Open,
+    Fenced,
+    Silent,
+}
+
+pub(crate) enum Unfenced {
+    Yes,
+    /// The seat is over for good, and it is marked so.
+    Over,
+    /// A fence reached the seat while the keepers were asked.
+    No,
+    /// Nobody can tell now.
+    Unknown,
+}
+
+/// `fence_seen` is read after the keepers answered.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Yes <==> asked is Open && !fence_seen,
+        out is Over <==> asked is Fenced,
+        out is Unknown <==> asked is Silent,
+))]
+pub(crate) fn unfenced(asked: Asked, fence_seen: bool) -> Unfenced {
+    match asked {
+        Asked::Open => if fence_seen { Unfenced::No } else { Unfenced::Yes },
+        Asked::Fenced => Unfenced::Over,
+        Asked::Silent => Unfenced::Unknown,
+    }
+}
+
+/// The epoch that the head names. A seat that owns the head answers with its own epoch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (if owns_head { mine } else { recorded })))]
+pub(super) fn named_epoch(mine: u64, recorded: u64, owns_head: bool) -> u64 {
+    if owns_head { mine } else { recorded }
+}

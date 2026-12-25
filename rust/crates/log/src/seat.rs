@@ -22,7 +22,7 @@ use rtdb_effects::plan::drive;
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
 use tokio::{sync::{Notify, OwnedRwLockReadGuard, RwLock, RwLockWriteGuard}, time::Instant};
 
-use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, ends::SettledEnd, held_votes::KeptVotes, lost_end::link::{Birth, Cut, Declared, Linked, Named, continues, link}, roll_lead, segment_log::{Claimed, SealedGroup}, signed_time::witness_step};
+use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, ends::SettledEnd, held_votes::KeptVotes, lost_end::link::{Birth, Cut, Declared, Linked, Named, continues, link}, roll_lead, segment_log::{Asked, Claimed, SealedGroup, Unfenced, holds_head, resends, unfenced}, signed_time::witness_step};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod claims;
@@ -882,11 +882,10 @@ impl Seat {
             Ok(pending) => pending.outcome.await,
             Err(error) => Err(VerifiedAppendError::Write(error)),
         };
-        match outcome {
-            Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Expired)))
-                if records.iter().all(|record| crate::segment_log::commitment::StoredFrame::bound_segment(&record.bytes).is_none()) => {}
-            outcome => return (sent_stand, outcome),
-        }
+        let expired = matches!(outcome, Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Expired))));
+        let bound = expired && records.iter()
+            .any(|record| crate::segment_log::commitment::StoredFrame::bound_segment(&record.bytes).is_some());
+        if !resends(expired, bound) { return (sent_stand, outcome); }
         if self.roll(sent_stand.segment.id, None).await.is_err() {
             return (sent_stand, Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Expired))));
         }
@@ -1126,13 +1125,20 @@ impl Seat {
     pub async fn unfenced(&self, reads: &dyn SegmentReads) -> ReadResult<bool> {
         let stand = self.stand();
         if stand.fence_seen() { return Ok(false); }
-        match reads.query(&stand.segment).await {
-            Ok(query) if !query.fenced => Ok(!stand.fence_seen()),
-            Ok(_) | Err(Refusal::Fenced) => {
+        let answer = reads.query(&stand.segment).await;
+        let asked = match &answer {
+            Ok(query) if !query.fenced => Asked::Open,
+            Ok(_) | Err(Refusal::Fenced) => Asked::Fenced,
+            Err(_) => Asked::Silent,
+        };
+        match unfenced(asked, stand.fence_seen()) {
+            Unfenced::Yes => Ok(true),
+            Unfenced::Over => {
                 stand.mark_fenced();
                 Ok(false)
             }
-            Err(refusal) => Err(refusal),
+            Unfenced::No => Ok(false),
+            Unfenced::Unknown => answer.map(|_| false),
         }
     }
 
@@ -1467,7 +1473,7 @@ impl Seat {
         }
         let observed = log.observe_head().await?;
         let named = self.held_tenure(log, epoch).and_then(|held| observed.names_segment(segment, held));
-        if stand.fence_seen() || self.is_withdrawn() || named.is_none() {
+        if !holds_head(named.is_some(), stand.fence_seen(), self.is_withdrawn()) {
             stand.mark_fenced();
             return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
         }

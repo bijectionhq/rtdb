@@ -1,7 +1,8 @@
 {
   "summary": "What the replies to the groups of one sent batch say of the batch. It can be claimed again only if every member refused every group, it is acknowledged only if a quorum holds every group, and any other mix stops it for the reseal to settle. A reply gives current authority only on the opening that sent it, in an unbroken tenure, and a batch has the weakest authority of its groups. A reply answers a group only from its first position to its last, on the segment, database and header it was sent on (answered). A seat is used only while it is neither withdrawn, fenced nor in doubt (seated), and then it speaks for every group of its opening (a_current_seat_speaks_for_its_groups).",
   "caller_sources": [
-    "rust/crates/log/src/segment_log.rs"
+    "rust/crates/log/src/segment_log.rs",
+    "rust/crates/log/src/seat.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -17,7 +18,12 @@
     "proof::authority::answered": "rust/crates/log/src/segment_log/authority.rs",
     "proof::laws::a_current_seat_speaks_for_its_groups": "verification/verus/append_landing/laws.rs",
     "proof::landing::joins": "rust/crates/log/src/segment_log/landing.rs",
-    "proof::laws::the_joined_groups_leave_no_hole": "verification/verus/append_landing/laws.rs"
+    "proof::laws::the_joined_groups_leave_no_hole": "verification/verus/append_landing/laws.rs",
+    "proof::authority::speaks": "rust/crates/log/src/segment_log/authority.rs",
+    "proof::authority::resends": "rust/crates/log/src/segment_log/authority.rs",
+    "proof::authority::holds_head": "rust/crates/log/src/segment_log/authority.rs",
+    "proof::authority::unfenced": "rust/crates/log/src/segment_log/authority.rs",
+    "proof::authority::named_epoch": "rust/crates/log/src/segment_log/authority.rs"
   },
   "controls": {
     "a_held_group_behind_a_refusal_is_forgotten": {
@@ -186,6 +192,159 @@
         {
           "file": "verification/verus/append_landing/laws.rs",
           "function": "the_joined_groups_leave_no_hole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_historical_packet_speaks": {
+      "defect": "A packet of a stand that was in doubt when its reply came speaks for the seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "find": "    same_seat && !matches!(at_reply, ObservedAuthority::HistoricalOnly) && ",
+          "replace": "    same_seat && "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "function": "speaks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_packet_of_another_seat_speaks": {
+      "defect": "A packet that another seat sent speaks for this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "find": "    same_seat && !matches!(at_reply",
+          "replace": "    !matches!(at_reply"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "function": "speaks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_record_goes_to_another_segment": {
+      "defect": "A record that names its segment is sent again on the next one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "find": "-> bool { expired && !bound }",
+          "replace": "-> bool { expired }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "function": "resends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_append_in_doubt_is_sent_again": {
+      "defect": "Records are sent again although they may be stored.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "find": "-> bool { expired && !bound }",
+          "replace": "-> bool { !bound }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "function": "resends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fenced_seat_holds_the_head": {
+      "defect": "A seat that saw a fence still holds the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "find": "-> bool { named && !fenced && !withdrawn }",
+          "replace": "-> bool { named && !withdrawn }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "function": "holds_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fence_during_the_question_is_missed": {
+      "defect": "A fence that came while the keepers were asked is forgotten.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "find": "if fence_seen { Unfenced::No } else { Unfenced::Yes }",
+          "replace": "Unfenced::Yes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "function": "unfenced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_epoch_of_another_writer_is_ours": {
+      "defect": "The seat tells its own epoch while another writer has the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "find": "    if owns_head { mine } else { recorded }",
+          "replace": "    mine"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "function": "named_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_batch_holds_a_group": {
+      "defect": "The law claims that a group of a refused batch is held.",
+      "mutate": [
+        {
+          "file": "verification/verus/append_landing/laws.rs",
+          "find": "        replies[group] == Reply::Refused,",
+          "replace": "        replies[group] == Reply::Held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/append_landing/laws.rs",
+          "function": "only_a_wholly_refused_batch_is_claimed_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_acknowledged_batch_misses_a_group": {
+      "defect": "The law claims that a group of an acknowledged batch was refused.",
+      "mutate": [
+        {
+          "file": "verification/verus/append_landing/laws.rs",
+          "find": "        replies[group] == Reply::Held,",
+          "replace": "        replies[group] == Reply::Refused,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/append_landing/laws.rs",
+          "function": "only_a_wholly_held_batch_is_acknowledged",
           "category": "postcondition not satisfied"
         }
       ]

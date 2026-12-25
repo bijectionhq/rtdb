@@ -11863,3 +11863,4 @@ rust/crates/fold-persisted/src/said_limits.rs	told	verus	keep	r-w1-core	What was
 rust/crates/tx/src/family/request.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 rust/crates/native-api/src/transact.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 rust/crates/native-api/src/grpc/changes.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/log/src/seat.rs	append_landing	verus	keep	r-w1-core	What the replies to a sent batch say of it	inferred	active

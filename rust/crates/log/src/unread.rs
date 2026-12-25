@@ -443,11 +443,7 @@ impl DatabaseLog {
             base: header.base, end,
         });
         for named in [Some(last), replaced].into_iter().flatten() {
-            match self.stored_nowhere(&named, named.base.0, destroyed).await {
-                Ok(_) => {}
-                Err(Stop::Undecided(_)) => return Ok(false),
-                Err(Stop::Failed(error)) => return Err(error),
-            }
+            if !decided(self.stored_nowhere(&named, named.base.0, destroyed).await)? { return Ok(false); }
         }
         Ok(true)
     }

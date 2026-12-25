@@ -33,7 +33,7 @@
         "rust/crates/log/src/unread.rs"
       ],
       "require": {
-        "a loss leaves nothing only once no keeper of either segment that it gave up holds any of it": "for named in \\[Some\\(last\\), replaced\\]\\.into_iter\\(\\)\\.flatten\\(\\) \\{\\s*match self\\.stored_nowhere\\(&named, named\\.base\\.0, destroyed\\)\\.await \\{\\s*Ok\\(_\\) => \\{\\}\\s*Err\\(Stop::Undecided\\(_\\)\\) => return Ok\\(false\\),"
+        "a loss leaves nothing only once no keeper of either segment that it gave up holds any of it": "for named in \\[Some\\(last\\), replaced\\]\\.into_iter\\(\\)\\.flatten\\(\\) \\{\\s*if\\s*!decided\\(self\\.stored_nowhere\\(&named,\\s*named\\.base\\.0,\\s*destroyed\\)\\.await\\)\\?\\s*\\{\\s*return\\s*Ok\\(false\\);\\s*\\}"
       }
     },
     {
