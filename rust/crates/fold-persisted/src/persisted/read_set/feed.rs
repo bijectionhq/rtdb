@@ -7,7 +7,7 @@ mod spans;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window;
 pub use window::FeedWindow;
-use window::Part;
+use window::{Fallen, Part, fallen};
 
 impl FeedWindow {
     const ALL: Self = Self { since: 0, through: u64::MAX };
@@ -88,12 +88,11 @@ impl RowHistory {
         self.standing = visible::believed(&self.older, Timestamp::MIN).len();
         while self.older.len() > self.standing {
             let Some(event) = self.older.pop() else { break };
-            if self.read.is_none() && needs.reads.is_some_and(|reads| reads(&event)) {
-                self.read = Some(event);
-            } else if self.named.is_none() && is_put(&event) {
-                self.named = Some(event);
-            } else {
-                let_go(event, charge, pool)?;
+            let reads = self.read.is_none() && needs.reads.is_some_and(|reads| reads(&event));
+            match fallen(self.read.is_some(), reads, self.named.is_some(), is_put(&event)) {
+                Fallen::Read => self.read = Some(event),
+                Fallen::Named => self.named = Some(event),
+                Fallen::Gone => let_go(event, charge, pool)?,
             }
         }
         Ok(())
