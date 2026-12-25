@@ -295,14 +295,17 @@ impl SeatLifecycle<'_> {
         match sealed {
             Ok(head) => {
                 self.database.seat.unseat();
+                // The head is sealed, so no failure from here on says that it is not.
+                //
                 // The seal expects the head's current version, which an annex change (a raised restorable floor) or a
                 // roll in place moves past the seat's own. The parked root and its certification are this writer's, so
                 // they go under the epoch it installed, as every record it certified did.
                 debug_assert!(version.0 >= own.epoch.0, "head versions only grow");
                 let image = ColdImage::of_cold_head(&head.value)
-                    .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "A park's seal installed no Cold head"))?;
-                let stored = put_cold(self.database.store.as_ref(), self.database.options.database, own.epoch.0, &image).await?;
-                self.database.flush_read().register_parked_root(own, &head, admission, stored).await?;
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "A park's seal installed no Cold head").with_prior_use_unknown())?;
+                let stored = put_cold(self.database.store.as_ref(), self.database.options.database, own.epoch.0, &image).await
+                    .map_err(Anomaly::with_prior_use_unknown)?;
+                self.database.flush_read().register_parked_root(own, &head, admission, stored).await.map_err(Anomaly::with_prior_use_unknown)?;
                 Ok(head)
             }
             Err(WriteError::Definite(Refusal::TailBeyondRoot { .. })) => Err(tail_moving()),
