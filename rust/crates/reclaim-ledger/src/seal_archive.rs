@@ -22,6 +22,9 @@ use super::receipt_seals;
 mod kept;
 pub use kept::{KeptRecords, SegmentRange};
 use kept::{Entry, first_missing, whole_prefix, whole_through};
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod index_step;
+use index_step::Place;
 mod stored;
 
 pub struct Archive<'a> {
@@ -102,16 +105,10 @@ impl Manifest {
         let bytes = unframed(framed, MANIFEST_FORMAT, crate::errors::SEAL_INDEX_FORMAT, "An index of archived log")?;
         let index: stored::Index = read_image(bytes).map_err(|_| seal_pack::malformed())?;
         let retired_through = Lsn(index.retired_through);
-        let mut packs = Vec::with_capacity(index.packs.len());
-        let mut previous = retired_through;
-        for stored::Pack { first, last, segment, birth, bytes } in index.packs {
-            let range = SegmentRange { first: Lsn(first), last: Lsn(last), segment };
-            if (birth && (!packs.is_empty() || retired_through != Lsn(0))) || range.first <= previous || range.last < range.first {
-                return Err(seal_pack::malformed());
-            }
-            previous = range.last;
-            packs.push(Entry { range, birth, bytes });
-        }
+        let packs: Vec<Entry> = index.packs.into_iter().map(|stored::Pack { first, last, segment, birth, bytes }| Entry {
+            range: SegmentRange { first: Lsn(first), last: Lsn(last), segment }, birth, bytes,
+        }).collect();
+        if !index_step::sound(&packs, retired_through) { return Err(seal_pack::malformed()); }
         Ok(Self { retired_through, packs })
     }
 
@@ -126,7 +123,7 @@ impl Manifest {
     }
 
     fn seek(&self, position: Lsn) -> usize {
-        self.packs.partition_point(|pack| pack.range.last < position)
+        index_step::seek(&self.packs, self.retired_through, position)
     }
 }
 
@@ -242,17 +239,11 @@ impl<'a> Archive<'a> {
         loop {
             backoff.wait().await;
             let (mut manifest, tag) = self.manifest().await?;
-            let range = pack.range;
-            if range.last <= manifest.retired_through { return Ok(()); }
-            let at = manifest.seek(range.first);
-            if manifest.packs.get(at) == Some(&pack) { return Ok(()); }
-            if range.first <= manifest.retired_through
-                || manifest.packs.get(at).is_some_and(|next| next.range.first <= range.last || next.birth)
-                || (pack.birth && (at != 0 || manifest.retired_through != Lsn(0)))
-            {
-                return Err(seal_pack::malformed());
+            match index_step::place(&manifest.packs, manifest.retired_through, pack) {
+                Place::Stands => return Ok(()),
+                Place::At(at) => manifest.packs.insert(at, pack),
+                Place::Refused => return Err(seal_pack::malformed()),
             }
-            manifest.packs.insert(at, pack);
             if self.replace_manifest(&manifest, tag).await? { return Ok(()); }
         }
     }
@@ -332,8 +323,8 @@ impl<'a> Archive<'a> {
                 count += 1;
             }
             let count = whole_prefix(&manifest.packs, manifest.retired_through, count);
-            let Some(last) = count.checked_sub(1).and_then(|at| manifest.packs.get(at)) else { return Ok(()); };
-            manifest.retired_through = last.range.last;
+            let Some(mark) = index_step::let_go(&manifest.packs, manifest.retired_through, count) else { return Ok(()); };
+            manifest.retired_through = mark;
             manifest.packs.drain(..count);
             if self.replace_manifest(&manifest, tag).await? { return Ok(()); }
         }

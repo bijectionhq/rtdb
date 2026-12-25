@@ -1,0 +1,195 @@
+{
+  "summary": "The index of the archived packs. What it takes in and what it lets go leaves an index that can be read back, in which no two packs hold one position, and the search names the only pack that can hold a position. Premises: whole_prefix (area segment_collection) says how many packs may be let go, and the index changes by its tag.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/reclaim-ledger/src/seal_archive.rs"
+  ],
+  "required_functions": {
+    "proof::index_step::sound": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+    "proof::index_step::seek": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+    "proof::index_step::same": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+    "proof::index_step::place": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+    "proof::index_step::let_go": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+    "proof::laws::no_other_pack_holds_it": "verification/verus/seal_index/laws.rs",
+    "proof::laws::no_position_is_held_twice": "verification/verus/seal_index/laws.rs",
+    "proof::laws::the_mark_passes_no_pack_that_stays": "verification/verus/seal_index/laws.rs"
+  },
+  "controls": {
+    "an_index_with_a_pack_twice_is_read": {
+      "defect": "An index in which two packs hold one position is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "find": "|| pack.range.first.0 <= previous || pack.range.last.0 < pack.range.first.0 {",
+          "replace": "|| pack.range.last.0 < pack.range.first.0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "function": "sound",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_search_goes_the_wrong_way": {
+      "defect": "The search leaves out the packs that end below the position.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "find": "if last < position.0 { low = middle + 1; } else { high = middle; }",
+          "replace": "if last <= position.0 { low = middle + 1; } else { high = middle; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "function": "seek",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "another_pack_of_the_range_is_the_same": {
+      "defect": "A pack of another length is taken for the stored one.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "find": "\n        && a.birth == b.birth && a.bytes == b.bytes",
+          "replace": "\n        && a.birth == b.birth"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pack_over_the_next_one_is_taken": {
+      "defect": "A pack that reaches into the next one is taken in.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "find": "        if next.range.first.0 <= last || next.birth { return Place::Refused; }\n",
+          "replace": "        if next.birth { return Place::Refused; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "function": "place",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_birth_after_other_packs_is_taken": {
+      "defect": "A pack with the birth is taken in behind another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "find": "if first <= retired.0 || last < first || (pack.birth && (at != 0 || retired.0 != 0)) { return Place::Refused; }",
+          "replace": "if first <= retired.0 || last < first { return Place::Refused; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "function": "place",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_mark_names_a_pack_that_stays": {
+      "defect": "The mark passes the first pack that was not deleted.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "find": "    if count == 0 { return None; }\n    let mark = packs[count - 1].range.last;",
+          "replace": "    if count == 0 { return None; }\n    let mark = packs[packs.len() - 1].range.last;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "function": "let_go",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pack_that_nobody_indexed_stands": {
+      "defect": "A pack that crosses another one counts as indexed.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "find": "if next.range.first.0 <= last || next.birth { return Place::Refused; }",
+          "replace": "if next.range.first.0 <= last || next.birth { return Place::Stands; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_asks_for_another_position": {
+      "defect": "The search is asked for the next position.",
+      "mutate": [
+        {
+          "file": "verification/verus/seal_index/laws.rs",
+          "find": "    let at = seek(packs, retired, position);\n",
+          "replace": "    let at = seek(packs, retired, Lsn(if position.0 < u64::MAX { position.0 + 1 } else { position.0 }));\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seal_index/laws.rs",
+          "function": "no_other_pack_holds_it",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_forgets_the_mark": {
+      "defect": "An index that lets nothing go loses its mark.",
+      "mutate": [
+        {
+          "file": "verification/verus/seal_index/laws.rs",
+          "find": "            retired\n",
+          "replace": "            Lsn(0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seal_index/laws.rs",
+          "function": "the_mark_passes_no_pack_that_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_takes_every_pack": {
+      "defect": "Every pack is taken in at the front.",
+      "mutate": [
+        {
+          "file": "verification/verus/seal_index/laws.rs",
+          "find": "    let out = place(packs, retired, pack);\n",
+          "replace": "    let out = place(packs, retired, pack);\n    let out = if matches!(out, Place::Refused) { Place::At(0) } else { out };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seal_index/laws.rs",
+          "function": "no_position_is_held_twice",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

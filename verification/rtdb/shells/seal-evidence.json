@@ -519,7 +519,7 @@
         "rust/crates/reclaim-ledger/src/seal_archive.rs"
       ],
       "require": {
-        "collection retires packs strictly below the published floor": "(?=[\\s\\S]*partition_point\\(\\|pack\\| pack\\.range\\.last < position\\))(?=[\\s\\S]*manifest\\.packs\\[\\.\\.manifest\\.seek\\(floor\\)\\])"
+        "collection retires packs strictly below the published floor": "(?=[\\s\\S]*index_step::seek\\(&self\\.packs,\\s*self\\.retired_through,\\s*position\\))(?=[\\s\\S]*manifest\\.packs\\[\\.\\.manifest\\.seek\\(floor\\)\\])"
       }
     },
     {

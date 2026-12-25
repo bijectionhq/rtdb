@@ -1312,7 +1312,7 @@ class ReadShellTests(ShellCase):
             ("an absent held address lapses as an invalid read witness",
              "if handle.position < before.floor {", ("if handle.position <= before.floor {",)),
             ("history collection preserves only held addresses in retained cuts",
-             "Some(cut) if cut >= floor => {", ("Some(cut) if cut > floor => {",)),
+             "ended::fate(position, floor, matches.is_some())", ("ended::fate(position, floor, true)",)),
             ("a continued vector page reads the routers of its first page",
              "!places.is_empty() && !mode.requires_exact() {", ("!places.is_empty() && !mode.requires_exact() && after.as_ref().is_none() {",)),
             ("the cursor of an approximate page tells every later page",

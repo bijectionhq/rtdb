@@ -1074,7 +1074,8 @@ class LogShellTests(ShellCase):
 
     def test_restorable_floor_retains_its_root_and_original_batch(self):
         for law, original, replacement in (
-            ("every pack at the inclusive floor stays", "pack.range.last < position", "pack.range.last <= position"),
+            ("every pack at the inclusive floor stays", "index_step::seek(&self.packs, self.retired_through, position)",
+             "index_step::seek(&self.packs, self.retired_through, Lsn(position.0 + 1))"),
             ("root retirement excludes the restore basis at the floor",
              "ordered.len(), floor,", "ordered.len(), kernel_step::RestoreFloor { version: u64::MAX, ..floor },"),
             ("root retirement is bounded by the annex position and time",

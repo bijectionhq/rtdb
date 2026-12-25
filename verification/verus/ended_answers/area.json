@@ -1,0 +1,123 @@
+{
+  "summary": "Which held answers a pass over them deletes. A pass for the floor deletes only answers whose cut lies below it, and ends at the first one that stands. A purge reads each of those before it decides. Premise: the listing gives the names in the order of their cuts.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/reclaim-ledger/src/held_answers.rs"
+  ],
+  "required_functions": {
+    "proof::ended::fate": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+    "proof::laws::an_answer_that_stands_is_not_deleted": "verification/verus/ended_answers/laws.rs",
+    "proof::laws::nothing_ended_is_left_behind": "verification/verus/ended_answers/laws.rs",
+    "proof::laws::a_purge_reads_what_stands": "verification/verus/ended_answers/laws.rs"
+  },
+  "controls": {
+    "the_answer_at_the_floor_is_deleted": {
+      "defect": "An answer whose cut is the floor is deleted.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "Some(at) if at < floor => Fate::Retire,",
+          "replace": "Some(at) if at <= floor => Fate::Retire,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "function": "fate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_name_without_a_cut_is_deleted": {
+      "defect": "A pass for the floor deletes a name that says no cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "None => if purge { Fate::Retire } else { Fate::Leave },",
+          "replace": "None => Fate::Retire,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "function": "fate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_purge_ends_at_the_floor": {
+      "defect": "A purge ends at the first answer that stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "Some(at) => if purge { Fate::Ask(at) } else { Fate::Stop },",
+          "replace": "Some(_) => Fate::Stop,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "function": "fate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_deletes_what_it_leaves": {
+      "defect": "A name without a cut counts as deleted.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_answers/laws.rs",
+          "find": "    matches!(fate(cut, floor, false), Fate::Retire)\n",
+          "replace": "    matches!(fate(cut, floor, false), Fate::Retire | Fate::Leave)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_answers/laws.rs",
+          "function": "an_answer_that_stands_is_not_deleted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pass_ends_at_a_name_without_a_cut": {
+      "defect": "A pass ends at a name that says no cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_answers/laws.rs",
+          "find": "    matches!(fate(cut, floor, false), Fate::Stop)\n",
+          "replace": "    matches!(fate(cut, floor, false), Fate::Stop | Fate::Leave)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_answers/laws.rs",
+          "function": "nothing_ended_is_left_behind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_purges_without_reading": {
+      "defect": "A purge that was not asked to judge counts as one.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_answers/laws.rs",
+          "find": "fate(cut, floor, true)",
+          "replace": "fate(cut, floor, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_answers/laws.rs",
+          "function": "a_purge_reads_what_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

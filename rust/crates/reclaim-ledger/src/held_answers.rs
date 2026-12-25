@@ -19,6 +19,8 @@ use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
 use rtdb_value::{error::Result, lapse::{Lease, Verdict, WitnessedTime}};
 use uuid::Uuid;
 
+mod ended;
+use ended::Fate;
 use crate::collection::CollectionRecords;
 use rtdb_unit_store::{ephemeral::EphemeralCustody, retirement::ObjectRetirement, scoped_path::ScopedObjectPath};
 
@@ -179,29 +181,26 @@ impl HeldAnswers {
         while let Some(after) = walk.asks() {
             let page = self.custody.list_page(&directory, after, 128).await?;
             walk.advance(page.next, Some(&directory))?;
-            let (mut ended, mut passed) = (Vec::new(), false);
+            let (mut old, mut passed) = (Vec::new(), false);
             for object in page.entries {
                 let key = object.key;
                 let suffix = key.strip_prefix(&directory).ok_or_else(AnswerReadToken::invalid)?;
                 let position = suffix.as_str().split_once('/')
                     .and_then(|(cut, _)| rtdb_value::ordered_hex::parse_u64_hex16(cut));
-                match position {
-                    Some(cut) if cut >= floor => {
-                        let Some(matches) = &matches else { passed = true; break };
-                        if !self.remove(&key, cut, object.size, matches).await? { continue; }
-                    }
-                    Some(_) => {}
+                match (ended::fate(position, floor, matches.is_some()), &matches) {
+                    (Fate::Retire, _) => {}
+                    (Fate::Ask(cut), Some(matches)) => if !self.remove(&key, cut, object.size, matches).await? { continue; },
+                    (Fate::Stop | Fate::Ask(_), _) => { passed = true; break; }
                     // No usable lease maps to a fragment. A floor pass cannot
                     // infer its cut, but a full purge retires it unconditionally.
-                    None if matches.is_none() => {
+                    (Fate::Leave, _) => {
                         tracing::warn!(database = %self.home.database(), object = %key, "Leaving an unrecognised held-answer object to the next purge");
                         continue;
                     }
-                    None => {}
                 }
-                ended.push(key);
+                old.push(key);
             }
-            for keys in ended.chunks(RETIRED_AT_ONCE) {
+            for keys in old.chunks(RETIRED_AT_ONCE) {
                 for retired in futures::future::join_all(keys.iter().map(|key| retirement.retire_lease(&self.custody, key))).await {
                     retired?;
                     deleted += 1;
