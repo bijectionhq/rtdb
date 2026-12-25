@@ -66,7 +66,7 @@ pub use spatial_join::{JOIN_LEFT_ROWS, JoinCursor, JoinRight, NEAREST_PER};
 pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
 pub use vector::{VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics};
 
-use premise::{Asked, Filtered, Inside, Kind, Refusal, Times};
+use premise::{Asked, Author, Carried, Filtered, Inside, Kind, Refusal, Times};
 use ranked::RankOrder;
 
 /// What a function that serves one shape says of a query of another. Its caller matched the shape before.
@@ -457,23 +457,44 @@ impl Query {
         }
     }
 
-    /// Bind both the authored request and any returned row position to
-    /// the answering definition. Only authored bounds may omit ordered ties.
+    /// Holds a page of rows against the definition that answered it: the request, and the position where the page says that
+    /// the next one goes on. That position is held to what `check` asks of it in the next request, and to each of its ties.
     pub fn check_row_page(&self, def: &TableDef, resume: Option<&Keyset>) -> Result<(), String> {
         if self.predicate.table != def.table {
             return Err("Row page definition names another table".into());
         }
         self.check(def)?;
         match &self.shape {
-            Shape::Rows { order, .. } if !crate::read::primary_order(&self.predicate, order) => {
-                if resume.is_some_and(|key| !key.is_page_position(order, self.predicate.spans_places(), def.valid_time())) {
-                    return Err("Ordered continuation omits or adds a table tie".into());
-                }
-                Ok(())
-            }
-            Shape::PrimaryRows { .. } | Shape::Rows { .. } =>
-                crate::read::check_primary_cursor(&self.predicate, resume, def.valid_time()),
+            Shape::Rows { order, .. } => self.check_position(order, resume, Author::Page, def),
+            Shape::PrimaryRows { .. } => crate::read::check_primary_cursor(&self.predicate, resume, def.valid_time()),
             _ => Err("Expected a primary or ordered row page".into()),
+        }
+    }
+
+    /// Holds the cursor of a page in `order` against the selected places and the definition.
+    fn check_position(&self, order: &[OrderKey], cursor: Option<&Keyset>, author: Author, def: &TableDef) -> Result<(), String> {
+        // The position of a page in storage order is a row key, which is no order value and no id.
+        if crate::read::primary_order(&self.predicate, order) {
+            return crate::read::check_primary_cursor(&self.predicate, cursor, def.valid_time());
+        }
+        let Some(cursor) = cursor else { return Ok(()) };
+        let fits = cursor.ties(order).is_some_and(|ties| premise::position_fits(author, Carried {
+            place: !ties.same(Ties::Row),
+            start: ties.same(Ties::PlaceAndStart),
+            admitted: cursor.place(order).is_some_and(|place| {
+                (1..=super::model::MAX_KEY_BYTES).contains(&place.len()) && self.predicate.admits_place(place)
+            }),
+            whole: cursor.is_page_position(order, self.predicate.spans_places(), def.valid_time()),
+        }, def.valid_time()));
+        if !fits {
+            return Err(match author {
+                Author::Request => "A row cursor holds the order values and id, optionally followed by the place and valid start",
+                Author::Page => "A returned row cursor holds the order values, the id and each tie of the table, at a selected place",
+            }.to_owned());
+        }
+        match cursor.mistyped(order, def) {
+            Some(operand) => Err(operand.to_string()),
+            None => Ok(()),
         }
     }
 
@@ -508,27 +529,7 @@ impl Query {
             Shape::Rows { project: projection, order, after, .. } => {
                 row_project(projection)?;
                 check_order(order, def)?;
-                // The position of a page in storage order is a row key, which is no order value and no id.
-                if crate::read::primary_order(&self.predicate, order) {
-                    return crate::read::check_primary_cursor(&self.predicate, after.as_ref(), def.valid_time());
-                }
-                let Some(after) = after else { return Ok(()) };
-                let fits = match after.ties(order) {
-                    Some(ties) => premise::ties_fit(
-                        !ties.same(Ties::Row), ties.same(Ties::PlaceAndStart), def.valid_time(),
-                        after.place(order).is_some_and(|place| {
-                            (1..=super::model::MAX_KEY_BYTES).contains(&place.len()) && self.predicate.admits_place(place)
-                        }),
-                    ),
-                    None => false,
-                };
-                if !fits {
-                    return Err("A row cursor holds the order values and id, optionally followed by the place and valid start".to_owned());
-                }
-                match after.mistyped(order, def) {
-                    Some(operand) => Err(operand.to_string()),
-                    None => Ok(()),
-                }
+                self.check_position(order, after.as_ref(), Author::Request, def)
             }
             Shape::UnitRows { project: projection, after, .. } => {
                 project(projection)?;
@@ -1252,6 +1253,31 @@ mod tests {
             assert_eq!(check(&one, n(), vec![value, id()]), Ok(()));
         }
         assert_eq!(check(&one, n(), vec![key(), id()]).unwrap_err(), "The operand for column n must be Int64, and it is Binary");
+    }
+
+    #[test]
+    fn a_returned_position_names_every_tie_and_would_be_taken_again() {
+        let n = || Value::Int64(1);
+        let id = || Value::Id(b"a".to_vec());
+        let at = |place: &[u8]| Value::Binary(place.to_vec());
+        let read = |after| {
+            let order = vec![OrderKey { column: Column::Field("n".into()), descending: false }];
+            let mut read = query(Shape::Rows { project: Projection::All, order, limit: 2, after });
+            read.predicate.places = [b"p".to_vec(), b"q".to_vec()].into();
+            read
+        };
+        for (returned, goes_on, asked) in [
+            (vec![n(), id(), at(b"q")], true, true),
+            // A request may pass over all places of one id, but no page ends that way.
+            (vec![n(), id()], false, true),
+            (vec![n(), id(), at(b"r")], false, false),
+            (vec![at(b"q"), id(), at(b"q")], false, false),
+            (vec![n(), at(b"q"), at(b"q")], false, false),
+        ] {
+            let returned = Keyset(returned);
+            assert_eq!(read(None).check_row_page(&def(), Some(&returned)).is_ok(), goes_on, "{returned:?}");
+            assert_eq!(read(Some(returned.clone())).check(&def()).is_ok(), asked, "{returned:?}");
+        }
     }
 
     #[test]

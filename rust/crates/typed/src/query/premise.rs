@@ -244,19 +244,44 @@ pub(super) fn refused(asked: Asked) -> Option<Refusal> {
     }
 }
 
-/// Whether the ties of an ordered cursor can come from a page of the table. `place` and `start` say what the cursor carries
-/// behind its id, and `admitted` that the request selects that place.
+/// What an ordered cursor carries behind its order values and its id.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct Carried {
+    pub(super) place: bool,
+    pub(super) start: bool,
+    /// The request selects that place.
+    pub(super) admitted: bool,
+    /// It carries an id and each tie that a page of this selection keeps, and no other: `Keyset::is_page_position`.
+    pub(super) whole: bool,
+}
+
+/// Who wrote an ordered cursor.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Author {
+    /// The request. A cursor without ties leaves out every row that shares its id.
+    Request,
+    /// A page, as the place where the next one goes on. Without a tie, the next page would leave rows out that no page showed.
+    Page,
+}
+
+/// Whether an ordered cursor can stand for a position in the rows that a request selects.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         // No cursor tells of a place that the request does not select, nor of a start where rows have none.
-        out && place ==> admitted,
-        out && start ==> place && temporal,
-        // Every page goes on: what one carries behind its last row is taken.
-        !place && !start ==> out,
-        place && admitted && (start ==> temporal) ==> out,
+        out && carried.place ==> carried.admitted,
+        out && carried.start ==> carried.place && temporal,
+        // The cursor of a page leaves no tie open.
+        out && author is Page ==> carried.whole,
+        // Every page goes on: what one carries behind its last row is taken, by the check of that page and by the next request.
+        carried.whole && (carried.place ==> carried.admitted) && (carried.start ==> carried.place && temporal) ==> out,
+        author is Request && !carried.place && !carried.start ==> out,
+        author is Request && carried.place && carried.admitted && (carried.start ==> temporal) ==> out,
 ))]
-pub(super) fn ties_fit(place: bool, start: bool, temporal: bool, admitted: bool) -> bool {
-    if !place { !start } else { admitted && (temporal || !start) }
+pub(super) fn position_fits(author: Author, carried: Carried, temporal: bool) -> bool {
+    if matches!(author, Author::Page) && !carried.whole { return false; }
+    if !carried.place { !carried.start } else { carried.admitted && (temporal || !carried.start) }
 }
 
 impl Refusal {

@@ -9,7 +9,7 @@
   "required_functions": {
     "proof::premise::may_go_on": "rust/crates/typed/src/query/premise.rs",
     "proof::premise::refused": "rust/crates/typed/src/query/premise.rs",
-    "proof::premise::ties_fit": "rust/crates/typed/src/query/premise.rs",
+    "proof::premise::position_fits": "rust/crates/typed/src/query/premise.rs",
     "proof::premise::a_page_inside_a_section_reads_committed_rows": "rust/crates/typed/src/query/premise.rs"
   },
   "controls": {
@@ -103,14 +103,14 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/query/premise.rs",
-          "find": "admitted && (temporal || !start)",
-          "replace": "temporal || !start"
+          "find": "carried.admitted && (temporal || !carried.start) }",
+          "replace": "temporal || !carried.start }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed/src/query/premise.rs",
-          "function": "ties_fit",
+          "function": "position_fits",
           "category": "postcondition not satisfied"
         }
       ]
@@ -120,14 +120,31 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/query/premise.rs",
-          "find": "admitted && (temporal || !start)",
-          "replace": "admitted && !start"
+          "find": "carried.admitted && (temporal || !carried.start) }",
+          "replace": "carried.admitted && !carried.start }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed/src/query/premise.rs",
-          "function": "ties_fit",
+          "function": "position_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_ends_at_an_open_tie": {
+      "defect": "A page over several places returns a cursor without its place, and the next page leaves out the rows of the other places with that id.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/premise.rs",
+          "find": "    if matches!(author, Author::Page) && !carried.whole { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/premise.rs",
+          "function": "position_fits",
           "category": "postcondition not satisfied"
         }
       ]

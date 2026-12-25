@@ -1076,6 +1076,7 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
     let cursor = position_keyset(row_key(b"p", b"b"), Some(100));
     assert!(query.check_row_page(&def, Some(&cursor)).is_ok());
     assert!(query.check_row_page(&def, Some(&position_keyset(row_key(b"p", b"b"), None))).is_err());
+    assert!(query.check_row_page(&def, Some(&position_keyset(row_key(b"q", b"b"), Some(100)))).is_err());
     let partial = plan.prefix(&batch.slice(0, 2), walk_for(&plan)).unwrap();
     let looked = position_keyset(row_key(b"p", b"b"), Some(i64::MAX));
     let early = Some(RowEvidence { ended_early: true, ..RowEvidence::default() });
