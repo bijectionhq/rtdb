@@ -75,6 +75,7 @@ pub use history_floor::HistoryWriter;
 mod erase_retirement;
 mod disposed_log;
 mod last_word;
+mod end_run;
 pub(super) mod disposal_evidence;
 
 
@@ -3666,6 +3667,39 @@ impl Reclamation<'_> {
         Ok(found)
     }
 
+    /// Carries out one act of [`end_run`] on `db_id`. An error says nothing of whether a write landed.
+    async fn end_act(
+        &self, db_id: Uuid, act: end_run::Act,
+    ) -> Result<end_run::Told<(disposal_evidence::DisposalInventory, BTreeMap<ObjectKey, Vec<Claim>>), Swept, Anomaly>> {
+        use end_run::{Act, Told};
+
+        let store = self.storage.store().as_ref();
+        Ok(match act {
+            Act::Mark => {
+                ending::close(store, db_id, EndMark::Erases).await?;
+                Told::Marked
+            }
+            Act::List => {
+                let inventory = disposal_evidence::inventory(store, self.storage.domain_name(), db_id).await?;
+                // Read after inventory. Only collect_orphans may release a leased swap claim.
+                // Keep progress until it can no longer be needed to close an orphan's targets.
+                let outstanding = CollectionRecords::new(store).claims(db_id).await?;
+                if let Some(object) = outstanding.iter().find_map(|(key, claims)| claims.iter().any(leased_swap_claim).then_some(key)) {
+                    return Ok(Told::Waits(self.waits_for_uploads(db_id, object, outstanding.len())));
+                }
+                // A claim comes before its object, so these claims show each listed object that a legal hold may still protect.
+                let remains = self.loss_remains(db_id).await?;
+                if let Some(object) = outstanding.iter().find_map(|(key, claims)| remains.keeps(claims).then_some(key)) {
+                    return Ok(Told::Waits(self.waits_for_uploads(db_id, object, outstanding.len())));
+                }
+                Told::Listed((inventory, outstanding))
+            }
+            Act::Close => Told::Closed(
+                crate::progress::EraseProgressRecords::new(store, self.storage.domain_name()).close_issuer_swaps(db_id).await?,
+            ),
+        })
+    }
+
     async fn sweep_disposed(&self, family: &mut Reachability<'_>, db_id: Uuid, log: Option<&DatabaseLog>) -> Result<Swept> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
@@ -3684,24 +3718,20 @@ impl Reclamation<'_> {
         // The ledger and the progress are all that a receipt can be made from, so each erase gets its last word before they go.
         // One that waits keeps both, and everything else is swept meanwhile, since its end is part of the evidence.
         ledger_kept |= self.erases_wait(db_id, log, ledger_kept).await?;
-        if !ledger_kept { ending::close(store, db_id, EndMark::Erases).await?; }
-        let inventory = disposal_evidence::inventory(store, self.storage.domain_name(), db_id).await?;
-        // Read after inventory. Only collect_orphans may release a leased swap claim.
-        // Keep progress until it can no longer be needed to close an orphan's targets.
-        let outstanding = collection.claims(db_id).await?;
-        if let Some(object) = outstanding.iter().find_map(|(key, claims)| claims.iter().any(leased_swap_claim).then_some(key)) {
-            return Ok(self.waits_for_uploads(db_id, object, outstanding.len()));
-        }
-        // A claim comes before its object, so these claims show each listed object that a legal hold may still protect.
-        let remains = self.loss_remains(db_id).await?;
-        if let Some(object) = outstanding.iter().find_map(|(key, claims)| remains.keeps(claims).then_some(key)) {
-            return Ok(self.waits_for_uploads(db_id, object, outstanding.len()));
-        }
-        if !crate::progress::EraseProgressRecords::new(store, self.storage.domain_name())
-                .close_issuer_swaps(db_id).await?
-        {
-            return Ok(Swept { deleted: 0, gone: false, condemned: None, incidents: Vec::new() });
-        }
+        // [`end_run`] writes the mark first, and closes the swaps of the stored intents last.
+        let port = |act| async move {
+            Ok::<_, std::convert::Infallible>(self.end_act(db_id, act).await.unwrap_or_else(end_run::Told::Failed))
+        };
+        let Ok(end) = rtdb_effects::plan::drive(end_run::begin(ledger_kept), port).await;
+        let (inventory, outstanding) = match end {
+            Ok(listed) => listed,
+            Err(end_run::Unfinished::Waits(swept)) => return Ok(swept),
+            Err(end_run::Unfinished::Unclosed) => return Ok(Swept { deleted: 0, gone: false, condemned: None, incidents: Vec::new() }),
+            Err(end_run::Unfinished::Failed(error)) => return Err(error),
+            Err(end_run::Unfinished::Unsettled) => {
+                return Err(Anomaly::from_code(crate::errors::ERASE_JOB, "An answer of the disposal belongs to another act"));
+            }
+        };
         // An unresolved create may have only a claim and no listed bytes.
         // Leave its authority with orphan settlement until the send resolves.
         for key in outstanding.keys() {

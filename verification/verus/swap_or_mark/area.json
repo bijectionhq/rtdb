@@ -1,0 +1,152 @@
+{
+  "summary": "An erase job that swaps pages of an ended issuer's files, and the issuer's disposal. The job stores its intent and then asks for the mark that ends the erases, the disposal writes the mark and then closes the intents that it finds. So no swap lands after the disposal passed, and while a relative reads the files a swap stays possible. Both take the steps of production, over every order of their acts.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/collection.rs",
+    "rust/crates/erasure/src/passes/erasure/swap.rs"
+  ],
+  "required_functions": {
+    "proof::send_run::begin": "rust/crates/erasure/src/passes/erasure/swap/send_run.rs",
+    "proof::send_run::SendRun::on": "rust/crates/erasure/src/passes/erasure/swap/send_run.rs",
+    "proof::send_run::SendRun::step": "rust/crates/erasure/src/passes/erasure/swap/send_run.rs",
+    "proof::end_run::begin": "rust/crates/erasure/src/passes/collection/end_run.rs",
+    "proof::end_run::EndRun::on": "rust/crates/erasure/src/passes/collection/end_run.rs",
+    "proof::end_run::EndRun::step": "rust/crates/erasure/src/passes/collection/end_run.rs",
+    "proof::laws::a_new_issuer_is_sound": "verification/verus/swap_or_mark/laws.rs",
+    "proof::laws::no_swap_lands_after_the_disposal": "verification/verus/swap_or_mark/laws.rs",
+    "proof::laws::an_attempt_that_begins_keeps_it": "verification/verus/swap_or_mark/laws.rs",
+    "proof::laws::a_pass_that_begins_keeps_it": "verification/verus/swap_or_mark/laws.rs",
+    "proof::laws::no_new_sender": "verification/verus/swap_or_mark/laws.rs",
+    "proof::laws::a_step_of_an_attempt_keeps_it": "verification/verus/swap_or_mark/laws.rs",
+    "proof::laws::a_step_of_a_pass_keeps_it": "verification/verus/swap_or_mark/laws.rs",
+    "proof::laws::a_listing_of_the_intents_keeps_it": "verification/verus/swap_or_mark/laws.rs",
+    "proof::laws::a_closed_intent_keeps_it": "verification/verus/swap_or_mark/laws.rs",
+    "proof::laws::a_pass_ends_without_the_attempts": "verification/verus/swap_or_mark/laws.rs",
+    "proof::laws::a_reader_that_leaves_keeps_it": "verification/verus/swap_or_mark/laws.rs",
+    "proof::laws::a_reader_keeps_the_swap_possible": "verification/verus/swap_or_mark/laws.rs"
+  },
+  "controls": {
+    "an_attempt_asks_before_its_intent_stands": {
+      "defect": "The contract and the steps of an attempt ask whether the erases ended first, and store the intent after that.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/send_run.rs",
+          "find": "{ next(Act::Announce, Stage::Announcing) }",
+          "replace": "{ next(Act::Ask, Stage::Asking) }"
+        },
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/send_run.rs",
+          "find": "(Stage::Announcing, Told::Announced) => next(Act::Ask, Stage::Asking),",
+          "replace": "(Stage::Announcing, Told::Announced) => Next::Done(Ok(())),"
+        },
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/send_run.rs",
+          "find": "if ended { Next::Done(Err(Unfinished::Ended)) } else { Next::Done(Ok(())) },",
+          "replace": "if ended { Next::Done(Err(Unfinished::Ended)) } else { next(Act::Announce, Stage::Announcing) },"
+        },
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/send_run.rs",
+          "find": "    Next::Ask(Act::Announce, SendRun { stage: Stage::Announcing })\n",
+          "replace": "    Next::Ask(Act::Ask, SendRun { stage: Stage::Asking })\n"
+        },
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/send_run.rs",
+          "find": "(Stage::Announcing, Told::Announced) => Next::Ask(Act::Ask, SendRun { stage: Stage::Asking }),",
+          "replace": "(Stage::Announcing, Told::Announced) => Next::Done(Ok(())),"
+        },
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/send_run.rs",
+          "find": "(Stage::Asking, Told::Ended(false)) => Next::Done(Ok(())),",
+          "replace": "(Stage::Asking, Told::Ended(false)) => Next::Ask(Act::Announce, SendRun { stage: Stage::Announcing }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/send_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/send_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/swap_or_mark/laws.rs",
+          "function": "an_attempt_that_begins_keeps_it",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/swap_or_mark/laws.rs",
+          "function": "a_step_of_an_attempt_keeps_it",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/swap_or_mark/laws.rs",
+          "function": "a_reader_keeps_the_swap_possible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_disposal_lists_without_the_mark": {
+      "defect": "The contract and the first step of a disposal that nobody needs list the intents without writing the mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/end_run.rs",
+          "find": "else { next(Act::Mark, Stage::Marking) }",
+          "replace": "else { next(Act::List, Stage::Listing { marks: true }) }"
+        },
+        {
+          "file": "rust/crates/erasure/src/passes/collection/end_run.rs",
+          "find": "        Next::Ask(Act::Mark, EndRun { stage: Stage::Marking })\n",
+          "replace": "        Next::Ask(Act::List, EndRun { stage: Stage::Listing { marks: true } })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/end_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/swap_or_mark/laws.rs",
+          "function": "a_pass_that_begins_keeps_it",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_disposal_goes_on_over_an_open_swap": {
+      "defect": "The contract and the last step of a disposal go on to delete although a swap can still land.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/end_run.rs",
+          "find": "if all { Next::Done(Ok(listed)) } else { Next::Done(Err(Unfinished::Unclosed)) },",
+          "replace": "Next::Done(Ok(listed)),"
+        },
+        {
+          "file": "rust/crates/erasure/src/passes/collection/end_run.rs",
+          "find": "(Stage::Closing { listed, .. }, Told::Closed(true)) => Next::Done(Ok(listed)),\n            (Stage::Closing { .. }, Told::Closed(false)) => Next::Done(Err(Unfinished::Unclosed)),",
+          "replace": "(Stage::Closing { listed, .. }, Told::Closed(_)) => Next::Done(Ok(listed)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/end_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/swap_or_mark/laws.rs",
+          "function": "a_step_of_a_pass_keeps_it",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

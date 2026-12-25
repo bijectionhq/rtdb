@@ -5,7 +5,7 @@ use rtdb_catalog::proto::publication;
 use rtdb_catalog::{CatalogTrie, NoSuccessors};
 use crate::footprint::{PageKind, Reach, Site, footprint};
 use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
-use rtdb_unit_store::{publication::{LandedSwaps, UploadTag, claims::ClaimName}, unit_store::UnitStore};
+use rtdb_unit_store::{publication::{LandedSwaps, UploadTag, claims::ClaimName, ending::{self, WriterKind}}, unit_store::UnitStore};
 use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_unit_store::keyrings::{KeptRing, KeyringCommit, KeyringRegions, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
 use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, lapse::WitnessedUpper, timestamp::Timestamp}, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
@@ -27,6 +27,7 @@ use crate::{ErasureStorage, passes::collection::DiscardedRings};
 use crate::progress::{EraseProgress, EraseProgressRecords};
 
 mod upload_discard_run;
+mod send_run;
 mod floor;
 
 pub(super) use floor::MOVED_REBUILDS;
@@ -170,12 +171,34 @@ pub(super) struct PunctureIntent<'a> {
 }
 
 impl PunctureIntent<'_> {
+    /// Stores the intent of one attempt over `rings`, and refuses where the disposal of the issuer ended its erases.
+    /// [`send_run`] decides the order. After this the attempt may send, until `send_until`.
+    async fn announce(&self, store: &UnitStore, send_until: NonZeroU64, rings: BTreeSet<KeyringId>) -> Result<()> {
+        use send_run::{Act, Told, Unfinished};
+
+        if rings.is_empty() { return Ok(()); }
+        let rings = &rings;
+        let port = |act| async move {
+            let told = match act {
+                Act::Announce => self.record(send_until, rings.clone()).await.map(|()| Told::Announced),
+                Act::Ask => ending::is_closed(store, self.issuer, WriterKind::EraseJob.ended_by()).await.map(Told::Ended).map_err(Anomaly::from),
+            };
+            Ok::<_, Infallible>(told.unwrap_or_else(Told::Failed))
+        };
+        let Ok(end) = drive(send_run::begin(), port).await;
+        end.map_err(|unfinished| match unfinished {
+            Unfinished::Failed(error) => error,
+            Unfinished::Ended => Anomaly::from_code(crate::errors::ERASE_ISSUER_UNROOTED,
+                format!("The disposal of {} ended its erases, so nothing is swapped for them any more", self.issuer)),
+            Unfinished::Unsettled => super::corrupt("An answer of the swap's announcement belongs to another act"),
+        })
+    }
+
     /// The persisted send_until is the generation for closure and claim retention.
     /// Only Attempt::send_deadline admits a send, and no restart inherits that right.
     /// No retry may select a base until the entire target set is discoverable.
     /// A cancelled registration can add debt, but cannot leave an authorized partial set.
     async fn record(&self, send_until: NonZeroU64, rings: BTreeSet<KeyringId>) -> Result<()> {
-        if rings.is_empty() { return Ok(()); }
         if rtdb_effects::buggify!("erasure.swap.yield_before_intent", 150_000) {
             rtdb_effects::yield_now().await;
         }
@@ -695,14 +718,8 @@ impl<'a> EraseSwap<'a> {
             }
         }
         let ring_edits = RingSwap::ordered(by_ring, &after_metadata, replacements)?;
-        intent.record(generation, ring_edits.iter().map(|(ring, _)| *ring).collect()).await?;
+        intent.announce(self.storage.store(), generation, ring_edits.iter().map(|(ring, _)| *ring).collect()).await?;
         if !ring_edits.is_empty() {
-            // A disposer scans intents only after withdrawing the issuer's last protected root.
-            // A sender registering too late for that scan must stop before its first CAS.
-            let records = CollectionRecords::new(self.storage.store().as_ref());
-            if records.disposal_admitted(issuer).await? && !records.has_registered_root(issuer).await? {
-                return Err(Anomaly::from_code(crate::errors::ERASE_ISSUER_UNROOTED, "The erase issuer has released its roots"));
-            }
             // A row that an audit still reaches after publication is rewritten all the same. The answer stays.
             if let Some(archive) = self.storage.purge_archive()
                 && archive.read(issuer, erased.position).await?.is_some()
@@ -1271,4 +1288,24 @@ fn exhausted_swap_returns_the_object_that_witnessed_the_maximum() {
         assert_eq!(error.context["key"], "b");
         assert_eq!(error.context["closed_through"], floor);
     }
+}
+
+#[tokio::test]
+async fn an_attempt_announces_its_swaps_until_the_disposal_ends_the_erases_of_the_issuer() {
+    use rtdb_unit_store::publication::ending::EndMark;
+
+    let store = Arc::new(rtdb_unit_store::memory::units());
+    let issuer = Uuid::from_u128(1);
+    let lineage = rtdb_keys::names::LineageId(issuer.into_bytes());
+    let tag = UploadTag::erase_job(Arc::clone(&store), issuer, 4);
+    let (marks, marking) = store.as_ref().clone().confined_to(lineage).publication(tag);
+    let intent = PunctureIntent { pass: [1; 16], marking: marking.as_ref(), marks: marks.as_ref(), domain: "test", issuer, position: 4 };
+    let ring = KeyringId { lineage, keyring: [7; 16] };
+    let send_until = NonZeroU64::new(9).unwrap();
+    intent.announce(&store, send_until, BTreeSet::from([ring])).await.unwrap();
+
+    ending::close(&store, issuer, EndMark::Erases).await.unwrap();
+    assert!(intent.announce(&store, send_until, BTreeSet::from([ring])).await.is_err());
+    // An attempt without a keyring to change announces nothing.
+    intent.announce(&store, send_until, BTreeSet::new()).await.unwrap();
 }

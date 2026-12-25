@@ -222,7 +222,7 @@
         "rust/crates/erasure/src/passes/erasure/swap.rs"
       ],
       "require": {
-        "terminal admission reads the archive after complete registration": "intent\\.record\\(generation,\\s*ring_edits\\.iter\\(\\)\\.map\\(\\|\\(ring,\\s*_\\)\\|\\s*\\*ring\\)\\.collect\\(\\)\\)\\.await\\?;\\s*if\\s*!ring_edits\\.is_empty\\(\\)\\s*\\{[\\s\\S]*?archive\\.read\\(issuer,\\s*erased\\.position\\)\\.await\\?\\.is_some\\(\\)\\s*&&\\s*!EraseProgressRecords::new\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s*self\\.storage\\.domain_name\\(\\)\\)\\s*\\.evidence\\(issuer,\\s*erased\\.position\\)\\.await\\?\\.audits\\.still_reached\\(\\)\\s*\\{\\s*return\\s*Err\\(rtdb_erase_ledger::retirement::erase_retired\\(\\)\\);[\\s\\S]*?landed\\.commit\\(self\\.storage\\.units\\(\\),\\s*\\*ring,\\s*generation,\\s*&swap\\.edits,\\s*&swap\\.dependencies\\)"
+        "terminal admission reads the archive after complete registration": "intent\\.announce\\(self\\.storage\\.store\\(\\),\\s*generation,\\s*ring_edits\\.iter\\(\\)\\.map\\(\\|\\(ring,\\s*_\\)\\|\\s*\\*ring\\)\\.collect\\(\\)\\)\\.await\\?;\\s*if\\s*!ring_edits\\.is_empty\\(\\)\\s*\\{[\\s\\S]*?archive\\.read\\(issuer,\\s*erased\\.position\\)\\.await\\?\\.is_some\\(\\)\\s*&&\\s*!EraseProgressRecords::new\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s*self\\.storage\\.domain_name\\(\\)\\)\\s*\\.evidence\\(issuer,\\s*erased\\.position\\)\\.await\\?\\.audits\\.still_reached\\(\\)\\s*\\{\\s*return\\s*Err\\(rtdb_erase_ledger::retirement::erase_retired\\(\\)\\);[\\s\\S]*?landed\\.commit\\(self\\.storage\\.units\\(\\),\\s*\\*ring,\\s*generation,\\s*&swap\\.edits,\\s*&swap\\.dependencies\\)"
       }
     },
     {

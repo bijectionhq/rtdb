@@ -454,7 +454,7 @@ class LogShellTests(ShellCase):
 
     def test_a_swap_cannot_omit_a_target_or_reissue_a_generation(self):
         law = "all target rings are registered before admission and the same generation reaches every swap"
-        record = "intent.record(generation, ring_edits.iter().map(|(ring, _)| *ring).collect()).await?;"
+        record = "intent.announce(self.storage.store(), generation, ring_edits.iter().map(|(ring, _)| *ring).collect()).await?;"
         self.check_rejected_replacements("terminal-disposal", law, record, (
             "", record.replace(".await?;", ";"), record.replace(".iter()", ".iter().take(1)"),
         ))
