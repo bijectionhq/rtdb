@@ -112,7 +112,9 @@ pub fn local_frame(
 /// A cap holding a value and every arc between its positions. Its centre is
 /// that of the smallest cap on the auxiliary sphere, which holds the arcs too
 /// while it is smaller than a hemisphere; its radius is a times that cap's
-/// angle, since a radian there spans at most a metres. Typed outcomes
+/// angle, since a radian there spans at most a metres. An area with every
+/// boundary in the cap lies in it, or has all that lies outside it; the
+/// position opposite to the centre tells which. Typed outcomes
 /// distinguish values no hemisphere holds and values with a single position.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -228,6 +230,13 @@ pub fn bounding_cap(
     };
     if angle >= std::f64::consts::FRAC_PI_2 * 0.99 {
         return Ok(BoundingCap::Extent);
+    }
+    if crate::predicates::is_area(value) {
+        let turned = if centre[0] > 0.0 { centre[0] - 180.0 } else { centre[0] + 180.0 };
+        let opposite = Geometry::new(Kind::Point, Coords::Point([turned, -centre[1]]), value.space.clone());
+        if crate::predicates::covered_by(&opposite, value, work)? {
+            return Ok(BoundingCap::Extent);
+        }
     }
     let reach = sphere.unwrap_or(geodesy::SEMI_MAJOR_AXIS_METRES) * angle;
     Ok(if reach > 0.0 {
@@ -353,5 +362,19 @@ mod tests {
             bounding_cap(&spread, &mut GeometryWork::default()).unwrap(),
             BoundingCap::Extent
         );
+    }
+
+    /// A ring that runs clockwise bounds the earth less what it goes round, and no hemisphere holds that.
+    #[test]
+    fn an_area_outside_its_ring_has_no_bounding_cap() {
+        for (west, south) in [(0., 0.), (170., 40.), (-10., -80.)] {
+            let mut ring = vec![[west, south], [west + 5., south], [west + 5., south + 5.], [west, south + 5.], [west, south]];
+            for outside in [false, true] {
+                let area = Geometry::new(Kind::Polygon, Coords::Lines(vec![ring.clone()]), GeometrySpace::wgs84_xy());
+                let cap = bounding_cap(&area, &mut GeometryWork::default()).unwrap();
+                assert_eq!(cap == BoundingCap::Extent, outside, "{west} {south}: {cap:?}");
+                ring.reverse();
+            }
+        }
     }
 }

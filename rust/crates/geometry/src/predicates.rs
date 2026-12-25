@@ -270,7 +270,7 @@ pub(crate) fn segments(geometry: &Geometry) -> Vec<(Pos, Pos)> {
     append(geometry, &mut output);
     output
 }
-fn is_area(geometry: &Geometry) -> bool {
+pub(crate) fn is_area(geometry: &Geometry) -> bool {
     match &geometry.coords {
         Coords::Collection(members) => members.iter().any(is_area),
         _ => matches!(geometry.kind, Kind::Polygon | Kind::MultiPolygon),
