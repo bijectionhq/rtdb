@@ -101,6 +101,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_lost_history_is_forgotten": {
+      "defect": "The preparation asks nothing about a lost history, and the decision is sent although an earlier send may stand there.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publish_run.rs",
+          "find": "outcome matches Outcome::Done(decision) ==> admitted(decision) && !earlier()",
+          "replace": "outcome matches Outcome::Done(decision) ==> admitted(decision)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publish_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failure_before_the_lost_history_is_definite": {
+      "defect": "The preparation fails before it asked about a lost history, and the caller hears that nothing was applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publish_run.rs",
+          "find": "            &&& excluded(outcome) ==> !earlier()\n        }\n        (Ask::Decide(_)",
+          "replace": "        }\n        (Ask::Decide(_)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publish_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

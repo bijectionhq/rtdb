@@ -1047,6 +1047,8 @@ class LogShellTests(ShellCase):
             (projected, ".chain(head.meta.oldest_pin())", ""),
             (policy, "same_holds: prepared.snapshot.still_applies(self.database),", "same_holds: true,"),
             (policy, "same_pin: self.database.pinned_floor_time() == prepared.pin,", "same_pin: true,"),
+            (policy, "if !stays_in_force(now) { return Ok(false); }", ""),
+            (policy, "RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)? == prepared.in_force,", "true,"),
             (policy, "== prepared.slots,", "!= prepared.slots,"),
             (policy, "observed, prepared.floor, at, prepared.trim.as_ref()", "observed, prepared.floor, Lsn(prepared.floor.position), None"),
         ):

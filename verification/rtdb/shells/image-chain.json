@@ -42,6 +42,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
+        "a boundary root is certified by the fence of its sealed segment, never by a seal of the writer": "Certificate::Sealed => match boundary_checkpoint\\(seat, through, digest, last_masking\\)\\? \\{\\s*Some\\(checkpoint\\) => checkpoint,\\s*(?://[^\\n]*\\n\\s*)*None => match seat\\.writer\\.checkpoint\\(through, digest, last_masking\\)\\.await[\\s\\S]*?checkpoint @ logkeeper_contract::Checkpoint \\{ evidence: logkeeper_contract::CheckpointEvidence::Sealed \\{ \\.\\. \\}, \\.\\. \\} => checkpoint,\\s*_ => return Err\\(",
         "certification compares the checkpoint with the cut and with the fold": "Some\\(CutTip::Own\\(seal\\)\\) => Some\\(SealedTip \\{ same_position: seal\\.last == checkpoint\\.through, same_chain: seal\\.chain == checkpoint\\.chain \\}\\),[\\s\\S]*?if !certifies_cut\\(own\\) \\{ return Err\\(another\\(\\)\\); \\}\\s*CertifiedRoot::of\\(root, checkpoint, consumed\\)\\?\\.ok_or_else\\(another\\)"
       }
     },
