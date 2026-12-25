@@ -14,7 +14,7 @@ pub mod errors;
 pub mod told_end;
 
 use logkeeper::{Objects, RegisterError, locator::head_key};
-use logkeeper_contract::{CellId, DbId, DbRef, DomainId, EndCause, Head, PoolId, PoolName, Replication, UnbornFenceReceipt, Versioned};
+use logkeeper_contract::{CellId, DbId, DbRef, DomainId, EndCause, Head, PoolId, PoolName, Refusal, Replication, UnbornFenceReceipt, Versioned};
 use rtdb_log::sealed_frame::SealedBirth;
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 use uuid::Uuid;
@@ -155,6 +155,8 @@ fn read_birth(asked: &AskedHead, bytes: &[u8]) -> BirthLook {
         Ok(Some(birth)) if names_another(&birth, asked) => true,
         Ok(Some(birth)) => return BirthLook::Signed(Box::new(birth)),
         Ok(None) => false,
+        // It is whole, and this build can't read it.
+        Err(Refusal::JudgeRefused { code, detail }) => return BirthLook::Unreadable { because: format!("{code}: {detail}") },
         Err(_) => true,
     };
     // Without a birth only the head itself names the database.

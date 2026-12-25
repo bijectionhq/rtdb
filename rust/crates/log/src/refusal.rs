@@ -109,6 +109,13 @@ pub fn refused_by_quarantine(error: &WriteError) -> bool {
     matches!(error, WriteError::Definite(Refusal::JudgeRefused { code, .. }) if code == crate::errors::WRITER_QUARANTINED.name)
 }
 
+/// The refusal of evidence on a head that did not decode or verify. A frame that needs an extension is sound: a node that has
+/// the extension reads it, so it is never told as damaged.
+pub(crate) fn unread_evidence(error: Anomaly) -> Refusal {
+    if error.code != FRAME_EXTENSION_UNSUPPORTED { return Refusal::Corrupted; }
+    Refusal::JudgeRefused { code: judge_code(&error.code).to_owned(), detail: error.message.unwrap_or_default() }
+}
+
 pub(crate) fn judge_anomaly(code: &str, detail: String) -> Anomaly {
     if code == crate::errors::MOVING.name {
         return match uuid::Uuid::parse_str(&detail) {
@@ -319,6 +326,14 @@ mod tests {
 
     use super::*;
     use crate::segment_log::SegmentLogError;
+
+    #[test]
+    fn evidence_that_needs_an_extension_is_not_told_as_damaged() {
+        let told = log_error(unread_evidence(rtdb_history::frame_header::extension_unsupported()));
+        assert_eq!(told.code, FRAME_EXTENSION_UNSUPPORTED);
+        assert_eq!(said(told.code.name), Word::NotKnown);
+        assert_eq!(unread_evidence(Anomaly::from_code(FRAME_HEADER, "")), Refusal::Corrupted);
+    }
 
     #[test]
     fn a_rebound_seal_envelope_refuses_changed_annex_bytes() {

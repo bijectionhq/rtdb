@@ -2642,7 +2642,7 @@ impl DatabaseLog {
         &self, header: &logkeeper_contract::SegmentHeader, through: Lsn,
     ) -> ReadResult<Option<SegmentRef>> {
         if header.base != through || self.scoped_heads.is_none() { return Ok(None); }
-        let last = self.observe_head().await?.last_restore(&self.db).map_err(|_| Refusal::Corrupted)?;
+        let last = self.observe_head().await?.last_restore(&self.db).map_err(crate::refusal::unread_evidence)?;
         let Some(last) = last.filter(|last| last.marker_position() == through) else { return Ok(None) };
         Ok((last.sealed.genesis.header() == *header).then(|| SegmentRef::new(last.sealed.genesis)))
     }

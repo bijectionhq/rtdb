@@ -1539,7 +1539,7 @@ impl BirthEvidence<'_> {
 
 fn decode_birth(db: &DbRef, bytes: &[u8], replication: Replication) -> ReadResult<Option<SealedBirth>> {
     if bytes.is_empty() { return Ok(None); }
-    let birth = SealedBirth::decode_with_replication(bytes, replication).map_err(|_| Refusal::Corrupted)?;
+    let birth = SealedBirth::decode_with_replication(bytes, replication).map_err(crate::refusal::unread_evidence)?;
     if !birth.witness.genesis.db.same_database(db) { return Err(Refusal::Corrupted); }
     Ok(Some(birth))
 }
