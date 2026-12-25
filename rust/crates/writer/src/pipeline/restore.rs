@@ -69,6 +69,7 @@ pub struct Restored {
     pub root: [u8; 32],
 }
 
+mod attempt_run;
 mod order_step;
 use order_step::RestoreOrder;
 
@@ -98,8 +99,12 @@ pub(in crate::pipeline) use attempt::{RestoreAttempt, RestoreStep, Unsent, commi
 mod attempt {
     use super::*;
     use rtdb_lineage::lineage::hold_fence::{GateTicket, HoldGate};
+    use rtdb_effects::plan::{drive, lent};
+    use rtdb_log::RestoreFence;
     use rtdb_log::scoped_head::{RestoreClaim, RestoreEnd};
     use rtdb_log::segment_log::SealedRecord;
+    use std::{convert::Infallible, sync::OnceLock};
+    use super::attempt_run::{self, Ask, Ended, Known, Told, Work};
 
     /// A private segment that a fence closed over the restore's record.
     #[derive(Clone)]
@@ -231,62 +236,37 @@ mod attempt {
         }
 
         /// Ends the attempt: the record is committed, or the head is back at its parked base. `None` is a restore that had
-        /// nothing to do.
-        pub(in crate::pipeline) async fn finish<T>(self, unsent: Unsent<T>) -> Result<Option<(Landed, T)>> {
-            let refused = match unsent.0 {
-                Ok(RestoreStep::Recorded { closed, prepared }) => {
-                    return Ok(Some(((self.working, closed), prepared)));
-                }
-                Ok(RestoreStep::Append { at, record, gate, prepared }) => {
-                    let landed = match self.start_append(at, record, gate.as_deref()).await {
-                        Ok(started) => self.land(at, started).await,
-                        Err(error) => Err(NotLanded::Refused(error)),
-                    };
-                    match landed {
-                        Ok(landed) => return Ok(Some((landed, prepared))),
-                        Err(NotLanded::Unknown(error)) => return Err(error),
-                        Err(NotLanded::Refused(error)) => Some(error),
-                    }
-                }
-                Ok(RestoreStep::Unchanged) => None,
-                Err(error) => Some(error),
-            };
-            self.refuse(refused).await
-        }
-
-        /// Ends an attempt that sent nothing or was refused, unless the fence finds a record.
-        async fn refuse<T>(self, refused: Option<Anomaly>) -> Result<Option<T>> {
-            match (self.decline().await?, refused) {
-                (RestoreEnd::Empty, Some(error)) => Err(error),
-                (RestoreEnd::Recorded, Some(error)) => Err(error.with_prior_use_unknown()),
-                (RestoreEnd::Empty, None) => Ok(None),
-                (RestoreEnd::Recorded, None) => Err(log_anomaly(Refusal::Busy)),
-            }
-        }
-
-        /// Returns the head to its parked base, unless the segment holds the record: that attempt stands.
+        /// nothing to do. [`attempt_run`] decides the acts, and says of each error whether the restore may have been applied.
         ///
         /// The writer of a reserved segment lives until the fence is taken. The log proves with it that the fence comes from
-        /// the holder; without it the keepers refuse the fence for the quiet interval. Where the fence is refused, nobody
-        /// knows whether the segment holds the record.
-        async fn decline(&self) -> Result<RestoreEnd> {
-            let segment = match &self.stage {
-                Stage::Unstarted => None,
-                Stage::Resumed(segment) => Some(segment.clone()),
-                Stage::Reserved { writer, .. } => Some(writer.segment().clone()),
-                Stage::Reserving if self.claim.is_none() => None,
-                // The private log answers only under this claim's turn. A seal still on its way meets the released head and
-                // is refused there.
-                Stage::Reserving => self.log.head().await.map_err(log_anomaly)?.value.segment(),
+        /// the holder; without it the keepers refuse the fence for the quiet interval.
+        pub(in crate::pipeline) async fn finish<T>(self, unsent: Unsent<T>) -> Result<Option<(Landed, T)>> {
+            let (work, sending, prepared) = match unsent.0 {
+                Ok(RestoreStep::Recorded { closed, prepared }) => (Work::Recorded((self.working.clone(), closed)), None, Some(prepared)),
+                Ok(RestoreStep::Append { at, record, gate, prepared }) => (Work::Append, Some((at, record, gate)), Some(prepared)),
+                Ok(RestoreStep::Unchanged) => (Work::Nothing, None, None),
+                Err(error) => (Work::Refused(error), None, None),
             };
-            let Some(segment) = segment else {
-                if let Some(claim) = self.claim { claim.cancel_unstarted().await.map_err(log_anomaly)?; }
-                return Ok(RestoreEnd::Empty);
+            let known = match &self.stage {
+                Stage::Unstarted => Known::Unreserved,
+                Stage::Resumed(_) | Stage::Reserved { .. } => Known::Reserved,
+                Stage::Reserving if self.claim.is_none() => Known::Unreserved,
+                Stage::Reserving => Known::Asked,
             };
-            let fence = self.log.fence_restore(&segment).await.map_err(Anomaly::with_prior_use_unknown)?;
-            let end = fence.settled().map_err(Anomaly::with_prior_use_unknown)?;
-            if end == RestoreEnd::Empty { fence.cancel_empty().await.map_err(log_anomaly)?; }
-            Ok(end)
+            let segment = OnceLock::new();
+            let port = EndPort { attempt: &self, segment: &segment, sending, started: None, fence: None };
+            let Ok((end, _)) = drive(lent(attempt_run::begin(known, work), port), |(ask, mut port)| async move {
+                let told = port.answer(ask).await.unwrap_or_else(Told::Failed);
+                Ok::<_, Infallible>((told, port))
+            }).await;
+            match end {
+                Ok(Ended::Landed(landed)) => Ok(Some((landed, prepared.ok_or_else(invalid_restore)?))),
+                Ok(Ended::Unchanged) => Ok(None),
+                Err(attempt_run::Refusal::Refused(error) | attempt_run::Refusal::Marked(error)) => Err(error),
+                Err(attempt_run::Refusal::Open(error)) => Err(error.with_prior_use_unknown()),
+                Err(attempt_run::Refusal::Recorded) => Err(log_anomaly(Refusal::Busy)),
+                Err(attempt_run::Refusal::Stray) => Err(invalid_restore()),
+            }
         }
 
         /// Hands the record to the writer. An error means that nothing was sent.
@@ -329,6 +309,64 @@ mod attempt {
             let ((end, chain), certificate) = (fence.recovered(), fence.certificate().clone());
             if verified.end() != at || end != at || verified.chain() != chain { return Err(NotLanded::unknown(invalid_restore())); }
             Ok((head.clone(), ClosedSegment { segment, chain, certificate }))
+        }
+    }
+
+    /// Acts for [`attempt_run`] on the attempt, which stays whole until the end.
+    struct EndPort<'r, 'a> {
+        attempt: &'r RestoreAttempt<'a>,
+        /// The segment that the fence closes.
+        segment: &'r OnceLock<SegmentRef>,
+        sending: Option<(Lsn, SealedRecord, Option<Arc<HoldGate>>)>,
+        started: Option<(Lsn, Started)>,
+        fence: Option<RestoreFence<'r>>,
+    }
+
+    impl EndPort<'_, '_> {
+        async fn answer(&mut self, ask: Ask) -> Result<Told<Landed, Anomaly>> {
+            let attempt = self.attempt;
+            Ok(match ask {
+                Ask::Send => {
+                    let (at, record, gate) = self.sending.take().ok_or_else(invalid_restore)?;
+                    self.started = Some((at, attempt.start_append(at, record, gate.as_deref()).await?));
+                    Told::Sent
+                }
+                Ask::Land => {
+                    let (at, started) = self.started.take().ok_or_else(invalid_restore)?;
+                    match attempt.land(at, started).await {
+                        Ok(landed) => Told::Landed(landed),
+                        Err(NotLanded::Refused(error)) => Told::NotTaken(error),
+                        Err(NotLanded::Unknown(error)) => Told::Maybe(error),
+                    }
+                }
+                // The private log answers only under this claim's turn. A seal still on its way meets the released head and
+                // is refused there.
+                Ask::Look => {
+                    let segment = attempt.log.head().await.map_err(log_anomaly)?.value.segment();
+                    let reserved = segment.is_some();
+                    if let Some(segment) = segment { self.segment.get_or_init(|| segment); }
+                    Told::Segment(reserved)
+                }
+                Ask::Fence => {
+                    let segment = match &attempt.stage {
+                        Stage::Resumed(segment) => self.segment.get_or_init(|| segment.clone()),
+                        Stage::Reserved { writer, .. } => self.segment.get_or_init(|| writer.segment().clone()),
+                        Stage::Unstarted | Stage::Reserving => self.segment.get().ok_or_else(invalid_restore)?,
+                    };
+                    let fence = attempt.log.fence_restore(segment).await?;
+                    let holds = fence.settled()? == RestoreEnd::Recorded;
+                    self.fence = Some(fence);
+                    Told::Holds(holds)
+                }
+                Ask::Release => {
+                    self.fence.take().ok_or_else(invalid_restore)?.cancel_empty().await.map_err(log_anomaly)?;
+                    Told::Done
+                }
+                Ask::Unmark => {
+                    if let Some(claim) = attempt.claim { claim.cancel_unstarted().await.map_err(log_anomaly)?; }
+                    Told::Done
+                }
+            })
         }
     }
 
@@ -377,7 +415,7 @@ mod attempt {
                         attempt = RestoreAttempt::new(&private, Some(&claim), private.head().await.unwrap());
                         assert!(matches!(attempt.stage, Stage::Resumed(_)));
                     }
-                    attempt.refuse::<()>(Some(error)).await.unwrap_err()
+                    attempt.finish(Unsent::<()>::of(Err(error))).await.err().unwrap()
                 }
             };
             let marked = registers.restore_state(&log.db, RETRY, epoch).await.unwrap().is_some();

@@ -1,0 +1,226 @@
+{
+  "summary": "How a restore attempt ends. The caller hears that nothing was restored only once the head is back at its parked base and a fence found the private segment empty, or none was reserved. A record that can be committed keeps the mark, so the next start finishes the restore or ends it.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/restore.rs"
+  ],
+  "required_functions": {
+    "proof::attempt_run::begin": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+    "proof::attempt_run::decline": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+    "proof::attempt_run::AttemptRun::step": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+    "proof::laws::a_committed_record_is_never_told_as_refused": "verification/verus/attempt_run/laws.rs",
+    "proof::laws::an_attempt_that_is_over_left_nothing_half_done": "verification/verus/attempt_run/laws.rs"
+  },
+  "controls": {
+    "a_reserved_segment_is_not_fenced": {
+      "defect": "A refused attempt returns the head without asking its reserved segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+          "find": "Known::Reserved => Next::Ask(Ask::Fence, AttemptRun { known, stage: Stage::Fencing(why) }),",
+          "replace": "Known::Reserved => Next::Ask(Ask::Unmark, AttemptRun { known, stage: Stage::Unmarking(why) }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+          "function": "decline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unanswered_seal_reserved_nothing": {
+      "defect": "A seal without an answer is taken for one that reserved no segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+          "find": "Known::Asked => Next::Ask(Ask::Look, AttemptRun { known, stage: Stage::Looking(why) }),",
+          "replace": "Known::Asked => Next::Ask(Ask::Unmark, AttemptRun { known, stage: Stage::Unmarking(why) }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+          "function": "decline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_restore_leaves_its_mark": {
+      "defect": "Work that was refused ends the attempt at once, and the head stays hidden behind a restore that is told as over.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+          "find": "Work::Refused(why) => decline(known, Some(why)),",
+          "replace": "Work::Refused(why) => Next::Done(Err(Refusal::Refused(why))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_append_is_nothing_restored": {
+      "defect": "The keepers' refusal of the append is taken for the segment's emptiness.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+          "find": "(Stage::Sending, Told::Failed(why)) | (Stage::Landing, Told::NotTaken(why)) => decline(known, Some(why)),",
+          "replace": "(Stage::Sending, Told::Failed(why)) | (Stage::Landing, Told::NotTaken(why)) => Next::Done(Err(Refusal::Refused(why))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_answer_is_a_refusal": {
+      "defect": "An append whose answer was lost is told as a restore that did not happen.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+          "find": "(Stage::Landing, Told::Maybe(why) | Told::Failed(why)) => Next::Done(Err(Refusal::Open(why))),",
+          "replace": "(Stage::Landing, Told::Maybe(why) | Told::Failed(why)) => Next::Done(Err(Refusal::Refused(why))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_record_in_the_segment_is_released": {
+      "defect": "The head returns to its base although the fence found the record.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+          "find": "(Stage::Fencing(why), Told::Holds(false)) =>",
+          "replace": "(Stage::Fencing(why), Told::Holds(_)) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fence_without_an_answer_is_an_empty_segment": {
+      "defect": "A fence that nobody answered is told as an empty segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+          "find": "(Stage::Fencing(Some(why)), Told::Holds(true)) | (Stage::Fencing(_), Told::Failed(why)) =>\n                Next::Done(Err(Refusal::Open(why))),",
+          "replace": "(Stage::Fencing(Some(why)), Told::Holds(true)) | (Stage::Fencing(_), Told::Failed(why)) =>\n                Next::Done(Err(Refusal::Marked(why))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_found_segment_is_not_fenced": {
+      "defect": "The working head names a segment, and the mark is taken away as if it did not.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+          "find": "(Stage::Looking(why), Told::Segment(true)) => Next::Ask(Ask::Fence, AttemptRun { known, stage: Stage::Fencing(why) }),",
+          "replace": "(Stage::Looking(why), Told::Segment(true)) => Next::Ask(Ask::Unmark, AttemptRun { known, stage: Stage::Unmarking(why) }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_release_that_failed_is_told_as_done": {
+      "defect": "The mark could not be taken away, and the caller hears that the head is back.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+          "find": "                Next::Done(Err(Refusal::Marked(why))),",
+          "replace": "                Next::Done(Err(Refusal::Refused(why))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_to_do_hides_a_record": {
+      "defect": "There was nothing to do, and the record of an earlier writer is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+          "find": "(Stage::Fencing(None), Told::Holds(true)) => Next::Done(Err(Refusal::Recorded)),",
+          "replace": "(Stage::Fencing(None), Told::Holds(true)) => Next::Done(Ok(Ended::Unchanged)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refused_says_nothing_of_the_segment": {
+      "defect": "The word that a restore was refused no longer says that its segment is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+          "find": "Err(Refusal::Refused(_)) => returned() && void(),",
+          "replace": "Err(Refusal::Refused(_)) => returned(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/attempt_run/laws.rs",
+          "function": "a_committed_record_is_never_told_as_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refused_says_nothing_of_the_head": {
+      "defect": "The word that a restore was refused no longer says that the head is back.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/attempt_run.rs",
+          "find": "Err(Refusal::Refused(_)) => returned() && void(),",
+          "replace": "Err(Refusal::Refused(_)) => void(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/attempt_run/laws.rs",
+          "function": "an_attempt_that_is_over_left_nothing_half_done",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
