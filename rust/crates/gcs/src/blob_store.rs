@@ -174,7 +174,7 @@ impl GcsBlobStore {
             let response = store.send_authed(key, Method::GET, &url, Bytes::new(), &headers).await?;
             let status = response.status().as_u16();
             if !response.status().is_success() {
-                let text = response.text().await.unwrap_or_default();
+                let text = refusal_text(key, response).await?;
                 return Err(map_read_status(key, status, &text));
             }
             let ranges = response.headers().get_all("content-range");
@@ -229,7 +229,7 @@ impl GcsBlobStore {
                 return Ok(TaggedObject::Unchanged);
             }
             if !response.status().is_success() {
-                let text = response.text().await.unwrap_or_default();
+                let text = refusal_text(key, response).await?;
                 return Err(map_read_status(key, status, &text));
             }
             let ranges = response.headers().get_all("content-range");
@@ -282,7 +282,7 @@ impl GcsBlobStore {
         let response = self.send_authed(key, Method::GET, &url, Bytes::new(), &[]).await?;
         let status = response.status().as_u16();
         if status != 200 {
-            let text = response.text().await.unwrap_or_default();
+            let text = refusal_text(key, response).await?;
             return Err(map_read_status(key, status, &text));
         }
         let JsonObject(page): JsonObject<GcsListResponse> = response.json().await.map_err(|error| Error::Remote {
@@ -756,6 +756,19 @@ fn is_missing_bucket(body: &str) -> bool {
     lower.contains("bucket does not exist") || lower.contains("no such bucket")
 }
 
+/// The text of a refusal. It alone tells a missing object from a missing container, so a `404` whose text was not read says neither.
+/// Nor is a success that was cut an answer. The status of any other refusal says enough.
+async fn refusal_text(key: &ObjectKey, response: HttpStream) -> Result<String> {
+    let status = response.status().as_u16();
+    match response.text().await {
+        Ok(text) => Ok(text),
+        Err(error) if status == 404 || status < 300 => {
+            Err(Error::Remote { key: key.to_string(), message: format!("HTTP {status} whose body was not read: {error}") })
+        }
+        Err(_) => Ok(String::new()),
+    }
+}
+
 fn map_status(key: &ObjectKey, status: u16, body: &str) -> Error {
     match status {
         404 => Error::MissingObject(key.to_string()),
@@ -808,7 +821,7 @@ impl BlobStore for GcsBlobStore {
                 return Ok(CreateOutcome::Occupied);
             }
             if !response.status().is_success() {
-                let text = response.text().await.unwrap_or_default();
+                let text = refusal_text(key, response).await?;
                 return Err(map_write_status(key, status, &text));
             }
             let meta: GcsObjectMeta = response.json().await.map_err(|error| Error::Remote {
@@ -841,7 +854,7 @@ impl BlobStore for GcsBlobStore {
                 return Ok(ReplaceOutcome::Conflict);
             }
             if !response.status().is_success() {
-                let text = response.text().await.unwrap_or_default();
+                let text = refusal_text(key, response).await?;
                 return Err(map_write_status(key, status, &text));
             }
             let meta: GcsObjectMeta = response.json().await.map_err(|error| Error::Remote {
@@ -868,7 +881,7 @@ impl BlobStore for GcsBlobStore {
                 200 | 204 => Ok(DeleteOutcome::Deleted),
                 412 => Ok(DeleteOutcome::Conflict),
                 404 => {
-                    let text = response.text().await.unwrap_or_default();
+                    let text = refusal_text(key, response).await?;
                     if is_missing_bucket(&text) {
                         Err(map_write_status(key, 404, &text))
                     } else {
@@ -876,7 +889,7 @@ impl BlobStore for GcsBlobStore {
                     }
                 }
                 status => {
-                    let text = response.text().await.unwrap_or_default();
+                    let text = refusal_text(key, response).await?;
                     Err(map_write_status(key, status, &text))
                 }
             }
@@ -959,7 +972,7 @@ impl BlobStore for GcsBlobStore {
             let response = store.send_authed(prefix, Method::GET, &url, Bytes::new(), &[]).await?;
             let status = response.status().as_u16();
             if status != 200 {
-                let text = response.text().await.unwrap_or_default();
+                let text = refusal_text(prefix, response).await?;
                 return Err(map_read_status(prefix, status, &text));
             }
             let page: GcsChildResponse = response.json().await.map_err(|error| Error::Remote {
@@ -1152,7 +1165,7 @@ impl GcsBlobStore {
             let response = store.send_authed(key, Method::GET, &url, Bytes::new(), &[]).await?;
             let status = response.status().as_u16();
             if !response.status().is_success() {
-                let text = response.text().await.unwrap_or_default();
+                let text = refusal_text(key, response).await?;
                 return Err(map_read_status(key, status, &text));
             }
             let meta: GcsObjectMeta = response.json().await.map_err(|error| Error::Remote {
@@ -1327,7 +1340,7 @@ impl GcsBlobStore {
             .await?;
         let status = response.status().as_u16();
         if !response.status().is_success() {
-            let text = response.text().await.unwrap_or_default();
+            let text = refusal_text(key, response).await?;
             return Err(map_write_status(key, status, &text));
         }
         let location = response.headers().get("location").and_then(|value| value.to_str().ok())
@@ -1390,7 +1403,7 @@ impl GcsBlobStore {
             let response = self.send_authed(key, Method::PUT, url, bytes.clone(), &[("content-range", &range)]).await?;
             let status = response.status().as_u16();
             if status != 308 {
-                let text = response.text().await.unwrap_or_default();
+                let text = refusal_text(key, response).await?;
                 return Err(map_write_status(key, status, &text));
             }
             let acknowledged = response.headers().get("range")
@@ -1441,14 +1454,14 @@ impl GcsBlobStore {
             return Ok(ResumableCompletion::Outcome(CreateOutcome::Occupied));
         }
         if matches!(status, 404 | 410) {
-            let text = response.text().await.unwrap_or_default();
+            let text = refusal_text(key, response).await?;
             if status == 404 && is_missing_bucket(&text) {
                 return Err(map_write_status(key, status, &text));
             }
             return Ok(ResumableCompletion::Ended { status, body: text });
         }
         if !response.status().is_success() {
-            let text = response.text().await.unwrap_or_default();
+            let text = refusal_text(key, response).await?;
             let error = map_write_status(key, status, &text);
             if error.is_unknown_write() {
                 if let Some(outcome) = self.probe_resumable(key, &physical, url, expected).await {
@@ -1517,7 +1530,7 @@ impl GcsBlobStore {
         match response.status().as_u16() {
             499 => Ok(GcsCancelResult::Revoked),
             404 => {
-                let text = response.text().await.unwrap_or_default();
+                let text = refusal_text(key, response).await?;
                 if is_missing_bucket(&text) {
                     return Err(map_write_status(key, 404, &text));
                 }
@@ -1526,7 +1539,7 @@ impl GcsBlobStore {
             410 | 412 => Ok(GcsCancelResult::Unconfirmed),
             _ if response.status().is_success() => Ok(GcsCancelResult::Unconfirmed),
             status => {
-                let text = response.text().await.unwrap_or_default();
+                let text = refusal_text(key, response).await?;
                 Err(map_write_status(key, status, &text))
             }
         }
@@ -1633,7 +1646,7 @@ impl RetentionHolds for GcsBlobStore {
                 .await?;
             let status = response.status().as_u16();
             if !response.status().is_success() {
-                let text = response.text().await.unwrap_or_default();
+                let text = refusal_text(key, response).await?;
                 if status == 404 && !is_missing_bucket(&text) {
                     return Err(Error::MissingObject(key.to_string()));
                 }
@@ -1680,12 +1693,12 @@ impl BlobRetirement for GcsBlobStore {
                             if let Some(until) = item.hold_until() {
                                 latest_hold = Some(latest_hold.map_or(until, |c| c.max(until)));
                             } else {
-                                let text = del.text().await.unwrap_or_default();
+                                let text = refusal_text(key, del).await?;
                                 return Err(map_status(key, 403, &text));
                             }
                         }
                         s => {
-                            let text = del.text().await.unwrap_or_default();
+                            let text = refusal_text(key, del).await?;
                             return Err(map_status(key, s, &text));
                         }
                     }

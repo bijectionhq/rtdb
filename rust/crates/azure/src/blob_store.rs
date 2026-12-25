@@ -175,7 +175,7 @@ impl AzureBlobStore {
             let status = response.status().as_u16();
             if !response.status().is_success() {
                 let headers = response.headers().clone();
-                let text = response.text().await.unwrap_or_default();
+                let text = refusal_text(key, response).await?;
                 return Err(map_read_status(key, status, &headers, &text));
             }
             let ranges = response.headers().get_all("content-range");
@@ -222,7 +222,7 @@ impl AzureBlobStore {
             }
             if !response.status().is_success() {
                 let headers = response.headers().clone();
-                let text = response.text().await.unwrap_or_default();
+                let text = refusal_text(key, response).await?;
                 return Err(map_read_status(key, status, &headers, &text));
             }
             let ranges = response.headers().get_all("content-range");
@@ -274,7 +274,7 @@ impl AzureBlobStore {
         }
         let response = self.send_authed(key, Method::GET, &url, Bytes::new(), &[]).await?;
         let status = response.status().as_u16();
-        let text = response.text().await.unwrap_or_default();
+        let text = refusal_text(key, response).await?;
         let AzureListResponse::EnumerationResults(page) = azure_listing_xml(status, &text, key)?;
         page.into_page(key, &self.container, physical_prefix, continuation, limit)
     }
@@ -566,6 +566,19 @@ fn is_missing_blob(headers: &HeaderMap, body: &str) -> bool {
 
 fn is_blob_already_exists(headers: &HeaderMap, body: &str) -> bool {
     azure_error_code(headers, body) == Some("BlobAlreadyExists")
+}
+
+/// The text of a refusal. It alone tells a missing object from a missing container, so a `404` whose text was not read says neither.
+/// Nor is a success that was cut an answer. The status of any other refusal says enough.
+async fn refusal_text(key: &ObjectKey, response: HttpStream) -> Result<String> {
+    let status = response.status().as_u16();
+    match response.text().await {
+        Ok(text) => Ok(text),
+        Err(error) if status == 404 || status < 300 => {
+            Err(Error::Remote { key: key.to_string(), message: format!("HTTP {status} whose body was not read: {error}") })
+        }
+        Err(_) => Ok(String::new()),
+    }
 }
 
 fn map_status(key: &ObjectKey, status: u16, body: &str) -> Error {
@@ -903,7 +916,7 @@ impl BlobStore for AzureBlobStore {
             }
             if !response.status().is_success() {
                 let headers = response.headers().clone();
-                let text = response.text().await.unwrap_or_default();
+                let text = refusal_text(key, response).await?;
                 if status == 409 && is_blob_already_exists(&headers, &text) {
                     return Ok(CreateOutcome::Occupied);
                 }
@@ -938,7 +951,7 @@ impl BlobStore for AzureBlobStore {
             }
             if !response.status().is_success() {
                 let headers = response.headers().clone();
-                let text = response.text().await.unwrap_or_default();
+                let text = refusal_text(key, response).await?;
                 if status == 404 && is_missing_blob(&headers, &text) {
                     return Ok(ReplaceOutcome::Conflict);
                 }
@@ -967,7 +980,7 @@ impl BlobStore for AzureBlobStore {
                 412 => Ok(DeleteOutcome::Conflict),
                 404 => {
                     let headers = response.headers().clone();
-                    let text = response.text().await.unwrap_or_default();
+                    let text = refusal_text(key, response).await?;
                     if is_missing_blob(&headers, &text) {
                         Ok(DeleteOutcome::Missing)
                     } else {
@@ -976,7 +989,7 @@ impl BlobStore for AzureBlobStore {
                 }
                 _ => {
                     let headers = response.headers().clone();
-                    let text = response.text().await.unwrap_or_default();
+                    let text = refusal_text(key, response).await?;
                     Err(map_write_status(key, status, &headers, &text))
                 }
             }
@@ -1061,7 +1074,7 @@ impl BlobStore for AzureBlobStore {
             }
             let response = store.send_authed(prefix, Method::GET, &url, Bytes::new(), &[]).await?;
             let status = response.status().as_u16();
-            let text = response.text().await.unwrap_or_default();
+            let text = refusal_text(prefix, response).await?;
             let AzureChildResponse::EnumerationResults(page) = azure_listing_xml(status, &text, prefix)?;
             let bound = page.matches_request(&store.container, &directory, continuation.as_ref().map(ListContinuation::as_str));
             let tail = if bound { page.tail() } else { ChildTail::Unknown };
@@ -1236,7 +1249,7 @@ impl AzureBlobStore {
             let status = response.status().as_u16();
             if !response.status().is_success() {
                 let headers = response.headers().clone();
-                let text = response.text().await.unwrap_or_default();
+                let text = refusal_text(key, response).await?;
                 return Err(map_read_status(key, status, &headers, &text));
             }
             let size = response
@@ -1398,7 +1411,7 @@ impl AzureBlobStore {
         if !response.status().is_success() {
             let status = response.status().as_u16();
             let headers = response.headers().clone();
-            let text = response.text().await.unwrap_or_default();
+            let text = refusal_text(key, response).await?;
             return Err(map_write_status(key, status, &headers, &text));
         }
         Ok(block_id)
@@ -1440,7 +1453,7 @@ impl AzureBlobStore {
         }
         if !response.status().is_success() {
             let headers = response.headers().clone();
-            let text = response.text().await.unwrap_or_default();
+            let text = refusal_text(key, response).await?;
             if status == 409 && is_blob_already_exists(&headers, &text) {
                 return Ok(BlockListCompletion::Outcome(CreateOutcome::Occupied));
             }
@@ -1484,7 +1497,7 @@ impl AzureBlobStore {
             412 => false,
             404 => {
                 let headers = response.headers().clone();
-                let text = response.text().await.unwrap_or_default();
+                let text = refusal_text(key, response).await?;
                 if is_missing_blob(&headers, &text) {
                     false
                 } else {
@@ -1493,7 +1506,7 @@ impl AzureBlobStore {
             }
             _ => {
                 let headers = response.headers().clone();
-                let text = response.text().await.unwrap_or_default();
+                let text = refusal_text(key, response).await?;
                 return Err(map_write_status(key, status, &headers, &text));
             }
         };
@@ -1514,7 +1527,7 @@ impl AzureBlobStore {
         let status = response.status().as_u16();
         let headers = response.headers().clone();
         if status == 404 {
-            let text = response.text().await.unwrap_or_default();
+            let text = refusal_text(key, response).await?;
             if is_missing_blob(&headers, &text) {
                 return Ok(Vec::new());
             }
@@ -1651,7 +1664,7 @@ impl RetentionHolds for AzureBlobStore {
             let status = response.status().as_u16();
             if !response.status().is_success() {
                 let headers = response.headers().clone();
-                let text = response.text().await.unwrap_or_default();
+                let text = refusal_text(key, response).await?;
                 if status == 404 && is_missing_blob(&headers, &text) {
                     return Err(Error::MissingObject(key.to_string()));
                 }
@@ -1726,12 +1739,12 @@ impl BlobRetirement for AzureBlobStore {
                                 latest_hold = Some(latest_hold.map_or(until, |c| c.max(until)));
                             } else {
                                 let status = del.status().as_u16();
-                                let err_text = del.text().await.unwrap_or_default();
+                                let err_text = refusal_text(key, del).await?;
                                 return Err(map_status(key, status, &err_text));
                             }
                         }
                         s => {
-                            let err_text = del.text().await.unwrap_or_default();
+                            let err_text = refusal_text(key, del).await?;
                             return Err(map_status(key, s, &err_text));
                         }
                     }
