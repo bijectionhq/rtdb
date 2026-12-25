@@ -1579,7 +1579,7 @@ The table says what is registered. A run record says what passed.
 | [`total_rule`](../verus/total_rule/area.json) | 6 | 8 | `rust/crates/typed/src/total_rule.rs` |
 | [`traffic_lanes`](../verus/traffic_lanes/area.json) | 17 | 14 | `rust/crates/budget/src/traffic_lane/lanes.rs`, `rust/crates/value/src/budget.rs` |
 | [`transaction_basis`](../verus/transaction_basis/area.json) | 30 | 20 | `rust/crates/session/src/key_births/settle_step.rs`, `rust/crates/session/src/txn/basis.rs`, `rust/crates/session/src/txn/undecided.rs`, `rust/crates/value/src/algebra/join.rs` |
-| [`trie_insert`](../verus/trie_insert/area.json) | 22 | 10 | `rust/crates/format/src/trie/insert_step.rs`, `rust/crates/format/src/trie/walk_step.rs` |
+| [`trie_insert`](../verus/trie_insert/area.json) | 26 | 14 | `rust/crates/format/src/trie/insert_step.rs`, `rust/crates/format/src/trie/walk_step.rs` |
 | [`trie_leaf_merge`](../verus/trie_leaf_merge/area.json) | 9 | 21 | `rust/crates/format/src/trie/leaf_find_step.rs`, `rust/crates/format/src/trie/leaf_merge_step.rs`, `rust/crates/format/src/trie/leaf_sort_step.rs` |
 | [`trie_node`](../verus/trie_node/area.json) | 10 | 10 | `rust/crates/format/src/trie/node.rs` |
 | [`truth_rows`](../verus/truth_rows/area.json) | 31 | 28 | `rust/crates/query-operators/src/truth_rows.rs` |

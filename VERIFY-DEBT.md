@@ -9347,3 +9347,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Open: a rewind that hides the head can bring back a hold that was lifted above its cut. An order that ends the base under it is judged over the holds of the base alone.
 - **Two tests ask no function any more that no read calls (format, 2026-12-25).** `ColumnSummary::may_match` and `scalar_compare` had no caller but these tests. Production skips a page by `Held::may_meet` (area `kind_summary`). They are deleted with `ScalarBounds`, `Comparison` and the two tests.
   Owes the build and tests of `rtdb-format`.
+- **The leaves of a live segment are visited in the order of their IIDs, by proof (format, 2026-12-25, by reading).** `walk_step::next_leaf` gives each leaf once, `the_leaves_ascend` says that they stand in the order of the IIDs, and `merge_pending_rows` has the order inside a leaf already. So a walk that stops past an IID has met every row before it.
+  Owes the area `trie_insert` (4 new controls), `trie_node`, and the build and tests of `rtdb-format`, `rtdb-fold-persisted` and `rtdb-query-scan`.

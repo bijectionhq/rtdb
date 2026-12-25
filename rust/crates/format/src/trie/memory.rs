@@ -8,7 +8,7 @@ use super::insert_step::Insert;
 use super::leaf_sort_step::{merge_pending_rows, KeyedRow};
 use super::leaf_split_step::SplitContents;
 use super::node::{self, stored};
-use super::walk_step::{nodes_of, Listed};
+use super::walk_step::{next_leaf, nodes_of, Listed};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TrieConfig { log_limit: usize, page_limit: usize }
@@ -79,19 +79,6 @@ impl Leaf {
 impl TrieNode {
     /// The buckets from the root down to this node.
     pub fn path(&self) -> &[u8] { match self { Self::Branch { path, .. } => path, Self::Leaf(leaf) => leaf.path() } }
-    fn try_visit_leaves<'a, E>(
-        &'a self, visit: &mut impl FnMut(&'a Leaf) -> std::result::Result<(), E>,
-    ) -> std::result::Result<(), E> {
-        match self {
-            Self::Leaf(leaf) => visit(leaf),
-            Self::Branch { children, .. } => {
-                for child in children.iter().flatten() {
-                    child.try_visit_leaves(visit)?;
-                }
-                Ok(())
-            }
-        }
-    }
 }
 
 /// A node as a file stores it. A branch names each child by its place in [`MemoryHashTrie::stored_order`].
@@ -108,12 +95,16 @@ impl MemoryHashTrie {
     pub fn root(&self) -> &Arc<TrieNode> { &self.root }
     pub fn config(&self) -> TrieConfig { self.config }
 
-    /// Visits borrowed leaves in depth-first bucket order and stops at the first visitor error.
+    /// Visits borrowed leaves in bucket order, so in that of their IIDs (`the_leaves_ascend`), and stops at the first visitor error.
     /// The visitor also receives empty leaf nodes.
     pub fn try_visit_leaves<'a, E>(
         &'a self, mut visit: impl FnMut(&'a Leaf) -> std::result::Result<(), E>,
     ) -> std::result::Result<(), E> {
-        self.root.try_visit_leaves(&mut visit)
+        let mut nodes = vec![&self.root];
+        while let Some(node) = next_leaf(&mut nodes) {
+            if let TrieNode::Leaf(leaf) = node.as_ref() { visit(leaf)?; }
+        }
+        Ok(())
     }
 
     /// Every node once: the leaves in bucket order, each child before its branch, and the root last.

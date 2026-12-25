@@ -35,7 +35,11 @@
     "proof::walk_step::child_stands_in_more": "rust/crates/format/src/trie/walk_step.rs",
     "proof::walk_step::counted_in_a_run": "rust/crates/format/src/trie/walk_step.rs",
     "proof::walk_step::a_grown_tree_holds_both": "rust/crates/format/src/trie/walk_step.rs",
-    "proof::walk_step::the_listed_leaves_cut_the_rows": "rust/crates/format/src/trie/walk_step.rs"
+    "proof::walk_step::the_listed_leaves_cut_the_rows": "rust/crates/format/src/trie/walk_step.rs",
+    "proof::walk_step::next_leaf": "rust/crates/format/src/trie/walk_step.rs",
+    "proof::walk_step::push_child": "rust/crates/format/src/trie/walk_step.rs",
+    "proof::walk_step::the_next_child_ascends": "rust/crates/format/src/trie/walk_step.rs",
+    "proof::walk_step::the_leaves_ascend": "rust/crates/format/src/trie/walk_step.rs"
   },
   "controls": {
     "a_leaf_does_not_take_its_rows": {
@@ -215,6 +219,74 @@
           "file": "rust/crates/format/src/trie/walk_step.rs",
           "function": "list_child",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_walk_over_the_leaves_ends_at_the_first": {
+      "defect": "A walk over the live rows ends at its first leaf.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "find": "else { return Some(node); };",
+          "replace": "else { return None; };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "function": "next_leaf",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_leaves_are_visited_from_the_last_bucket": {
+      "defect": "The first bucket of a branch is visited last, so a walk that stops past an IID leaves out rows before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "find": "push_child(nodes, &children[3]);",
+          "replace": "push_child(nodes, &children[0]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "function": "next_leaf",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_bucket_is_left_out": {
+      "defect": "A child of a branch is never visited.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "find": "            nodes.push(node);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "function": "push_child",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_leaves_descend": {
+      "defect": "The leaves are said to stand in the opposite order.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "find": "a[d] < b[d] && forall |i: int| 0 <= i < d",
+          "replace": "a[d] > b[d] && forall |i: int| 0 <= i < d"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "function": "the_next_child_ascends",
+          "category": "assertion failed"
         }
       ]
     }

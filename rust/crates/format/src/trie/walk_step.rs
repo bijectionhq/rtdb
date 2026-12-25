@@ -153,6 +153,216 @@ verus! {
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+    /// The leaves with their rows that a walk has still to visit. The last node of `nodes` comes first.
+    pub(crate) open spec fn unread<'a, N: Layer>(nodes: Seq<&'a N>) -> Seq<StoredRun>
+        decreases nodes.len(),
+    {
+        if nodes.len() == 0 { Seq::empty() } else { runs_of(*nodes.last()) + unread(nodes.drop_last()) }
+    }
+
+    pub(crate) open spec fn all_well<'a, N: Layer>(nodes: Seq<&'a N>, iid_at: IidAt) -> bool {
+        forall |i: int| 0 <= i < nodes.len() ==> well(*#[trigger] nodes[i], iid_at)
+    }
+
+    /// How many nodes a tree has.
+    spec fn nodes_in<N: Layer>(node: N) -> nat
+        decreases 64 - path_of(node).len(), 1nat,
+    {
+        match node.shape() {
+            Shape::Leaf { .. } => 1,
+            Shape::Branch { path, children } => 1 + nodes_below(children[0], path.len()) + nodes_below(children[1], path.len())
+                + nodes_below(children[2], path.len()) + nodes_below(children[3], path.len()),
+        }
+    }
+
+    spec fn nodes_below<N: Layer>(child: Option<N>, depth: nat) -> nat
+        decreases 64 - depth, 0nat,
+    {
+        match child {
+            Some(node) => if depth < path_of(node).len() <= 64 { nodes_in(node) } else { 0 },
+            None => 0,
+        }
+    }
+
+    spec fn nodes_left<'a, N: Layer>(nodes: Seq<&'a N>) -> nat
+        decreases nodes.len(),
+    {
+        if nodes.len() == 0 { 0 } else { nodes_in(*nodes.last()) + nodes_left(nodes.drop_last()) }
+    }
+
+    /// The leaves under `a` come before those under `b`: the two paths part at a digit that is less in `a`. So every IID
+    /// that leads to `a` is less than every one that leads to `b`.
+    pub(crate) open spec fn parts(a: Seq<u8>, b: Seq<u8>) -> bool {
+        exists |d: int| #[trigger] parts_at(a, b, d)
+    }
+
+    pub(crate) open spec fn parts_at(a: Seq<u8>, b: Seq<u8>, d: int) -> bool {
+        0 <= d < a.len() && d < b.len() && a[d] < b[d] && forall |i: int| 0 <= i < d ==> a[i] == b[i]
+    }
+
+    pub(crate) open spec fn ascend(runs: Seq<StoredRun>) -> bool {
+        forall |i: int, j: int| 0 <= i < j < runs.len() ==> parts((#[trigger] runs[i]).path, (#[trigger] runs[j]).path)
+    }
+
+    pub(crate) open spec fn starts(path: Seq<u8>, front: Seq<u8>) -> bool {
+        front.len() <= path.len() && forall |i: int| 0 <= i < front.len() ==> path[i] == front[i]
+    }
+
+    pub(crate) open spec fn all_under(runs: Seq<StoredRun>, front: Seq<u8>) -> bool {
+        forall |i: int| 0 <= i < runs.len() ==> starts((#[trigger] runs[i]).path, front)
+    }
+
+    /// The paths lie under `front`, with a digit below `bucket` next.
+    spec fn led(runs: Seq<StoredRun>, front: Seq<u8>, bucket: int) -> bool {
+        forall |i: int| 0 <= i < runs.len() ==> starts((#[trigger] runs[i]).path, front)
+            && front.len() < runs[i].path.len() && runs[i].path[front.len() as int] < bucket
+    }
+
+    proof fn the_next_child_ascends(done: Seq<StoredRun>, next: Seq<StoredRun>, front: Seq<u8>, bucket: int)
+        requires
+            0 <= bucket < 4, led(done, front, bucket), ascend(done), all_under(next, front.push(bucket as u8)), ascend(next),
+        ensures led(done + next, front, bucket + 1), ascend(done + next),
+    {
+        let all = done + next;
+        let depth = front.len() as int;
+        assert forall |i: int| 0 <= i < next.len() implies starts((#[trigger] next[i]).path, front)
+            && front.len() < next[i].path.len() && next[i].path[depth] == bucket by {
+            let own = front.push(bucket as u8);
+            assert(own[depth] == bucket);
+            assert forall |k: int| 0 <= k < front.len() implies next[i].path[k] == front[k] by { assert(own[k] == front[k]); }
+        }
+        assert forall |i: int| 0 <= i < all.len() implies starts((#[trigger] all[i]).path, front)
+            && front.len() < all[i].path.len() && all[i].path[depth] < bucket + 1 by {
+            if i < done.len() { assert(all[i] == done[i]); } else { assert(all[i] == next[i - done.len()]); }
+        }
+        assert forall |i: int, j: int| 0 <= i < j < all.len()
+            implies parts((#[trigger] all[i]).path, (#[trigger] all[j]).path) by {
+            if j < done.len() {
+                assert(all[i] == done[i] && all[j] == done[j]);
+            } else if i >= done.len() {
+                assert(all[i] == next[i - done.len()] && all[j] == next[j - done.len()]);
+            } else {
+                assert(all[i] == done[i] && all[j] == next[j - done.len()]);
+                assert(parts_at(all[i].path, all[j].path, depth));
+            }
+        }
+    }
+
+    /// The leaves of a tree stand in the order of the IIDs that lead to them.
+    pub(crate) proof fn the_leaves_ascend<N: Layer>(node: N, iid_at: IidAt)
+        requires well(node, iid_at),
+        ensures all_under(runs_of(node), path_of(node)), ascend(runs_of(node)),
+        decreases 64 - path_of(node).len(),
+    {
+        if let Shape::Branch { path, children } = node.shape() {
+            layer_runs(node, path, children, iid_at);
+            if let Some(child) = children[0] { the_leaves_ascend(child, iid_at); }
+            if let Some(child) = children[1] { the_leaves_ascend(child, iid_at); }
+            if let Some(child) = children[2] { the_leaves_ascend(child, iid_at); }
+            if let Some(child) = children[3] { the_leaves_ascend(child, iid_at); }
+            let none = Seq::<StoredRun>::empty();
+            let one = none + below(children[0]);
+            let two = one + below(children[1]);
+            let three = two + below(children[2]);
+            the_next_child_ascends(none, below(children[0]), path, 0);
+            the_next_child_ascends(one, below(children[1]), path, 1);
+            the_next_child_ascends(two, below(children[2]), path, 2);
+            the_next_child_ascends(three, below(children[3]), path, 3);
+            assert(runs_of(node) =~= three + below(children[3]));
+        }
+    }
+}
+
+/// Takes the next leaf of a walk over a tree, which starts with the root alone in `nodes`. A walk that is left early has
+/// opened no node behind the leaf that it stands at.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(iid_at): Ghost<IidAt>
+    requires all_well(old(nodes)@, iid_at),
+    ensures
+        all_well(final(nodes)@, iid_at),
+        match out {
+            Some(leaf) => leaf.shape() is Leaf && well(*leaf, iid_at)
+                && unread(old(nodes)@) == runs_of(*leaf) + unread(final(nodes)@),
+            None => unread(old(nodes)@).len() == 0 && final(nodes)@.len() == 0,
+        },
+))]
+pub(crate) fn next_leaf<'a, N: Node>(nodes: &mut Vec<&'a N>) -> Option<&'a N> {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost all = nodes@; }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant all_well(nodes@, iid_at), unread(nodes@) == unread(all),
+        decreases nodes_left(nodes@),
+    ))]
+    loop {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = nodes@; }
+        let node: &'a N = match nodes.pop() { Some(node) => node, None => return None };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(before.last() == node && nodes@ == before.drop_last());
+            assert(well(*before[before.len() - 1], iid_at));
+        }
+        let Opened::Branch(children) = node.open() else { return Some(node); };
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost path = path_of(*node);
+            let ghost rest = nodes@;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof_with! { Ghost(iid_at), Ghost(path.len()) }
+        push_child(nodes, &children[3]);
+        #[cfg(verus_keep_ghost)]
+        proof_with! { Ghost(iid_at), Ghost(path.len()) }
+        push_child(nodes, &children[2]);
+        #[cfg(verus_keep_ghost)]
+        proof_with! { Ghost(iid_at), Ghost(path.len()) }
+        push_child(nodes, &children[1]);
+        #[cfg(verus_keep_ghost)]
+        proof_with! { Ghost(iid_at), Ghost(path.len()) }
+        push_child(nodes, &children[0]);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            layer_runs(*node, path, children@, iid_at);
+            assert(unread(nodes@) =~= runs_of(*node) + unread(rest));
+        }
+    }
+}
+
+/// Puts `child` before the nodes that wait, where there is one.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    with Ghost(iid_at): Ghost<IidAt>, Ghost(depth): Ghost<nat>
+    requires
+        depth < 64, all_well(old(nodes)@, iid_at),
+        *child matches Some(node) ==> path_of(node).len() == depth + 1 && well(node, iid_at),
+    ensures
+        all_well(final(nodes)@, iid_at),
+        unread(final(nodes)@) == below(*child) + unread(old(nodes)@),
+        nodes_left(final(nodes)@) == nodes_below(*child, depth) + nodes_left(old(nodes)@),
+))]
+fn push_child<'a, N: Node>(nodes: &mut Vec<&'a N>, child: &'a Option<N>) {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost before = nodes@; }
+    match child {
+        Some(node) => {
+            nodes.push(node);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(nodes@.last() == node && nodes@.drop_last() =~= before);
+                assert forall |i: int| 0 <= i < nodes@.len() implies well(*#[trigger] nodes@[i], iid_at) by {
+                    if i < before.len() { assert(nodes@[i] == before[i]); }
+                }
+            }
+        }
+        None => {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(below(*child) + unread(before) =~= unread(before)); }
+        }
+    }
+}
+
 /// Every node of the tree at `root`, children first.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     with Ghost(iid_at): Ghost<IidAt>
