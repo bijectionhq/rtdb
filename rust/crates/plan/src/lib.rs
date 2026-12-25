@@ -47,6 +47,7 @@ pub use side_index::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, attac
 pub use explain::{ExplainMode, ExplainPlan, explain_analyze_schema};
 
 mod apply_push;
+mod apply_shapes;
 mod constants;
 mod equal_columns;
 mod group_filter;

@@ -1,0 +1,136 @@
+{
+  "summary": "An apply becomes the join of its kind, on the condition of its dependent plan and over its two inputs. A selection on a mark is the semi join on the condition and the comparison, and one on its negation the anti join on the candidates that are not false.",
+  "caller_sources": [
+    "rust/crates/plan/src/rules/decorrelate.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::apply_shapes::joined": "rust/crates/plan/src/apply_shapes.rs",
+    "proof::apply_shapes::mark_joined": "rust/crates/plan/src/apply_shapes.rs",
+    "proof::apply_shapes::is_guarded": "rust/crates/plan/src/apply_shapes.rs",
+    "proof::apply_shapes::counted": "rust/crates/plan/src/apply_shapes.rs"
+  },
+  "controls": {
+    "a_scalar_apply_is_a_left_join": {
+      "defect": "A scalar subquery with two rows gives two rows, and no error.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "find": "        ApplyKind::Single | ApplyKind::Scalar => JoinKind::Single,\n",
+          "replace": "        ApplyKind::Scalar => JoinKind::Left,\n        ApplyKind::Single => JoinKind::Single,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_left_apply_drops_its_rows": {
+      "defect": "A row without a match is gone from LEFT JOIN LATERAL.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "find": "        ApplyKind::Left => JoinKind::Left,\n",
+          "replace": "        ApplyKind::Left => JoinKind::Inner,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_condition_of_the_apply_is_lost": {
+      "defect": "Each input row meets every dependent row.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "find": "Ok(Some(P::join(kind, on, input, dependent)?))",
+          "replace": "Ok(Some(P::join(kind, None, input, dependent)?))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_comparison_leaves_the_negation_true": {
+      "defect": "1 NOT IN (NULL) keeps the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "find": "let test = if negated { comparison.unless_false() } else { comparison };",
+          "replace": "let test = comparison;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "function": "mark_joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_comparison_runs_first": {
+      "defect": "1 / b = a runs for a row that the condition b <> 0 leaves out.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "find": "Some(on) => on.behind(test),",
+          "replace": "Some(on) => test.behind(on),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "function": "mark_joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_constant_column_fills_the_row": {
+      "defect": "LEFT JOIN LATERAL (SELECT 1 AS one ...) gives 1 for a row without a match.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "find": "{ keeps_input && !copies_dependent }",
+          "replace": "{ false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "function": "is_guarded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_without_a_match_is_counted": {
+      "defect": "COUNT(*) FILTER (...) over no row is 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "find": "        Some(filter) => matched.beside(filter),\n",
+          "replace": "        Some(filter) => filter,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
