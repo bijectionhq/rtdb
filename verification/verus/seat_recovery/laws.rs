@@ -1,6 +1,7 @@
 // The recovery of a writer over any answers that its steps can get.
 use crate::RecoveryCause;
 use crate::{failure::AttemptFailureKind, outcome::{Retry, classify}};
+use crate::answers::{AfterAppend, Refused, after_append, after_roll};
 use crate::machine::{SeatRecoveryMachine, SeatRecoveryStep, StandFlags, StepOutcome, asks, settles};
 use vstd::prelude::*;
 
@@ -13,6 +14,19 @@ fn a_batch_the_log_may_hold_is_never_told_as_refused(kind: AttemptFailureKind, r
     let fate = classify(effect, retry, false, false);
     assert(kind is Indefinite || kind is MayHold || kind is Reserving ==> fate is Unknown);
     assert(kind is Unsent || kind is Expired || kind is Absent ==> effect is NotApplied);
+}
+
+/// After a refused append or roll the recovery withdraws the writer, fails, or settles the roll first. It never reads the
+/// head on the strength of a write that was refused, at whatever step it stands.
+fn a_refused_write_never_reads_the_head(at: SeatRecoveryMachine, refused: Refused, doubtful: bool, holds: bool) {
+    let mut appended = at;
+    if let AfterAppend::Withdraw = after_append(refused, holds) {
+        let step = appended.advance(StepOutcome::AppendFencedOrHeadMoved);
+        assert(step is Withdraw || step is Unasked);
+    }
+    let mut rolled = at;
+    let step = rolled.advance(StepOutcome::Roll(after_roll(refused, doubtful, holds)));
+    assert(!(step is ReadFreshHead) && !(step is Proceed));
 }
 
 /// The recovery asks for at most five steps. It goes on for a seated writer whose reservation or unknown append is open

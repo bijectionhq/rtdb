@@ -1,0 +1,59 @@
+{
+  "summary": "What a writer keeps of a replay that stopped. A log that holds another history is a fault that stays, whatever was applied before, and the writer is put back only over an applied prefix.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/replay.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::kept::kept": "rust/crates/writer/src/pipeline/replay/kept.rs",
+    "proof::laws::a_writer_goes_on_only_over_one_history": "verification/verus/replay_kept/laws.rs"
+  },
+  "controls": {
+    "an_applied_prefix_hides_a_contradiction": {
+      "defect": "A replay that applied some records keeps them although the log holds two histories.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/kept.rs",
+          "find": "            if contradicts {\n                Keeps::Fault\n            } else if prefix {\n                Keeps::Prefix",
+          "replace": "            if prefix {\n                Keeps::Prefix\n            } else if contradicts {\n                Keeps::Fault"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/kept.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_put_a_writer_over_a_regressed_log": {
+      "defect": "Code and contract keep the prefix of a log that moved backwards.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/kept.rs",
+          "find": "out is Fault == (stopped is Regressed || (stopped matches",
+          "replace": "out is Fault == ((stopped matches"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/kept.rs",
+          "find": "out is Prefix == (stopped is Extension ||",
+          "replace": "out is Prefix == (stopped is Regressed || stopped is Extension ||"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/kept.rs",
+          "find": "Stopped::Regressed => Keeps::Fault",
+          "replace": "Stopped::Regressed => Keeps::Prefix"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/replay_kept/laws.rs",
+          "function": "a_writer_goes_on_only_over_one_history",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

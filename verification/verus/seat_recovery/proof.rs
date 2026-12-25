@@ -15,6 +15,8 @@ use recovery_cause::RecoveryCause;
 mod failure;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/machine.rs"]
 mod machine;
+#[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/answers.rs"]
+mod answers;
 
 mod laws;
 

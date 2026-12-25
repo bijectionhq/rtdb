@@ -1,5 +1,5 @@
 {
-  "summary": "How a writer settles a failed write on its seat before it reads its prefix again. It goes on only from a head read after the last step that could change the log, a deadline reservation needs a roll first, a fence ends the writer, and the recovery asks for at most five steps. What the caller is told of its batch is the effect of the one rule `WriteState::effect`: unknown exactly while the log may hold it.",
+  "summary": "How a writer settles a failed write on its seat before it reads its prefix again. It goes on only from a head read after the last step that could change the log, a deadline reservation needs a roll first, a fence ends the writer, and the recovery asks for at most five steps. What the caller is told of its batch is the effect of the one rule `WriteState::effect`: unknown exactly while the log may hold it. A refused write that settles the seat never lets the writer go on, and a seat without its capability asks no more.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/recovery.rs"
   ],
@@ -14,7 +14,11 @@
     "proof::laws::a_recovery_ends_and_goes_on_from_a_settled_head": "verification/verus/seat_recovery/laws.rs",
     "proof::failure::AttemptFailureKind::write_state": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
     "proof::laws::a_batch_the_log_may_hold_is_never_told_as_refused": "verification/verus/seat_recovery/laws.rs",
-    "proof::failure::AttemptFailureKind::disposition": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs"
+    "proof::failure::AttemptFailureKind::disposition": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+    "proof::answers::settled_here": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
+    "proof::answers::after_append": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
+    "proof::answers::after_roll": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
+    "proof::laws::a_refused_write_never_reads_the_head": "verification/verus/seat_recovery/laws.rs"
   },
   "controls": {
     "a_reservation_goes_on_without_a_roll": {
@@ -218,6 +222,84 @@
           "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
           "function": "cause_after_resume",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seat_without_a_capability_asks_again": {
+      "defect": "A seat that gave up its capability inside the call stays recovering for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
+          "find": "if holds && !matches!(refused, Refused::Taken)",
+          "replace": "if !matches!(refused, Refused::Taken)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
+          "function": "after_append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_quarantined_roll_is_told_as_an_error": {
+      "defect": "A writer whose head is quarantined stays and rolls again.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
+          "find": "        Refused::Taken | Refused::Quarantined => RollOutcome::FencedOrHeadMoved,\n        Refused::Unknown | Refused::Other =>",
+          "replace": "        Refused::Taken => RollOutcome::FencedOrHeadMoved,\n        Refused::Quarantined | Refused::Unknown | Refused::Other =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
+          "function": "after_roll",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_of_another_segment_settles": {
+      "defect": "The recovery takes the end of a segment that it did not begin on.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
+          "find": "if recorded == end { Some(true) } else { None },\n        Settled::Rolled { recorded: None",
+          "replace": "if recorded <= end { Some(true) } else { None },\n        Settled::Rolled { recorded: None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
+          "function": "settled_here",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_take_a_doubtful_roll_as_done": {
+      "defect": "Code and contract count a roll with no known outcome as done, so the writer reads the head while the roll can still land.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
+          "find": "out is UnknownWithUnknownSeen == (refused is Unknown && doubtful)",
+          "replace": "out is Rolled == (refused is Unknown && doubtful)"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
+          "find": "    !(out is Rolled),\n",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/answers.rs",
+          "find": "Refused::Unknown if doubtful => RollOutcome::UnknownWithUnknownSeen",
+          "replace": "Refused::Unknown if doubtful => RollOutcome::Rolled"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_recovery/laws.rs",
+          "function": "a_refused_write_never_reads_the_head",
+          "category": "assertion failed"
         }
       ]
     }

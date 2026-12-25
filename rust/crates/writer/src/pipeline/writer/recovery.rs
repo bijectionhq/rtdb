@@ -1,5 +1,6 @@
 //! Settles interrupted appends and restores the writer from its fenced durable prefix.
 
+mod answers;
 mod cursor;
 mod failure;
 mod lasting;
@@ -7,15 +8,36 @@ pub(in crate::pipeline) mod space;
 mod machine;
 pub(in crate::pipeline) use cursor::Serving;
 
-use logkeeper_contract::{BatchSeal, Unknown, UnknownCause};
+use logkeeper_contract::{BatchSeal, Refusal, Unknown, UnknownCause, WriteError};
 
 use super::*;
 use super::super::quarantine::WriterEquivocation;
 use super::super::seat::RecoveryCause;
+use answers::{AfterAppend, Refused, Settled};
 use failure::{AttemptFailureKind, LocalResetContext, RecoveryDispositionKind, RefusalKind};
 use lasting::{Attempt, Failing};
 use rtdb_value::outcome::OutcomeEffect;
 use machine::{RollOutcome, SeatRecoveryMachine, SeatRecoveryStep, StandFlags, StepOutcome};
+
+/// The two seals of a refusal that shows two histories, or the refusal as it was.
+fn equivocation(error: WriteError) -> std::result::Result<(Option<BatchSeal>, BatchSeal), WriteError> {
+    match error {
+        WriteError::Definite(Refusal::Equivocated { held, sent })
+        | WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } }) => Ok((held.map(|held| *held), *sent)),
+        error => Err(error),
+    }
+}
+
+impl Refused {
+    fn of(error: &WriteError) -> Self {
+        match error {
+            WriteError::Unknown(_) => Self::Unknown,
+            WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Fenced) => Self::Taken,
+            error if rtdb_log::refusal::refused_by_quarantine(error) => Self::Quarantined,
+            WriteError::Definite(_) => Self::Other,
+        }
+    }
+}
 
 /// A durable decision can reserve a slot beyond the last log frame.
 pub(super) fn resume_position(stream: FrameCoordinates, head: Lsn, through: Version) -> Result<(Version, Lsn)> {
@@ -478,46 +500,44 @@ impl Writes<'_> {
         let (mut machine, mut step) = SeatRecoveryMachine::start(cause, stand_flags);
         let mut installed = None;
         let mut claimed = None;
-        let mut pending_roll_error: Option<logkeeper_contract::WriteError> = None;
+        let mut pending_roll_error: Option<WriteError> = None;
         let head = loop {
             match step {
                 SeatRecoveryStep::RecoverAppend => {
                     let seat = seat.as_ref().ok_or_else(no_writer)?;
                     let from = from.ok_or_else(no_writer)?;
-                    match seat.writer.recover_append(&seat.log, from, writer_epoch.epoch.0).await {
-                        Ok(Some(rtdb_log::seat::Recovered::Rolled { end })) => {
-                            if seat.stand().rolled_end(from) != Some(Lsn(end.end())) {
-                                return Err(no_writer());
+                    let recovered = match seat.writer.recover_append(&seat.log, from, writer_epoch.epoch.0).await {
+                        Ok(recovered) => recovered.ok_or_else(no_writer)?,
+                        Err(error) => {
+                            let error = match equivocation(error) {
+                                Ok((held, sent)) => return Err(self.equivocated(held, sent).await),
+                                Err(error) => error,
+                            };
+                            // The seat can give up its capability itself: the recovered end disagrees with the settlement of
+                            // the unknown claim (`Seat::install_settled`), or a fenced reseal could not settle.
+                            let holds = !seat.writer.is_withdrawn() && seat.writer.holds().await;
+                            match answers::after_append(Refused::of(&error), holds) {
+                                AfterAppend::Withdraw => {
+                                    step = machine.advance(StepOutcome::AppendFencedOrHeadMoved);
+                                    continue;
+                                }
+                                AfterAppend::Fail => return Err(rtdb_log::write_error(error)),
                             }
-                            installed = Some(end);
-                            step = machine.advance(StepOutcome::AppendRecovered { rolled: true });
                         }
+                    };
+                    let (end, settled) = match recovered {
+                        rtdb_log::seat::Recovered::Rolled { end } => (end, Settled::Rolled {
+                            recorded: seat.stand().rolled_end(from).map(|recorded| recorded.0), end: end.end(),
+                        }),
                         // A quorum held every batch sent: the writer stays on `from`, and the fresh head it reads must
                         // reach the end it resumed through.
-                        Ok(Some(rtdb_log::seat::Recovered::Resumed { through })) => {
-                            if seat.segment().id != from {
-                                return Err(no_writer());
-                            }
-                            installed = Some(through);
-                            step = machine.advance(StepOutcome::AppendRecovered { rolled: false });
+                        rtdb_log::seat::Recovered::Resumed { through } => {
+                            (through, Settled::Resumed { same_segment: seat.segment().id == from })
                         }
-                        Ok(None) => return Err(no_writer()),
-                        Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::Equivocated { held, sent })
-                            | logkeeper_contract::WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } })) => {
-                            return Err(self.equivocated(held.map(|held| *held), *sent).await);
-                        }
-                        Err(logkeeper_contract::WriteError::Definite(
-                            logkeeper_contract::Refusal::HeadMoved { .. } | logkeeper_contract::Refusal::Fenced,
-                        )) => step = machine.advance(StepOutcome::AppendFencedOrHeadMoved),
-                        // The seat gave up its capability itself (`Seat::install_settled`: the recovered end disagrees
-                        // with the unknown claim's settlement, or `Seat::recover_append` consumed its capability on a
-                        // fenced reseal that could not settle), so this recovery withdraws now instead of leaving a
-                        // zombie writer holding no capability over a fenced segment.
-                        Err(_) if seat.writer.is_withdrawn() || !seat.writer.holds().await => {
-                            step = machine.advance(StepOutcome::AppendFencedOrHeadMoved);
-                        }
-                        Err(error) => return Err(rtdb_log::write_error(error)),
-                    }
+                    };
+                    let rolled = answers::settled_here(settled).ok_or_else(no_writer)?;
+                    installed = Some(end);
+                    step = machine.advance(StepOutcome::AppendRecovered { rolled });
                 }
                 SeatRecoveryStep::CheckUnfenced => {
                     let seat = seat.as_ref().ok_or_else(no_writer)?;
@@ -538,21 +558,15 @@ impl Writes<'_> {
                     ).await?;
                     let outcome = match seat.writer.roll(from, published.map(|published| published.into_checkpoint())).await {
                         Ok(_) => RollOutcome::Rolled,
-                        Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::Equivocated { held, sent })
-                            | logkeeper_contract::WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } })) => {
-                            return Err(self.equivocated(held.map(|held| *held), *sent).await);
-                        }
-                        Err(logkeeper_contract::WriteError::Unknown(_)) if seat.stand().unknown_seen() => {
-                            RollOutcome::UnknownWithUnknownSeen
-                        }
-                        Err(_) if !seat.writer.holds().await => RollOutcome::LostHold,
-                        Err(logkeeper_contract::WriteError::Definite(
-                            logkeeper_contract::Refusal::HeadMoved { .. } | logkeeper_contract::Refusal::Fenced,
-                        )) => RollOutcome::FencedOrHeadMoved,
-                        Err(error) if rtdb_log::refusal::refused_by_quarantine(&error) => RollOutcome::FencedOrHeadMoved,
                         Err(error) => {
+                            let error = match equivocation(error) {
+                                Ok((held, sent)) => return Err(self.equivocated(held, sent).await),
+                                Err(error) => error,
+                            };
+                            let (doubtful, holds) = (seat.stand().unknown_seen(), seat.writer.holds().await);
+                            let outcome = answers::after_roll(Refused::of(&error), doubtful, holds);
                             pending_roll_error = Some(error);
-                            RollOutcome::OtherError
+                            outcome
                         }
                     };
                     step = machine.advance(StepOutcome::Roll(outcome));

@@ -11,9 +11,17 @@ use logkeeper_contract::{Head, Lsn};
 use rtdb_log::{DatabaseLog, ends::FreshEnd, segment_log::SegmentLog};
 use rtdb_unit_store::{IoClass, ReadContext};
 use rtdb_tx::replay::{Committed, ReplayError, SegmentStart, refused_at};
+use kept::{Keeps, Stopped, kept};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, ConflictKind, FaultKind, InterruptedKind, Kind, Result}};
 
 use super::{WriterCore, writer::{AcknowledgedEnd, Answer, Unsent}, receipt_evidence::{ReceiptsNow, Prefix, Recorded}, refresh::{AfterFailure, Refresh}, seat::Health};
+
+mod kept;
+
+/// Whether `error` says that the log holds another history than the applied one.
+fn contradicts(error: &Anomaly) -> bool {
+    matches!(error.kind, Kind::Fault(FaultKind::Regressed) | Kind::Interrupted(InterruptedKind::Equivocated))
+}
 
 impl<T> Recorded<T> {
     /// The receipt with `current`, else a refusal that says nothing of what the key decided.
@@ -261,8 +269,10 @@ impl WriterCore {
             match state.verify_unchanged_head(&self.db_log).await {
                 Ok(Some(end)) => return Ok(Some(end)),
                 Ok(None) => (),
-                Err(error) if matches!(error.kind, Kind::Fault(FaultKind::Regressed) | Kind::Interrupted(InterruptedKind::Equivocated)) => return Err(self.fail_regressed(error)),
-                Err(error) => return Err(error),
+                Err(error) => return Err(match kept(Stopped::Failed { prefix: true, contradicts: contradicts(&error) }) {
+                    Keeps::Fault => self.fail_regressed(error),
+                    Keeps::Prefix | Keeps::Nothing => error,
+                }),
             }
         }
         // A cancelled replay drops the prefix and its writer together.
@@ -308,20 +318,21 @@ impl WriterCore {
     }
 
     fn keep_replayed(&mut self, error: ReplayError) -> Anomaly {
-        match error {
-            ReplayError::Extension { kind, resume, at, .. } => {
-                self.seat.phase.install(*resume);
-                self.publish_exact_mirror();
-                refused_at(kind.anomaly(), at)
-            }
+        let (stopped, error, resume) = match error {
+            ReplayError::Extension { kind, resume, at, .. } => (Stopped::Extension, refused_at(kind.anomaly(), at), Some(resume)),
             ReplayError::Failed { error, resume } => {
-                // Without a resumable prefix the writer is not put back.
-                self.seat.phase.fail(|_| resume.map_or(Health::Unloaded, |resume| Health::Ready(*resume)));
+                (Stopped::Failed { prefix: resume.is_some(), contradicts: contradicts(&error) }, error, resume)
+            }
+            ReplayError::Regressed(error) => (Stopped::Regressed, error, None),
+        };
+        // Without a prefix the writer is not put back.
+        self.seat.phase.fail(|_| resume.map_or(Health::Unloaded, |resume| Health::Ready(*resume)));
+        match kept(stopped) {
+            Keeps::Fault => self.fail_regressed(error),
+            Keeps::Prefix | Keeps::Nothing => {
                 self.publish_exact_mirror();
-                if error.is(&Kind::Interrupted(InterruptedKind::Equivocated)) { return self.fail_regressed(error); }
                 error
             }
-            ReplayError::Regressed(error) => self.fail_regressed(error),
         }
     }
 

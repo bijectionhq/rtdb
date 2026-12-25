@@ -5595,6 +5595,7 @@ verification/verus/root_step/area.json	root_step	verus	keep	r-w1-core	When a wri
 verification/verus/root_step/proof.rs	-	verus	keep	r-w1-core	When a writer may cut a root, what the root still owes, and what certifies it (root_step)	design	active
 verification/verus/root_step/proof.rs	root_step	verus	keep	r-w1-core	When a writer may cut a root, what the root still owes, and what certifies it (root_step)	design	active
 rust/crates/writer/src/pipeline/writer/recovery/machine.rs	seat_recovery	verus	keep	r-w1-core	How a writer settles a failed write on its seat, and when it goes on from the head it read (seat_recovery)	design	active
+rust/crates/writer/src/pipeline/writer/recovery/answers.rs	seat_recovery	verus	keep	r-w1-core	How a writer settles a failed write on its seat, and when it goes on from the head it read (seat_recovery)	design	active
 rust/crates/writer/src/pipeline/writer/recovery/failure.rs	seat_recovery	verus	keep	r-w1-core	How a writer settles a failed write on its seat, and when it goes on from the head it read (seat_recovery)	design	active
 rust/crates/writer/src/pipeline/seat/recovery_cause.rs	seat_recovery	verus	keep	r-w1-core	How a writer settles a failed write on its seat, and when it goes on from the head it read (seat_recovery)	design	active
 rust/crates/writer/src/pipeline/writer/recovery.rs	seat_recovery	verus	keep	r-w1-core	How a writer settles a failed write on its seat, and when it goes on from the head it read (seat_recovery)	design	active
@@ -14083,3 +14084,11 @@ verification/verus/missed_erases/laws.rs	-	verus	keep	r-w2-fold	Work under older
 verification/verus/missed_erases/laws.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
 verification/verus/missed_erases/proof.rs	-	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
 verification/verus/missed_erases/proof.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/writer/src/pipeline/replay/kept.rs	replay_kept	verus	keep	r-w1-core	What a writer keeps of a replay that stopped, and that a log with another history is a fault that stays (replay_kept)	design	active
+rust/crates/writer/src/pipeline/replay.rs	replay_kept	verus	keep	r-w1-core	What a writer keeps of a replay that stopped, and that a log with another history is a fault that stays (replay_kept)	design	active
+verification/verus/replay_kept/area.json	-	verus	keep	r-w1-core	What a writer keeps of a replay that stopped, and that a log with another history is a fault that stays (replay_kept)	design	active
+verification/verus/replay_kept/area.json	replay_kept	verus	keep	r-w1-core	What a writer keeps of a replay that stopped, and that a log with another history is a fault that stays (replay_kept)	design	active
+verification/verus/replay_kept/laws.rs	-	verus	keep	r-w1-core	What a writer keeps of a replay that stopped, and that a log with another history is a fault that stays (replay_kept)	design	active
+verification/verus/replay_kept/laws.rs	replay_kept	verus	keep	r-w1-core	What a writer keeps of a replay that stopped, and that a log with another history is a fault that stays (replay_kept)	design	active
+verification/verus/replay_kept/proof.rs	-	verus	keep	r-w1-core	What a writer keeps of a replay that stopped, and that a log with another history is a fault that stays (replay_kept)	design	active
+verification/verus/replay_kept/proof.rs	replay_kept	verus	keep	r-w1-core	What a writer keeps of a replay that stopped, and that a log with another history is a fault that stays (replay_kept)	design	active
