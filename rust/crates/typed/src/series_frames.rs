@@ -105,9 +105,10 @@ impl Frame {
     /// The instant of sample `index`, which `new` admitted on the axis.
     #[allow(clippy::indexing_slicing, reason = "Callers pass an index below `samples`, and `new` admitted one offset for each sample.")]
     fn instant(&self, index: usize) -> i64 {
-        self.at + match &self.spacing {
-            Spacing::Step(step) => step * index as i64,
-            Spacing::Offsets(offsets) => offsets[index],
+        match &self.spacing {
+            // A frame that starts below zero can be longer than an i64 holds, though each of its instants fits.
+            Spacing::Step(step) => (i128::from(self.at) + i128::from(*step) * index as i128) as i64,
+            Spacing::Offsets(offsets) => self.at + offsets[index],
         }
     }
 
@@ -247,6 +248,8 @@ mod tests {
         assert!(of(2, Spacing::Offsets(vec![0, 0])).is_err());
         assert_eq!(of(3, Spacing::Step(i64::MAX / 2)).unwrap().instant(2), i64::MAX - 1);
         assert!(of(3, Spacing::Step(i64::MAX / 2 + 1)).is_err());
+        let long = Frame::new(i64::MIN, 3, Spacing::Step(i64::MAX), BTreeMap::new()).unwrap();
+        assert_eq!((0..3).map(|at| long.instant(at)).collect::<Vec<_>>(), [i64::MIN, -1, i64::MAX - 1]);
         assert!(Frame::new(i64::MAX - 1, 1, Spacing::Step(1), BTreeMap::new()).is_ok());
         assert!(Frame::new(i64::MAX - 1, 2, Spacing::Step(1), BTreeMap::new()).is_err());
         assert!(Frame::new(0, 2, Spacing::Step(1), BTreeMap::from([("g".into(), vec![1.0])])).is_err());
