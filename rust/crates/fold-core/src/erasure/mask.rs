@@ -429,7 +429,7 @@ impl ErasedIids {
     }
 
     /// The exactly erased versions of `iid`, each with the version of the erase that named it.
-    fn versions_of(&self, iid: Iid) -> impl Iterator<Item = (EraseMark, u64)> + '_ {
+    pub fn versions_of(&self, iid: Iid) -> impl Iterator<Item = (EraseMark, u64)> + '_ {
         let first = EraseMark { time: Timestamp::MIN, version: 0, ordinal: 0 };
         self.versions.range((iid, first)..).take_while(move |((named, _), _)| *named == iid)
             .map(|(&(_, source), &(_, admitted))| (source, admitted))

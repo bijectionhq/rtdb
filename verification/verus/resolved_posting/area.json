@@ -38,6 +38,23 @@
         }
       ]
     },
+    "a_resolution_does_not_ask_for_emptied_versions": {
+      "defect": "A resolution reads as any other read does, so it takes no version that a pass emptied.",
+      "mutate": [
+        {
+          "file": "verification/verus/resolved_posting/laws.rs",
+          "find": "    takes(listed, true, named)",
+          "replace": "    takes(listed, false, named)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/resolved_posting/laws.rs",
+          "function": "a_version_that_a_pass_emptied_is_still_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_emptied_version_is_named_again": {
       "defect": "A version that an entry names is taken again. Each part of a resolution then names it and the last part never comes.",
       "mutate": [

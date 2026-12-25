@@ -1447,7 +1447,7 @@ rule FailSessionTransaction {
 -- A typed Unchanged guard reads of each row that the change index names the versions after its basis and those that stood there, and of a pinned row only what stands.
 -- So a batch that reads a row and writes it back on the condition that it is unchanged costs the versions since its read, not the history of the row.
 -- A row whose versions leave some of valid time open is still read whole, as the rows of a table with valid time often do.
--- An erase by unit after the basis that names only versions older than those is a change of nothing the guard selects.
+-- An erase after the basis changes each row that it took a version of, at the position of its own commit, also where the version was older than the one that the basis showed. The ledger tells it, so the answer is the same before and after a pass emptied the versions.
 -- A guard on a recorded answer or a typed witness, and a live witness, read each changed row in the same way: the versions since the cut of the answer and those that stood there.
 -- A guard on a selection of rows reads of each row that its places, units or expiries name only the versions that stand at the head, and of each index entry only the newest one.
 -- A total whose window moves with time takes the keys of its places, also those of rows deleted since, and reads each row since the cut of the answer.

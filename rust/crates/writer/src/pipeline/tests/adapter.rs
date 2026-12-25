@@ -5666,24 +5666,24 @@ async fn a_guard_behind_an_erase_that_the_ledger_does_not_name_yet_does_not_pass
     assert!(!matches!(answer.adapter, Some(Evidence::Applied { .. })), "the erase took the row of the basis: {answer:?}");
 }
 
-/// Unrun. A plan read the row before the erase, and the pass emptied the file before the guard is judged. The version is then a
-/// bare delete in the store and shows nothing at either end, so only the entry of the erase tells that the row ended.
+/// Unrun. An erase counts at the position of its own commit, whatever the pass later leaves of the versions that it took. The erase
+/// takes both versions of `k`, and of `m` only the one below the version that the basis shows.
 #[tokio::test(start_paused = true)]
-async fn a_guard_from_before_an_erase_fails_after_the_pass_emptied_the_row() {
+async fn a_guard_from_before_an_erase_fails_before_and_after_the_pass_emptied_the_versions() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut root, epoch) = writer_with_history(&cell).await;
-    let write = submission(&cell, &root, 1, vec![], vec![put_unit(b"k", b"one", UNIT)]);
+    let write = submission(&cell, &root, 1, vec![], vec![put_unit(b"k", b"one", UNIT), put_unit(b"m", b"one", UNIT), put_value(b"p", b"one")]);
     assert!(matches!(submit(&mut root, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
-    let other = submission(&cell, &root, 2, vec![], vec![put_value(b"zy", b"x")]);
-    let since = submit(&mut root, epoch, other).await.basis.position();
+    let write = submission(&cell, &root, 2, vec![], vec![put_unit(b"k", b"two", UNIT), put_value(b"m", b"two")]);
+    let since = submit(&mut root, epoch, write).await.basis.position();
     root.forks().retained_root(None).await.unwrap();
     let erase = submission(&cell, &root, 3, vec![], vec![erase_unit(UNIT)]);
     let erased = submit(&mut root, epoch, erase).await;
     assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })));
-    let unchanged = |since| Guard::Unchanged { predicate: ids_between(b"a", b"l"), since };
 
-    for (retry, emptied) in [(4, false), (6, true)] {
+    let mut retry = 4;
+    for emptied in [false, true] {
         if emptied {
             root.forks().retained_root(None).await.unwrap();
             purge_newest(&cell, &root).await;
@@ -5691,12 +5691,17 @@ async fn a_guard_from_before_an_erase_fails_after_the_pass_emptied_the_row() {
             root = { drop(root); cell.writer(DATABASE, 2).await };
         }
         let epoch = root.writes().adapter_writer().await.unwrap().epoch;
-        let stale = submission(&cell, &root, retry, vec![unchanged(since)], vec![put_value(b"zz", b"x")]);
-        let answer = submit(&mut root, epoch, stale).await;
-        assert!(!matches!(answer.adapter, Some(Evidence::Applied { .. })), "the basis showed the row, emptied: {emptied}: {answer:?}");
-        let fresh = submission(&cell, &root, retry + 1, vec![unchanged(erased.basis.position())], vec![put_value(b"zz", b"x")]);
-        let answer = submit(&mut root, epoch, fresh).await;
-        assert!(matches!(answer.adapter, Some(Evidence::Applied { .. })), "nothing changed after the erase, emptied: {emptied}: {answer:?}");
+        for (from, to, basis, holds) in [
+            (b"k", b"l", since, false), (b"m", b"n", since, false), (b"p", b"q", since, true),
+            (b"k", b"n", erased.basis.position(), true),
+        ] {
+            let unchanged = Guard::Unchanged { predicate: ids_between(from, to), since: basis };
+            let guarded = submission(&cell, &root, retry, vec![unchanged], vec![put_value(b"zz", b"x")]);
+            retry += 1;
+            let answer = submit(&mut root, epoch, guarded).await;
+            assert_eq!(matches!(answer.adapter, Some(Evidence::Applied { .. })), holds,
+                "the rows from {from:?} since {basis}, emptied: {emptied}: {answer:?}");
+        }
     }
 }
 

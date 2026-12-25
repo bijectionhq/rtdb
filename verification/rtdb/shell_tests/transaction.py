@@ -1614,11 +1614,11 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("erased-units", law, original, mutants)
 
-    def test_a_guard_hears_of_an_emptied_version(self):
-        law = "a guard hears of a version that a pass emptied after its basis"
+    def test_a_guard_counts_the_erases_that_the_ledger_tells(self):
+        law = "a guard counts each erase of a selected row at the commit that the ledger tells"
         for original, mutants in (
-            ("StoredOperation::Delete(units) => units.is_empty() && told_masks.later.is_some(),", ("StoredOperation::Delete(_) => false,",)),
-            ("StoredOperation::Erase => at.is_none() && told_masks.later.is_some(),", ("StoredOperation::Erase => false,",)),
+            ("LedgerTarget::Exact(versions) => versions.iter().any(|version| admits(*version)),", ("LedgerTarget::Exact(_) => false,",)),
+            ("Ok(at) => changes.redacted = changes.redacted.into_iter().chain(at.map(Version)).min(),", ("Ok(_) => {}",)),
         ):
             self.check_rejected_replacements("erased-units", law, original, mutants)
 

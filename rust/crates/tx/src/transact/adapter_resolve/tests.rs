@@ -999,7 +999,7 @@ async fn a_mask_that_the_ledger_does_not_explain_retires_the_basis() -> Result<(
     let explained = state.head().with_lineage_erasures(Arc::new(masks));
     let told = changes(&explained).await?.unwrap();
     assert!(told.images.iter().any(|(at, row)| (at.0, row.valid.from) == (3, 10)));
-    assert_eq!(told.redacted, None);
+    assert_eq!(told.redacted, Some(Version(3)), "the entry counts at the commit of the erase");
     Ok(())
 }
 

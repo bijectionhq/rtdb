@@ -1,10 +1,11 @@
 //! Visible, selected and changed typed rows at retained cuts.
 
-use rtdb_fold_core::erasure::{LedgerBoundary, LedgerTarget};
+use rtdb_fold_core::erasure::{LedgerBoundary, LedgerTarget, RowBoundaries};
 use rtdb_index::derive::row_changes::{Left, told};
+use rtdb_typed::filter::ErasedAddresses;
 use rtdb_typed::judge::{judge_step, row_history::{self, Kind, Masks, Sought, Stored, changed_slices}};
 
-use super::{basis_held, predecessor_step::{EditAt, edit_at}, whole_change::whole_change, *};
+use super::{basis_held, counted_erase::{self, RowErase}, predecessor_step::{EditAt, edit_at}, whole_change::whole_change, *};
 
 /// The events of one entity of `table`, newest first, as the lineage's erase ledgers leave them: without the versions
 /// an erase of their entity hides or that were written before the table's current generation, and with each version an
@@ -274,8 +275,8 @@ pub(super) fn change_basis_time(view: &View<'_>, table: &TableRef, since: Versio
 
 /// The changes at a predicate's places after `since`, over the rows the change index names there: for every row
 /// written, deleted or erased after it, the image of each version written since, at its written position, and each
-/// affected before-image at its edit, including the remaining slices of a temporal overwrite. If an erase has removed a row's
-/// payload, its address and valid slice still identify the affected selection.
+/// affected before-image at its edit, including the remaining slices of a temporal overwrite. An erase after `since` that took a
+/// version of a selected address is a change at its own commit, whatever the store still holds of that version.
 /// A restore that undid batches after `since`, a generation begun after it and a definition recorded after it change
 /// the table as a whole.
 /// `commit` is the time of the batch that asks: a row that ends after it is not named as one that time alone ended.
@@ -327,6 +328,36 @@ fn erased_behind(
             .and_then(|at| judge_step::image_in_window(since.0, latest.0, at.0)) == Some(true)
             && named.iter().any(|version| *version < oldest && meta.ledger_erase_slot(boundary, *version).is_some()),
     })
+}
+
+/// The erases that name the row at `key`, with the place of each on this history and whether the guard selects an address that it
+/// took. The ledger tells them, so the answer is the same before and after a pass emptied the versions and a merge left them out.
+/// A stored version still tells the valid time of what was erased. One that is not among `events` may have held at any time.
+fn row_erases(
+    meta: &rtdb_fold_persisted::history::DbHead, named: Option<&RowBoundaries>, staged: Option<&ErasedIids>, iid: Iid,
+    events: &[StoredEvent], key: &[u8], addresses: &ErasedAddresses<'_>,
+) -> Vec<RowErase> {
+    let admits = |version: EraseMark| {
+        let valid = events.iter().find(|event| mark_of(event) == version).map_or(typed::ValidTime::ALWAYS, |event| {
+            typed::ValidTime::stored(event.valid_time.lower().0, event.valid_time.upper().0)
+        });
+        addresses.admits(key, &valid)
+    };
+    let anywhere = || addresses.admits(key, &typed::ValidTime::ALWAYS);
+    if let Some(named) = named {
+        return named.iter().map(|boundary| RowErase {
+            at: meta.erase_on_history(boundary.issuer, boundary.version.0).map(|at| at.0),
+            selected: match &boundary.target {
+                LedgerTarget::Exact(versions) => versions.iter().any(|version| admits(*version)),
+                LedgerTarget::Whole { .. } => anywhere(),
+            },
+        }).collect();
+    }
+    // The masks of an erase that has no entry yet were written on this history.
+    let Some(staged) = staged else { return Vec::new() };
+    let whole = staged.mark(iid).map(|mark| RowErase { at: Some(mark.version), selected: anywhere() });
+    let exact = staged.versions_of(iid).map(|(version, at)| RowErase { at: Some(at), selected: admits(version) });
+    whole.into_iter().chain(exact).collect()
 }
 
 /// Adds the images of one row to `changes`: each slice that is shown at only one of the basis and the predecessor, at the
@@ -427,6 +458,15 @@ fn place_changes_after(
             }
             Some(masks)
         };
+        let iid = match events.first() { Some(event) => event.iid, None => view.reads.entity_iid(&table, &entity_id(&key))? };
+        let named = boundaries.and_then(|rows| rows.get(&iid));
+        let erases = row_erases(meta, named, erased, iid, events, &key, &erased_addresses);
+        match counted_erase::first_after(&erases, since.0, latest.0) {
+            Ok(at) => changes.redacted = changes.redacted.into_iter().chain(at.map(Version)).min(),
+            // The mask of an erase without an entry can lie after the version that is judged, and only until that erase is decided.
+            Err(counted_erase::Unplaced) if named.is_none() => return Ok(Err(ChangeError::Unavailable)),
+            Err(counted_erase::Unplaced) => return Ok(Err(untold)),
+        }
         let mut superseded = false;
         let mut stored = Vec::with_capacity(events.len());
         for event in events.iter().rev() {
@@ -439,11 +479,9 @@ fn place_changes_after(
                     (Kind::Put { expires: cells::expiry(row)? }, masks(event))
                 }
                 StoredOperation::Delete(_) | StoredOperation::Redacted => (Kind::Blank, masks(event)),
-                StoredOperation::Erase => (Kind::Erase, masks(event)),
+                StoredOperation::Erase => (Kind::Erase, Some(Masks::read(Left::Whole))),
             };
-            let Some(told_masks) = masks else { return Ok(Err(untold)); };
-            // An erase that the row holds ends it at both ends, whatever took the erase later.
-            let masks = if matches!(kind, Kind::Erase) { Masks::read(Left::Whole) } else { told_masks };
+            let Some(masks) = masks else { return Ok(Err(untold)); };
             if masks.later.is_some_and(|hidden| hidden.at > latest.0) { return Ok(Err(ChangeError::Unavailable)); }
             // This read takes no mask, but a file written after the erase holds the version as its redaction. `changed_slices` then
             // no longer sees that it was a put.
@@ -459,20 +497,6 @@ fn place_changes_after(
                 Err(error) => return Ok(Err(error)),
             };
             let (from, upper) = (event.valid_time.lower().0, event.valid_time.upper().0);
-            // A pass leaves no payload of a version that an erase took: a delete without units where the erase named the version,
-            // and an erase in its place where it took the whole row. The basis may have shown the row, so either is a change. An
-            // ordinary delete or erase of the basis under a later erase looks the same, and the guard then fails without need.
-            let emptied = match &event.operation {
-                StoredOperation::Redacted => true,
-                StoredOperation::Delete(units) => units.is_empty() && told_masks.later.is_some(),
-                StoredOperation::Erase => at.is_none() && told_masks.later.is_some(),
-                StoredOperation::Put(_) => false,
-            };
-            if emptied && matches!(told_masks.basis, Left::Whole)
-                && erased_addresses.admits(&key, &typed::ValidTime::stored(from, upper))
-            {
-                changes.redacted = changes.redacted.into_iter().chain(told_masks.later.map(|hidden| Version(hidden.at)).or(at)).min();
-            }
             stored.push(Stored { lo: from, hi: upper, kind, masks, at: at.map(|at| at.0), written: event });
         }
         let older = events.last().is_some_and(|oldest| boundaries.and_then(|rows| rows.get(&oldest.iid))

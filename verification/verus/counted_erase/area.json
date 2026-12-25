@@ -1,0 +1,118 @@
+{
+  "summary": "An erase of a row counts for a guard at the position of its own commit, however much of the row it took. A guard names the first erase after its basis that took something it selects, passes only where there is none, and is refused where the position of such an erase is not known.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::counted_erase::first_after": "rust/crates/tx/src/transact/adapter_resolve/counted_erase.rs",
+    "proof::laws::a_later_erase_is_never_unchanged": "verification/verus/counted_erase/laws.rs",
+    "proof::laws::a_guard_from_the_erase_on_passes": "verification/verus/counted_erase/laws.rs"
+  },
+  "controls": {
+    "an_unplaced_erase_is_passed_over": {
+      "defect": "An erase that this history has not reflected counts as seen.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/counted_erase.rs",
+          "find": "let Some(at) = erase.at else { return Err(Unplaced); };",
+          "replace": "let at = match erase.at { Some(at) => at, None => since };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/counted_erase.rs",
+          "function": "first_after",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_erase_right_after_the_basis_is_missed": {
+      "defect": "The first commit after the basis is taken for the basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/counted_erase.rs",
+          "find": "            if since < at {",
+          "replace": "            if since < at && since + 1 < at {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/counted_erase.rs",
+          "function": "first_after",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_later_erase_takes_the_place_of_the_first": {
+      "defect": "The last erase is named and not the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/counted_erase.rs",
+          "find": "Some(least) if least <= at => Some(least),",
+          "replace": "Some(least) if least >= at => Some(least),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/counted_erase.rs",
+          "function": "first_after",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_erase_above_the_judged_version_is_told": {
+      "defect": "An erase after the version that is judged is named as one before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/counted_erase.rs",
+          "find": "            if at > latest { return Err(Unplaced); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/counted_erase.rs",
+          "function": "first_after",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_later_erase_passes": {
+      "defect": "The law asks for the opposite answer.",
+      "mutate": [
+        {
+          "file": "verification/verus/counted_erase/laws.rs",
+          "find": "    matches!(first_after(erases, since, latest), Ok(None))",
+          "replace": "    !matches!(first_after(erases, since, latest), Ok(None))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/counted_erase/laws.rs",
+          "function": "a_later_erase_is_never_unchanged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seen_erase_fails_the_guard": {
+      "defect": "A guard that has seen the erase is refused.",
+      "mutate": [
+        {
+          "file": "verification/verus/counted_erase/laws.rs",
+          "find": "        Ok(None) => true,\n        _ => false,",
+          "replace": "        Ok(None) => false,\n        _ => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/counted_erase/laws.rs",
+          "function": "a_guard_from_the_erase_on_passes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
