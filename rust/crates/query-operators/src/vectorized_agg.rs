@@ -848,19 +848,82 @@ fn accumulate_extremum_utf8(
 // Part 3: Morsel-Driven Parallel Global & Two-Phase GROUP BY Orchestration
 // ============================================================================
 
-/// Target accumulator slice exposed to the parallel morsel aggregation drivers.
-pub(crate) enum ParallelAggTarget<'a> {
-    Counts {
-        counts: &'a mut GroupStates<i64>,
-        all: bool,
-        argument: Option<usize>,
-        filter: Option<&'a rtdb_eval::Program>,
-    },
-    Vectorized {
-        acc: &'a mut VectorizedAccumulator,
-        argument: Option<usize>,
-        filter: Option<&'a rtdb_eval::Program>,
-    },
+/// One aggregate of a parallel pass: its states, and what it reads of a batch. The workers and the merge read the same one, so
+/// a worker cannot compute from the argument or the FILTER of another aggregate.
+pub(crate) struct ParallelAggTarget<'a> {
+    pub(crate) state: TargetState<'a>,
+    pub(crate) argument: Option<usize>,
+    pub(crate) filter: Option<&'a rtdb_eval::Program>,
+}
+
+pub(crate) enum TargetState<'a> {
+    Counts { counts: &'a mut GroupStates<i64>, all: bool },
+    Vectorized(&'a mut VectorizedAccumulator),
+}
+
+impl ParallelAggTarget<'_> {
+    /// Whether the workers can take the batch. A FILTER that draws stays with the serial pass: the workers may leave the batch
+    /// to that pass, which would draw again.
+    fn suits_workers(&self, batch: &ColumnBatch) -> bool {
+        !self.filter.is_some_and(rtdb_eval::Program::draws) && match &self.state {
+            TargetState::Counts { all, .. } => can_accumulate_counts(batch, *all, self.argument),
+            TargetState::Vectorized(acc) => acc.can_accumulate(batch, self.argument),
+        }
+    }
+
+    /// The empty states of one worker.
+    fn worker_state(&self, memory: &Arc<MemoryBudget>) -> Result<WorkerAggState> {
+        Ok(match &self.state {
+            TargetState::Counts { .. } => WorkerAggState::Counts { values: PaidVec::new(memory) },
+            TargetState::Vectorized(acc) => WorkerAggState::Vectorized {
+                acc: acc.new_empty_like()?,
+                f64_best_rows: acc.is_f64_extremum().then(|| PaidVec::new(memory)),
+            },
+        })
+    }
+
+    fn is_f64_extremum(&self) -> bool { matches!(&self.state, TargetState::Vectorized(acc) if acc.is_f64_extremum()) }
+
+    /// The row of each group's answer, for a MIN or MAX whose ties the earlier row wins. An answer of an earlier batch stands
+    /// at row 0, and no row of this batch comes before it.
+    fn answer_rows(&self, groups: usize) -> Option<Vec<usize>> {
+        let TargetState::Vectorized(acc) = &self.state else { return None };
+        if !acc.is_f64_extremum() { return None; }
+        let mut rows = vec![usize::MAX; groups];
+        if let AccStorage::F64 { valid, .. } = &acc.storage {
+            for (row, &ok) in rows.iter_mut().zip(valid) {
+                if ok != 0 { *row = 0; }
+            }
+        }
+        Some(rows)
+    }
+
+    fn ensure(&mut self, groups: usize) -> Result<()> {
+        match &mut self.state {
+            TargetState::Counts { counts, .. } => counts.ensure(groups),
+            TargetState::Vectorized(acc) => acc.ensure(groups),
+        }
+    }
+
+    /// Adds what a worker computed. `id_map` has the group here of each group of the worker, and without one they are the same.
+    fn merge(&mut self, worker: WorkerAggState, id_map: Option<&[u32]>, groups: usize, rows: Option<&mut Vec<usize>>) -> Result<()> {
+        match (&mut self.state, worker) {
+            (TargetState::Counts { counts, .. }, WorkerAggState::Counts { values }) => {
+                for (local, &more) in values.iter().enumerate() {
+                    let group = id_map.map_or(Some(local), |map| map.get(local).map(|&group| group as usize))
+                        .ok_or_else(|| crate::broken("A worker group has no merged group"))?;
+                    let count = crate::grouped::state_at(&mut counts.values, group)?;
+                    *count = count.wrapping_add(more);
+                }
+                Ok(())
+            }
+            (TargetState::Vectorized(acc), WorkerAggState::Vectorized { acc: worker, f64_best_rows }) => {
+                let tie = rows.zip(f64_best_rows.as_deref()).map(|(rows, worker)| (rows.as_mut_slice(), worker));
+                acc.merge_from(worker, id_map, groups, tie)
+            }
+            _ => Err(storage_mismatch()),
+        }
+    }
 }
 
 enum WorkerAggState {
@@ -874,15 +937,33 @@ enum WorkerAggState {
 }
 
 impl WorkerAggState {
-    fn ensure(&mut self, count: usize) -> Result<()> {
+    /// Adds the rows of `view`, whose first row is row `first_row` of the batch. `false` where the serial pass must take the
+    /// batch.
+    #[allow(clippy::too_many_arguments)]
+    fn accumulate<W: AggregateWork>(
+        &mut self,
+        target: &ParallelAggTarget<'_>,
+        view: &ColumnBatch,
+        mapping: GroupMapping<'_>,
+        groups: usize,
+        first_row: usize,
+        execution: &W,
+        work: &impl BatchWork,
+    ) -> Result<bool> {
         match self {
-            Self::Counts { values } => values.fill_to(count, 0)?,
-            Self::Vectorized { acc, f64_best_rows } => {
-                acc.ensure(count)?;
-                if let Some(rows) = f64_best_rows { rows.fill_to(count, usize::MAX)?; }
-            }
+            Self::Counts { values } => values.fill_to(groups, 0)?,
+            Self::Vectorized { acc, .. } => acc.ensure(groups)?,
         }
-        Ok(())
+        let selection = target.filter.map(|filter| execution.filter_selection(view, filter)).transpose()?;
+        match (self, &target.state) {
+            (Self::Counts { values }, TargetState::Counts { all, .. }) =>
+                try_accumulate_counts(values, view, mapping, *all, target.argument, selection.as_ref(), work),
+            (Self::Vectorized { acc, f64_best_rows }, TargetState::Vectorized(_)) => {
+                let winners = f64_best_rows.as_mut().map(|rows| (rows, first_row));
+                acc.try_accumulate_placed(view, target.argument, mapping, selection.as_ref(), groups, winners, work)
+            }
+            _ => Err(storage_mismatch()),
+        }
     }
 }
 
@@ -895,57 +976,6 @@ fn worker_states<T>(outcome: Result<MorselOutcome<T>>) -> Result<Option<T>> {
         Err(error) if error.is_memory_exhausted() => Ok(None),
         Err(error) => Err(error),
     }
-}
-
-enum TargetSpec<'a> {
-    Counts { all: bool, argument: Option<usize>, filter: Option<&'a rtdb_eval::Program> },
-    Vectorized { template: &'a VectorizedAccumulator, argument: Option<usize>, filter: Option<&'a rtdb_eval::Program> },
-}
-
-/// What each worker computes, or `None` where the serial pass takes the batch from the start. A FILTER that draws is one of
-/// these: the workers may leave the batch to the serial pass, which would draw again.
-fn build_target_specs<'a>(
-    batch: &ColumnBatch,
-    targets: &'a [ParallelAggTarget<'_>],
-) -> Option<Vec<TargetSpec<'a>>> {
-    let mut specs = Vec::with_capacity(targets.len());
-    for target in targets {
-        match target {
-            ParallelAggTarget::Counts { all, argument, filter, .. } => {
-                if filter.is_some_and(rtdb_eval::Program::draws) || !can_accumulate_counts(batch, *all, *argument) {
-                    return None;
-                }
-                specs.push(TargetSpec::Counts { all: *all, argument: *argument, filter: *filter });
-            }
-            ParallelAggTarget::Vectorized { acc, argument, filter } => {
-                if filter.is_some_and(rtdb_eval::Program::draws) || !acc.can_accumulate(batch, *argument) {
-                    return None;
-                }
-                specs.push(TargetSpec::Vectorized { template: acc, argument: *argument, filter: *filter });
-            }
-        }
-    }
-    Some(specs)
-}
-
-fn init_worker_aggs(
-    specs: &[TargetSpec<'_>],
-    memory: &Arc<MemoryBudget>,
-) -> Result<Vec<WorkerAggState>> {
-    let mut aggs = Vec::with_capacity(specs.len());
-    for spec in specs {
-        match spec {
-            TargetSpec::Counts { .. } => {
-                aggs.push(WorkerAggState::Counts { values: PaidVec::new(memory) });
-            }
-            TargetSpec::Vectorized { template, .. } => {
-                let acc = template.new_empty_like()?;
-                let f64_best_rows = acc.is_f64_extremum().then(|| PaidVec::new(memory));
-                aggs.push(WorkerAggState::Vectorized { acc, f64_best_rows });
-            }
-        }
-    }
-    Ok(aggs)
 }
 
 /// Parallel morsel-driven global (ungrouped) aggregation across all vectorized
@@ -963,9 +993,10 @@ pub(crate) fn try_accumulate_global_parallel<W: AggregateWork>(
     if !batch.columns.iter().all(|c| matches!(c, Column::Arrow { .. })) {
         return Ok(false);
     }
-    let Some(specs) = build_target_specs(batch, targets) else {
+    if !targets.iter().all(|target| target.suits_workers(batch)) {
         return Ok(false);
-    };
+    }
+    let shared: &[ParallelAggTarget<'_>] = targets;
 
     let memory = execution.memory();
     let ranges = config.balanced_morsel_ranges(batch.len, 2, 1);
@@ -975,11 +1006,7 @@ pub(crate) fn try_accumulate_global_parallel<W: AggregateWork>(
         &ranges,
         || execution.check_cancelled(),
         |_| -> Result<MorselOutcome<Vec<WorkerAggState>>> {
-            let mut aggs = init_worker_aggs(&specs, memory)?;
-            for agg in &mut aggs {
-                agg.ensure(1)?;
-            }
-            Ok(MorselOutcome::Done(aggs))
+            Ok(MorselOutcome::Done(shared.iter().map(|target| target.worker_state(memory)).collect::<Result<_>>()?))
         },
         |worker_aggs, _, range, aborted| -> Result<MorselOutcome<()>> {
             let work = ScopedMorselWork::new(execution, aborted);
@@ -987,30 +1014,8 @@ pub(crate) fn try_accumulate_global_parallel<W: AggregateWork>(
                 return Ok(MorselOutcome::Fallback);
             };
             let mapping = GroupMapping::Global(view.len);
-            for (agg, spec) in worker_aggs.iter_mut().zip(&specs) {
-                match (agg, spec) {
-                    (
-                        WorkerAggState::Counts { values },
-                        TargetSpec::Counts { all, argument, filter },
-                    ) => {
-                        let sel = filter.map(|f| execution.filter_selection(&view, f)).transpose()?;
-                        if !try_accumulate_counts(values, &view, mapping, *all, *argument, sel.as_ref(), &work)? {
-                            return Ok(MorselOutcome::Fallback);
-                        }
-                    }
-                    (
-                        WorkerAggState::Vectorized { acc, f64_best_rows },
-                        TargetSpec::Vectorized { argument, filter, .. },
-                    ) => {
-                        let sel = filter.map(|f| execution.filter_selection(&view, f)).transpose()?;
-                        let winners = f64_best_rows.as_mut().map(|rows| (rows, range.start));
-                        let ok = acc.try_accumulate_placed(&view, *argument, mapping, sel.as_ref(), 1, winners, &work)?;
-                        if !ok {
-                            return Ok(MorselOutcome::Fallback);
-                        }
-                    }
-                    _ => return Err(storage_mismatch()),
-                }
+            for (agg, target) in worker_aggs.iter_mut().zip(shared) {
+                if !agg.accumulate(target, &view, mapping, 1, range.start, execution, &work)? { return Ok(MorselOutcome::Fallback); }
             }
             Ok(MorselOutcome::Done(()))
         },
@@ -1018,55 +1023,11 @@ pub(crate) fn try_accumulate_global_parallel<W: AggregateWork>(
     let Some(workers) = worker_states(outcome)? else { return Ok(false); };
 
     // Phase 2: Deterministic merge into the global target accumulators.
-    // Track per-target best row for F64 extremum NaN tie-breaking (earlier batches
-    // already win via `0` sentinel if already valid).
-    let mut dst_f64_rows: Vec<Option<[usize; 1]>> = targets
-        .iter()
-        .map(|t| match t {
-            ParallelAggTarget::Vectorized { acc, .. } if acc.is_f64_extremum() => {
-                let already_valid = match &acc.storage {
-                    AccStorage::F64 { valid, .. } => valid.first().copied().unwrap_or(0) != 0,
-                    _ => false,
-                };
-                Some([if already_valid { 0 } else { usize::MAX }])
-            }
-            _ => None,
-        })
-        .collect();
-
-    for target in targets.iter_mut() {
-        match target {
-            ParallelAggTarget::Counts { counts, .. } => counts.ensure(1)?,
-            ParallelAggTarget::Vectorized { acc, .. } => acc.ensure(1)?,
-        }
-    }
-
+    let mut answer_rows: Vec<_> = targets.iter().map(|target| target.answer_rows(1)).collect();
+    for target in targets.iter_mut() { target.ensure(1)?; }
     for worker_aggs in workers {
-        for ((target, agg), dst_tie) in targets
-            .iter_mut()
-            .zip(worker_aggs)
-            .zip(dst_f64_rows.iter_mut())
-        {
-            match (target, agg) {
-                (
-                    ParallelAggTarget::Counts { counts, .. },
-                    WorkerAggState::Counts { values },
-                ) => {
-                    let count = crate::grouped::state_at(&mut counts.values, 0)?;
-                    *count = values.iter().fold(*count, |count, &more| count.wrapping_add(more));
-                }
-                (
-                    ParallelAggTarget::Vectorized { acc, .. },
-                    WorkerAggState::Vectorized { acc: src, f64_best_rows },
-                ) => {
-                    let tie = match (dst_tie.as_mut(), f64_best_rows.as_deref()) {
-                        (Some(dr), Some(sr)) => Some((dr.as_mut_slice(), sr)),
-                        _ => None,
-                    };
-                    acc.merge_from(src, None, 1, tie)?;
-                }
-                _ => return Err(storage_mismatch()),
-            }
+        for ((target, agg), rows) in targets.iter_mut().zip(worker_aggs).zip(&mut answer_rows) {
+            target.merge(agg, None, 1, rows.as_mut())?;
         }
     }
     Ok(true)
@@ -1113,9 +1074,10 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
     if !global_table.can_bind_batch(batch, group_positions) {
         return Ok(false);
     }
-    let Some(specs) = build_target_specs(batch, targets) else {
+    if !targets.iter().all(|target| target.suits_workers(batch)) {
         return Ok(false);
-    };
+    }
+    let shared: &[ParallelAggTarget<'_>] = targets;
 
     let memory = execution.memory();
     let ranges = config.balanced_morsel_ranges(batch.len, 2, 1);
@@ -1132,7 +1094,7 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
                 return Ok(MorselOutcome::Fallback);
             };
             let mapping_res = memory.reserve(morsel_cap.saturating_mul(size_of::<i32>()))?;
-            let aggs = init_worker_aggs(&specs, memory)?;
+            let aggs = shared.iter().map(|target| target.worker_state(memory)).collect::<Result<_>>()?;
             Ok(MorselOutcome::Done(WorkerGroupState {
                 table,
                 first_row: PaidVec::new(memory),
@@ -1166,29 +1128,9 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
             }
             let local_groups = state.table.len();
             let mapping = GroupMapping::Grouped(&state.mapping);
-            for (agg, spec) in state.aggs.iter_mut().zip(&specs) {
-                agg.ensure(local_groups)?;
-                match (agg, spec) {
-                    (
-                        WorkerAggState::Counts { values },
-                        TargetSpec::Counts { all, argument, filter },
-                    ) => {
-                        let sel = filter.map(|f| execution.filter_selection(&view, f)).transpose()?;
-                        if !try_accumulate_counts(values, &view, mapping, *all, *argument, sel.as_ref(), &work)? {
-                            return Ok(MorselOutcome::Fallback);
-                        }
-                    }
-                    (
-                        WorkerAggState::Vectorized { acc, f64_best_rows },
-                        TargetSpec::Vectorized { argument, filter, .. },
-                    ) => {
-                        let sel = filter.map(|f| execution.filter_selection(&view, f)).transpose()?;
-                        let winners = f64_best_rows.as_mut().map(|rows| (rows, row_offset));
-                        if !acc.try_accumulate_placed(&view, *argument, mapping, sel.as_ref(), local_groups, winners, &work)? {
-                            return Ok(MorselOutcome::Fallback);
-                        }
-                    }
-                    _ => return Err(storage_mismatch()),
+            for (agg, target) in state.aggs.iter_mut().zip(shared) {
+                if !agg.accumulate(target, &view, mapping, local_groups, row_offset, execution, &work)? {
+                    return Ok(MorselOutcome::Fallback);
                 }
             }
             Ok(MorselOutcome::Done(()))
@@ -1214,9 +1156,7 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
     // Phase 2: Deterministic P-way merge in exact global `first_row` order!
     // Each worker's `first_row` vector is strictly increasing because morsel
     // indices were claimed monotonically via `AtomicUsize::fetch_add`. `Merge` refuses one that is not.
-    let extrema = targets.iter()
-        .filter(|target| matches!(target, ParallelAggTarget::Vectorized { acc, .. } if acc.is_f64_extremum()))
-        .count();
+    let extrema = targets.iter().filter(|target| target.is_f64_extremum()).count();
     let best_rows = global_table.len().saturating_add(total_local_groups).saturating_mul(extrema);
     let merge_bytes = total_local_groups.saturating_mul(size_of::<u32>())
         .saturating_add(workers.len().saturating_mul(size_of::<Vec<u32>>() + size_of::<crate::group_order::Head<'_>>()))
@@ -1246,59 +1186,11 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
     global_table.sync_reservation()?;
 
     let total_groups = global_table.len();
-    // Prepare F64 extremum tie-break row trackers (groups valid from earlier batches win with 0).
-    let mut dst_f64_rows: Vec<Option<Vec<usize>>> = targets
-        .iter()
-        .map(|t| match t {
-            ParallelAggTarget::Vectorized { acc, .. } if acc.is_f64_extremum() => {
-                let mut rows = vec![usize::MAX; total_groups];
-                if let AccStorage::F64 { valid, .. } = &acc.storage {
-                    for (row, &ok) in rows.iter_mut().zip(valid) {
-                        if ok != 0 { *row = 0; }
-                    }
-                }
-                Some(rows)
-            }
-            _ => None,
-        })
-        .collect();
-
-    for target in targets.iter_mut() {
-        match target {
-            ParallelAggTarget::Counts { counts, .. } => counts.ensure(total_groups)?,
-            ParallelAggTarget::Vectorized { acc, .. } => acc.ensure(total_groups)?,
-        }
-    }
-
+    let mut answer_rows: Vec<_> = targets.iter().map(|target| target.answer_rows(total_groups)).collect();
+    for target in targets.iter_mut() { target.ensure(total_groups)?; }
     for (worker, id_map) in workers.into_iter().zip(&id_maps) {
-        for ((target, agg), dst_tie) in targets
-            .iter_mut()
-            .zip(worker.aggs)
-            .zip(dst_f64_rows.iter_mut())
-        {
-            match (target, agg) {
-                (
-                    ParallelAggTarget::Counts { counts, .. },
-                    WorkerAggState::Counts { values },
-                ) => {
-                    if values.len() > id_map.len() { return Err(crate::broken("A worker group has no merged group")); }
-                    for (v, &group) in values.into_iter().zip(id_map) {
-                        let count = crate::grouped::state_at(&mut counts.values, group as usize)?;
-                        *count = count.wrapping_add(v);
-                    }
-                }
-                (
-                    ParallelAggTarget::Vectorized { acc, .. },
-                    WorkerAggState::Vectorized { acc: src, f64_best_rows },
-                ) => {
-                    let tie = match (dst_tie.as_mut(), f64_best_rows.as_deref()) {
-                        (Some(dr), Some(sr)) => Some((dr.as_mut_slice(), sr)),
-                        _ => None,
-                    };
-                    acc.merge_from(src, Some(id_map), total_groups, tie)?;
-                }
-                _ => return Err(storage_mismatch()),
-            }
+        for ((target, agg), rows) in targets.iter_mut().zip(worker.aggs).zip(&mut answer_rows) {
+            target.merge(agg, Some(id_map), total_groups, rows.as_mut())?;
         }
     }
 
@@ -1320,8 +1212,8 @@ mod tests {
         let fixed = rtdb_eval::Program::bind_builtin(&Expr::Literal(Value::Bool(true)), &Schema::default()).unwrap();
         for (filter, parallel) in [(None, true), (Some(&fixed), true), (Some(&draws), false)] {
             let mut counts = GroupStates::new(&memory).unwrap();
-            let targets = [ParallelAggTarget::Counts { counts: &mut counts, all: true, argument: None, filter }];
-            assert_eq!(build_target_specs(&batch, &targets).is_some(), parallel);
+            let target = ParallelAggTarget { state: TargetState::Counts { counts: &mut counts, all: true }, argument: None, filter };
+            assert_eq!(target.suits_workers(&batch), parallel);
         }
     }
 }

@@ -24,7 +24,7 @@ use crate::aggregate_rules::shows_list;
 use crate::group_admission::Admission;
 use crate::group_table::GroupTable;
 use crate::vectorized_agg::{
-    ParallelAggTarget, VectorizedAccumulator, try_accumulate_counts,
+    ParallelAggTarget, TargetState, VectorizedAccumulator, try_accumulate_counts,
     try_accumulate_global_parallel, try_accumulate_grouped_parallel,
 };
 use rtdb_columnar::gather::{SelectionCustody, project_columns};
@@ -135,51 +135,12 @@ impl<W: AggregateWork> AggregateCursor<W> {
             self.execution.check_cancelled()?;
             if self.morsel_config.should_parallelize(batch.len)
                 && !columns.is_empty()
-                && columns.iter().all(|c| {
-                    c.distinct.is_none()
-                        && matches!(c.accumulation, Accumulation::Counts(_) | Accumulation::Vectorized(_))
-                })
+                && let Some(mut targets) = parallel_targets(&mut columns, &self.aggregates, &self.filters, &self.schema)
             {
-                let mut valid_inputs = true;
                 for (aggregate, types) in self.aggregates.iter().zip(self.runtime.aggregates()?) {
                     validate_aggregate_input(aggregate, types)?;
                 }
-                let mut arg_positions = Vec::with_capacity(self.aggregates.len());
-                for aggregate in &self.aggregates {
-                    match aggregate.argument.as_ref().map(|arg| argument_position(arg, &self.schema)).transpose() {
-                        Ok(pos) => arg_positions.push(pos),
-                        Err(_) => {
-                            valid_inputs = false;
-                            break;
-                        }
-                    }
-                }
-                if valid_inputs {
-                    let targets: Option<Vec<ParallelAggTarget<'_>>> = columns
-                        .iter_mut()
-                        .zip(&self.aggregates)
-                        .zip(&self.filters)
-                        .zip(&arg_positions)
-                        .map(|(((column, aggregate), filter), &argument)| Some(match &mut column.accumulation {
-                            Accumulation::Counts(counts) => ParallelAggTarget::Counts {
-                                counts,
-                                all: aggregate.function == AggregateFunction::CountStar,
-                                argument,
-                                filter: filter.as_ref(),
-                            },
-                            Accumulation::Vectorized(acc) => ParallelAggTarget::Vectorized {
-                                acc,
-                                argument,
-                                filter: filter.as_ref(),
-                            },
-                            _ => return None,
-                        }))
-                        .collect::<Option<_>>();
-                    if let Some(mut targets) = targets
-                        && try_accumulate_global_parallel(&batch, &mut targets, &self.execution, self.morsel_config)? {
-                        continue;
-                    }
-                }
+                if try_accumulate_global_parallel(&batch, &mut targets, &self.execution, self.morsel_config)? { continue; }
             }
             for (((column, aggregate), filter), types) in columns.iter_mut().zip(&self.aggregates).zip(&self.filters).zip(self.runtime.aggregates()?) {
                 column.aggregate(rows, mapping, 1, aggregate, filter.as_ref(), types, &self.schema, &self.execution).await?;
@@ -240,60 +201,18 @@ impl<W: AggregateWork> AggregateCursor<W> {
             if batch.len == 0 { continue; }
             if self.morsel_config.should_parallelize(batch.len)
                 && !admission.is_closed()
-                && columns.iter().all(|c| {
-                    c.distinct.is_none()
-                        && matches!(c.accumulation, Accumulation::Counts(_) | Accumulation::Vectorized(_))
-                })
                 && let GroupIndex::Vectorized(table) = &mut index
+                && let Some(mut targets) = parallel_targets(&mut columns, &self.aggregates, &self.filters, &self.schema)
             {
-                let mut valid_inputs = true;
-                let mut arg_positions = Vec::with_capacity(self.aggregates.len());
-                for aggregate in &self.aggregates {
-                    match aggregate.argument.as_ref().map(|arg| argument_position(arg, &self.schema)).transpose() {
-                        Ok(pos) => arg_positions.push(pos),
-                        Err(_) => {
-                            valid_inputs = false;
-                            break;
-                        }
-                    }
+                // Validate argument columns (O(1) for flat Arrow columns) and aggregate input types.
+                let _ = Rows::columns(&batch, arguments, shape, context)?;
+                for (aggregate, types) in self.aggregates.iter().zip(self.runtime.aggregates()?) {
+                    validate_aggregate_input(aggregate, types)?;
                 }
-                if valid_inputs {
-                    // Validate argument columns (O(1) for flat Arrow columns) and aggregate input types.
-                    let _ = Rows::columns(&batch, arguments, shape, context)?;
-                    for (aggregate, types) in self.aggregates.iter().zip(self.runtime.aggregates()?) {
-                        validate_aggregate_input(aggregate, types)?;
-                    }
-                    let targets: Option<Vec<ParallelAggTarget<'_>>> = columns
-                        .iter_mut()
-                        .zip(&self.aggregates)
-                        .zip(&self.filters)
-                        .zip(&arg_positions)
-                        .map(|(((column, aggregate), filter), &argument)| Some(match &mut column.accumulation {
-                            Accumulation::Counts(counts) => ParallelAggTarget::Counts {
-                                counts,
-                                all: aggregate.function == AggregateFunction::CountStar,
-                                argument,
-                                filter: filter.as_ref(),
-                            },
-                            Accumulation::Vectorized(acc) => ParallelAggTarget::Vectorized {
-                                acc,
-                                argument,
-                                filter: filter.as_ref(),
-                            },
-                            _ => return None,
-                        }))
-                        .collect::<Option<_>>();
-                    if let Some(mut targets) = targets && try_accumulate_grouped_parallel(
-                        &batch,
-                        group_positions,
-                        table,
-                        &mut targets,
-                        admission.room(),
-                        context,
-                        self.morsel_config,
-                    )? {
-                        continue;
-                    }
+                if try_accumulate_grouped_parallel(
+                    &batch, group_positions, table, &mut targets, admission.room(), context, self.morsel_config,
+                )? {
+                    continue;
                 }
             }
             let _mapping = memory.reserve(batch.len.checked_mul(size_of::<i32>() + size_of::<bool>())
@@ -523,6 +442,26 @@ struct AggregateColumn {
     accumulation: Accumulation,
     /// The arguments that each group of a DISTINCT aggregate has taken so far.
     distinct: Option<Box<BatchKeyIndex>>,
+}
+
+/// What the workers of a parallel pass compute, one target for each aggregate in order. `None` when one of them is DISTINCT, has
+/// no flat states, or has an argument that is no column.
+fn parallel_targets<'a>(
+    columns: &'a mut [AggregateColumn],
+    aggregates: &[AggregateExpr],
+    filters: &'a [Option<rtdb_eval::Program>],
+    schema: &Schema,
+) -> Option<Vec<ParallelAggTarget<'a>>> {
+    columns.iter_mut().zip(aggregates).zip(filters).map(|((column, aggregate), filter)| {
+        if column.distinct.is_some() { return None; }
+        let state = match &mut column.accumulation {
+            Accumulation::Counts(counts) => TargetState::Counts { counts, all: aggregate.function == AggregateFunction::CountStar },
+            Accumulation::Vectorized(acc) => TargetState::Vectorized(acc),
+            _ => return None,
+        };
+        let argument = aggregate.argument.as_ref().map(|argument| argument_position(argument, schema)).transpose().ok()?;
+        Some(ParallelAggTarget { state, argument, filter: filter.as_ref() })
+    }).collect()
 }
 
 /// Takes each selected row out of `mask` whose argument its group has already taken.
