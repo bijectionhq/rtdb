@@ -7467,6 +7467,11 @@
         "rtdb_geometry::spatial_tree::walks::Search::enter": "rust/crates/geometry/src/spatial_tree/walks.rs",
         "rtdb_geometry::spatial_tree::walks::Search::new": "rust/crates/geometry/src/spatial_tree/walks.rs",
         "rtdb_geometry::spatial_tree::walks::Search::visit": "rust/crates/geometry/src/spatial_tree/walks.rs",
+        "rtdb_geometry::topology::exposed::Sides::may_show": "rust/crates/geometry/src/topology/exposed.rs",
+        "rtdb_geometry::topology::exposed::Sides::new": "rust/crates/geometry/src/topology/exposed.rs",
+        "rtdb_geometry::topology::exposed::Sides::with": "rust/crates/geometry/src/topology/exposed.rs",
+        "rtdb_geometry::topology::exposed::is_hidden": "rust/crates/geometry/src/topology/exposed.rs",
+        "rtdb_geometry::topology::exposed::one_more": "rust/crates/geometry/src/topology/exposed.rs",
         "rtdb_geometry::topology::matrix::Predicate::apart": "rust/crates/geometry/src/topology/matrix.rs",
         "rtdb_geometry::topology::matrix::Predicate::reads": "rust/crates/geometry/src/topology/matrix.rs",
         "rtdb_geometry::topology::matrix::Predicate::transposed": "rust/crates/geometry/src/topology/matrix.rs",
@@ -7581,6 +7586,12 @@
           "file": "rust/crates/geometry/src/cells/faces.rs",
           "find": "    if is_above(0.0, v[axis]) {",
           "replace": "    if is_above(v[axis], 0.0) {"
+        },
+        "a_piece_between_two_areas_is_drawn": {
+          "function": "rtdb_geometry::topology::exposed::Sides::may_show",
+          "file": "rust/crates/geometry/src/topology/exposed.rs",
+          "find": "{ !(self.drawn || self.left && self.right) }",
+          "replace": "{ !self.drawn }"
         }
       }
     },

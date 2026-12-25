@@ -1099,6 +1099,7 @@ The table says what is registered. A run record says what passed.
 | [`expire_run`](../verus/expire_run/area.json) | 14 | 14 | `rust/crates/cell-records/src/records/fork_step.rs`, `rust/crates/cell/src/lifecycle/acts/expire_run.rs` |
 | [`expiry_invitation`](../verus/expiry_invitation/area.json) | 8 | 5 | `rust/crates/writer/src/pipeline/expiry/invitation_step.rs` |
 | [`expose_run`](../verus/expose_run/area.json) | 4 | 5 | `rust/crates/writer/src/pipeline/restore/expose_run.rs` |
+| [`exposed_pieces`](../verus/exposed_pieces/area.json) | 6 | 5 | `rust/crates/geometry/src/topology/exposed.rs`, `rust/crates/geometry/src/topology/regions.rs` |
 | [`exposure_slot`](../verus/exposure_slot/area.json) | 9 | 4 | `rust/crates/keys/src/family_head/recovery/witness/exposure_slot.rs` |
 | [`extremum`](../verus/extremum/area.json) | 3 | 4 | `rust/crates/value/src/extremum.rs` |
 | [`failed_pairs`](../verus/failed_pairs/area.json) | 7 | 6 | `rust/crates/typed/src/maintained/failed_pairs.rs` |

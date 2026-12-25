@@ -1,0 +1,108 @@
+{
+  "summary": "The boundary of a union has each piece of an edge once, however many edges run along it, and none that has areas on both sides or lies inside one. Which edges run along a piece, and on which side their areas lie, comes from the exact arithmetic and is taken as given here.",
+  "caller_sources": [
+    "rust/crates/geometry/src/topology.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::exposed::one_more": "rust/crates/geometry/src/topology/exposed.rs",
+    "proof::exposed::Sides::new": "rust/crates/geometry/src/topology/exposed.rs",
+    "proof::exposed::Sides::with": "rust/crates/geometry/src/topology/exposed.rs",
+    "proof::exposed::Sides::may_show": "rust/crates/geometry/src/topology/exposed.rs",
+    "proof::exposed::is_hidden": "rust/crates/geometry/src/topology/exposed.rs",
+    "proof::laws::a_common_piece_is_drawn_once": "verification/verus/exposed_pieces/laws.rs"
+  },
+  "controls": {
+    "an_edge_of_a_hole_has_its_area_on_the_left": {
+      "defect": "An edge that has its area on the right is told to have none there.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/exposed.rs",
+          "find": "right: matches!(own, Some(false)), drawn: false }",
+          "replace": "right: false, drawn: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/exposed.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_area_beside_the_piece_is_forgotten": {
+      "defect": "Only the last edge along the piece tells about its left.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/exposed.rs",
+          "find": "            left: self.left || matches!(other.inside_left, Some(true)),",
+          "replace": "            left: matches!(other.inside_left, Some(true)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/exposed.rs",
+          "function": "with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_piece_between_two_areas_shows": {
+      "defect": "The seam between two areas is drawn as a boundary of their union.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/exposed.rs",
+          "find": "{ !(self.drawn || self.left && self.right) }",
+          "replace": "{ !self.drawn }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/exposed.rs",
+          "function": "may_show",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_line_along_an_area_shows": {
+      "defect": "A line on the boundary of an area is drawn beside it.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/exposed.rs",
+          "find": "matches!(place, Rel::Boundary) && !bounds_an_area",
+          "replace": "matches!(place, Rel::Boundary) && bounds_an_area"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/exposed.rs",
+          "function": "is_hidden",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_later_edge_draws_it_too": {
+      "defect": "The law asks that the later of two edges draws the common piece again.",
+      "mutate": [
+        {
+          "file": "verification/verus/exposed_pieces/laws.rs",
+          "find": "    assert(!again);",
+          "replace": "    assert(again);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/exposed_pieces/laws.rs",
+          "function": "a_common_piece_is_drawn_once",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

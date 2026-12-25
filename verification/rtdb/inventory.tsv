@@ -14282,3 +14282,12 @@ verification/verus/token_place/laws.rs	-	verus	keep	r-w1-core	A read token belon
 verification/verus/token_place/laws.rs	token_place	verus	keep	r-w1-core	A read token belongs to one database, one key generation and one purpose (token_place)	design	active
 verification/verus/token_place/proof.rs	-	verus	keep	r-w1-core	A read token belongs to one database, one key generation and one purpose (token_place)	design	active
 verification/verus/token_place/proof.rs	token_place	verus	keep	r-w1-core	A read token belongs to one database, one key generation and one purpose (token_place)	design	active
+rust/crates/geometry/src/topology/exposed.rs	exposed_pieces	verus	keep	r-w4-query	The boundary of a union has each piece once (exposed_pieces)	design	active
+rust/crates/geometry/src/topology/regions.rs	exposed_pieces	verus	keep	r-w4-query	The boundary of a union has each piece once (exposed_pieces)	design	active
+rust/crates/geometry/src/topology.rs	exposed_pieces	verus	keep	r-w4-query	The boundary of a union has each piece once (exposed_pieces)	inferred	active
+verification/verus/exposed_pieces/area.json	-	verus	keep	r-w4-query	The boundary of a union has each piece once (exposed_pieces)	design	active
+verification/verus/exposed_pieces/area.json	exposed_pieces	verus	keep	r-w4-query	The boundary of a union has each piece once (exposed_pieces)	design	active
+verification/verus/exposed_pieces/laws.rs	-	verus	keep	r-w4-query	The boundary of a union has each piece once (exposed_pieces)	design	active
+verification/verus/exposed_pieces/laws.rs	exposed_pieces	verus	keep	r-w4-query	The boundary of a union has each piece once (exposed_pieces)	design	active
+verification/verus/exposed_pieces/proof.rs	-	verus	keep	r-w4-query	The boundary of a union has each piece once (exposed_pieces)	design	active
+verification/verus/exposed_pieces/proof.rs	exposed_pieces	verus	keep	r-w4-query	The boundary of a union has each piece once (exposed_pieces)	design	active

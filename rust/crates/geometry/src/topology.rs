@@ -3,6 +3,8 @@
 //! crossings and samples are exact directions. Boundary pieces round new
 //! vertices to binary64 coordinates and report that rounding in metres.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod exposed;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod matrix;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod poles;
@@ -946,10 +948,7 @@ pub(crate) fn visit_boundary_at(
                     } else {
                         None
                     };
-                    let own = shape.interior_left(id);
-                    let mut left = own == Some(true);
-                    let mut right = own == Some(false);
-                    let mut duplicate = false;
+                    let mut sides = exposed::Sides::new(shape.interior_left(id));
                     for (middle, other) in middle
                         .iter()
                         .flat_map(|middle| overlapping.iter().map(move |&other| (middle, other)))
@@ -965,24 +964,22 @@ pub(crate) fn visit_boundary_at(
                         if !on {
                             continue;
                         }
-                        if other_area == is_area && other < id {
-                            duplicate = true;
-                        }
-                        if other_area && edge.role != Role::Point && shape.edges[id].role != Role::Point {
-                            let aligned = aligned(&normal, &c, &d, work)?;
-                            let interior = shape.interior_left(other) == Some(aligned);
-                            left |= interior;
-                            right |= !interior;
-                        }
+                        let inside_left = if other_area && shape.edges[id].role != Role::Point {
+                            // What is left of an edge that runs the other way is right of the piece.
+                            Some(shape.interior_left(other) == Some(aligned(&normal, &c, &d, work)?))
+                        } else {
+                            None
+                        };
+                        sides = sides.with(exposed::Beside { drawn: other_area == is_area && other < id, inside_left });
                     }
-                    if duplicate || left && right {
+                    if !sides.may_show() {
                         continue;
                     }
                     if let Some(middle) = &middle
                         && shape.has_areas()
                     {
                         let relation = shape.area_relation(middle, work)?;
-                        if relation == Rel::Inside || !is_area && relation == Rel::Boundary {
+                        if exposed::is_hidden(relation, is_area) {
                             continue;
                         }
                     }
@@ -1005,7 +1002,7 @@ pub(crate) fn visit_boundary_at(
                         BoundaryPiece {
                             start,
                             end: finish,
-                            interior_left: left,
+                            interior_left: sides.left,
                             along_meridians: shape.geographic && pole_of(edge.raw).is_some(),
                             rounding_error_m: start_error.max(end_error),
                             twice_area,
