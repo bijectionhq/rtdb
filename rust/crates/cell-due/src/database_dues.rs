@@ -13,7 +13,7 @@
 //! ([`crate::due_runner::DuePlace::Elsewhere`]).
 
 use rtdb_cell_records::records::RouteStamp;
-use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_store::register::{Cell, Db, Millis, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 
 use crate::asked_dues::{AskedDues, AskedWork, WORKS_PER_REQUEST};
@@ -37,6 +37,13 @@ impl DatabaseDue {
         // A held seat keeps this one after its next expiry, and the park then names the expiry itself.
         let schedule = if marker.kind == DueKind::RowExpiry { ArmSchedule::Advance } else { ArmSchedule::Keep };
         Self { marker, body, schedule }
+    }
+
+    /// A due that is to wait for `delay` from `now`, the wall clock of this node. It carries the wait, so a reader whose clock is
+    /// right does not let it wait longer where this one was far ahead ([`crate::wait_step`]).
+    pub fn after(pool: &Pool, db: Db, kind: DueKind, now: Millis, delay: Millis, armed_by: &str) -> Self {
+        let due = Self::new(DueMarker::of_db(pool.clone(), now.saturating_add(delay), kind, db), armed_by);
+        Self { body: due.body.waiting_from(now), ..due }
     }
 
     pub fn named(marker: DueMarker, armed_by: &str, name: String) -> Self {

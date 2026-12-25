@@ -1116,7 +1116,15 @@ async fn a_due_that_a_clock_far_ahead_postponed_waits_no_longer_than_it_was_mean
     *exec.outcome.lock() = FireOutcome::Done;
     runner.fire_work(&far, false).await.unwrap();
     assert!(timers.markers_of(&back.pool, back.subject()).await.unwrap().is_empty());
-    // One that stands at the time it was armed for is never judged by a clock.
+    // A pass that a clock far ahead armed carries its wait too.
+    let pass = crate::database_dues::DatabaseDue::after(&Pool::new("p"), Db(Uuid::from_u128(99)), DueKind::Maintenance, now + year, 5_000, "n");
+    timers.arm_database_due(&Pool::new("p"), &pass).await.unwrap();
+    wall.0.store(now, Ordering::SeqCst);
+    let fired = exec.purposes.lock().len();
+    let armed = DueMarker::of_db(Pool::new("p"), now + year + 5_000, DueKind::Maintenance, Db(Uuid::from_u128(99)));
+    let pass = fired_once(&registers, &runner, &armed).await;
+    assert_eq!((pass.at, exec.purposes.lock().len()), (now + 5_000, fired));
+    // One that stands at a deadline is never judged by a clock.
     let armed = DueMarker::of_db(Pool::new("p"), now + 10 * year, DueKind::PinExpiry, Db(Uuid::from_u128(98)));
     timers.arm_in_pool(&armed, "n", None).await.unwrap();
     let work = timers.due(&armed.pool, &armed.prefix(), i64::MAX, 1).await.unwrap().pop().unwrap();

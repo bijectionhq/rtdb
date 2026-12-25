@@ -12,7 +12,7 @@ use crate::meet_step::{Meeting, answers, meeting};
 use crate::page_step::{earliest, lists_again, writes_minimum};
 use crate::pass_step::{Listed, Place, place_after};
 use crate::route_step::{closes_route, takes_by_route};
-use crate::wait_step::{brought_back, meant_wait, owed_from};
+use crate::wait_step::{brought_back, meant_wait, owed_from, wait_taken_along};
 use crate::database_dues::DatabaseDue;
 pub use crate::due_kind::DueKind;
 use crate::bucket_bits::{ROOT_BITS, child_digit, has_children, has_parent, is_bucket_depth, root_digits};
@@ -333,7 +333,7 @@ pub(crate) struct MarkerBody {
     failed_at: Option<Millis>,
     name: Option<String>,
     deadline: Millis,
-    /// How long the item was to wait when its time was set, and `None` while it stands at the time that it was armed for.
+    /// How long the item was to wait when its time was set, and `None` while it stands at a deadline.
     waits: Option<Millis>,
     armed_by: String,
     claim: Option<DueClaim>,
@@ -347,7 +347,10 @@ impl MarkerBody {
     fn tries(&self) -> Tries { Tries { failures: self.failures, first: self.failing_since, last: self.failed_at } }
 
     /// The body of the item in another pool, where it stands at its deadline and nobody has claimed it.
-    fn moved(self) -> Self { Self { claim: None, waits: None, ..self } }
+    fn moved(self, kind: DueKind) -> Self { Self { claim: None, waits: wait_taken_along(self.waits, kind.pays_all_owed()), ..self } }
+
+    /// The body of an item that is armed for a wait from `now`, and not for a deadline.
+    pub(crate) fn waiting_from(self, now: Millis) -> Self { Self { waits: Some(meant_wait(now, self.deadline)), ..self } }
 
     pub(crate) fn name(&self) -> Option<&str> { self.name.as_deref() }
 
@@ -882,7 +885,7 @@ impl DueRegisters<'_> {
     pub(crate) async fn claimed_due(&self, claimed: &DueMarker) -> Result<Option<DatabaseDue>> {
         Ok(self.entry(claimed).await?.map(|entry| DatabaseDue {
             marker: claimed.moved_to(&claimed.pool, entry.body.deadline),
-            body: entry.body.moved(),
+            body: entry.body.moved(claimed.kind),
             schedule: ArmSchedule::Advance,
         }))
     }
@@ -930,7 +933,7 @@ impl DueRegisters<'_> {
                         if met == Meeting::Forward {
                             at = marker.at;
                             entry.body.deadline = entry.body.deadline.min(at);
-                            entry.body.waits = None;
+                            entry.body.waits = body.waits;
                         }
                         if let Some(work) = self.replace_occurrence(&key, index.clone(), &work, at, entry.body).await? {
                             return Ok(ArmedTimer { marker: work.marker, generation: work.generation });
@@ -1529,7 +1532,7 @@ impl DueRegisters<'_> {
             if marker.moving_database() != Some(db) { continue; }
             let due = DatabaseDue {
                 marker: marker.moved_to(pool, entry.body.deadline),
-                body: entry.body.moved(),
+                body: entry.body.moved(marker.kind),
                 schedule: ArmSchedule::Advance,
             };
             left.push(LeftDue { due, marker, generation: entry.generation });

@@ -25,8 +25,8 @@ pub(crate) fn meant_wait(now: i64, at: i64) -> i64 {
     if gap <= 0 { 0 } else if gap > i64::MAX as i128 { i64::MAX } else { gap as i64 }
 }
 
-/// Whether an item that stands at `at` was set by a wrong clock. `waits` is its whole wait, and `None` for one that stands at the
-/// time that it was armed for.
+/// Whether an item that stands at `at` was set by a wrong clock. `waits` is its whole wait, and `None` for one that stands at a
+/// deadline: what armed it says no wait, and a far deadline looks like a wrong one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (waits.is_some() && at > now + waits.unwrap() + apart),
 ))]
@@ -46,6 +46,7 @@ pub(crate) fn stands_ahead(at: i64, waits: Option<i64>, now: i64, apart: i64) ->
             &&& out <= now + waits || out <= deadline
             &&& now + waits <= at ==> out >= now + waits
             &&& deadline < at ==> out >= deadline
+            &&& deadline >= at && now + waits <= at ==> out == now + waits
         },
 ))]
 pub(crate) fn brought_back(at: i64, now: i64, waits: i64, deadline: i64) -> i64 {
@@ -57,6 +58,13 @@ pub(crate) fn brought_back(at: i64, now: i64, waits: i64, deadline: i64) -> i64 
     } else {
         wait_ends as i64
     }
+}
+
+/// The wait that an item takes along to another pool, where it stands at the time that it was armed for. Only that of a
+/// `recurring` item belongs to such a time. Any other item stands there for a deadline, and its last wait says nothing of that.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (if recurring { waits } else { None })))]
+pub(crate) fn wait_taken_along(waits: Option<i64>, recurring: bool) -> Option<i64> {
+    if recurring { waits } else { None }
 }
 
 /// The time that an item is owed from, once it is brought back to `at`. An act may judge that time, as the expiry of a fork is
@@ -93,6 +101,7 @@ fn an_item_further_ahead_than_its_wait_is_brought_back() {
     assert_eq!(brought_back(9_061_000, 1_000, 60_000, 500), 61_000);
     assert_eq!(brought_back(9_061_000, 1_000, 60_000, 700_000), 700_000, "it was not due yet");
     assert_eq!(brought_back(9_061_000, 1_000, 60_000, 9_061_000), 61_000, "its own time is as wrong as the one it stands at");
+    assert_eq!([wait_taken_along(waits, true), wait_taken_along(waits, false)], [waits, None]);
     assert_eq!([owed_from(9, 5, false), owed_from(9, 5, true), owed_from(5, 9, true)], [9, 5, 5]);
     assert_eq!([nap(10, 10, 5), nap(9, 10, 5), nap(12, 10, 5), nap(99, 10, 5)], [0, 0, 2, 5]);
 }

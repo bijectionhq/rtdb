@@ -20,7 +20,9 @@
     "proof::laws::an_armed_time_is_judged_by_no_clock": "verification/verus/due_wait/laws.rs",
     "proof::laws::a_sleep_notices_a_jump_of_the_clock": "verification/verus/due_wait/laws.rs",
     "proof::wait_step::owed_from": "rust/crates/cell-due/src/wait_step.rs",
-    "proof::laws::two_wrong_clocks_do_not_change_when_a_due_is_owed": "verification/verus/due_wait/laws.rs"
+    "proof::laws::two_wrong_clocks_do_not_change_when_a_due_is_owed": "verification/verus/due_wait/laws.rs",
+    "proof::wait_step::wait_taken_along": "rust/crates/cell-due/src/wait_step.rs",
+    "proof::laws::a_pass_that_a_wrong_clock_armed_waits_no_longer_than_meant": "verification/verus/due_wait/laws.rs"
   },
   "controls": {
     "the_wait_is_lost": {
@@ -155,6 +157,40 @@
         {
           "file": "rust/crates/cell-due/src/wait_step.rs",
           "function": "owed_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_arm_by_a_wrong_clock_stays": {
+      "defect": "A pass that a clock far ahead armed stands at the time it was armed for, and never runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/wait_step.rs",
+          "find": "if deadline < at && deadline as i128 > wait_ends",
+          "replace": "if deadline <= at && deadline as i128 > wait_ends"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/wait_step.rs",
+          "function": "brought_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wait_is_lost_with_a_move": {
+      "defect": "A pass that a clock far ahead armed loses its wait when its database moves, and no reader can bring it back.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/wait_step.rs",
+          "find": "if recurring { waits } else { None }\n}",
+          "replace": "None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/wait_step.rs",
+          "function": "wait_taken_along",
           "category": "postcondition not satisfied"
         }
       ]

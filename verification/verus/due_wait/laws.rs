@@ -1,5 +1,5 @@
 // What holds for the time of a due item although no clock is trusted.
-use crate::wait_step::{brought_back, meant_wait, nap, owed_from, stands_ahead};
+use crate::wait_step::{brought_back, meant_wait, nap, owed_from, stands_ahead, wait_taken_along};
 use vstd::prelude::*;
 
 verus! {
@@ -71,6 +71,24 @@ fn two_wrong_clocks_do_not_change_when_a_due_is_owed(deadline: i64, first: i64, 
     let once = owed_from(deadline, first, false);
     let twice = owed_from(once, second, false);
     assert(twice == deadline);
+}
+
+/// A pass that is armed by a clock which runs ahead waits, once a right clock reads it, no longer than it was meant to. That
+/// also holds after its database moved.
+fn a_pass_that_a_wrong_clock_armed_waits_no_longer_than_meant(wrong: i64, delay: i64, right: i64, apart: i64)
+    requires
+        0 <= right <= 1_000_000_000_000_000, 0 <= wrong <= 1_000_000_000_000_000, 0 <= delay <= 1_000_000_000,
+        0 <= apart <= 1_000_000_000,
+{
+    let at = wrong + delay;
+    let carried = wait_taken_along(Some(meant_wait(wrong, at)), true);
+    assert(carried == Some(delay));
+    if stands_ahead(at, carried, right, apart) {
+        let back = brought_back(at, right, delay, at);
+        assert(back == right + delay);
+    } else {
+        assert(at <= right + delay + apart);
+    }
 }
 
 }
