@@ -828,6 +828,7 @@ The table says what is registered. A run record says what passed.
 | [`append_settlement`](../verus/append_settlement/area.json) | 4 | 3 | `rust/crates/log/src/seat/settlement.rs` |
 | [`apply_before_observe`](../verus/apply_before_observe/area.json) | 5 | 4 | `rust/crates/tx/src/transact/publication.rs` |
 | [`apply_push`](../verus/apply_push/area.json) | 1 | 2 | `rust/crates/plan/src/apply_push.rs` |
+| [`arc_signs`](../verus/arc_signs/area.json) | 19 | 15 | `rust/crates/geometry/src/arcs/signs.rs` |
 | [`arm_disclosure`](../verus/arm_disclosure/area.json) | 3 | 2 | `rust/crates/typed/src/submit/disclosure.rs` |
 | [`arrow_allocation`](../verus/arrow_allocation/area.json) | 32 | 27 | `rust/crates/format/src/ipc/allocation.rs`, `rust/crates/format/src/ipc/validity.rs` |
 | [`arrow_page_cut`](../verus/arrow_page_cut/area.json) | 6 | 8 | `rust/crates/format/src/ipc/page_cut.rs` |
@@ -872,6 +873,7 @@ The table says what is registered. A run record says what passed.
 | [`bound_cutoff`](../verus/bound_cutoff/area.json) | 14 | 9 | `rust/crates/query-operators/src/sort/bound_cutoff.rs` |
 | [`bound_tie`](../verus/bound_tie/area.json) | 4 | 5 | `rust/crates/query-scan/src/bound_tie.rs` |
 | [`box_tree`](../verus/box_tree/area.json) | 49 | 25 | `rust/crates/geometry/src/boxes.rs`, `rust/crates/geometry/src/float.rs`, `rust/crates/geometry/src/spatial_tree/nodes.rs` |
+| [`box_tree`](../verus/box_tree/area.json) | 49 | 27 | `rust/crates/geometry/src/bounds_generated.rs`, `rust/crates/geometry/src/boxes.rs`, `rust/crates/geometry/src/float.rs`, `rust/crates/geometry/src/spatial_tree/nodes.rs` |
 | [`budget_level`](../verus/budget_level/area.json) | 16 | 21 | `rust/crates/budget/src/memory/held.rs`, `rust/crates/budget/src/memory/levels.rs` |
 | [`buffer_layout`](../verus/buffer_layout/area.json) | 7 | 5 | `rust/crates/format/src/ipc/buffer_layout.rs` |
 | [`burst_step`](../verus/burst_step/area.json) | 31 | 29 | `rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs`, `rust/crates/writer/src/pipeline/writer/submission/burst_step.rs` |

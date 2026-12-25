@@ -11339,6 +11339,14 @@ verification/verus/decimal_sum/laws.rs	-	verus	keep	r-w1-core	DECIMAL-SUM-1..2: 
 verification/verus/decimal_sum/laws.rs	decimal_sum	verus	keep	r-w1-core	DECIMAL-SUM-1..2: a decimal sum shows what its rows say, in whatever order they came and left (decimal_sum)	design	active
 verification/verus/decimal_sum/proof.rs	-	verus	keep	r-w1-core	DECIMAL-SUM-1..2: a decimal sum shows what its rows say, in whatever order they came and left (decimal_sum)	design	active
 verification/verus/decimal_sum/proof.rs	decimal_sum	verus	keep	r-w1-core	DECIMAL-SUM-1..2: a decimal sum shows what its rows say, in whatever order they came and left (decimal_sum)	design	active
+rust/crates/geometry/src/arcs/signs.rs	arc_signs	verus	keep	r-w4-query	Two arcs cross only where the ends of each lie on different sides of the other (arc_signs)	design	active
+rust/crates/geometry/src/arcs.rs	arc_signs	verus	keep	r-w4-query	Two arcs cross only where the ends of each lie on different sides of the other (arc_signs)	inferred	active
+verification/verus/arc_signs/area.json	-	verus	keep	r-w4-query	Two arcs cross only where the ends of each lie on different sides of the other (arc_signs)	design	active
+verification/verus/arc_signs/area.json	arc_signs	verus	keep	r-w4-query	Two arcs cross only where the ends of each lie on different sides of the other (arc_signs)	design	active
+verification/verus/arc_signs/laws.rs	-	verus	keep	r-w4-query	Two arcs cross only where the ends of each lie on different sides of the other (arc_signs)	design	active
+verification/verus/arc_signs/laws.rs	arc_signs	verus	keep	r-w4-query	Two arcs cross only where the ends of each lie on different sides of the other (arc_signs)	design	active
+verification/verus/arc_signs/proof.rs	-	verus	keep	r-w4-query	Two arcs cross only where the ends of each lie on different sides of the other (arc_signs)	design	active
+verification/verus/arc_signs/proof.rs	arc_signs	verus	keep	r-w4-query	Two arcs cross only where the ends of each lie on different sides of the other (arc_signs)	design	active
 rust/crates/geometry/src/float.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 rust/crates/geometry/src/boxes.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 rust/crates/geometry/src/spatial_tree/nodes.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active

@@ -16,6 +16,8 @@
 //! A Cartesian frame embeds (x, y) as the direction (x, y, 1): every vertex
 //! lies in one open hemisphere, where the arc between two directions is the
 //! plane's straight segment, so the same predicates decide planar topology.
+pub(crate) mod signs;
+
 use std::borrow::Cow;
 
 use num_traits::{
@@ -516,30 +518,32 @@ pub fn sign(
     )
 }
 
-/// S2's crossing sign of arcs ab and cd: +1 when they cross at a point
-/// interior to both, 0 when a vertex of one equals a vertex of the other,
-/// −1 otherwise.
-pub(crate) fn crossing(
-    a: &Point,
-    b: &Point,
-    c: &Point,
-    d: &Point,
-    work: &mut GeometryWork,
-) -> Result<i8, GeometryRefusal> {
-    if same(a, c, work)? || same(a, d, work)? || same(b, c, work)? || same(b, d, work)? {
-        return Ok(0);
+impl signs::Orients<Point, GeometryRefusal> for GeometryWork {
+    fn same(&mut self, a: &Point, b: &Point) -> Result<bool, GeometryRefusal> { same(a, b, self) }
+
+    fn coincide(&mut self, a: &Point, b: &Point) -> Result<bool, GeometryRefusal> { coincide(a, b, self) }
+
+    fn opposite(&mut self, a: &Point, b: &Point) -> Result<bool, GeometryRefusal> { opposite(a, b, self) }
+
+    fn orient(&mut self, a: &Point, b: &Point, c: &Point) -> Result<i8, GeometryRefusal> { orient(a, b, c, self) }
+
+    fn coplanar_sign(&mut self, a: &Point, b: &Point, c: &Point) -> Result<i8, GeometryRefusal> { coplanar_sign(a, b, c, self) }
+
+    fn contains(&mut self, p: &Point, a: &Point, b: &Point) -> Result<bool, GeometryRefusal> { contains(p, a, b, self) }
+
+    fn fixed_direction(&self, p: &Point) -> Point { ortho(p) }
+
+    fn copied(&self, p: &Point) -> Point { p.clone() }
+
+    fn crossing_point(&mut self, a: &Point, b: &Point, c: &Point, d: &Point) -> Result<Point, GeometryRefusal> {
+        crossing_point(a, b, c, d, self)
     }
-    if same(a, b, work)? || same(c, d, work)? {
-        return Ok(-1);
-    }
-    // The arcs cross exactly when ACB, CBD, BDA and DAC share one orientation.
-    let acb = orient(a, c, b, work)?;
-    for (p, q, r) in [(c, b, d), (b, d, a), (d, a, c)] {
-        if orient(p, q, r, work)? != acb {
-            return Ok(-1);
-        }
-    }
-    Ok(1)
+}
+
+impl signs::Chains<Point, GeometryWork> for [Vector] {
+    fn count(&self) -> usize { self.len() }
+
+    fn corner(&self, i: usize) -> Point { Point::vertex(self[i]) }
 }
 
 /// Whether the arc ab crosses the arc cd at a point interior to both: +1 when
@@ -551,7 +555,7 @@ pub fn crossing_sign(
     d: Vector,
     work: &mut GeometryWork,
 ) -> Result<i8, GeometryRefusal> {
-    crossing(
+    signs::crossing(
         &Point::vertex(a),
         &Point::vertex(b),
         &Point::vertex(c),
@@ -569,72 +573,6 @@ fn ortho(a: &Point) -> Point {
     let mut temp = [0.012, 0.0053, 0.00457];
     temp[(largest + 2) % 3] = 1.0;
     Point::vertex(cross(a, temp))
-}
-
-/// Whether the arcs from `o` to a, b and c are met in that order
-/// counterclockwise around `o`, starting from a (S2's `OrderedCCW`).
-fn ordered_ccw(
-    a: &Point,
-    b: &Point,
-    c: &Point,
-    o: &Point,
-    work: &mut GeometryWork,
-) -> Result<bool, GeometryRefusal> {
-    let mut count = 0;
-    if orient(b, o, a, work)? >= 0 {
-        count += 1;
-    }
-    if orient(c, o, b, work)? >= 0 {
-        count += 1;
-    }
-    if orient(a, o, c, work)? > 0 {
-        count += 1;
-    }
-    Ok(count >= 2)
-}
-
-/// For arcs ab and cd sharing a vertex, whether they cross in the sense that
-/// keeps crossing parity consistent around the shared vertex (S2's
-/// `VertexCrossing`).
-fn vertex_crossing(
-    a: &Point,
-    b: &Point,
-    c: &Point,
-    d: &Point,
-    work: &mut GeometryWork,
-) -> Result<bool, GeometryRefusal> {
-    if same(a, b, work)? || same(c, d, work)? {
-        return Ok(false);
-    }
-    if same(a, c, work)? {
-        return Ok(same(b, d, work)? || ordered_ccw(&ortho(a), d, b, a, work)?);
-    }
-    if same(b, d, work)? {
-        return ordered_ccw(&ortho(b), c, a, b, work);
-    }
-    if same(a, d, work)? {
-        return Ok(same(b, c, work)? || ordered_ccw(&ortho(a), c, b, a, work)?);
-    }
-    if same(b, c, work)? {
-        return ordered_ccw(&ortho(b), d, a, b, work);
-    }
-    Ok(false)
-}
-
-/// Whether arc ab crosses arc cd, counting shared vertices by
-/// `vertex_crossing` so that crossing parity stays consistent.
-fn edge_or_vertex_crossing(
-    a: &Point,
-    b: &Point,
-    c: &Point,
-    d: &Point,
-    work: &mut GeometryWork,
-) -> Result<bool, GeometryRefusal> {
-    match crossing(a, b, c, d, work)? {
-        sign if sign < 0 => Ok(false),
-        0 => vertex_crossing(a, b, c, d, work),
-        _ => Ok(true),
-    }
 }
 
 /// Whether p lies on the closed minor arc ab, exactly, at any scale. A
@@ -715,55 +653,7 @@ pub(crate) fn meet(
     work: &mut GeometryWork,
 ) -> Result<Vec<Point>, GeometryRefusal> {
     work.charge(4)?;
-    let mut found: Vec<Point> = Vec::new();
-    let add = |p: &Point, found: &mut Vec<Point>, work: &mut GeometryWork| {
-        for q in found.iter() {
-            if coincide(p, q, work)? {
-                return Ok::<_, GeometryRefusal>(());
-            }
-        }
-        found.push(p.clone());
-        Ok(())
-    };
-    if coincide(a, b, work)? || coincide(c, d, work)? {
-        let (p, (e, f)) = if coincide(a, b, work)? {
-            (a, (c, d))
-        } else {
-            (c, (a, b))
-        };
-        let degenerate = coincide(e, f, work)?;
-        if (degenerate && coincide(p, e, work)?) || (!degenerate && contains(p, e, f, work)?) {
-            add(p, &mut found, work)?;
-        }
-        return Ok(found);
-    }
-    let sc = coplanar_sign(a, b, c, work)?;
-    let sd = coplanar_sign(a, b, d, work)?;
-    let sa = coplanar_sign(c, d, a, work)?;
-    let sb = coplanar_sign(c, d, b, work)?;
-    if sc == 0 && sd == 0 {
-        // One great circle: the shared stretch ends at vertices.
-        for p in [a, b, c, d] {
-            if contains(p, a, b, work)? && contains(p, c, d, work)? {
-                add(p, &mut found, work)?;
-            }
-        }
-        return Ok(found);
-    }
-    if sc == 0 || sd == 0 || sa == 0 || sb == 0 {
-        // A vertex on the other's great circle: the only place they can meet.
-        for (side, p, e, f) in [(sc, c, a, b), (sd, d, a, b), (sa, a, c, d), (sb, b, c, d)] {
-            if side == 0 && contains(p, e, f, work)? {
-                add(p, &mut found, work)?;
-            }
-        }
-        return Ok(found);
-    }
-    // ACB, CBD, BDA and DAC are −sc, −sb, sd and sa.
-    if sa == sd && sb == sc && sa == -sb {
-        found.push(crossing_point(a, b, c, d, work)?);
-    }
-    Ok(found)
+    signs::meet(a, b, c, d, work)
 }
 
 /// Points on arc ab, each with a payload, ordered from a by a key that
@@ -1391,7 +1281,7 @@ impl Ring {
                 let ((a, b), (c, d)) = (edge(i), edge(j));
                 // Adjacent edges share exactly their common vertex.
                 let adjacent = j == i + 1 || (i == 0 && j == n - 1);
-                if !adjacent && crossing(&a, &b, &c, &d, work)? > 0 {
+                if !adjacent && signs::crossing(&a, &b, &c, &d, work)? > 0 {
                     return Ok(true);
                 }
                 for (p, (e, f)) in [(&c, (&a, &b)), (&d, (&a, &b)), (&a, (&c, &d)), (&b, (&c, &d))] {
@@ -1483,28 +1373,12 @@ impl Ring {
         p: &Point,
         work: &mut GeometryWork,
     ) -> Result<Rel, GeometryRefusal> {
-        let n = self.vertices.len();
-        let edge = |i: usize| {
-            (
-                Point::vertex(self.vertices[i]),
-                Point::vertex(self.vertices[(i + 1) % n]),
-            )
-        };
-        for i in 0..n {
-            let (a, b) = edge(i);
-            if contains(p, &a, &b, work)? {
-                return Ok(Rel::Boundary);
-            }
-        }
         let (reference, k) = Self::reference(self.geographic, p);
-        let mut inside = self.left[k];
-        if !coincide(p, &reference, work)? {
-            for i in 0..n {
-                let (a, b) = edge(i);
-                inside ^= edge_or_vertex_crossing(&reference, p, &a, &b, work)?;
-            }
-        }
-        Ok(if inside { Rel::Inside } else { Rel::Outside })
+        Ok(match signs::located(p, &reference, self.left[k], self.vertices.as_slice(), work)? {
+            None => Rel::Boundary,
+            Some(true) => Rel::Inside,
+            Some(false) => Rel::Outside,
+        })
     }
 
     /// Where a direction lies: on an edge or vertex, inside, or outside.
@@ -1578,27 +1452,7 @@ pub(crate) fn left_contains(
     reference: Vector,
     work: &mut GeometryWork,
 ) -> Result<bool, GeometryRefusal> {
-    let n = vertices.len();
-    let reference = Point::vertex(reference);
-    // At most one vertex is antipodal to the reference.
-    let mut i = 1 % n;
-    if opposite(&Point::vertex(vertices[i]), &reference, work)? {
-        i = (i + 1) % n;
-    }
-    let (a, b, c) = (
-        Point::vertex(vertices[(i + n - 1) % n]),
-        Point::vertex(vertices[i]),
-        Point::vertex(vertices[(i + 1) % n]),
-    );
-    // The left side contains its vertex B, between A and C, exactly when
-    // ortho(B) lies in the wedge ABC; parity carries that to the reference.
-    let inside = ordered_ccw(&ortho(&b), &a, &c, &b, work)?;
-    let mut crosses = false;
-    for k in 0..n {
-        let (e, f) = (Point::vertex(vertices[k]), Point::vertex(vertices[(k + 1) % n]));
-        crosses ^= edge_or_vertex_crossing(&reference, &b, &e, &f, work)?;
-    }
-    Ok(inside != crosses)
+    signs::has_on_its_left(&Point::vertex(reference), vertices, work)
 }
 
 /// Crossing parity of the arc from `reference` to p with arc ab, by S2's
@@ -1610,7 +1464,7 @@ pub(crate) fn parity(
     b: &Point,
     work: &mut GeometryWork,
 ) -> Result<bool, GeometryRefusal> {
-    edge_or_vertex_crossing(reference, p, a, b, work)
+    signs::edge_or_vertex_crossing(reference, p, a, b, work)
 }
 
 /// Whether a and b are antipodal, which fixes no arc.

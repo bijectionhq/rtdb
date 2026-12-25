@@ -1,0 +1,291 @@
+{
+  "summary": "Whether two arcs cross, where they meet, and on which side of a closed chain a point lies follow from the signs of the orientation tests. Two arcs cross where the ends of each lie on different sides of the other. Each point that is given as common is on both arcs, and no vertex on both is left out. A point on the chain is told apart from one beside it, and beside it the parity of the crossings decides. The exact tests (`Names`, `Orients`) are premises.",
+  "caller_sources": [
+    "rust/crates/geometry/src/arcs.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::signs::swapped": "rust/crates/geometry/src/arcs/signs.rs",
+    "proof::signs::four_turns": "rust/crates/geometry/src/arcs/signs.rs",
+    "proof::signs::crossing": "rust/crates/geometry/src/arcs/signs.rs",
+    "proof::signs::ordered_ccw": "rust/crates/geometry/src/arcs/signs.rs",
+    "proof::signs::vertex_crossing": "rust/crates/geometry/src/arcs/signs.rs",
+    "proof::signs::edge_or_vertex_crossing": "rust/crates/geometry/src/arcs/signs.rs",
+    "proof::signs::add": "rust/crates/geometry/src/arcs/signs.rs",
+    "proof::signs::meet": "rust/crates/geometry/src/arcs/signs.rs",
+    "proof::signs::crosses_oddly": "rust/crates/geometry/src/arcs/signs.rs",
+    "proof::signs::located": "rust/crates/geometry/src/arcs/signs.rs",
+    "proof::signs::has_on_its_left": "rust/crates/geometry/src/arcs/signs.rs",
+    "proof::laws::crossing_is_symmetric": "verification/verus/arc_signs/laws.rs",
+    "proof::laws::crossing_has_no_direction": "verification/verus/arc_signs/laws.rs",
+    "proof::laws::arcs_on_one_side_do_not_cross": "verification/verus/arc_signs/laws.rs",
+    "proof::laws::one_of_two_comes_first": "verification/verus/arc_signs/laws.rs",
+    "proof::laws::a_common_vertex_counts_once": "verification/verus/arc_signs/laws.rs",
+    "proof::laws::a_common_vertex_has_no_direction": "verification/verus/arc_signs/laws.rs",
+    "proof::laws::a_point_crosses_nothing": "verification/verus/arc_signs/laws.rs",
+    "proof::laws::arcs_with_a_common_vertex_meet": "verification/verus/arc_signs/laws.rs"
+  },
+  "controls": {
+    "one_turn_is_not_tested": {
+      "defect": "Two arcs cross also where one of them ends before the other.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": " || by.orient(d, a, c)? != acb {",
+          "replace": " {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "function": "crossing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_common_vertex_is_a_crossing": {
+      "defect": "Arcs with a common vertex get the sign of arcs that cross inside.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "        return Ok(0);\n    }\n    if by.same(a, b)?",
+          "replace": "        return Ok(1);\n    }\n    if by.same(a, b)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "function": "crossing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_turn_counts_a_tie": {
+      "defect": "A point in the direction where the count starts comes in order.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "by.orient(a, o, c)? > 0",
+          "replace": "by.orient(a, o, c)? >= 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "function": "ordered_ccw",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_arc_does_not_count_with_itself": {
+      "defect": "Two equal arcs don't count as crossing.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "        if by.same(b, d)? {\n            return Ok(true);",
+          "replace": "        if by.same(b, d)? {\n            return Ok(false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "function": "vertex_crossing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ends_are_exchanged_at_a_vertex": {
+      "defect": "At a common vertex the two other ends are taken in the wrong order.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "ordered_ccw(&fixed, d, a, b, by)",
+          "replace": "ordered_ccw(&fixed, a, d, b, by)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "function": "vertex_crossing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_common_vertex_never_counts": {
+      "defect": "A path through a vertex of a chain doesn't change its side.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "    vertex_crossing(a, b, c, d, by)\n",
+          "replace": "    Ok(false)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "function": "edge_or_vertex_crossing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_near_point_hides_another": {
+      "defect": "A point is left out where the list has a point of another direction.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "        if by.coincide(p, &found[i])? {",
+          "replace": "        if !by.coincide(p, &found[i])? {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "function": "add",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_end_of_a_common_stretch_is_lost": {
+      "defect": "Of two arcs on one great circle, the last vertex is not tried.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "        if by.contains(d, a, b)? && by.contains(d, c, d)? {\n            add(d, &mut found, by)?;\n        }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "function": "meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_vertex_on_the_circle_is_on_the_arc": {
+      "defect": "A vertex on the great circle of the other arc is given as common wherever it lies.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "if sa == 0 && by.contains(a, c, d)? {",
+          "replace": "if sa == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "function": "meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opposite_crossings_are_taken": {
+      "defect": "Great circles that cross on the other side of the sphere are taken for arcs that cross.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "if sa == sd && sb == sc && sa != sb {",
+          "replace": "if sa != sb && sc != sd {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "function": "meet",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "the_last_arc_is_not_crossed": {
+      "defect": "The path ends its count one arc early.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "        yes = yes != crossed;\n",
+          "replace": "        yes = if i + 1 == n { yes } else { yes != crossed };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "function": "crosses_oddly",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_point_on_the_chain_is_inside": {
+      "defect": "A point on an arc of the chain is given as one of its left side.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "            return Ok(None);",
+          "replace": "            return Ok(Some(true));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "function": "located",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reference_side_is_forgotten": {
+      "defect": "The side of the reference point isn't counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "    Ok(Some(left != crossed))",
+          "replace": "    Ok(Some(crossed))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "function": "located",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_opposite_vertex_is_taken": {
+      "defect": "The parity starts at the vertex that is opposite to the reference, where no arc joins the two.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "if opposed { 2 } else { 1 }",
+          "replace": "if opposed { 1 } else { 2 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "function": "has_on_its_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_common_vertex_is_lost": {
+      "defect": "The list of common points comes back empty.",
+      "mutate": [
+        {
+          "file": "verification/verus/arc_signs/laws.rs",
+          "find": "    Ok(found)\n",
+          "replace": "    { let _ = found; Ok(Vec::new()) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/arc_signs/laws.rs",
+          "function": "arcs_with_a_common_vertex_meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -489,6 +489,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_search_that_ended_early_is_whole": {
+      "defect": "A search that the caller ended is given as one that saw all.",
+      "mutate": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "find": "    Ok(out)\n}\n\n/// Every two boxes",
+          "replace": "    { let _ = out; Ok(false) }\n}\n\n/// Every two boxes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "function": "a_search_misses_no_box",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_join_that_ended_early_is_whole": {
+      "defect": "A join that the caller ended is given as one that saw all.",
+      "mutate": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "find": "    Ok(out)\n}\n\n}\n",
+          "replace": "    { let _ = out; Ok(false) }\n}\n\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "function": "a_join_misses_no_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
