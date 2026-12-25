@@ -57,7 +57,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`aws-credential-composition`](shells/aws-credential-composition.json) | 3 | 3 | - | `**`, `identity-aws` |
 | [`aws-sdk-https`](shells/aws-sdk-https.json) | 0 | 2 | `cargo_aws_https` | `**/Cargo.toml` |
 | [`binding-cross-owner`](shells/binding-cross-owner.json) | 4 | 0 | - | `tx`, `typed` |
-| [`birth-audience`](shells/birth-audience.json) | 19 | 0 | - | `cell-records`, `cell`, `database`, `domain`, `history`, `keys` |
+| [`birth-audience`](shells/birth-audience.json) | 21 | 0 | - | `cell-records`, `cell`, `database`, `domain`, `history`, `keys` |
 | [`birth-compose`](shells/birth-compose.json) | 1 | 0 | - | `fold-persisted` |
 | [`birth-deadlines`](shells/birth-deadlines.json) | 25 | 0 | - | `adapter-server`, `cell-due`, `cell`, `history`, `keys`, `log`, `row-deadlines`, `writer` |
 | [`birth-root-coordinates`](shells/birth-root-coordinates.json) | 25 | 1 | - | `cell`, `fold-persisted`, `tx`, `writer` |
@@ -362,7 +362,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`scoped-head-cas`](shells/scoped-head-cas.json) | 3 | 0 | - | `log` |
 | [`scoped-progress`](shells/scoped-progress.json) | 6 | 0 | - | `adapter-server`, `native-api`, `session` |
 | [`scoped-text-corpus`](shells/scoped-text-corpus.json) | 8 | 0 | - | `host`, `query`, `text-epochs`, `typed` |
-| [`seal-evidence`](shells/seal-evidence.json) | 157 | 2 | - | `adapter-api`, `adapter-server`, `cell-records`, `cell`, `erasure`, `fold-persisted`, `history`, `host`, `log`, `pool-feed`, `reclaim-ledger`, `rust/proto`, `session`, `tx`, `typed`, `unit-store`, `value`, `writer`, every crate |
+| [`seal-evidence`](shells/seal-evidence.json) | 158 | 2 | - | `adapter-api`, `adapter-server`, `cell-records`, `cell`, `erasure`, `fold-persisted`, `history`, `host`, `log`, `pool-feed`, `reclaim-ledger`, `rust/proto`, `session`, `tx`, `typed`, `unit-store`, `value`, `writer`, every crate |
 | [`sealed-changes`](shells/sealed-changes.json) | 65 | 4 | - | `adapter-server`, `catalog`, `cell`, `database`, `fold-persisted`, `format`, `host`, `maintenance`, `typed-memory`, `typed`, `writer` |
 | [`seat-candidates`](shells/seat-candidates.json) | 1 | 0 | - | `cell-membership` |
 | [`seat-roll`](shells/seat-roll.json) | 49 | 1 | - | `cell`, `host`, `log`, `writer` |
@@ -399,7 +399,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`split-handoff`](shells/split-handoff.json) | 2 | 0 | - | `format`, `tx` |
 | [`sql-pinned-capture`](shells/sql-pinned-capture.json) | 27 | 1 | - | `cell`, `fold-persisted`, `host`, `query-scan`, `query`, `sql-indexes` |
 | [`sql-preparation-handoff`](shells/sql-preparation-handoff.json) | 2 | 0 | - | `pgwire`, `session` |
-| [`stage-leases`](shells/stage-leases.json) | 13 | 1 | - | `fold-persisted`, `tx`, `writer` |
+| [`stage-leases`](shells/stage-leases.json) | 17 | 1 | - | `fold-persisted`, `tx`, `writer` |
 | [`staged-publication`](shells/staged-publication.json) | 136 | 3 | - | `adapter-api`, `adapter-server`, `database`, `erasure`, `fold-persisted`, `maintenance`, `reclaim-ledger`, `tx`, `typed`, `writer` |
 | [`staged-remote`](shells/staged-remote.json) | 1 | 0 | - | `writer` |
 | [`staging-disposal`](shells/staging-disposal.json) | 41 | 0 | - | `blob`, `cell`, `erasure`, `log`, `reclaim-ledger`, `s3`, `store`, `unit-store`, `writer` |

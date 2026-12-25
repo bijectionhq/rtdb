@@ -12094,3 +12094,18 @@ verification/verus/staged_write/laws.rs	staged_write	verus	keep	r-w2-fold	A stag
 verification/verus/staged_write/proof.rs	-	verus	keep	r-w2-fold	A staged write moves to a later position only whole and in order, and a placed table keeps its class	design	active
 verification/verus/staged_write/proof.rs	staged_write	verus	keep	r-w2-fold	A staged write moves to a later position only whole and in order, and a placed table keeps its class	design	active
 rust/crates/fold-persisted/src/live/state/table.rs	live_cut	verus	keep	r-w2-fold	What a cut takes from a live index: the frozen segment holds every live row through the cut, a replayed tail finds the same one, rows leave once, and a batch time that left answers only up to the next batch	design	active
+rust/crates/value/src/lex.rs	range_change	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
+rust/crates/value/src/lex_native.rs	range_change	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
+rust/crates/value/src/byte_order_keys.rs	range_change	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
+rust/crates/value/src/comparison.rs	range_change	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
+rust/crates/value/src/lookup.rs	range_change	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
+rust/crates/value/src/key_bounds.rs	range_change	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
+rust/crates/typed/src/changes/told.rs	range_change	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
+rust/crates/database/src/feeds/range_change.rs	range_change	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
+rust/crates/database/src/feeds/adapter_changes.rs	range_change	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	inferred	active
+verification/verus/range_change/area.json	-	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
+verification/verus/range_change/area.json	range_change	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
+verification/verus/range_change/laws.rs	-	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
+verification/verus/range_change/laws.rs	range_change	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
+verification/verus/range_change/proof.rs	-	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
+verification/verus/range_change/proof.rs	range_change	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active

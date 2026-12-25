@@ -1,0 +1,89 @@
+{
+  "summary": "What a feed page tells of a requested range. `requested` gives the keys of the range to the proved bounds, so a range that the page passes over holds no key. `RowErase` lets each erase be told once: by the history of its row, or by the range where no version shows the key any more. `tells_series` names the series of an edit only where no erase took its sample or its key. Premise by reading: `collect_touches` takes `named` from the histories that `project_row_touches` reads, and calls these functions for each range, erase and edit.",
+  "caller_sources": [
+    "rust/crates/database/src/feeds/adapter_changes.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::range_change::requested": "rust/crates/database/src/feeds/range_change.rs",
+    "proof::range_change::RowErase::ends_range": "rust/crates/database/src/feeds/range_change.rs",
+    "proof::range_change::puts_range_again": "rust/crates/database/src/feeds/range_change.rs",
+    "proof::range_change::tells_series": "rust/crates/database/src/feeds/range_change.rs",
+    "proof::laws::a_range_that_is_passed_over_holds_no_key": "verification/verus/range_change/laws.rs",
+    "proof::laws::each_erase_is_told_once": "verification/verus/range_change/laws.rs",
+    "proof::laws::rows_go_again_only_after_a_told_erase": "verification/verus/range_change/laws.rs",
+    "proof::laws::a_series_is_named_beside_an_erase_for_a_standing_sample": "verification/verus/range_change/laws.rs"
+  },
+  "controls": {
+    "an_empty_end_closes_a_range": {
+      "defect": "A range with an empty end counts as one that holds nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/range_change.rs",
+          "find": "Some(end) if end.len() > 0 => Some(end), _ => None",
+          "replace": "Some(end) => Some(end), _ => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/range_change.rs",
+          "function": "requested",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_is_told_by_the_row_and_by_the_range": {
+      "defect": "An erase that the history of its row tells of ends the range as well.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/range_change.rs",
+          "find": "{ !self.named && self.in_page && self.in_lane }",
+          "replace": "{ self.in_page && self.in_lane }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/range_change.rs",
+          "function": "ends_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rows_go_to_a_reader_who_is_not_told": {
+      "defect": "The rows of a range go to a reader who is not told of its erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/range_change.rs",
+          "find": "-> bool { visible && !one_row }",
+          "replace": "-> bool { !one_row }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/range_change.rs",
+          "function": "puts_range_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erased_put_names_its_series": {
+      "defect": "A put whose sample an erase took is told with its series.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/range_change.rs",
+          "find": "names_series(RemovalSeen { altered: true, erased, stands })",
+          "replace": "names_series(RemovalSeen { altered: false, erased, stands })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/range_change.rs",
+          "function": "tells_series",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

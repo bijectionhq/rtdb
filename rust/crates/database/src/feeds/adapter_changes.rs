@@ -20,9 +20,9 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Bound, sync::Arc};
 use rtdb_format::event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, is_exact_image_change_key, is_writer_change_key, writer_change_key};
 use rtdb_fold_persisted::persisted::{FeedWindow, PageRows, feed_iid_bounds, feed_put_key};
 use rtdb_fold_persisted::{history::{AddressCoverage, IndexHead, NamedLine}, sections::{KeyedRowAddress, RowAddresses}};
-use super::{clear_history::{Entry, Leaves, is_clear}, cursor_expired, definitions::add_schema_touches, events::{Access, EventPosition, Marker, admits_reader}, line_point::LinePoint, page_start::PageStart, row_change::{Ended, LedgerErase, RowErases, RowVersion, Stored, Told, within_time}, row_commit::RowCommit};
+use super::{clear_history::{Entry, Leaves, is_clear}, cursor_expired, definitions::add_schema_touches, events::{Access, EventPosition, Marker, admits_reader}, line_point::LinePoint, page_start::PageStart, range_change::{Removed, RowErase, SeriesEdit, puts_range_again, requested, tells_series}, row_change::{Ended, LedgerErase, RowErases, RowVersion, Stored, Told, within_time}, row_commit::RowCommit};
 use rtdb_value::coord::Version;
-use rtdb_typed::{changes::{BeforeImages, CHANGE_WINDOW, Keep, KeySelector, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, IntervalErases, PastRestore, change_before_images, erase_notice, erase_reader, read_erased, Reader, Remains, RemovalSeen, names_series, FeedEnd, WhyEnded, feed_end, keep, lanes::Lane}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
+use rtdb_typed::{changes::{BeforeImages, CHANGE_WINDOW, Keep, KeySelector, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, IntervalErases, PastRestore, change_before_images, erase_notice, erase_reader, read_erased, Reader, Remains, FeedEnd, WhyEnded, feed_end, keep, lanes::Lane}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
 use crate::read_capture::CapturedHead;
 use crate::retained_batches::{FeedHistory, recorded_position};
 use crate::ordered_reads::{EraseLine, RangeErasures, SeenRangeErase};
@@ -1058,7 +1058,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                 let event_key = series_change_key(table, *ordinal);
                 let key = if edit.names_no_series() { Vec::new() } else { edit.row_key() };
                 if !edit.names_no_series() && !(rtdb_typed::changes::admits_series_event(edit, scope, visibility)
-                    && ranges.iter().any(|(lo, hi)| lo <= &key && hi.as_ref().is_none_or(|end| end.is_empty() || &key < end)))
+                    && ranges.iter().any(|(lo, hi)| requested(lo, hi.as_deref()).contains(&key)))
                 { continue; }
                 if !request.retains_event(version.0, event_key) || !within_frontier(version.0, event_key) { continue; }
                 // An edit that lost its place can be of any place and under any label. A reader of the table is told of it,
@@ -1074,21 +1074,24 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                     }
                 }
                 charge_touch(budget, &key, rtdb_typed::changes::series_event_bytes(edit))?;
-                let change = match &edit.op {
-                    Op::Put(sample) if !sample.is_erased(closed) => AdapterChange::InstantSeries(edit.clone()),
-                    Op::Put(_) | Op::Point(_) | Op::Span { .. } => {
-                        let before = displaced.of(version, edit, masks.has_closed_units().then_some(closed), budget)?;
-                        let staged = |erased| puts.get(&(&edit.place, &edit.series_id)).into_iter().flatten()
-                            .any(|(at, sample)| at < ordinal && edit.op.covers(sample.at_micros) && sample.is_erased(closed) == erased);
-                        let marked = mark.is_some_and(|mark| mark >= version);
-                        let seen = RemovalSeen {
-                            altered: matches!(edit.op, Op::Put(_)) || edit.lost_key(marked),
-                            erased: marked || before == Displaced::Erased || staged(true),
-                            stands: before == Displaced::Standing || staged(false),
-                        };
-                        if names_series(seen) { AdapterChange::InstantSeries(edit.clone()) } else { AdapterChange::ErasedSample }
+                let marked = mark.is_some_and(|mark| mark >= version);
+                let kind = match &edit.op {
+                    Op::Put(sample) => SeriesEdit::Put { erased: sample.is_erased(closed) },
+                    Op::Point(_) | Op::Span { .. } => SeriesEdit::Removal { lost_key: edit.lost_key(marked) },
+                };
+                // A put that stands shows its own sample, so what it displaced is not read.
+                let removed = if matches!(kind, SeriesEdit::Put { erased: false }) {
+                    Removed { erased: false, stands: true }
+                } else {
+                    let before = displaced.of(version, edit, masks.has_closed_units().then_some(closed), budget)?;
+                    let staged = |erased| puts.get(&(&edit.place, &edit.series_id)).into_iter().flatten()
+                        .any(|(at, sample)| at < ordinal && edit.op.covers(sample.at_micros) && sample.is_erased(closed) == erased);
+                    Removed {
+                        erased: marked || before == Displaced::Erased || staged(true),
+                        stands: before == Displaced::Standing || staged(false),
                     }
                 };
+                let change = if tells_series(kind, removed) { AdapterChange::InstantSeries(edit.clone()) } else { AdapterChange::ErasedSample };
                 touches.push(AdapterTouch {
                     at: version.0, event_key, key, change,
                     admission: None, before: Vec::new(), origin: PutOrigin::Unstated, transition_cut: None,
@@ -1103,14 +1106,14 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     let mut touches = Vec::new();
     let mut scratch = budget.projection()?;
     // A cursor inside a commit still owes the rest of it.
-    let told = FeedWindow { since: if request.after_event.is_some() { after.saturating_sub(1) } else { after }, through };
+    let told = FeedWindow { since: request.start().first().saturating_sub(1), through };
     let erasures = RangeErasures::new(head, &order.meta, table, request.start().first())?;
     let row_iids = head.fold().snapshot().row_iids(table)?;
     // An erase can take the postings of its row along, so each row erased after the start is read. `ended` holds the ones
     // whose erase this page tells of.
     let (mut erased, mut ended) = (BTreeSet::new(), BTreeSet::new());
     for (lo, hi) in ranges {
-        if hi.as_ref().is_some_and(|end| !end.is_empty() && lo >= end) { continue; }
+        if !requested(lo, hi.as_deref()).is_proper() { continue; }
         for (iid, at, _) in erasures.boundaries(feed_iid_bounds(&row_iids, lo, hi.as_deref())) {
             if at <= told.since || cells.is_some_and(|cells| !cells.contains(rtdb_value::cell::Cell::At(iid.cell()))) { continue; }
             if erased.insert(iid) { scratch.charge((8 * size_of::<Iid>()) as u64)?; }
@@ -1153,7 +1156,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         latest_erasures.insert(key.as_slice(), latest);
     }
     for (lo, hi) in ranges {
-        if hi.as_ref().is_some_and(|end| !end.is_empty() && lo >= end) { continue; }
+        if !requested(lo, hi.as_deref()).is_proper() { continue; }
         let mut range_memory = budget.projection()?;
         range_memory.charge(lo.len().saturating_mul(4) as u64)?;
         // A ledger erase with no readable key can affect this range only if its IID can belong to it.
@@ -1162,9 +1165,11 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         let point = possible_iids.start() == possible_iids.end();
         let mut range_erases = BTreeMap::<u64, EraseLine>::new();
         for (iid, at, line) in erasures.boundaries(possible_iids.clone()) {
-            if !named.contains(&iid) && includes(at)
-                && cells.is_none_or(|cells| cells.contains(rtdb_value::cell::Cell::At(iid.cell())))
-            {
+            let erase = RowErase {
+                named: named.contains(&iid), in_page: includes(at),
+                in_lane: cells.is_none_or(|cells| cells.contains(rtdb_value::cell::Cell::At(iid.cell()))),
+            };
+            if erase.ends_range() {
                 if !range_erases.contains_key(&at) { range_memory.charge(96)?; }
                 range_erases.entry(at).and_modify(|held| *held = line.max(*held)).or_insert(line);
             }
@@ -1195,7 +1200,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                     change: AdapterChange::Erase { end: hi.clone() }, before: Vec::new(), visible, withheld, latest_erasure,
                 });
             }
-            if point || !visible { continue; }
+            if !puts_range_again(point, visible) { continue; }
             for (key, events) in set.selected(lo, range_end) {
                 if cells.is_some_and(|cells| events.first().is_none_or(|event| !cells.contains(rtdb_value::cell::Cell::At(event.iid.cell())))) {
                     continue;
