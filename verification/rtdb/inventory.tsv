@@ -6633,6 +6633,14 @@ verification/verus/history_floor/laws.rs	-	verus	keep	r-w2-fold	The history floo
 verification/verus/history_floor/laws.rs	history_floor	verus	keep	r-w2-fold	The history floor: raises, passing, within (HeadImage.passes, RaiseFloor, RecordInPlaceRestore)	design	active
 verification/verus/history_floor/proof.rs	-	verus	keep	r-w2-fold	The history floor: raises, passing, within (HeadImage.passes, RaiseFloor, RecordInPlaceRestore)	design	active
 verification/verus/history_floor/proof.rs	history_floor	verus	keep	r-w2-fold	The history floor: raises, passing, within (HeadImage.passes, RaiseFloor, RecordInPlaceRestore)	design	active
+verification/verus/history_page/area.json	-	verus	keep	r-w2-fold	What a page of a sealed history may hold (no Lean rule)	design	active
+verification/verus/history_page/area.json	history_page	verus	keep	r-w2-fold	What a page of a sealed history may hold (no Lean rule)	design	active
+verification/verus/history_page/laws.rs	-	verus	keep	r-w2-fold	What a page of a sealed history may hold (no Lean rule)	design	active
+verification/verus/history_page/laws.rs	history_page	verus	keep	r-w2-fold	What a page of a sealed history may hold (no Lean rule)	design	active
+verification/verus/history_page/proof.rs	-	verus	keep	r-w2-fold	What a page of a sealed history may hold (no Lean rule)	design	active
+verification/verus/history_page/proof.rs	history_page	verus	keep	r-w2-fold	What a page of a sealed history may hold (no Lean rule)	design	active
+rust/crates/cell-records/src/seal_history.rs	history_page	verus	keep	r-w2-fold	What a page of a sealed history may hold (no Lean rule)	inferred	active
+rust/crates/cell-records/src/seal_history/page_step.rs	history_page	verus	keep	r-w2-fold	What a page of a sealed history may hold (no Lean rule)	inferred	active
 rust/crates/cell/src/lifecycle/wake_step.rs	wake_step	verus	keep	r-w1-core	What a wake and the writer tick do with a writer: no seal over a foreign writer without evidence, no redirect to the node itself, and waits that end [rtdb-cell]	design	active
 verification/verus/wake_step/area.json	-	verus	keep	r-w1-core	What a wake and the writer tick do with a writer: no seal over a foreign writer without evidence, no redirect to the node itself, and waits that end [rtdb-cell]	design	active
 verification/verus/wake_step/area.json	wake_step	verus	keep	r-w1-core	What a wake and the writer tick do with a writer: no seal over a foreign writer without evidence, no redirect to the node itself, and waits that end [rtdb-cell]	design	active

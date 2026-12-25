@@ -4480,7 +4480,7 @@ class HistoryShellTests(ShellCase):
         walk = "restore pages read and stop as the verified walk decides under the observed floor"
         for original, mutant in (
             ("RestoreWalk::from(start, floor.position, max)", "RestoreWalk::from(start, 0, max)"),
-            ("if marker.0 >= floor.position && last", "if marker.0 > floor.position && last"),
+            ("begin(from_marker, floor.position, ", "begin(from_marker, u64::MAX, "),
             ("Next::More(marker) => break ChainEnd::More(marker),", "Next::More(_) => break ChainEnd::Birth,"),
             ("walk = walk.take(&entry.opening.fields).ok_or(HistoryError::Discontinuous)?;", "walk = RestoreWalk::from(entry.marker_version(), floor.position, max);"),
         ):

@@ -1,0 +1,142 @@
+{
+  "summary": "A page of the seals of a database: each batch begins where the one before it ends, the two ends of the page are asked whether a restore undid them, and a page of its restores begins at one that the database has or below the floor.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/seal_history.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::page_step::begin": "rust/crates/cell-records/src/seal_history/page_step.rs",
+    "proof::page_step::follows": "rust/crates/cell-records/src/seal_history/page_step.rs",
+    "proof::page_step::ends": "rust/crates/cell-records/src/seal_history/page_step.rs",
+    "proof::laws::nothing_is_left_out": "verification/verus/history_page/laws.rs",
+    "proof::laws::the_end_is_always_asked": "verification/verus/history_page/laws.rs",
+    "proof::laws::a_marker_below_the_floor_is_taken": "verification/verus/history_page/laws.rs"
+  },
+  "controls": {
+    "a_marker_that_no_restore_wrote_is_taken": {
+      "defect": "A page begins at a marker later than the last restore, as if that restore had been read.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "(Some(asked), Some(newest)) => if asked < floor || asked <= newest { Begin::At(asked) } else { Begin::Unknown },",
+          "replace": "(Some(asked), Some(_)) => Begin::At(asked),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_database_without_a_restore_has_any_marker": {
+      "defect": "A database that was never restored has a restore at any marker that a caller names.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "(Some(asked), None) => if asked < floor { Begin::At(asked) } else { Begin::Unknown },",
+          "replace": "(Some(asked), None) => Begin::At(asked),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_leaves_out_a_batch": {
+      "defect": "A batch that begins later than the last one ended goes on the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "if linked && previous_last == at && last > at {",
+          "replace": "if linked && last > at {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_batch_that_nothing_links_goes_on_the_page": {
+      "defect": "A batch whose seal does not take up the one before it goes on the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "if linked && previous_last == at",
+          "replace": "if previous_last == at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_end_of_a_page_is_not_asked": {
+      "defect": "The last position of a page is not asked whether a restore undid it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "Some(first) => if first == through { None } else { Some(through) },",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "function": "ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_seal_that_a_page_follows_is_not_asked": {
+      "defect": "The seal that the caller goes on from is not asked whether a restore undid it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "else if by_genesis { Some(at + 1) } else { Some(at) };",
+          "replace": "else if by_genesis { Some(at + 1) } else { None };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "function": "ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_is_judged_by_the_frame_before_it": {
+      "defect": "The segment that the caller names by its genesis is judged by the last frame of the one before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "if by_genesis { Some(at + 1) }",
+          "replace": "if by_genesis { Some(at) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "function": "ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

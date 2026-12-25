@@ -9,8 +9,10 @@ use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_fold_persisted::history::evidence::{archived_birth, archived_frame, live_frame};
 use {rtdb_value::error::Anomaly, rtdb_log::{sealed_frame::{SealedBirth, SealedFrame, SealedFrames, SealedRestore}, writer_seal::WriterSeal}};
 
+mod page_step;
 mod restore_walk;
 
+use page_step::{Begin, begin, ends, follows};
 use restore_walk::{Next, RestoreWalk};
 
 pub struct SealHistory {
@@ -112,19 +114,11 @@ impl SealHistory {
         }
         let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(log_error)?;
         let last = observed.last_restore(&log.db)?;
-        let start = match from_marker {
-            None => match &last {
-                Some(last) => last.marker_version(),
-                None => return Ok(RestoreChainPage { entries: Vec::new(), end: ChainEnd::Birth }),
-            },
-            Some(0) => return Err(HistoryError::Discontinuous),
-            Some(marker) => {
-                let marker = Version(marker);
-                if marker.0 >= floor.position && last.as_ref().is_none_or(|last| marker > last.marker_version()) {
-                    return Err(HistoryError::Unsealable);
-                }
-                marker
-            }
+        let start = match begin(from_marker, floor.position, last.as_ref().map(|last| last.marker_version().0)) {
+            Begin::At(marker) => Version(marker),
+            Begin::NothingRestored => return Ok(RestoreChainPage { entries: Vec::new(), end: ChainEnd::Birth }),
+            Begin::NoMarker => return Err(HistoryError::Discontinuous),
+            Begin::Unknown => return Err(HistoryError::Unsealable),
         };
         let mut walk = RestoreWalk::from(start, floor.position, max);
         let mut entries = Vec::new();
@@ -189,10 +183,9 @@ impl SealHistory {
                 let linked = match &after {
                     Some(after) => links(log, after, seal.witness())?,
                     None => genesis.as_ref() == Some(&seal.witness().genesis)
-                        && signed.previous_last == at && signed.previous == chain_base(seal.witness().genesis.id()),
+                        && signed.previous == chain_base(seal.witness().genesis.id()),
                 };
-                if !linked { return Err(HistoryError::Discontinuous); }
-                at = signed.last;
+                at = Lsn(follows(at.0, linked, signed.previous_last.0, signed.last.0).ok_or(HistoryError::Discontinuous)?);
                 after = Some(seal.witness().clone());
                 result.push(seal);
                 if at >= through { return Ok(result); }
@@ -281,14 +274,13 @@ impl SealHistory {
         if observed.last_restore(&log.db)?.is_none() {
             return Ok(());
         }
-        let (first, genesis) = match *start {
-            HistoryStart::Genesis { segment, chain, .. } if at != Lsn(0) && at < through => {
-                (Some(Lsn(at.0 + 1)), Some((segment, chain)))
-            }
-            HistoryStart::Genesis { .. } => (None, None),
-            HistoryStart::After(_) => ((at < through).then_some(at), None),
+        let genesis = match *start {
+            HistoryStart::Genesis { segment, chain, .. } => Some((segment, chain)),
+            HistoryStart::After(_) => None,
         };
-        for boundary in first.into_iter().chain((first != Some(through)).then_some(through)).filter(|&boundary| boundary != Lsn(0)) {
+        let asked = ends(genesis.is_some(), at.0, through.0);
+        let first = asked.first.map(Lsn);
+        for boundary in first.into_iter().chain(asked.last.map(Lsn)) {
             let frame = match live_frame(log, &observed, boundary).await? {
                 Some(frame) => frame,
                 None => self.kept_frame(log, boundary).await?.ok_or(HistoryError::Unsealable)?,

@@ -1,0 +1,78 @@
+//! Where a page of a database's restores begins, how the seals of a page of its history follow each other, and which positions
+//! of the page are asked whether a restore undid them. The Verus area `history_page` proves these steps.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Where a page of restores begins, which is read from the newest restore back.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Begin {
+    At(u64),
+    /// The database was never restored.
+    NothingRestored,
+    /// No restore stands at position zero.
+    NoMarker,
+    /// The caller names a marker that can still be read, and it is later than the last restore.
+    Unknown,
+}
+
+/// `from` is the marker that the caller goes on from, `last` the marker of the last restore, and below `floor` the history may
+/// be gone. A marker below the floor is taken, so that the caller hears of the floor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Begin::At(marker) ==> (from is None ==> last == Some(marker)) && (from is Some ==> from == Some(marker)),
+        out matches Begin::At(marker) ==> from is None || marker < floor || (last matches Some(newest) && marker <= newest),
+        out is NothingRestored <==> from is None && last is None,
+        out is NoMarker <==> from == Some(0u64),
+        out is Unknown ==> from matches Some(asked) && asked >= floor && (last matches Some(newest) ==> newest < asked),
+))]
+pub(super) fn begin(from: Option<u64>, floor: u64, last: Option<u64>) -> Begin {
+    match (from, last) {
+        (None, None) => Begin::NothingRestored,
+        (None, Some(newest)) => Begin::At(newest),
+        (Some(0), _) => Begin::NoMarker,
+        (Some(asked), Some(newest)) => if asked < floor || asked <= newest { Begin::At(asked) } else { Begin::Unknown },
+        (Some(asked), None) => if asked < floor { Begin::At(asked) } else { Begin::Unknown },
+    }
+}
+
+/// The end of a batch that follows the history up to `at`. `linked` says that its seal takes up the seal before it, or the
+/// genesis that the caller named.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> linked && previous_last == at && last > at,
+        out matches Some(end) ==> end == last,
+))]
+pub(super) fn follows(at: u64, linked: bool, previous_last: u64, last: u64) -> Option<u64> {
+    if linked && previous_last == at && last > at { Some(last) } else { None }
+}
+
+/// The positions of a page that are asked whether a restore undid them.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) struct Ends {
+    pub(super) first: Option<u64>,
+    /// `None` where it is the first one, or where the page ends before the first frame.
+    pub(super) last: Option<u64>,
+}
+
+/// The ends of a page that goes on behind `at` and stops at `through`. After a seal the caller holds, that seal's own position is
+/// asked. In a segment that the caller knows by its genesis alone it is the first frame, which also has to open that segment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.first matches Some(first) ==> 0 < first <= through && first == if by_genesis { at + 1 } else { at as int },
+        0 < at < through ==> out.first is Some,
+        through > 0 ==> out.last == Some(through) || out.first == Some(through),
+        out.last matches Some(last) ==> last == through && through > 0 && out.first != Some(through),
+))]
+pub(super) fn ends(by_genesis: bool, at: u64, through: u64) -> Ends {
+    let first = if at == 0 || at >= through { None } else if by_genesis { Some(at + 1) } else { Some(at) };
+    let last = match first {
+        Some(first) => if first == through { None } else { Some(through) },
+        None => if through == 0 { None } else { Some(through) },
+    };
+    Ends { first, last }
+}
