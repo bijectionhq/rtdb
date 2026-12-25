@@ -374,6 +374,7 @@ mod tests {
         let next = schedule.covering(database, founder, Timestamp(20)).unwrap();
         let cut = DatabaseCut {
             open_erase: None,
+            held_rows: rtdb_keys::family_head::recovery::HeldRows::NotKnown,
             bucket: old.clone(),
             writer_epoch: NonZeroU64::MIN,
             covered_position: 5,

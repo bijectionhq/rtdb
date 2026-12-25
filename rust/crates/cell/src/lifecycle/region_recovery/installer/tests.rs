@@ -43,6 +43,7 @@ fn certificate() -> CellCertificate {
         census: Timestamp(14),
         databases: vec![DatabaseCut {
             open_erase: None,
+            held_rows: rtdb_keys::family_head::recovery::HeldRows::NotKnown,
             bucket: bucket(),
             writer_epoch: NonZeroU64::MIN,
             covered_position: 6,

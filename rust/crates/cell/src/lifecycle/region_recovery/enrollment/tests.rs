@@ -98,6 +98,7 @@ impl CellCoverageRead for Cuts {
             barrier: ONE, census: Timestamp(19),
             databases: vec![DatabaseCut {
                 open_erase,
+                held_rows: rtdb_keys::family_head::recovery::HeldRows::NotKnown,
                 bucket: bucket(), writer_epoch: ONE, covered_position: covered_version, covered_version,
                 covered_time: Timestamp(18), bucket_time: Timestamp(18),
                 certificate_locator: "recovery/cell/19/1/certificate".into(), certificate_digest: [7; 32],

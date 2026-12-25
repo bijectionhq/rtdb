@@ -41,7 +41,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::{
-    Bucket, CertificateBody, CertifiedShipment, HeadIdentity, Object, RecoveryActivation, RecoveryAuthority,
+    Bucket, CertificateBody, CertifiedShipment, HeadIdentity, HeldRows, Object, RecoveryActivation, RecoveryAuthority,
     RecoveryCustody, RecoveryImage, RecoveryImageBuilder, cell::DatabaseCut,
     cose::{array, fixed, list, uuid},
     fault, prepare_shipment, replaced::{DestroyedRegion, ReplacedRegions},
@@ -726,6 +726,7 @@ pub struct ImageCapture {
     pub suffix: Vec<ImageSuffix>,
     /// The version of the newest erase of whole rows that `base` names as open ([`CertificateBody::open_erase`]).
     pub open_erase: Option<u64>,
+    pub held_rows: HeldRows,
 }
 
 impl ImageCapture {
@@ -756,7 +757,7 @@ pub async fn prepare_image_shipment<'a>(
 ) -> Result<CertifiedShipment<'a>> {
     let (through, through_time) = capture.through();
     let through_version = capture.through_version();
-    let ImageCapture { bucket, bucket_time, writer_epoch, certified, base, suffix, open_erase } = capture;
+    let ImageCapture { bucket, bucket_time, writer_epoch, certified, base, suffix, open_erase, held_rows } = capture;
     let layout = ImageLayout::new(prefix, bucket.database, through, attempt)?;
     let mut objects = BTreeMap::new();
     let mut inventory = |locator: String, first: u64, last: u64, plain: Zeroizing<Vec<u8>>| -> Result<Object> {
@@ -778,6 +779,7 @@ pub async fn prepare_image_shipment<'a>(
         through,
         through_version,
         open_erase,
+        held_rows,
         through_time,
         bucket_time,
         base: base_object,

@@ -30,6 +30,7 @@ use super::observation::{Asked, Stale};
 pub const REGIONAL_HEAD_NOT_CURRENT: Code =
     Code::new("rtdb.adapter/regional-head-not-current", Kind::Incorrect(IncorrectKind::Invalid));
 
+pub use rtdb_keys::family_head::recovery::HeldRows;
 pub use rtdb_keys::family_head::recovery::cell::{
     AdmittedLoss, BirthBinding, CellCertificate, CertifiedDatabase, CellCoverageRead, CellManifest, CellRecoveryRead, CellRecoveryView, DatabaseCut,
     DeclaredLossBirth, LiveBucket, ReaderGrant, RegionLoss, VerifiedCellCut, VerifiedCoverage, WriterFence, WriterGeneration, verify_cell_cut,
@@ -357,6 +358,11 @@ fn database_cut(wire: &wire::RecoveryDatabaseCut) -> Result<DatabaseCut> {
         covered_position: wire.covered_position,
         covered_version: wire.covered_version,
         open_erase: wire.open_erase,
+        held_rows: match wire::RecoveryHeldRows::try_from(wire.held_rows).map_err(|_| invalid())? {
+            wire::RecoveryHeldRows::NotKnown => HeldRows::NotKnown,
+            wire::RecoveryHeldRows::None => HeldRows::None,
+            wire::RecoveryHeldRows::Some => HeldRows::Some,
+        },
         covered_time: Timestamp(wire.covered_time_micros),
         bucket_time: Timestamp(wire.bucket_time_micros),
         certificate_locator: wire.certificate_locator.clone(),
@@ -392,6 +398,11 @@ fn encode_database_cut(cut: &DatabaseCut) -> wire::RecoveryDatabaseCut {
         covered_position: cut.covered_position,
         covered_version: cut.covered_version,
         open_erase: cut.open_erase,
+        held_rows: match cut.held_rows {
+            HeldRows::NotKnown => wire::RecoveryHeldRows::NotKnown,
+            HeldRows::None => wire::RecoveryHeldRows::None,
+            HeldRows::Some => wire::RecoveryHeldRows::Some,
+        } as i32,
         covered_time_micros: cut.covered_time.0,
         bucket_time_micros: cut.bucket_time.0,
         certificate_locator: cut.certificate_locator.clone(),
@@ -532,6 +543,7 @@ mod tests {
         let id = Uuid::from_u128(database);
         DatabaseCut {
             open_erase: None,
+            held_rows: HeldRows::NotKnown,
             bucket: Bucket {
                 database: id,
                 domain: "source".into(),

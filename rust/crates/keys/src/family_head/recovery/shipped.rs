@@ -52,6 +52,7 @@ fn certified_cut(body: &CertificateBody, locator: &str, signed: &[u8]) -> Databa
         covered_position: body.through,
         covered_version: body.through_version,
         open_erase: body.open_erase,
+        held_rows: body.held_rows,
         covered_time: body.through_time,
         bucket_time: body.bucket_time,
         certificate_locator: locator.to_owned(),

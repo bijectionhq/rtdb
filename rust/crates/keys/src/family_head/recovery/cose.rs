@@ -8,7 +8,7 @@ use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
 use super::{
-    Bucket, CertificateBody, Generation, HeadIdentity, IssuerMark, Object, RegionalKey,
+    Bucket, CertificateBody, Generation, HeadIdentity, HeldRows, IssuerMark, Object, RegionalKey,
     cell::{BirthBinding, RegionLoss, WriterFence},
 };
 
@@ -24,7 +24,7 @@ impl Signable for CertificateBody {
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut input = Reader::new(bytes);
-        array(&mut input, 10)?;
+        array(&mut input, 11)?;
         let decoded = Self {
             bucket: decode_bucket(&mut input)?,
             writer_epoch: nonzero(&mut input)?,
@@ -34,6 +34,7 @@ impl Signable for CertificateBody {
                 true => None,
                 false => Some(input.u64()?),
             },
+            held_rows: decode_held_rows(&mut input)?,
             through_time: Timestamp(input.i64()?),
             bucket_time: Timestamp(input.i64()?),
             base: decode_object(&mut input)?,
@@ -52,7 +53,7 @@ impl Signable for CertificateBody {
 
 impl CertificateBody {
     fn encode(&self, out: &mut Writer) {
-        out.array(10);
+        out.array(11);
         encode_bucket(out, &self.bucket);
         out.u64(self.writer_epoch.get())
             .u64(self.through)
@@ -61,6 +62,11 @@ impl CertificateBody {
             Some(erase) => out.u64(erase),
             None => out.null(),
         };
+        out.u64(match self.held_rows {
+            HeldRows::NotKnown => 0,
+            HeldRows::None => 1,
+            HeldRows::Some => 2,
+        });
         out.i64(self.through_time.0)
             .i64(self.bucket_time.0);
         encode_object(out, &self.base);
@@ -71,6 +77,15 @@ impl CertificateBody {
         out.array(2)
             .u64(self.certified.revision)
             .bytes(&self.certified.digest);
+    }
+}
+
+fn decode_held_rows(input: &mut Reader<'_>) -> Option<HeldRows> {
+    match input.u64()? {
+        0 => Some(HeldRows::NotKnown),
+        1 => Some(HeldRows::None),
+        2 => Some(HeldRows::Some),
+        _ => None,
     }
 }
 

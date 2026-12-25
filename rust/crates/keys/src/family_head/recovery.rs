@@ -45,7 +45,7 @@ const CHAIN: &[u8] = b"rtdb.recovery-issuer-chain/v1\0";
 
 /// The owner releases this gate after the qualification recorded in VERIFY-DEBT.
 ///
-/// `dev/architecture/storage.md` lists what is not built and has to be before it.
+/// `dev/architecture/storage.md` lists what is not built and has to be before it ("What has to be built before recovery opens").
 pub struct RecoveryActivation(());
 
 impl RecoveryActivation {
@@ -202,6 +202,20 @@ impl Object {
     }
 }
 
+/// Whether an image holds rows that a legal hold keeps. An image ends with its bucket, also while a hold stands, so after the
+/// loss of a region such a database has to be imported before.
+///
+/// `NotKnown` counts like `Some`: whoever decides by this word treats only `None` as free of holds.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+pub enum HeldRows {
+    /// Nobody read the holds at the cut.
+    #[default]
+    NotKnown,
+    /// The holds at the cut were read, and none stands.
+    None,
+    Some,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CertificateBody {
@@ -214,6 +228,7 @@ pub struct CertificateBody {
     /// The version of the newest erase of whole rows that the image names as open. No family head holds such an erase, so no
     /// import accepts the image.
     pub open_erase: Option<u64>,
+    pub held_rows: HeldRows,
     pub through_time: Timestamp,
     /// Witnessed capture time that selects the encryption bucket.
     pub bucket_time: Timestamp,

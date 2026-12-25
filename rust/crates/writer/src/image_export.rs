@@ -17,7 +17,7 @@ use rtdb_fold_persisted::{
     catalog::{BoundedCatalog, database_id, reachable_pages, root_name},
     durable_roots::{ColdRoot, newest_replay_base},
 };
-use rtdb_keys::family_head::recovery::image::{CertifiedImage, ImageRecord, ImageSuffix, ImageUnit};
+use rtdb_keys::family_head::recovery::{HeldRows, image::{CertifiedImage, ImageRecord, ImageSuffix, ImageUnit}};
 use rtdb_blob::key::ObjectKey;
 use rtdb_erase_ledger::carried::{CarriedErase, ImageErases, Unmasked, WholeRows};
 use rtdb_log::{DatabaseLog, segment_log::{ScanError, SegmentLog}};
@@ -76,6 +76,9 @@ pub struct ExportedHistory {
     pub open_erases: Zeroizing<Vec<u8>>,
     /// The version of the newest erase of whole rows among them ([`rtdb_keys::family_head::recovery::CertificateBody::open_erase`]).
     pub open_erase: Option<u64>,
+    /// What the image says of legal holds. The export reads no hold yet, so it is always [`HeldRows::NotKnown`]. A reader of the
+    /// hold table at the cut is a condition of `RecoveryActivation` (`dev/architecture/storage.md`).
+    pub held_rows: HeldRows,
 }
 
 impl ExportedHistory {
@@ -135,7 +138,7 @@ impl DatabaseOpener {
         let base = self.export_base(database, &root, published, roots).await?;
         let deadlines = self.export_deadlines(&log, &head, version).await?;
         let (open_erases, open_erase) = self.export_open_erases(database, version).await?;
-        let history = ExportedHistory { base, suffix: split(database, records), deadlines, open_erases, open_erase };
+        let history = ExportedHistory { base, suffix: split(database, records), deadlines, open_erases, open_erase, held_rows: HeldRows::NotKnown };
         if history.through() != (at.position.0, at.recorded_time) {
             return Err(unreachable_cut(ScanError::Gap));
         }
@@ -160,7 +163,7 @@ impl DatabaseOpener {
         let head = log.head().await.map_err(rtdb_log::log_error)?;
         let deadlines = self.export_deadlines(log, &head, publish.frontier).await?;
         let (open_erases, open_erase) = self.export_open_erases(database, publish.frontier).await?;
-        Ok(ExportedHistory { base, suffix: Vec::new(), deadlines, open_erases, open_erase })
+        Ok(ExportedHistory { base, suffix: Vec::new(), deadlines, open_erases, open_erase, held_rows: HeldRows::NotKnown })
     }
 
     /// The database's open erases through `at`. No list is longer than the memory that the database's own ledger may take, and

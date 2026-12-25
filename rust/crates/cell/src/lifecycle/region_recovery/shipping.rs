@@ -502,6 +502,7 @@ mod tests {
         let generation = |number| Generation { database, number };
         DatabaseCut {
             open_erase: None,
+            held_rows: rtdb_keys::family_head::recovery::HeldRows::NotKnown,
             bucket: Bucket {
                 domain: "domain".into(),
                 database,

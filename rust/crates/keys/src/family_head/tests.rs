@@ -504,6 +504,7 @@ async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exac
     assert_eq!(ReplicaSettlement::for_erase(&active, &home, &shipments, sibling).await.unwrap(), ReplicaSettlement::Pending);
     let mut body = CertificateBody {
         open_erase: None,
+        held_rows: crate::family_head::recovery::HeldRows::NotKnown,
         bucket: bucket.clone(), writer_epoch: NonZeroU64::MIN, through: 7, through_version: 7,
         through_time: Timestamp(10), bucket_time: Timestamp(10),
         base: Object::describe("p/base".into(), 7, 7, b"old snapshot").unwrap(),

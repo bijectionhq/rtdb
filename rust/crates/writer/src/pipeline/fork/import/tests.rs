@@ -117,6 +117,7 @@ async fn image_objects(
         .map_or(exported.base.cut.basis.version().0, |record| record.version);
     (CertificateBody {
         open_erase: None,
+        held_rows: rtdb_keys::family_head::recovery::HeldRows::NotKnown,
         bucket, writer_epoch: NonZeroU64::new(at.writer_epoch.0).unwrap(),
         through: at.position.0, through_version, through_time: at.recorded_time,
         bucket_time: at.recorded_time,

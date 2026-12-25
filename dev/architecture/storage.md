@@ -444,6 +444,16 @@ Not built, and it blocks the activation of regional recovery:
   Each such image raises `rtdb_recovery_image_not_covered_total` when it is made, so an operator knows before a loss that the database would not come back. It is shipped all the same: the image before it lacks the erase and would show its rows. The certificate names the erase, so `recovery_coverage` is absent and the metrics of the covered cut show no coverage until the receipt. An image that names one is never kept for the next pass, and a parked database gets a new image once the erase has its receipt, so the database is covered again after that pass. The log line says by when the erase has to end, unless a hold keeps it. An image with an open erase by unit that is not sealed yet raises nothing.
   Either such an erase gets a family effect, or a database that has descendants refuses it once recovery runs. This is a stored form and also the owner's.
 
+### What has to be built before recovery opens
+
+Each of these is a condition of `RecoveryActivation`, besides the ones that this section and the next name.
+
+| Name | What is missing | What stands already |
+| --- | --- | --- |
+| **The keys of a lost Cell's buckets** | After a declared loss nobody destroys the keys of the lost Cell's images, because only that Cell itself does. The surviving copies stay, and the images stay readable for whoever holds them, with rows that people asked to erase. The replacement Cell that the settled loss names has to destroy them: each bucket that is live in the witness and past its expiry for certain, with a role that can neither read nor decrypt a key. The deed is idempotent, so it does no harm if the lost region comes back. | The keys have a path of their own (`keys/<domain>/recovery/`), so a grant can name them alone. Until then an operator destroys what the lost Cell held and states it (`DestroyedRegion`). |
+| **Held databases of a lost Cell** | A legal hold does not keep an image: it ends with its bucket. After a declared loss each database whose cut says anything but `HeldRows::None` has to raise an incident at once, with its id and its deadline, and has to be imported by itself, the nearest deadline first. The export has to read the hold table at the cut for that. | The certificate and the manifest have the word (`HeldRows`). It says `NotKnown` for every database until the export reads the holds. |
+| **A held database that cannot be imported in time** | The owner decides whether its held rows are lost then, or whether its image stays readable longer, together with rows of the same database that people asked to erase after the image was made. | Nothing. The held rows go. |
+
 ### Where the way back can stop
 
 **No shipped build runs this, because `RecoveryActivation` is closed.**

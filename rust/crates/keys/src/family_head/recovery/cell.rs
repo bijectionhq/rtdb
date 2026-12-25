@@ -8,7 +8,7 @@ pub use super::{
     },
 };
 use super::{
-    Bucket, ClosureLink, IssuerMark, RecoveryActivation, Window, canonical, check_live_bucket, fault,
+    Bucket, ClosureLink, HeldRows, IssuerMark, RecoveryActivation, Window, canonical, check_live_bucket, fault,
 };
 use super::fence_step::{CellWriters, FenceStep, fence_step};
 use super::succession_step::{SourceCut, takes_over};
@@ -27,7 +27,7 @@ use sha2::{Digest, Sha256};
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64};
 use uuid::Uuid;
 
-const MANIFEST: &[u8] = b"rtdb.cell-recovery-manifest/v4\0";
+const MANIFEST: &[u8] = b"rtdb.cell-recovery-manifest/v5\0";
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -42,6 +42,7 @@ pub struct DatabaseCut {
     /// The version of the newest erase of whole rows that was open when the image was made. No import accepts the image then,
     /// so the data is copied and a loss of the region brings nothing of it back.
     pub open_erase: Option<u64>,
+    pub held_rows: HeldRows,
     pub covered_time: Timestamp,
     pub bucket_time: Timestamp,
     pub certificate_locator: String,

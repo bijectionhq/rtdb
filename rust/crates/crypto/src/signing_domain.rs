@@ -43,7 +43,7 @@ signing_domains! {
     CapabilityDelegation = "rtdb.trust/capability-delegation/v3",
     CapabilityLeaf = "rtdb.trust/capability-leaf/v3",
     RootRotation = "rtdb.trust/root-rotation/v4",
-    DatabaseCertificate = "rtdb/recovery/database-certificate/v6",
+    DatabaseCertificate = "rtdb/recovery/database-certificate/v7",
     DeclaredLossBirth = "rtdb/recovery/declared-loss-birth/v3",
     DestroyedRegion = "rtdb/recovery/destroyed-region/v3",
     #[cfg(test)]

@@ -100,6 +100,7 @@ mod tests {
         let database = Uuid::from_u128(1);
         CertificateBody {
             open_erase: None,
+            held_rows: crate::family_head::recovery::HeldRows::NotKnown,
             bucket: Bucket {
                 domain: "domain".into(), database, founder: Uuid::from_u128(2), class: "standard".into(),
                 epoch: NonZeroU64::MIN, start: Timestamp(0), expires_at: Timestamp(40),

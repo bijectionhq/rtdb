@@ -121,6 +121,15 @@ message RecoveryDatabaseCut {
   // The version of the newest erase of whole rows that was open when the image was made. While it is set, the data is copied
   // and no import accepts the image, so the loss of the region would bring nothing of the database back.
   optional uint64 open_erase = 9;
+  RecoveryHeldRows held_rows = 10;
+}
+
+// Whether an image holds rows that a legal hold keeps. NOT_KNOWN counts like SOME: only NONE says that no hold stands.
+enum RecoveryHeldRows {
+  // Nobody read the holds at the cut.
+  RECOVERY_HELD_ROWS_NOT_KNOWN = 0;
+  RECOVERY_HELD_ROWS_NONE = 1;
+  RECOVERY_HELD_ROWS_SOME = 2;
 }
 
 message CellRecoveryManifest {
