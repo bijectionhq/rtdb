@@ -1,6 +1,6 @@
 //! One passive selection for delivery and validation. Every recorded page witnesses the
 //! entire answer, including an unseen successor and currently vacant ids.
-use std::collections::BTreeMap;
+use std::{cmp::Ordering, collections::BTreeMap};
 use rtdb_value::{coord::Version, error::Result, labels::RowAccess, timestamp::Timestamp, unit_digest::UnitDigest};
 use sha2::{Digest, Sha256};
 use crate::{
@@ -10,11 +10,19 @@ use crate::{
     query::{Answer, Query, Shape, effective_limit},
     recorded_answer::AnswerErasure,
 };
+use crate::key_walk::after_row;
 use super::{AdapterOrigin, AdapterRow, Admission, SectionPageCut, invalid_predicate};
 
 pub mod range;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pages;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod verdict;
+mod window;
+
+use pages::{Named, Pick, Reading, Then};
 
 pub type Timeline = BTreeMap<i64, (Version, Sample)>;
 pub type Address = (Vec<u8>, Vec<u8>);
@@ -128,10 +136,16 @@ fn candidate<'a, S: Seek>(
 fn visible(sample: &Sample, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
     place: &[u8], closed: impl Fn(&UnitDigest) -> bool) -> bool {
     let label = visibility.map(|column| if column == PLACE { place } else { sample.label.as_slice() });
-    access.admits(label) && !sample.is_erased(closed)
-        && sample.expires_micros.is_none_or(|end| time.0 < end)
-        && sample.expires_after_micros.is_none_or(|offset| offset > 0)
+    let admitted = access.admits(label);
+    verdict::sees(verdict::Held {
+        admitted,
+        // The units of a withheld sample do not matter.
+        closed: admitted && sample.is_erased(closed),
+        deadline: verdict::ends_at(sample.expires_micros, sample.expires_after_micros),
+    }, time.0)
 }
+
+fn named((place, id): &Address) -> Named<'_> { (place, id) }
 
 pub fn select<S: Seek>(
     query: &Query, mut lower_bound: impl FnMut(&Address) -> Option<(Address, S)>,
@@ -142,7 +156,6 @@ pub fn select<S: Seek>(
     // The capture and every replay share this instant, so a sample expired there is in neither. One that expires later
     // still changes the replay at the commit that passes its deadline.
     let time = query.predicate.expiry_instant(time);
-    let limit = effective_limit(*limit);
     let cursor = match after.as_ref().filter(|_| purpose != Purpose::Replay) {
         None => None,
         Some(Keyset(values)) => match values.as_slice() {
@@ -171,8 +184,8 @@ pub fn select<S: Seek>(
     let point = matches!(query.predicate.valid, ValidSelect::At(_) | ValidSelect::Present(_));
     let domain = if point { b"rtdb.instant.selection/v1\0" } else { b"rtdb.instant.selection/v2\0" };
     let mut digest = (purpose != Purpose::Page).then(|| Sha256::new_with_prefix(domain));
-    let mut more = false;
-    let mut found = cursor.is_none();
+    let reading = Reading { recorded: purpose != Purpose::Page, replay: purpose == Purpose::Replay, point, room: effective_limit(*limit) };
+    let mut turn = pages::begun(cursor.is_some());
     let mut scratch = 0;
     let first_id = prefix.as_ref().or_else(|| ids.first()).ok_or_else(cursor_error)?;
     let places = query.predicate.closed_places();
@@ -181,19 +194,19 @@ pub fn select<S: Seek>(
     'keys: loop {
         let native = lower_bound(&lower);
         let staged = overlays.range(lower.clone()..).next().map(|(key, _)| key);
-        let (key, mut source) = match native {
-            Some((key, source)) if staged.is_none_or(|s| s >= &key) => (key, Some(source)),
-            _ => match staged { Some(key) => (key.clone(), None), None => break },
+        let (key, mut source) = match (pages::picked(native.as_ref().map(|(key, _)| named(key)), staged.map(named)), native, staged) {
+            (Pick::Stored, Some((key, source)), _) => (key, Some(source)),
+            (Pick::Staged, _, Some(key)) => (key.clone(), None),
+            _ => break,
         };
         let (place, id) = &key;
         if !selects(query, place, id) {
             if query.predicate.admits_place(place)
-                && let Some(next) = prefix.as_ref().filter(|p| id < *p).or_else(|| ids.range(id.clone()..).next())
+                && let Some(next) = prefix.as_ref().filter(|prefix| pages::waits(id, prefix)).or_else(|| ids.range(id.clone()..).next())
             {
                 lower = (place.clone(), next.clone());
             } else {
-                let mut next = place.clone();
-                next.push(0);
+                let mut next = after_row(place);
                 if let Some(places) = places {
                     let Some(place) = places.range(next..).next() else { break };
                     next = place.clone();
@@ -202,51 +215,42 @@ pub fn select<S: Seek>(
             }
             continue;
         }
-        lower = key.clone();
-        lower.1.push(0);
+        lower = (place.clone(), after_row(id));
         let empty = Reduction::default();
         let overlay = overlays.get(&key).unwrap_or(&empty);
-        let valid = query.predicate.valid;
-        let probes = match valid {
-            ValidSelect::All => [Some((i64::MIN, i64::MAX, false)), None],
-            ValidSelect::Overlaps(w) => {
-                if w.to.is_some_and(|end| end <= w.from) { continue; }
-                [Some((w.from, w.to.map_or(i64::MAX, |end| end - 1), false)), None]
-            }
-            ValidSelect::At(t) => [Some((i64::MIN, t, true)), None],
-            ValidSelect::Present(t) => [Some((i64::MIN, t, true)), t.checked_add(1).map(|start| (start, i64::MAX, false))],
-        };
+        let (first, second) = window::probes(query.predicate.valid);
 
-        for (mut lo, mut hi, reverse) in probes.into_iter().flatten() {
+        for (mut lo, mut hi, reverse) in [first, second].into_iter().flatten() {
             let mut stream = None;
             if !point && let Some(hash) = &mut digest {
                 if let Some(index) = source.as_ref().and_then(Seek::index) {
                     let cover = index.cover(overlay, lo, hi, time, access, visibility, place, &closed, &mut erasure, budget)?;
                     cover.commit(hash, &key);
-                    if purpose == Purpose::Replay || more { continue; }
+                    if purpose == Purpose::Replay || turn.more { continue; }
                 } else {
                     stream = Some(range::Stream::default());
                 }
             }
             // Even after lookahead, subsequent addresses still contribute evidence.
             if !point && stream.is_none() && let Some((address, at)) = &cursor {
-                if &key < address { continue; }
-                if address == &key { lo = lo.max(*at); }
+                let Some(from) = pages::from_cursor(pages::beside(named(&key), named(address)), *at, lo) else { continue };
+                lo = from;
             }
             while lo <= hi {
                 let Some((version, sample)) = candidate(source.as_mut(), overlay, lo, hi, reverse, &mut scratch, budget)? else { break };
                 let at = sample.at_micros;
                 if visible(sample, time, access, visibility, place, &closed) {
-                    let deliver = found && purpose != Purpose::Replay && rows.len() < limit;
-                    if !found {
-                        found = cursor.as_ref().is_some_and(|(address, instant)| address == &key && *instant == at);
-                        if !found && cursor.as_ref().is_some_and(|(address, instant)| (&key, at) > (address, *instant)) {
-                            return Err(cursor_error());
-                        }
-                    } else if !deliver && purpose != Purpose::Replay {
-                        more = true;
-                        if purpose == Purpose::Page { break 'keys; }
-                        if !point && stream.is_none() { break; }
+                    let stood = match &cursor {
+                        Some((address, instant)) if !turn.found => pages::beside(named(&key), named(address)).then(at.cmp(instant)),
+                        _ => Ordering::Equal,
+                    };
+                    let (next, deliver, then) = pages::met(reading, turn, stood, stream.is_some());
+                    turn = next;
+                    match then {
+                        Then::Refused => return Err(cursor_error()),
+                        Then::PageEnds => break 'keys,
+                        Then::NextProbe if !point => break,
+                        Then::NextProbe | Then::NextStart => {}
                     }
                     if point && purpose != Purpose::Page {
                         if !boundaries.contains_key(&key) { budget.charge((160 + place.len() + id.len()) as u64)?; }
@@ -287,15 +291,15 @@ pub fn select<S: Seek>(
         }
     }
     budget.release(scratch);
-    if !found { return Err(cursor_error()); }
-    Ok(Selection { rows, digest: digest.map(|hash| hash.finalize().into()), erasure, boundaries, more })
+    if !turn.found { return Err(cursor_error()); }
+    Ok(Selection { rows, digest: digest.map(|hash| hash.finalize().into()), erasure, boundaries, more: turn.more })
 }
 
 impl Selection {
     pub fn holds_at(&self, valid: ValidSelect, commit: Timestamp) -> bool {
         let ValidSelect::Present(t) = valid else { return true; };
         !valid.before_present(commit.0)
-            && !self.boundaries.values().flatten().any(|&at| t < at && at <= commit.0)
+            && self.boundaries.values().all(|times| window::holds_until(t, window::around(times, t).1, commit.0))
     }
 
     /// On disagreement retain the first candidate for the refusal diagnostic.
@@ -307,28 +311,14 @@ impl Selection {
         let Some((first, last)) = edit.op.extent() else { return false; };
         if matches!(&edit.op, Op::Span { .. }) && agrees { return false; }
         // The dependency is contiguous before subtracting staged masks.
-        // Its closest possible contact with this extent decides overlap.
-        let at = match query.predicate.valid {
-            ValidSelect::All => first,
-            ValidSelect::Overlaps(window) => window.from.clamp(first, last),
-            ValidSelect::At(t) | ValidSelect::Present(t) => t.clamp(first, last),
+        let (back, ahead) = match query.predicate.valid {
+            ValidSelect::All | ValidSelect::Overlaps(_) => (None, None),
+            ValidSelect::At(t) | ValidSelect::Present(t) => self.boundaries.get(&(edit.place.clone(), edit.series_id.clone()))
+                .map_or((None, None), |times| window::around(times, t)),
         };
-        let relevant = match query.predicate.valid {
-            ValidSelect::All => true,
-            ValidSelect::Overlaps(window) => window.from <= at && window.to.is_none_or(|end| at < end),
-            ValidSelect::At(t) | ValidSelect::Present(t) => {
-                let key = (edit.place.clone(), edit.series_id.clone());
-                let mut times = self.boundaries.get(&key).into_iter().flatten().copied();
-                if at <= t {
-                    !times.any(|other| at < other && other <= t)
-                } else {
-                    matches!(query.predicate.valid, ValidSelect::Present(_))
-                        && !times.any(|other| t < other && other < at)
-                }
-            }
-        };
+        let relevant = window::dependency(query.predicate.valid, back, ahead).is_some_and(|depends| window::touches(depends, (first, last)));
         relevant && (first != last
-            || Edit::deciding(&query.staged.instant_series, &edit.table, &edit.place, &edit.series_id, at).is_none())
+            || Edit::deciding(&query.staged.instant_series, &edit.table, &edit.place, &edit.series_id, first).is_none())
     }
 
     pub(super) fn page(self, query: &Query, cut: &SectionPageCut) -> Result<(Answer<AdapterRow>, AnswerErasure)> {

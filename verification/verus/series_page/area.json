@@ -1,0 +1,198 @@
+{
+  "summary": "What a read of instant series shows. A sample is seen where its label is admitted, no unit is closed and it has not expired. A page shows the seen samples right behind its cursor, up to its room, and says that more are left exactly where one is. The walk over the series passes none that it selects.",
+  "caller_sources": [
+    "rust/crates/typed/src/read/series.rs",
+    "rust/crates/typed/src/read/series/range.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::pages::beside": "rust/crates/typed/src/read/series/pages.rs",
+    "proof::pages::picked": "rust/crates/typed/src/read/series/pages.rs",
+    "proof::pages::waits": "rust/crates/typed/src/read/series/pages.rs",
+    "proof::pages::from_cursor": "rust/crates/typed/src/read/series/pages.rs",
+    "proof::pages::begun": "rust/crates/typed/src/read/series/pages.rs",
+    "proof::pages::met": "rust/crates/typed/src/read/series/pages.rs",
+    "proof::verdict::stands": "rust/crates/typed/src/read/series/verdict.rs",
+    "proof::verdict::ends_at": "rust/crates/typed/src/read/series/verdict.rs",
+    "proof::verdict::first_end": "rust/crates/typed/src/read/series/verdict.rs",
+    "proof::verdict::last_end": "rust/crates/typed/src/read/series/verdict.rs",
+    "proof::verdict::sees": "rust/crates/typed/src/read/series/verdict.rs",
+    "proof::verdict::judged": "rust/crates/typed/src/read/series/verdict.rs",
+    "proof::laws::a_page_goes_on_where_the_last_one_ended": "verification/verus/series_page/laws.rs",
+    "proof::laws::a_run_holds_the_samples_of_its_parts": "verification/verus/series_page/laws.rs"
+  },
+  "controls": {
+    "a_page_shows_its_cursor_again": {
+      "defect": "The sample that ended a page is shown on the next one too.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/pages.rs",
+          "find": "Ordering::Equal => (Turn { found: true, shown: turn.shown, more: turn.more }, false, next),",
+          "replace": "Ordering::Equal => (Turn { found: true, shown: turn.shown, more: turn.more }, true, next),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/pages.rs",
+          "function": "met",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_page_says_nothing_of_the_rest": {
+      "defect": "A page that has no room for the next sample passes for the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/pages.rs",
+          "find": "(Turn { found: true, shown: turn.shown, more: true }, false, then)",
+          "replace": "(Turn { found: true, shown: turn.shown, more: turn.more }, false, then)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/pages.rs",
+          "function": "met",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_cursor_begins_again": {
+      "defect": "A cursor that names no sample of the selection is passed over, and the page shows what lies behind it without a word.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/pages.rs",
+          "find": "Ordering::Greater => (turn, false, Then::Refused),",
+          "replace": "Ordering::Greater => (turn, false, next),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/pages.rs",
+          "function": "met",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_series_of_staged_edits_is_passed_over": {
+      "defect": "The read takes a stored series ahead of a staged one that comes before it, and never comes back to that.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/pages.rs",
+          "find": "if matches!(beside(other, key), Ordering::Less) { Pick::Staged } else { Pick::Stored }",
+          "replace": "Pick::Stored"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/pages.rs",
+          "function": "picked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_prefix_is_waited_for_behind_its_ids": {
+      "defect": "The read goes back to the ids of a prefix that lie behind it, without end.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/pages.rs",
+          "find": "let out = matches!(lex::compare(id, prefix), Ordering::Less);",
+          "replace": "let out = !matches!(lex::compare(id, prefix), Ordering::Less);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/pages.rs",
+          "function": "waits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_passes_its_own_series": {
+      "defect": "The page after a cursor leaves out what its series still has.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/pages.rs",
+          "find": "Ordering::Equal => Some(if lo < at { at } else { lo }),",
+          "replace": "Ordering::Equal => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/pages.rs",
+          "function": "from_cursor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sample_is_seen_at_its_deadline": {
+      "defect": "A sample is still shown at the instant at which it expires.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/verdict.rs",
+          "find": "Some(end) => time < end, None",
+          "replace": "Some(end) => time <= end, None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/verdict.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erased_sample_is_seen": {
+      "defect": "A sample whose unit an erase closed is shown.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/verdict.rs",
+          "find": "sample.admitted && !sample.closed && stands(",
+          "replace": "sample.admitted && stands("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/verdict.rs",
+          "function": "sees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_run_ends_with_its_first_sample": {
+      "defect": "An index leaves out a run of which one sample still stands, and the record does not notice when that one changes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/verdict.rs",
+          "find": "Some(if left < right { right } else { left })",
+          "replace": "Some(if left < right { left } else { right })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/verdict.rs",
+          "function": "last_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_mixed_run_is_seen_whole": {
+      "defect": "An index takes a run for seen of which one sample has expired.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/verdict.rs",
+          "find": " || !stands(run.earliest, time) { return",
+          "replace": " { return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/verdict.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

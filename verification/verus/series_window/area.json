@@ -1,0 +1,123 @@
+{
+  "summary": "At which instants a read of instant series looks, and which changes reach its answer: the window that was asked for, or the latest sample up to an instant with the gap behind it, and for the present the first later sample too.",
+  "caller_sources": [
+    "rust/crates/typed/src/read/series.rs",
+    "rust/crates/typed/src/instant.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::window::probes": "rust/crates/typed/src/read/series/window.rs",
+    "proof::window::around": "rust/crates/typed/src/read/series/window.rs",
+    "proof::window::dependency": "rust/crates/typed/src/read/series/window.rs",
+    "proof::window::touches": "rust/crates/typed/src/read/series/window.rs",
+    "proof::window::holds_until": "rust/crates/typed/src/read/series/window.rs",
+    "proof::laws::a_change_elsewhere_leaves_the_present": "verification/verus/series_window/laws.rs",
+    "proof::laws::a_change_elsewhere_leaves_an_instant": "verification/verus/series_window/laws.rs"
+  },
+  "controls": {
+    "the_present_does_not_see_what_ends_it": {
+      "defect": "A read of the present looks no further than its instant, and its answer goes on when the next sample begins.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/window.rs",
+          "find": "if t < i64::MAX { Some((t + 1, i64::MAX, false)) } else { None })",
+          "replace": "None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/window.rs",
+          "function": "probes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_sample_answers_an_instant": {
+      "defect": "A read at an instant walks from the oldest sample and shows that one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/window.rs",
+          "find": "ValidSelect::At(t) => (Some((i64::MIN, t, true)), None),",
+          "replace": "ValidSelect::At(t) => (Some((i64::MIN, t, false)), None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/window.rs",
+          "function": "probes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sample_comes_into_the_gap_unseen": {
+      "defect": "An answer depends on the sample that it shows and not on the gap up to its instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/window.rs",
+          "find": "ValidSelect::At(t) => Some((first, t)),",
+          "replace": "ValidSelect::At(_) => Some((first, first)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/window.rs",
+          "function": "dependency",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_sample_bounds_the_gap": {
+      "defect": "The first of the met samples stands for the latest, and changes beside the answer refuse a commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/window.rs",
+          "find": "Some(found) => found < at, None => true };",
+          "replace": "Some(_) => false, None => true };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/window.rs",
+          "function": "around",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_present_outlives_its_next_sample": {
+      "defect": "The answer still holds at the instant at which the next sample begins.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/window.rs",
+          "find": "Some(found) => commit < found, None",
+          "replace": "Some(found) => commit <= found, None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/window.rs",
+          "function": "holds_until",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "edits_meet_at_no_edge": {
+      "defect": "An edit that touches the first instant of a dependency is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/window.rs",
+          "find": "let out = first <= a.1 && first <= b.1;",
+          "replace": "let out = first < a.1 && first <= b.1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/window.rs",
+          "function": "touches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

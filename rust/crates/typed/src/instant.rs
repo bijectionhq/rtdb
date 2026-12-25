@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod displaced;
-pub(crate) use displaced::past;
-use displaced::{extent, joined};
+pub(crate) use displaced::{extent, past};
+use displaced::joined;
 
 use crate::changes::{EditKeeps, EditSeen, edit_keeps};
 use crate::model::{MAX_KEY_BYTES, TableName, admitted_row_units};

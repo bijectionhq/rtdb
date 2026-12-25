@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rtdb_value::{coord::Version, error::Result, labels::RowAccess, timestamp::Timestamp, unit_digest::UnitDigest};
 use sha2::{Digest, Sha256};
 
-use super::{Address, Admission, AnswerErasure, PLACE, Reduction, Sample};
+use super::{Address, Admission, AnswerErasure, PLACE, Reduction, Sample, verdict::{Judged, Run, ends_at, first_end, judged, last_end, stands}};
 use crate::instant::{Op, past};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,8 +139,8 @@ impl Node {
             piece: left.piece.branch(right.piece),
             label: if left.label == right.label { left.label.clone() } else { None },
             units: if left.units == right.units { left.units.clone() } else { None },
-            earliest: left.earliest.into_iter().chain(right.earliest).min(),
-            latest: left.latest.zip(right.latest).map(|(a, b)| a.max(b)),
+            earliest: first_end(left.earliest, right.earliest),
+            latest: last_end(left.latest, right.latest),
             children: Some((left, right)),
         })
     }
@@ -171,7 +171,7 @@ impl Node {
     }
 
     fn visit(&self, window: Span, gap: Span, time: Timestamp, visit: &mut impl FnMut(&Self, &[UnitDigest]) -> Result<Visit>) -> Result<()> {
-        if gap.excludes(self.piece.span) || self.latest.is_some_and(|end| time.0 >= end) { return Ok(()); }
+        if gap.excludes(self.piece.span) || !stands(self.latest, time.0) { return Ok(()); }
         if self.piece.span.intact_in(gap, window) && let Some(units) = &self.units
             && let Visit::Done = visit(self, units)?
         {
@@ -192,11 +192,7 @@ pub struct Index(Option<Arc<Node>>);
 
 impl Index {
     pub fn put(&mut self, version: Version, sample: &Sample) {
-        // A nonpositive relative lifetime is invisible even at the first instant.
-        let deadline = match sample.expires_after_micros {
-            Some(offset) if offset <= 0 => Some(i64::MIN),
-            _ => sample.expires_micros,
-        };
+        let deadline = ends_at(sample.expires_micros, sample.expires_after_micros);
         let leaf = Arc::new(Node {
             piece: Piece::leaf(version, sample),
             label: Some(Arc::from(sample.label.as_slice())),
@@ -253,21 +249,18 @@ impl Index {
         let mut staged = overlay.append.range(lo..=hi).map(|(_, row)| row)
             .filter(|row| super::visible(row, time, access, visibility, place, &closed)).peekable();
         self.gaps(window, overlay, time, |node, units| {
-            let label = match visibility {
-                None => None,
-                Some(PLACE) => Some(place),
-                Some(_) if node.label.is_none() && matches!(access, RowAccess::Labels(_)) => {
-                    return Ok(Visit::Descend);
-                }
-                Some(_) => node.label.as_deref(),
+            let admitted = match (visibility, &node.label) {
+                (None, _) => Some(access.admits(None)),
+                (Some(PLACE), _) => Some(access.admits(Some(place))),
+                (Some(_), None) if matches!(access, RowAccess::Labels(_)) => None,
+                (Some(_), label) => Some(access.admits(label.as_deref())),
             };
-            if !access.admits(label) { return Ok(Visit::Done); }
-            if node.earliest.is_some_and(|end| time.0 >= end) {
-                // The latest deadline has not passed, so this run is mixed.
-                return Ok(Visit::Descend);
-            }
-            if units.iter().any(|unit| !erasure.contains_unit(unit) && closed(unit)) {
-                return Ok(Visit::Done);
+            // The units of a withheld run do not matter.
+            let closed = admitted != Some(false) && units.iter().any(|unit| !erasure.contains_unit(unit) && closed(unit));
+            match judged(Run { admitted, closed: Some(closed), earliest: node.earliest, latest: node.latest }, time.0) {
+                Judged::Unseen => return Ok(Visit::Done),
+                Judged::Mixed => return Ok(Visit::Descend),
+                Judged::Seen => {}
             }
             while let Some(row) = staged.next_if(|row| row.at_micros < node.piece.span.lo) {
                 stream.push(Version(0), row);
