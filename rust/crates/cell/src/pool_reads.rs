@@ -9,6 +9,7 @@
 
 use rtdb_log::{PoolLog, log_error};
 use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_trust::capability::{AccessTarget, Coverage, LabelCoverage};
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::DatabaseOpener;
@@ -91,8 +92,7 @@ impl PoolReads {
 
     /// Whether `capability` is one of this pool and reaches `db_id`, born with `birth_key`.
     fn covers(&self, capability: &rtdb_trust::trust_roots::AdmittedCapability, db_id: DatabaseId, birth_key: &[u8]) -> bool {
-        let target = rtdb_trust::capability::AccessTarget::Database { id: db_id.0, birth_key, labels: capability.label_coverage() };
-        capability.pool().as_str() == self.pool.as_str() && capability.coverage().admits(target)
+        capability.pool().as_str() == self.pool.as_str() && reaches(capability.coverage(), db_id, birth_key)
     }
 
     /// The database that a name belongs to which serves nothing in this pool, unless that database ended.
@@ -287,6 +287,16 @@ impl PoolReads {
 /// What an unknown name is told, and a caller who may not hear that the database exists.
 fn not_bound() -> Anomaly {
     Anomaly::gone("The pool has no binding for this database")
+}
+
+/// Whether `coverage` reaches `db_id`, born with `birth_key`, with whatever labels it allows. A coverage of one database is
+/// bound to its birth as well as to its id.
+fn reaches(coverage: &Coverage, db_id: DatabaseId, birth_key: &[u8]) -> bool {
+    let labels = match coverage {
+        Coverage::Database { labels, .. } => labels,
+        Coverage::Cell | Coverage::KeyRanges { .. } => &LabelCoverage::All,
+    };
+    coverage.admits(AccessTarget::Database { id: db_id.0, birth_key, labels })
 }
 
 /// The database id that a data request gives where a name stands, in the one spelling that RTDB writes.

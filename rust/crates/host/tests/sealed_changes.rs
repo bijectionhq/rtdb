@@ -1762,10 +1762,14 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
         roster = FamilyRoster::decode(&roster.encode().unwrap(), family_root).unwrap();
     }
     assert_eq!(members.unwrap(), [family_root, child].into());
-    let root_only = rtdb_trust::capability::Coverage::Database {
-        id: DatabaseId::from(parent_id).0, birth_key: Vec::new(), labels: rtdb_trust::capability::LabelCoverage::All,
+    let over_root = |birth_key| rtdb_trust::capability::Coverage::Database {
+        id: family_root.0, birth_key, labels: rtdb_trust::capability::LabelCoverage::All,
     };
-    assert!(reads.admit_family_member(DatabaseId::from(parent_id), None, &root_only).await.is_ok());
+    let root_only = over_root(reads.feed_key(family_root).await.unwrap());
+    assert!(reads.admit_family_member(family_root, None, &root_only).await.is_ok());
+    let refused = reads.admit_family_member(family_root, None, &over_root(b"another birth".to_vec())).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_value::error::Anomaly::from(rtdb_value::labels::ProtectedRowUnreadable).code,
+        "a capability for another birth under the same id");
     for hidden in [child, DatabaseId::from(Uuid::from_u128(0x5eed))] {
         let refused = reads.admit_family_member(hidden, None, &root_only).await.unwrap_err();
         assert_eq!(refused.code, rtdb_value::error::Anomaly::from(rtdb_value::labels::ProtectedRowUnreadable).code, "{hidden:?}");

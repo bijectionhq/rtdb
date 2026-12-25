@@ -172,7 +172,7 @@ impl PoolReads {
         let binding = records.binding(&self.cell, db).await?.ok_or(ProtectedRowUnreadable)?;
         if route.value.pool != *home || *home == self.pool || root == member
             || !binding.access.admits(account)
-            || !self.family_member_covered(root, coverage).await?
+            || !reaches(coverage, root, &rtdb_log::feed_key::at_birth(&binding.birth.feed_key, db.0))
         {
             return Err(ProtectedRowUnreadable.into());
         }
@@ -206,20 +206,6 @@ impl PoolReads {
             current = parent;
         }
         Ok(())
-    }
-
-    async fn family_member_covered(
-        &self, member: DatabaseId, coverage: &rtdb_trust::capability::Coverage,
-    ) -> Result<bool> {
-        use rtdb_trust::capability::Coverage;
-        Ok(match coverage {
-            Coverage::Cell => true,
-            Coverage::Database { id, .. } => *id == member.0,
-            Coverage::KeyRanges { ranges } => {
-                let key = self.feed_key(member).await?;
-                ranges.iter().any(|range| range.contains(&key))
-            }
-        })
     }
 
     async fn family_head(
@@ -256,7 +242,8 @@ impl PoolReads {
         coverage: &rtdb_trust::capability::Coverage,
     ) -> Result<()> {
         let binding = self.registers.control_records().binding(&self.cell, Db(member.uuid())).await?;
-        let audience = binding.is_some_and(|binding| binding.access.admits(account)) && self.family_member_covered(member, coverage).await?;
+        let audience = binding.is_some_and(|binding| binding.access.admits(account)
+            && reaches(coverage, member, &rtdb_log::feed_key::at_birth(&binding.birth.feed_key, member.uuid())));
         if !audience {
             return Err(ProtectedRowUnreadable.into());
         }

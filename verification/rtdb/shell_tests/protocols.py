@@ -2452,6 +2452,8 @@ class ProtocolsShellTests(ShellCase):
             ("FX3 the routed root is named in the authorized pool and reachable by a witnessed lineage path",
              "if route.value.pool != *home || *home == self.pool || root == member", "if root == member"),
             ("FX3 the routed root is named in the authorized pool and reachable by a witnessed lineage path",
+             "|| !reaches(coverage, root, &rtdb_log::feed_key::at_birth(&binding.birth.feed_key, db.0))", ""),
+            ("FX3 the routed root is named in the authorized pool and reachable by a witnessed lineage path",
              "!lineage::has_child(store, parent, current).await?", "false"),
             ("FX4 a remote reply agrees with the fixed member and ceiling and carries the origin's keeper witness",
              "DeliveryCutoff::relayed(&witness, &anchor,", "DeliveryCutoff::relayed(&witness, &RelayAnchor::sample(&self.monotonic),"),
