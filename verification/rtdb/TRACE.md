@@ -1348,6 +1348,7 @@ The table says what is registered. A run record says what passed.
 | [`one_table`](../verus/one_table/area.json) | 2 | 3 | `rust/crates/value/src/keyed.rs` |
 | [`one_type`](../verus/one_type/area.json) | 4 | 8 | `rust/crates/columnar/src/one_type.rs` |
 | [`open_units`](../verus/open_units/area.json) | 4 | 3 | `rust/crates/typed/src/erase/open_units.rs` |
+| [`operator_permit`](../verus/operator_permit/area.json) | 4 | 4 | `rust/crates/trust/src/operator_step.rs` |
 | [`operator_row`](../verus/operator_row/area.json) | 21 | 29 | `rust/crates/lang/src/operator_row.rs` |
 | [`operator_type`](../verus/operator_type/area.json) | 18 | 16 | `rust/crates/lang/src/operator_type.rs` |
 | [`order_form`](../verus/order_form/area.json) | 22 | 22 | `rust/crates/adapter-server/src/protocol/decode/order_step.rs` |
@@ -1556,6 +1557,7 @@ The table says what is registered. A run record says what passed.
 | [`root_place`](../verus/root_place/area.json) | 5 | 6 | `rust/crates/writer/src/pipeline/flush/root_place.rs` |
 | [`root_run`](../verus/root_run/area.json) | 6 | 5 | `rust/crates/writer/src/pipeline/flush/root_run.rs` |
 | [`root_step`](../verus/root_step/area.json) | 5 | 6 | `rust/crates/writer/src/pipeline/flush/root_step.rs` |
+| [`root_watch`](../verus/root_watch/area.json) | 7 | 8 | `rust/crates/trust/src/root_watch.rs` |
 | [`router_rules`](../verus/router_rules/area.json) | 15 | 11 | `rust/crates/index/src/router_rules.rs` |
 | [`row_at_cut`](../verus/row_at_cut/area.json) | 5 | 8 | `rust/crates/fold-persisted/src/persisted/row_at_cut.rs` |
 | [`row_chains`](../verus/row_chains/area.json) | 22 | 17 | `rust/crates/query-operators/src/row_chains.rs` |
@@ -1647,6 +1649,7 @@ The table says what is registered. A run record says what passed.
 | [`shown_run`](../verus/shown_run/area.json) | 5 | 10 | `rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs` |
 | [`shown_sum`](../verus/shown_sum/area.json) | 5 | 6 | `rust/crates/typed/src/shown_sum.rs` |
 | [`signed_header`](../verus/signed_header/area.json) | 57 | 37 | `rust/crates/history/src/frame_header/coordinates.rs`, `rust/crates/history/src/frame_header/header.rs`, `rust/crates/history/src/lineage/birth.rs` |
+| [`signed_link`](../verus/signed_link/area.json) | 6 | 7 | `rust/crates/trust/src/capability/link_step.rs` |
 | [`sketch_bytes`](../verus/sketch_bytes/area.json) | 5 | 4 | `rust/crates/format/src/hll/registers.rs` |
 | [`sketch_drop`](../verus/sketch_drop/area.json) | 10 | 7 | `rust/crates/catalog/src/registry/sketch_drop.rs`, `rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs` |
 | [`sketch_registers`](../verus/sketch_registers/area.json) | 7 | 5 | `rust/crates/format/src/hll/register_step.rs` |

@@ -1899,7 +1899,7 @@ class ProtocolsShellTests(ShellCase):
     def test_capability_proof_cutoff_mutants(self):
         for law, original, replacement in (
             ("capability proof lifetime advances from the retained monotonic wall sample",
-             "return (now.tick(), projected);", "return (now.tick(), wall);"),
+             "WallTime::from_micros(judged.at)", "wall"),
             ("a window held since both clocks were read ends by its ticks and the suspend on top of them",
              "window.saturating_sub(suspended)", "window"),
             ("a window held since both clocks were read ends by its ticks and the suspend on top of them",

@@ -1,0 +1,87 @@
+{
+  "summary": "A permit of an operator stands only while its certificate cannot have ended, and only under revocations of its own cell that do not name it.",
+  "caller_sources": [
+    "rust/crates/trust/src/operator.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::operator_step::is_live": "rust/crates/trust/src/operator_step.rs",
+    "proof::operator_step::permit_use": "rust/crates/trust/src/operator_step.rs",
+    "proof::laws::an_ended_certificate_permits_nothing": "verification/verus/operator_permit/laws.rs",
+    "proof::laws::what_stands_is_live": "verification/verus/operator_permit/laws.rs"
+  },
+  "controls": {
+    "a_certificate_is_live_at_its_end": {
+      "defect": "A certificate is taken at the very time from which it counts as ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/operator_step.rs",
+          "find": "{ now < cutoff }",
+          "replace": "{ now <= cutoff }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/operator_step.rs",
+          "function": "is_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_revoked_operator_goes_on": {
+      "defect": "The revocations name the operator, and the use stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/operator_step.rs",
+          "find": "!of_its_cell || revoked",
+          "replace": "!of_its_cell"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/operator_step.rs",
+          "function": "permit_use",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_revocations_of_another_cell_will_do": {
+      "defect": "An operator is judged by the revocations of another cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/operator_step.rs",
+          "find": "!of_its_cell || revoked",
+          "replace": "revoked"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/operator_step.rs",
+          "function": "permit_use",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_certificate_is_used": {
+      "defect": "A use never looks at the certificate.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/operator_step.rs",
+          "find": "if !is_live(now, cutoff) {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/operator_step.rs",
+          "function": "permit_use",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

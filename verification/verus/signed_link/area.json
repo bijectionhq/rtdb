@@ -1,0 +1,140 @@
+{
+  "summary": "A decoded link of a chain grants something only where it is whole, names a root version, covers something, holds a right and has an end; a statement of a pool's signer counts only under the activation that is installed and before its end.",
+  "caller_sources": [
+    "rust/crates/trust/src/capability.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::link_step::fields": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::has_access": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::well_formed": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::statement_counts": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::laws::a_link_keeps_its_access": "verification/verus/signed_link/laws.rs",
+    "proof::laws::an_ended_signer_states_nothing": "verification/verus/signed_link/laws.rs"
+  },
+  "controls": {
+    "a_link_forgets_that_it_has_an_access": {
+      "defect": "A link with an access is written as one without.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "if has_access { 10 } else { 9 }",
+          "replace": "9"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_longer_link_is_read_as_a_known_one": {
+      "defect": "A link with more fields than this version knows is read, and what they limit is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "        10 => Some(true),\n        _ => None,",
+          "replace": "        _ => Some(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "has_access",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "what_follows_a_link_is_ignored": {
+      "defect": "Bytes after the last field are not looked at.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    said.ends && said.root_version > 0",
+          "replace": "    said.root_version > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "well_formed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_link_without_a_right_is_one": {
+      "defect": "A link that holds no right is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": " && !said.no_right && said.expires_at > 0\n}",
+          "replace": " && said.expires_at > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "well_formed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_link_of_an_invalid_scope_is_one": {
+      "defect": "A link whose coverage is not valid is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "said.root_version > 0 && said.coverage_valid && !said.no_right && said.expires_at > 0\n}",
+          "replace": "said.root_version > 0 && !said.no_right && said.expires_at > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "well_formed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_activation_states": {
+      "defect": "A statement of an earlier activation of the pool's signer counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    activation == installed && now < expires_at\n}",
+          "replace": "    now < expires_at\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "statement_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_statement_counts_at_its_end": {
+      "defect": "A statement counts at the time at which it ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    activation == installed && now < expires_at\n}",
+          "replace": "    activation == installed && now <= expires_at\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "statement_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

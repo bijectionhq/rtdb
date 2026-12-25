@@ -13,7 +13,7 @@ use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::CellName, principal_revocation::PrincipalRevocations};
 use sha2::{Digest, Sha256};
 
-use crate::errors::OPERATOR_DENIED;
+use crate::{errors::OPERATOR_DENIED, operator_step::{self, Use}};
 
 /// A named operator of one cell, as its admitted mTLS channel proved it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -145,18 +145,20 @@ impl Permit {
     /// Requires the permit's certificate to be live at `now` ([`Self::require_live`]) and the actor to be unrevoked in the
     /// cell's current accepted terminal observation.
     pub fn advance(&self, accepted: &PrincipalRevocations, now: WallTime) -> Result<()> {
-        self.require_live(now)?;
-        if accepted.cell() != self.actor.cell.as_str() || accepted.get(&self.actor.revocation_principal()).is_some() {
-            return Err(denied("The operator's authority is not current"));
+        let cutoff = certificate_cutoff(self.actor.not_after);
+        let revoked = accepted.get(&self.actor.revocation_principal()).is_some();
+        match operator_step::permit_use(now.as_micros(), cutoff.as_micros(), accepted.cell() == self.actor.cell.as_str(), revoked) {
+            Use::Ended => Err(certificate_expired()),
+            Use::Withdrawn => Err(denied("The operator's authority is not current")),
+            Use::Stands => Ok(()),
         }
-        Ok(())
     }
 
     /// Requires the certificate alone, for a use already ordered under an accepted observation. It is refused once its end
     /// can have passed, although the host's wall clock is behind ([`certificate_cutoff`]).
     pub fn require_live(&self, now: WallTime) -> Result<()> {
-        if now >= certificate_cutoff(self.actor.not_after) {
-            return Err(denied("The operator certificate has expired"));
+        if !operator_step::is_live(now.as_micros(), certificate_cutoff(self.actor.not_after).as_micros()) {
+            return Err(certificate_expired());
         }
         Ok(())
     }
@@ -173,6 +175,8 @@ impl Permit {
         self.operation.effect == OperatorEffect::Write
     }
 }
+
+fn certificate_expired() -> Anomaly { denied("The operator certificate has expired") }
 
 fn denied(message: &'static str) -> Anomaly {
     Anomaly::from_code(OPERATOR_DENIED, message)

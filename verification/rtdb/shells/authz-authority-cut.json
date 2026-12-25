@@ -90,7 +90,7 @@
         "rust/crates/trust/src/trust_roots.rs"
       ],
       "require": {
-        "a root monitor never switches streams": "last\\.stream\\(\\)\\.is_some_and\\(\\|stream\\| roots\\.stream\\(\\) != Some\\(stream\\)\\)"
+        "a root monitor never switches streams": "&& last\\.stream\\(\\)\\.is_none_or\\(\\|stream\\| roots\\.stream\\(\\) == Some\\(stream\\)\\)"
       }
     },
     {

@@ -1,0 +1,38 @@
+//! Whether an operator's certificate and the cell's revocations let an operation go on.
+//!
+//! The Verus area `operator_permit` proves this file.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// What a use of an operator's permit finds.
+#[derive(Clone, Copy)]
+pub(crate) enum Use {
+    /// The certificate has ended, or can have ended.
+    Ended,
+    /// The operator is revoked, or the revocations are those of another cell, which say nothing of this operator.
+    Withdrawn,
+    Stands,
+}
+
+/// Whether a certificate that counts as ended from `cutoff` on is live.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (now < cutoff)))]
+pub(crate) fn is_live(now: i64, cutoff: i64) -> bool { now < cutoff }
+
+/// What a use finds, given whether the revocations are of the operator's own cell and whether they name the operator.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Stands <==> now < cutoff && of_its_cell && !revoked,
+        out is Ended <==> now >= cutoff,
+))]
+pub(crate) fn permit_use(now: i64, cutoff: i64, of_its_cell: bool, revoked: bool) -> Use {
+    if !is_live(now, cutoff) {
+        Use::Ended
+    } else if !of_its_cell || revoked {
+        Use::Withdrawn
+    } else {
+        Use::Stands
+    }
+}

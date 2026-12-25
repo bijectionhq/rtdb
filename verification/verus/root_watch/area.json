@@ -1,0 +1,158 @@
+{
+  "summary": "A node takes a read of the grant roots only where it reaches every version that the node was told of, and it judges a proof at a time that never runs back.",
+  "caller_sources": [
+    "rust/crates/trust/src/trust_roots.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::root_watch::offered": "rust/crates/trust/src/root_watch.rs",
+    "proof::root_watch::told_of": "rust/crates/trust/src/root_watch.rs",
+    "proof::root_watch::judged": "rust/crates/trust/src/root_watch.rs",
+    "proof::root_watch::left": "rust/crates/trust/src/root_watch.rs",
+    "proof::laws::a_superseded_set_is_never_taken": "verification/verus/root_watch/laws.rs",
+    "proof::laws::what_the_registers_hold_is_taken": "verification/verus/root_watch/laws.rs",
+    "proof::laws::a_proof_that_ended_stays_ended": "verification/verus/root_watch/laws.rs"
+  },
+  "controls": {
+    "a_late_read_replaces_what_was_told": {
+      "defect": "A read that is behind what the node was told of is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "find": "if !read.reach(required) {\n        return Offered::Ignored;\n    }\n    match last {",
+          "replace": "match last {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "function": "offered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roots_of_another_pool_are_taken": {
+      "defect": "A set of another cell, pool or stream replaces the one that is held.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "find": "if !held.same_place {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "function": "offered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_contents_of_one_version_are_taken": {
+      "defect": "A set with the versions that are held and another content is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "find": "&& !held.same_content {",
+          "replace": "&& false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "function": "offered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "what_was_told_is_forgotten": {
+      "defect": "A node that is told of a later version goes on with what it needed.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "find": "let next = required.join(told);",
+          "replace": "let next = required;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "function": "told_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "being_told_again_makes_stale": {
+      "defect": "What the node knows already makes its roots stale.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "find": "if required.reach(told) {\n        return None;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "function": "told_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_wall_clock_runs_back": {
+      "defect": "A proof is judged at the wall clock although an earlier reading has got further.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "find": "Judged { at: reached, renews: false }",
+          "replace": "Judged { at: wall, renews: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_old_reading_is_the_new_one": {
+      "defect": "The judgment goes on from a reading that is behind.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "find": "Judged { at: reached, renews: false }",
+          "replace": "Judged { at: reached, renews: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_proof_lasts_past_its_end": {
+      "defect": "A proof that ends now lasts.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "find": "if at < expires {",
+          "replace": "if at <= expires {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "function": "left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

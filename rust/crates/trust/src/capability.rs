@@ -28,6 +28,7 @@ use crate::{
 mod narrowing;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod chain_step;
+mod link_step;
 pub(crate) mod root_change;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod threshold_step;
@@ -980,7 +981,7 @@ impl Signable for Delegation {
 
     fn encode_cbor(&self) -> Vec<u8> {
         let mut encoder = Writer::new();
-        encoder.array(link_len(self.access));
+        encoder.array(link_step::fields(self.access.is_some()));
         encoder.str(self.cell.as_str());
         encode_root_ref(&mut encoder, &self.root);
         encoder.u64(self.root_version).bytes(&self.parent_digest).bytes(self.delegate.spki());
@@ -1004,7 +1005,9 @@ impl Signable for Delegation {
         let rights = RightSet::from_bits(decoder.u16()?)?;
         let expires_at = Timestamp(decoder.i64()?);
         let access = decode_access(&mut decoder, len)?;
-        if !decoder.finished() || root_version == 0 || !coverage.valid() || rights.is_empty() || expires_at.0 <= 0 {
+        if !link_step::well_formed(link_step::Said {
+            ends: decoder.finished(), root_version, coverage_valid: coverage.valid(), no_right: rights.is_empty(), expires_at: expires_at.0,
+        }) {
             return None;
         }
         Some(Self { cell, root, root_version, parent_digest, delegate, pool_ceiling, coverage, rights, expires_at, access })
@@ -1048,7 +1051,7 @@ impl Signable for Leaf {
 
     fn encode_cbor(&self) -> Vec<u8> {
         let mut encoder = Writer::new();
-        encoder.array(link_len(self.access));
+        encoder.array(link_step::fields(self.access.is_some()));
         encoder.str(self.cell.as_str());
         encode_root_ref(&mut encoder, &self.root);
         encoder.u64(self.root_version).bytes(&self.parent_digest).bytes(&self.subject_key);
@@ -1072,7 +1075,9 @@ impl Signable for Leaf {
         let rights = RightSet::from_bits(decoder.u16()?)?;
         let expires_at = Timestamp(decoder.i64()?);
         let access = decode_access(&mut decoder, len)?;
-        if !decoder.finished() || root_version == 0 || !coverage.valid() || rights.is_empty() || expires_at.0 <= 0 {
+        if !link_step::well_formed(link_step::Said {
+            ends: decoder.finished(), root_version, coverage_valid: coverage.valid(), no_right: rights.is_empty(), expires_at: expires_at.0,
+        }) {
             return None;
         }
         Some(Self { cell, root, root_version, parent_digest, subject_key, pool_ceiling, coverage, rights, expires_at, access })
@@ -1625,7 +1630,7 @@ impl<S: Attestable> Attestation<S> {
             return Err(invalid_attestation());
         }
         let attestation = signed.verify(slot.key())?;
-        if attestation.activation != slot.version() || now >= attestation.expires_at {
+        if !link_step::statement_counts(attestation.activation, slot.version(), now.0, attestation.expires_at.0) {
             return Err(invalid_attestation());
         }
         Ok(attestation)
@@ -1709,12 +1714,6 @@ impl Signer for PoolSigner {
     }
 }
 
-/// A signed link carries nine mandatory fields and an optional assignment access bitset.
-/// Ends a write of CBOR into a vector.
-fn link_len(access: Option<Access>) -> u64 {
-    if access.is_some() { 10 } else { 9 }
-}
-
 fn encode_access(
     encoder: &mut Writer,
     access: Option<Access>,
@@ -1726,11 +1725,7 @@ fn encode_access(
 
 /// A link with ten fields must carry a valid assignment access bitset.
 fn decode_access(decoder: &mut Reader<'_>, len: u64) -> Option<Option<Access>> {
-    match len {
-        9 => Some(None),
-        10 => Access::from_bits(decoder.u16()?).map(Some),
-        _ => None,
-    }
+    if link_step::has_access(len)? { Access::from_bits(decoder.u16()?).map(Some) } else { Some(None) }
 }
 
 pub(crate) fn encode_root_ref(

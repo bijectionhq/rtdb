@@ -18,6 +18,7 @@ use crate::{
         RootRef, RootVersions,
     },
     rights::RightSet,
+    root_watch::{self, Offered, Sampled},
 };
 
 pub mod follower;
@@ -70,16 +71,15 @@ impl CapabilityProofClock {
     fn proof_sample(&self, wall: WallTime) -> (Tick, WallTime) {
         let mut clock = self.wall_sample.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let now = HeldSince::now(&self.monotonic);
-        if let Some((sampled_at, sampled_wall)) = *clock {
-            let elapsed = sampled_at.elapsed(&self.monotonic).as_nanos().div_ceil(1_000);
-            let projected_micros = i128::from(sampled_wall.as_micros()) + elapsed as i128;
-            let projected = WallTime::from_micros(i64::try_from(projected_micros).unwrap_or(i64::MAX));
-            if wall <= projected {
-                return (now.tick(), projected);
-            }
+        let before = (*clock).map(|(sampled_at, sampled_wall)| Sampled {
+            wall: sampled_wall.as_micros(),
+            since: u64::try_from(sampled_at.elapsed(&self.monotonic).as_nanos().div_ceil(1_000)).unwrap_or(u64::MAX),
+        });
+        let judged = root_watch::judged(wall.as_micros(), before);
+        if judged.renews {
+            *clock = Some((now, wall));
         }
-        *clock = Some((now, wall));
-        (now.tick(), wall)
+        (now.tick(), WallTime::from_micros(judged.at))
     }
 }
 
@@ -112,10 +112,9 @@ impl TrustRootFreshness {
 
     fn observe_rotation(&self, versions: RootVersions) {
         self.observation.send_if_modified(|observation| {
-            if observation.required().reach(versions) {
+            let Some(required) = root_watch::told_of(observation.required(), versions) else {
                 return false;
-            }
-            let required = observation.required().join(versions);
+            };
             *observation = Observation::Stale { last: observation.last().cloned(), required };
             true
         });
@@ -136,17 +135,19 @@ impl TrustRootFreshness {
 
     pub fn install(&self, roots: PoolRoots, started: HeldSince) {
         self.observation.send_if_modified(|observation| {
-            if !roots.versions().reach(observation.required())
-                || observation.last().is_some_and(|last| {
-                    last.cell() != roots.cell() || last.pool() != roots.pool()
-                        || last.stream().is_some_and(|stream| roots.stream() != Some(stream))
-                })
-            {
-                return false;
-            }
-            if observation.last().is_some_and(|last| roots.versions() == last.versions() && roots != **last) {
-                *observation = Observation::Stale { last: observation.last().cloned(), required: roots.versions() };
-                return true;
+            let last = observation.last().map(|last| root_watch::Last {
+                versions: last.versions(),
+                same_place: last.cell() == roots.cell() && last.pool() == roots.pool()
+                    && last.stream().is_none_or(|stream| roots.stream() == Some(stream)),
+                same_content: roots == **last,
+            });
+            match root_watch::offered(observation.required(), roots.versions(), last) {
+                Offered::Ignored => return false,
+                Offered::Contradicts => {
+                    *observation = Observation::Stale { last: observation.last().cloned(), required: roots.versions() };
+                    return true;
+                }
+                Offered::Taken => {}
             }
             let signer = match observation {
                 Observation::Fresh { set, signer, .. } if set.pool_signer() == roots.pool_signer() => signer.clone(),
@@ -259,8 +260,7 @@ impl TrustRootFreshness {
             .map_err(|error| chain.root().refused(error, chain.root_version(), None))?;
         let (leaf, tenant_member_key) = chain.verify_member(&roots, proved_key, Timestamp(upper.as_micros()))?;
         let birth_gated = chain.birth_gated(&roots, &leaf);
-        let remaining = leaf.expires_at.0.checked_sub(upper.as_micros()).and_then(|micros| u64::try_from(micros).ok())
-            .filter(|&micros| micros > 0).ok_or_else(invalid_grant)?;
+        let remaining = root_watch::left(leaf.expires_at.0, upper.as_micros()).ok_or_else(invalid_grant)?;
         let proof_until = admitted_at.checked_add(Duration::from_micros(remaining)).ok_or_else(invalid_grant)?;
         let admitted = AdmittedCapability {
             roots: Arc::clone(self),

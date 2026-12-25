@@ -14247,3 +14247,28 @@ verification/verus/swap_hold/laws.rs	-	verus	keep	r-w1-core	until when an erase 
 verification/verus/swap_hold/laws.rs	swap_hold	verus	keep	r-w1-core	until when an erase attempt may send, and when it may move that end	design	active
 verification/verus/swap_hold/proof.rs	-	verus	keep	r-w1-core	until when an erase attempt may send, and when it may move that end	design	active
 verification/verus/swap_hold/proof.rs	swap_hold	verus	keep	r-w1-core	until when an erase attempt may send, and when it may move that end	design	active
+rust/crates/trust/src/capability/versions.rs	root_watch	verus	keep	r-w10-system	a root that was ended signs nothing at a node that was told [rtdb-trust]	design	active
+rust/crates/trust/src/root_watch.rs	root_watch	verus	keep	r-w10-system	a root that was ended signs nothing at a node that was told [rtdb-trust]	design	active
+rust/crates/trust/src/trust_roots.rs	root_watch	verus	keep	r-w10-system	a root that was ended signs nothing at a node that was told [rtdb-trust]	design	active
+verification/verus/root_watch/area.json	-	verus	keep	r-w10-system	a root that was ended signs nothing at a node that was told [rtdb-trust]	design	active
+verification/verus/root_watch/area.json	root_watch	verus	keep	r-w10-system	a root that was ended signs nothing at a node that was told [rtdb-trust]	design	active
+verification/verus/root_watch/laws.rs	-	verus	keep	r-w10-system	a root that was ended signs nothing at a node that was told [rtdb-trust]	design	active
+verification/verus/root_watch/laws.rs	root_watch	verus	keep	r-w10-system	a root that was ended signs nothing at a node that was told [rtdb-trust]	design	active
+verification/verus/root_watch/proof.rs	-	verus	keep	r-w10-system	a root that was ended signs nothing at a node that was told [rtdb-trust]	design	active
+verification/verus/root_watch/proof.rs	root_watch	verus	keep	r-w10-system	a root that was ended signs nothing at a node that was told [rtdb-trust]	design	active
+rust/crates/trust/src/operator_step.rs	operator_permit	verus	keep	r-w10-system	an operator who is revoked or whose certificate ended does nothing [rtdb-trust]	design	active
+rust/crates/trust/src/operator.rs	operator_permit	verus	keep	r-w10-system	an operator who is revoked or whose certificate ended does nothing [rtdb-trust]	design	active
+verification/verus/operator_permit/area.json	-	verus	keep	r-w10-system	an operator who is revoked or whose certificate ended does nothing [rtdb-trust]	design	active
+verification/verus/operator_permit/area.json	operator_permit	verus	keep	r-w10-system	an operator who is revoked or whose certificate ended does nothing [rtdb-trust]	design	active
+verification/verus/operator_permit/laws.rs	-	verus	keep	r-w10-system	an operator who is revoked or whose certificate ended does nothing [rtdb-trust]	design	active
+verification/verus/operator_permit/laws.rs	operator_permit	verus	keep	r-w10-system	an operator who is revoked or whose certificate ended does nothing [rtdb-trust]	design	active
+verification/verus/operator_permit/proof.rs	-	verus	keep	r-w10-system	an operator who is revoked or whose certificate ended does nothing [rtdb-trust]	design	active
+verification/verus/operator_permit/proof.rs	operator_permit	verus	keep	r-w10-system	an operator who is revoked or whose certificate ended does nothing [rtdb-trust]	design	active
+rust/crates/trust/src/capability/link_step.rs	signed_link	verus	keep	r-w10-system	a statement that is not whole grants nothing [rtdb-trust]	design	active
+rust/crates/trust/src/capability.rs	signed_link	verus	keep	r-w10-system	a statement that is not whole grants nothing [rtdb-trust]	design	active
+verification/verus/signed_link/area.json	-	verus	keep	r-w10-system	a statement that is not whole grants nothing [rtdb-trust]	design	active
+verification/verus/signed_link/area.json	signed_link	verus	keep	r-w10-system	a statement that is not whole grants nothing [rtdb-trust]	design	active
+verification/verus/signed_link/laws.rs	-	verus	keep	r-w10-system	a statement that is not whole grants nothing [rtdb-trust]	design	active
+verification/verus/signed_link/laws.rs	signed_link	verus	keep	r-w10-system	a statement that is not whole grants nothing [rtdb-trust]	design	active
+verification/verus/signed_link/proof.rs	-	verus	keep	r-w10-system	a statement that is not whole grants nothing [rtdb-trust]	design	active
+verification/verus/signed_link/proof.rs	signed_link	verus	keep	r-w10-system	a statement that is not whole grants nothing [rtdb-trust]	design	active

@@ -21,7 +21,7 @@
         "rust/crates/trust/src/trust_roots.rs"
       ],
       "require": {
-        "advancing one cell's observation cannot use another cell's higher version": "observation\\.last\\(\\)\\.is_some_and\\(\\|last\\| \\{\\s*last\\.cell\\(\\) != roots\\.cell\\(\\) \\|\\| last\\.pool\\(\\) != roots\\.pool\\(\\)",
+        "advancing one cell's observation cannot use another cell's higher version": "same_place: last\\.cell\\(\\) == roots\\.cell\\(\\) && last\\.pool\\(\\) == roots\\.pool\\(\\)",
         "issuing a due ticket takes the signer from the fresh exact cell and pool": "(?s)pub fn issue_database_chain\\(.*?match &\\*self\\.observation\\.borrow\\(\\) \\{\\s*Observation::Fresh \\{ set, started, signer: Some\\(signer\\) \\}\\s*if set\\.cell\\(\\) == cell && set\\.pool\\(\\) == pool && started\\.until\\(ROOT_SET_REFRESH, &self\\.monotonic\\)\\.is_some\\(\\) => Arc::clone\\(signer\\),.*?signer\\.issue\\(cell, pool, database, birth_key, subject_key,"
       }
     }
