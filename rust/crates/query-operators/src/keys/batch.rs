@@ -172,7 +172,7 @@ struct PlainListKey<'a> {
 }
 
 impl<'a> PlainListKey<'a> {
-    fn bind_list_children(array: &'a dyn Array, field: &'a arrow_schema::Field, kind: &ListKind, element: &'a LogicalType, row: usize) -> Option<(ScalarColumn<'a>, Range<usize>)> {
+    fn bind_list_children(array: &'a dyn Array, field: &'a arrow_schema::Field, kind: &ListKind, element: &LogicalType, row: usize) -> Option<(ScalarColumn<'a>, Range<usize>)> {
         match (kind, field.data_type()) {
             (ListKind::List, DataType::List(child)) => {
                 let list = array.as_any().downcast_ref::<ListArray>()?;

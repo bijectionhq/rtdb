@@ -332,41 +332,39 @@ struct DiskJoin {
 }
 
 impl DiskJoin {
-    async fn ensure_build_table(&mut self, part: usize, spec: &mut Spec) -> Result<&mut Table> {
+    async fn ensure_build_table(&mut self, part: usize, spec: &mut Spec) -> Result<()> {
         if self.table.is_none() {
-            let context = spec.work.as_ref();
-            let memory = context.memory();
+            let memory = spec.work.memory().clone();
             let count = self.build.frames(part)?;
-            let mut batches = PaidVec::with_capacity(memory, count)?;
+            let mut batches = PaidVec::with_capacity(&memory, count)?;
             let mut rows = 0usize;
             if let Some(stats) = &mut spec.spill_stats { stats.replay.start_build_partition(); }
             for frame in 0..count {
-                context.check_cancelled()?;
+                spec.work.check_cancelled()?;
                 let batch = self.build.read(part, frame).await?;
                 if let Some(stats) = &mut spec.spill_stats { stats.replay.build_frame(batch.len); }
                 rows = rows.checked_add(batch.len).ok_or_else(size_error)?;
                 batches.push(batch)?;
             }
             let mut table = spec.table(batches, rows)?;
-            spec.init_unmatched_flags(&mut table, rows, memory)?;
+            spec.init_unmatched_flags(&mut table, rows, &memory)?;
             self.table = Some(table);
         }
-        self.table.as_mut().ok_or_else(|| crate::broken("The build partition is not loaded"))
+        Ok(())
     }
 
     async fn probe_partition(&mut self, part: usize, partition: usize, spec: &mut Spec) -> Result<()> {
-        let table = self.ensure_build_table(part, spec).await?;
-        let context = spec.work.as_ref();
-        let memory = context.memory();
+        self.ensure_build_table(part, spec).await?;
+        let table = self.table.as_mut().ok_or_else(|| crate::broken("The build partition is not loaded"))?;
         let count = self.probe.frames(partition)?;
         let inventory = count.checked_mul(2 * std::mem::size_of::<ColumnBatch>())
             .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
-        let reservation = memory.reserve(inventory)?;
+        let reservation = spec.work.memory().reserve(inventory)?;
         let mut ready = VecDeque::with_capacity(count);
         let mut rows = 0usize;
         // A probe partition's error must surface before any of its matches.
         for frame in 0..count {
-            context.check_cancelled()?;
+            spec.work.check_cancelled()?;
             let batch = self.probe.read(partition, frame).await?;
             if let Some(stats) = &mut spec.spill_stats { stats.replay.probe_frame(); }
             for batch in spec.probe_batch(table, batch).await? {
@@ -380,9 +378,8 @@ impl DiskJoin {
     }
 
     async fn next(&mut self, spec: &mut Spec) -> Result<Option<ColumnBatch>> {
-        let context = spec.work.as_ref();
         loop {
-            context.check_cancelled()?;
+            spec.work.check_cancelled()?;
             if let Some(batch) = self.ready.as_mut().and_then(|(batches, _)| batches.pop_front()) {
                 return Ok(Some(batch));
             }
@@ -915,9 +912,9 @@ impl Spec {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn candidate_accepts(
-        &self, build: &ColumnBatch, offset: usize, probe: &ColumnBatch, row: usize,
-        key: &mut Option<Key<'_>>, equality: &rtdb_budget::allocation::AllocationScope,
+    fn candidate_accepts<'a>(
+        &'a self, build: &ColumnBatch, offset: usize, probe: &'a ColumnBatch, row: usize,
+        key: &mut Option<Key<'a>>, equality: &rtdb_budget::allocation::AllocationScope,
         residual: Option<&PreparedResidual<'_>>,
     ) -> Result<bool> {
         let memory = self.work.memory();
@@ -934,7 +931,7 @@ impl Spec {
     }
 
     fn open_probe_candidates<'a>(
-        &self, table: &'a Table, probe: &'a ColumnBatch, candidates: ProbeCandidates<'_>, row: usize,
+        &'a self, table: &'a Table, probe: &'a ColumnBatch, candidates: ProbeCandidates<'a>, row: usize,
     ) -> Result<Option<(Option<Key<'a>>, Option<impl Iterator<Item = usize> + 'a>)>> {
         match candidates {
             ProbeCandidates::BuildOrder => Ok(Some((None, None))),
