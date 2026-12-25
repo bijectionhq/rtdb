@@ -57,6 +57,8 @@ message MaskedSubjectEntry {
   optional uint64 through_version = 7;
   // Index into LineageMask.erases. Every mark in this subject names the same issuer.
   optional uint32 issuer_slot = 8;
+  // How many entries `exact` has. A list that got lost reads as an empty one, so one without its count is refused.
+  optional uint64 exact_count = 9;
 }
 
 message MaskedVersionMark {
@@ -73,4 +75,8 @@ message LineageMask {
   // Additive (SHARD-v2 R57 §3.1, R51): the erase marks of every row the inherited erases name, which each owner retires from the
   // text sources it holds (its set or its own partial) once, at the record's version. Empty at one shard.
   repeated MaskedSubjectEntry subjects = 3;
+  // How many entries each of these lists has. A list that got lost reads as an empty one, so one without its count, or with
+  // another number of entries, is refused.
+  optional uint64 rows_count = 4;
+  optional uint64 subjects_count = 5;
 }

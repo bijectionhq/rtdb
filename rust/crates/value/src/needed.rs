@@ -2,7 +2,7 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rule;
-pub use rule::{exact, present, Lack, Refused};
+pub use rule::{counted, exact, present, whole, Lack, Refused};
 use rule::words;
 
 impl std::fmt::Display for Refused {
@@ -26,5 +26,15 @@ mod tests {
         assert_eq!(exact::<2>("digest", &[1]).unwrap_err().to_string(), "digest has a wrong length");
         assert_eq!(Refused { field: "scope", lack: Lack::Another }.to_string(), "scope names another one than the request");
         assert_eq!(Refused { field: "epoch", lack: Lack::Zero }.to_string(), "epoch is zero");
+    }
+
+    #[test]
+    fn a_list_that_got_lost_is_not_an_empty_one() {
+        assert_eq!(whole("holds", Some(counted(&[7, 8])), vec![7, 8]), Ok(vec![7, 8]));
+        assert_eq!(whole("holds", Some(0), Vec::<u8>::new()), Ok(Vec::new()));
+        assert_eq!(whole("holds", Some(2), Vec::<u8>::new()).unwrap_err().lack, Lack::Count);
+        assert_eq!(whole("holds", None, vec![7]).unwrap_err().to_string(), "holds is missing");
+        assert_eq!(whole("holds", Some(2), vec![7]).unwrap_err().to_string(),
+            "holds has another number of entries than its sender counted");
     }
 }

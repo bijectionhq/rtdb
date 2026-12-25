@@ -35,6 +35,11 @@ message FenceFloors {
     repeated Confirmation confirmations = 6;
     Issuer enrollment = 7;
     optional bool active_enrollment = 8;
+    // How many entries each of these lists has. A list that got lost reads as an empty one, so one with another number of
+    // entries is refused.
+    optional uint64 entries_count = 9;
+    optional uint64 seals_count = 10;
+    optional uint64 confirmations_count = 11;
   }
   message Issuer {
     optional uint64 generation = 1;
@@ -45,6 +50,8 @@ message FenceFloors {
     Issuer issuer = 1;
     repeated bytes sealed_ids = 2;
     optional bytes sealed_below = 3;
+    // How many entries `sealed_ids` has. Without it, or with another number, the stamp is refused.
+    optional uint64 sealed_ids_count = 4;
   }
   message Authority {
     optional bytes namespace = 1;
@@ -53,4 +60,8 @@ message FenceFloors {
   }
   repeated Ledger ledgers = 1;
   repeated Authority authorities = 2;
+  // How many entries each of these lists has. A list that got lost reads as an empty one, so one without its count, or with
+  // another number of entries, is refused.
+  optional uint64 ledgers_count = 3;
+  optional uint64 authorities_count = 4;
 }

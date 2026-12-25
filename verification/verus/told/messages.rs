@@ -422,6 +422,7 @@ pub mod folded {
     pub struct MaskedSubjectEntry {
         pub schema: Option<String>, pub table: Option<String>, pub row: Option<Vec<u8>>, pub through_time: Option<i64>,
         pub through_ordinal: Option<u64>, pub exact: Vec<MaskedVersionMark>, pub through_version: Option<u64>, pub issuer_slot: Option<u32>,
+        pub exact_count: Option<u64>,
     }
     pub mod grouped_expiry_carries {
         pub struct Admission {

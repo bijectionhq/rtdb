@@ -146,6 +146,9 @@ fn fence_floors_reject_an_empty_image_a_zero_raise_and_duplicate_ledger_scopes()
     assert!(FenceFloors::try_decode(&[]).is_err());
     let head = enrolled_head()?;
     let mut encoded = FenceFloors(head.fence_floors().clone()).wire();
+    let mut lost = encoded.clone();
+    lost.ledgers[0].entries.clear();
+    assert!(FenceFloors::try_decode(&lost.encode_to_vec()).is_err(), "a fence that got lost guards nothing");
     encoded.ledgers.push(encoded.ledgers[0].clone());
     assert!(FenceFloors::try_decode(&encoded.encode_to_vec()).is_err());
     encoded.ledgers.pop();

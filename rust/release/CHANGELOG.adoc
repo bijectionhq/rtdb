@@ -1761,6 +1761,8 @@ A summary that lost its newest version was read as one that ends at version zero
 The same holds for the rows of a group that expired or were erased: a record that lost its time was read as one from 1970, and a total could count it at the wrong time.
 It holds as well for the series of `valid: "instant"` tables, the structural epochs, the owner counters, the retirement of a reaction, the text statistics, a decimal, the refusal of a full bound and a derived file.
 A column type that lost a part, such as the scale of a decimal or the unit of a timestamp, is refused with `rtdb.format/col-meta-type`.
+A list whose loss would leave a duty undone or give a right has the number of its entries beside it: the holds, the pins, the open erases, the fences, the caps of a fork and the rows that an inherited erase names.
+A list that got lost was read as an empty one, so nobody was held to it. Now the record is refused.
 
 === A stored column has the type of its own cells
 

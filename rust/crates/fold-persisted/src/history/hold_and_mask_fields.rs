@@ -172,6 +172,8 @@ pub(super) struct SubjectFields {
     /// The newest erase of the whole row, if there is one.
     pub(super) through: Told,
     pub(super) exact: Vec<MaskedVersionMark>,
+    /// How many marks the writer put into `exact`.
+    pub(super) exact_count: Option<u64>,
 }
 
 pub(super) struct SubjectRow {
@@ -255,20 +257,21 @@ pub(super) fn exact_mark_message(mark: Mark) -> MaskedVersionMark {
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.issuer_slot == wire.issuer_slot, out.schema == wire.schema, out.table == wire.table, out.row == wire.row,
     out.through == told(wire.through_time, wire.through_version, wire.through_ordinal), out.exact == wire.exact,
+    out.exact_count == wire.exact_count,
 ))]
 pub(super) fn masked_subject(wire: MaskedSubjectEntry) -> SubjectFields {
-    let MaskedSubjectEntry { schema, table, row, through_time, through_ordinal, exact, through_version, issuer_slot } = wire;
+    let MaskedSubjectEntry { schema, table, row, through_time, through_ordinal, exact, through_version, issuer_slot, exact_count } = wire;
     let through = match (through_time, through_version, through_ordinal) {
         (Some(time), Some(version), Some(ordinal)) => Told::Whole(Mark { time, version, ordinal }),
         (None, None, None) => Told::Nothing,
         _ => Told::Torn,
     };
-    SubjectFields { issuer_slot, schema, table, row, through, exact }
+    SubjectFields { issuer_slot, schema, table, row, through, exact, exact_count }
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.issuer_slot == Some(subject.issuer_slot), out.schema == Some(subject.schema), out.table == Some(subject.table),
-    out.row == Some(subject.row), out.exact == subject.exact,
+    out.row == Some(subject.row), out.exact == subject.exact, out.exact_count == Some(subject.exact@.len() as u64),
     told(out.through_time, out.through_version, out.through_ordinal)
         == (match subject.through { Some(mark) => Told::Whole(mark), None => Told::Nothing }),
 ))]
@@ -280,6 +283,6 @@ pub(super) fn masked_subject_message(subject: SubjectRow) -> MaskedSubjectEntry 
     };
     MaskedSubjectEntry {
         issuer_slot: Some(issuer_slot), schema: Some(schema), table: Some(table), row: Some(row),
-        through_time, through_version, through_ordinal, exact,
+        through_time, through_version, through_ordinal, exact_count: Some(rtdb_value::needed::counted(exact.as_slice())), exact,
     }
 }

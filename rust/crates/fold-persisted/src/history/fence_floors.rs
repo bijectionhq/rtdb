@@ -12,10 +12,11 @@ use rtdb_typed::fence::{
 use rtdb_value::{
     coord::{DatabaseId, Version},
     error::Result,
+    needed::counted,
     schema::{Schema, SchemaId},
 };
 
-use super::{folded_fields::{issuer_numbers, IssuerNumbers}, snapshots::{invalid, malformed, SNAPSHOT}};
+use super::{folded_fields::{issuer_numbers, IssuerNumbers}, snapshots::{invalid, listed, malformed, SNAPSHOT}};
 use crate::{
     proto::{self, fence_floors as wire},
     schemas::{FENCE_FLOORS_ID, FENCE_FLOORS_NAME},
@@ -42,6 +43,9 @@ impl FenceFloors {
                         confirmations: Vec::new(),
                         enrollment: enrollment.map(issuer_to_wire),
                         active_enrollment: Some(self.0.claim_enrollment(namespace, ledger).is_some()),
+                        entries_count: None,
+                        seals_count: None,
+                        confirmations_count: None,
                     },
                 )
             })
@@ -91,8 +95,15 @@ impl FenceFloors {
                     raised_at: Some(range.raised_at.0),
                 });
         }
+        for ledger in ledgers.values_mut() {
+            ledger.entries_count = Some(counted(&ledger.entries));
+            ledger.seals_count = Some(counted(&ledger.seals));
+            ledger.confirmations_count = Some(counted(&ledger.confirmations));
+        }
         proto::FenceFloors {
+            ledgers_count: Some(ledgers.len() as u64),
             ledgers: ledgers.into_values().collect(),
+            authorities_count: Some(self.0.authorities().count() as u64),
             authorities: self
                 .0
                 .authorities()
@@ -101,6 +112,7 @@ impl FenceFloors {
                     floor: Some(issuer_to_wire(authority.floor())),
                     highest_stamp: authority.highest_stamp().map(|stamp| wire::Stamp {
                         issuer: Some(issuer_to_wire(stamp.issuer())),
+                        sealed_ids_count: Some(stamp.sealed_ids().len() as u64),
                         sealed_ids: stamp.sealed_ids().iter().map(|id| id.0.to_vec()).collect(),
                         sealed_below: Some(stamp.sealed_below().bytes().to_vec()),
                     }),
@@ -188,6 +200,7 @@ impl Schema for FenceFloors {
                 invalid("Fence authority checkpoints disagree on a namespace generation")
             })?;
         }
+        // The canonical form counts each of its lists, so one that got lost, or that lacks its count, is refused here.
         let section = Self(image);
         if section.0.is_empty() || section.wire() != message {
             return Err(invalid(
@@ -215,7 +228,7 @@ pub(super) fn issuer_of(issuer: Option<&wire::Issuer>) -> Result<FenceIssuer> {
 pub(super) fn stamp_of(stamp: &wire::Stamp) -> Result<LineageStamp> {
     let issuer = issuer_of(stamp.issuer.as_ref())?;
     let sealed_ids = SNAPSHOT.set(
-        stamp.sealed_ids.iter().map(|id| SNAPSHOT.fixed(Some(id), "a sealed ledger's id").map(DatabaseId)),
+        listed(stamp.sealed_ids_count, stamp.sealed_ids.clone(), "sealed_ids")?.iter().map(|id| SNAPSHOT.fixed(Some(id), "a sealed ledger's id").map(DatabaseId)),
         "a sealed ledger",
     )?;
     let sealed_below = FenceLineage::from_bytes(SNAPSHOT.fixed(stamp.sealed_below.as_deref(), "a fence stamp's seal")?);

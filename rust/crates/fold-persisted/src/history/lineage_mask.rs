@@ -17,6 +17,11 @@ use super::{
     MaskedTextSubjects,
 };
 
+/// The list that the record counted, or a refusal: a row or a mark that got lost would stay readable after its erase.
+fn listed<T>(count: Option<u64>, list: Vec<T>, name: &'static str) -> Result<Vec<T>> {
+    rtdb_value::needed::whole(name, count, list).map_err(|refused| invalid(format!("A lineage mask's {refused}")))
+}
+
 const MASK: RecordReader = RecordReader::new(crate::errors::FOLD_INVALID_SECTION, "A lineage mask");
 
 /// Inherited ancestor erasures applied to this database's fold. Masking.
@@ -55,6 +60,8 @@ impl Schema for LineageMask {
             }).collect(),
             rows: self.rows.iter().map(masked_row_to_proto).collect(),
             subjects: self.subjects.iter().map(masked_subject_to_proto).collect(),
+            rows_count: Some(self.rows.len() as u64),
+            subjects_count: Some(self.subjects.len() as u64),
         }.encode_to_vec())
     }
 
@@ -78,9 +85,9 @@ impl TryFrom<proto::LineageMask> for LineageMask {
             let position = entry.position.ok_or_else(|| invalid("A lineage mask entry requires its position"))?;
             Ok((database_id, Version(position)))
         }).collect::<Result<Vec<_>>>()?;
-        let rows = mask.rows.into_iter().map(masked_row_of_proto).collect::<Result<Vec<_>>>()?;
+        let rows = listed(mask.rows_count, mask.rows, "rows")?.into_iter().map(masked_row_of_proto).collect::<Result<Vec<_>>>()?;
         let mut subjects = MaskedTextSubjects::new();
-        for subject in mask.subjects {
+        for subject in listed(mask.subjects_count, mask.subjects, "subjects")? {
             let (address, marks) = masked_subject_of_proto(subject)?;
             let (_, through) = erases.get(address.0 as usize)
                 .ok_or_else(|| invalid("A lineage mask subject names an unknown issuer slot"))?;
@@ -131,7 +138,8 @@ fn masked_subject_of_proto(
     subject: proto::MaskedSubjectEntry,
 ) -> Result<((u32, rtdb_value::id::TableRef, rtdb_value::id::Iid), InheritedEraseMarks)> {
     let missing = || invalid("A lineage mask subject requires its issuer slot, table, row and marks");
-    let SubjectFields { issuer_slot, schema, table, row, through, exact } = fields::masked_subject(subject);
+    let SubjectFields { issuer_slot, schema, table, row, through, exact, exact_count } = fields::masked_subject(subject);
+    let exact = listed(exact_count, exact, "exact")?;
     let through = match through {
         Told::Whole(mark) => Some(erase_mark(mark)),
         Told::Nothing => None,
@@ -208,20 +216,33 @@ mod tests {
         };
         assert_eq!(LineageMask::try_decode(&mask.encode().unwrap()).unwrap(), mask);
         assert!(LineageMask { erases: Vec::new(), rows: Vec::new(), subjects: Default::default() }.encode().is_err());
-        assert!(LineageMask::try_decode(&proto::LineageMask { erases: Vec::new(), rows: Vec::new(), subjects: Vec::new() }.encode_to_vec()).is_err());
+        assert!(LineageMask::try_decode(&proto::LineageMask { erases: Vec::new(), ..Default::default() }.encode_to_vec()).is_err());
         // A subject that marks nothing, or names one row twice, is no record.
         let mut empty = proto::LineageMask::decode(mask.encode().unwrap().as_slice()).unwrap();
         empty.subjects[0].through_time = None;
         empty.subjects[0].through_ordinal = None;
         empty.subjects[0].exact.clear();
+        empty.subjects[0].exact_count = Some(0);
         assert!(LineageMask::try_decode(&empty.encode_to_vec()).is_err());
         let mut twice = proto::LineageMask::decode(mask.encode().unwrap().as_slice()).unwrap();
         twice.subjects.push(twice.subjects[0].clone());
+        twice.subjects_count = Some(3);
         assert!(LineageMask::try_decode(&twice.encode_to_vec()).is_err());
         let mut marked = proto::LineageMask::decode(mask.encode().unwrap().as_slice()).unwrap();
         let mark = marked.subjects[0].exact[0].clone();
         marked.subjects[0].exact.push(mark);
+        marked.subjects[0].exact_count = Some(2);
         assert!(LineageMask::try_decode(&marked.encode_to_vec()).is_err(), "one exact mark named twice");
+        // A list that got lost is not an empty one.
+        let mut lost = proto::LineageMask::decode(mask.encode().unwrap().as_slice()).unwrap();
+        lost.subjects[0].exact.clear();
+        assert!(LineageMask::try_decode(&lost.encode_to_vec()).is_err());
+        let mut lost = proto::LineageMask::decode(mask.encode().unwrap().as_slice()).unwrap();
+        lost.subjects.clear();
+        assert!(LineageMask::try_decode(&lost.encode_to_vec()).is_err());
+        let mut lost = proto::LineageMask::decode(mask.encode().unwrap().as_slice()).unwrap();
+        lost.rows.clear();
+        assert!(LineageMask::try_decode(&lost.encode_to_vec()).is_err());
         let mut issuer = proto::LineageMask::decode(mask.encode().unwrap().as_slice()).unwrap();
         issuer.subjects[0].issuer_slot = None;
         assert!(LineageMask::try_decode(&issuer.encode_to_vec()).is_err());

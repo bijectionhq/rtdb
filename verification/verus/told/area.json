@@ -78,6 +78,8 @@
     "proof::needed::present": "rust/crates/value/src/needed/rule.rs",
     "proof::needed::exact": "rust/crates/value/src/needed/rule.rs",
     "proof::needed::words": "rust/crates/value/src/needed/rule.rs",
+    "proof::needed::counted": "rust/crates/value/src/needed/rule.rs",
+    "proof::needed::whole": "rust/crates/value/src/needed/rule.rs",
     "proof::cut::one_cut": "rust/crates/wire/src/told/cut.rs",
     "proof::cut::named_form": "rust/crates/wire/src/told/cut.rs",
     "proof::cut::said": "rust/crates/wire/src/told/cut.rs",
@@ -282,6 +284,7 @@
     "proof::laws::a_footprint_keeps_what_was_read": "verification/verus/told/laws.rs",
     "proof::laws::a_holder_crosses_whole": "verification/verus/told/laws.rs",
     "proof::laws::a_grouped_expiry_settles_where_it_did": "verification/verus/told/laws.rs",
+    "proof::laws::a_counted_list_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_refusal_tells_what_was_wrong": "verification/verus/told/laws.rs"
   },
   "controls": {
@@ -298,6 +301,57 @@
         {
           "file": "rust/crates/value/src/needed/rule.rs",
           "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_list_reads_as_empty": {
+      "defect": "A list with fewer entries than its sender counted is read, so a list that got lost holds nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/needed/rule.rs",
+          "find": "Some(count) if count == list.len() as u64 => Ok(list)",
+          "replace": "Some(count) if count >= list.len() as u64 => Ok(list)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/needed/rule.rs",
+          "function": "whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_list_without_its_count_is_read": {
+      "defect": "A list whose sender counted nothing is read as it arrived.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/needed/rule.rs",
+          "find": "    match count {\n        None => Err(Refused { field, lack: Lack::Missing }),\n",
+          "replace": "    match count {\n        None => Ok(list),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/needed/rule.rs",
+          "function": "whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_count_of_a_list_is_one_short": {
+      "defect": "A sender counts one entry less than its list has.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/needed/rule.rs",
+          "find": "{ list.len() as u64 }",
+          "replace": "{ (list.len() as u64).saturating_sub(1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/needed/rule.rs",
+          "function": "counted",
           "category": "postcondition not satisfied"
         }
       ]
@@ -2841,6 +2895,23 @@
         {
           "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
           "function": "masked_subject",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_subject_does_not_count_its_marks": {
+      "defect": "The record of an erase states no number of the versions that it names, so marks that got lost are not missed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "find": "exact_count: Some(rtdb_value::needed::counted(exact.as_slice())), exact,",
+          "replace": "exact_count: None, exact,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "function": "masked_subject_message",
           "category": "postcondition not satisfied"
         }
       ]

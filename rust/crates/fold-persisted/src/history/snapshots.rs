@@ -31,7 +31,7 @@ use crate::{
     scoped_hold::{ExpiresAt, HoldFloor, PublicationAddress, ScopedHold, WrittenAt},
     sections::{FlushCut, Punctured, RootPublish, catalog::head_wire, fields::{read_maybe, write_maybe}},
 };
-use rtdb_value::labels::Visibility;
+use rtdb_value::{labels::Visibility, needed::{counted, whole}};
 
 use rtdb_history::history_pin::HistoryPinState;
 
@@ -201,6 +201,14 @@ impl Schema for Lineage {
                 marker: Some(span.marker),
             }).collect(),
             inherited_restore: self.inherited_restore.map(|span| proto::UndoneSpanEntry { cap: Some(span.cap), marker: Some(span.marker) }),
+            ancestors_count: Some(self.ancestors.len() as u64),
+            caps_count: Some(self.caps.all().len() as u64),
+            fork_pins_count: Some(self.fork_pins.fork_pins().count() as u64),
+            restores_count: Some(self.restores.len() as u64),
+            evicted_restore_count: Some(self.evicted_restore.len() as u64),
+            kept_names_count: Some(self.kept_names.len() as u64),
+            inherited_undone_count: Some(self.inherited_undone.len() as u64),
+            cap_valid_times_count: Some(self.caps.all().iter().filter(|cap| cap.valid_time.is_some()).count() as u64),
         }.encode_to_vec();
         let mut cap_valid_times = Vec::new();
         for (index, cap) in self.caps.all().iter().enumerate() {
@@ -218,7 +226,7 @@ impl Schema for Lineage {
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::LineageSnapshot::decode(bytes).map_err(malformed)?;
         let ext = LineageSnapshotBitemporalExt::decode(bytes).map_err(malformed)?;
-        let mut caps = snapshot.caps.into_iter().map(|cap| {
+        let mut caps = listed(snapshot.caps_count, snapshot.caps, "caps")?.into_iter().map(|cap| {
             let CapFields { at, position, system_time } = folded_fields::cap(cap);
             Ok(ForkCap {
                 at: SNAPSHOT.required(at, "a fork cap's position")?,
@@ -227,7 +235,7 @@ impl Schema for Lineage {
                 valid_time: None,
             })
         }).collect::<Result<Vec<_>>>()?;
-        for entry in ext.cap_valid_times {
+        for entry in listed(snapshot.cap_valid_times_count, ext.cap_valid_times, "cap_valid_times")? {
             let index = SNAPSHOT.required(entry.cap_index, "a valid-time entry's fork cap index")?;
             let time = Timestamp(SNAPSHOT.required(entry.valid_time, "a fork cap's valid time")?);
             let cap = caps.get_mut(index as usize).ok_or_else(|| invalid("A valid-time entry names an absent fork cap"))?;
@@ -242,13 +250,13 @@ impl Schema for Lineage {
         }
         let caps = Caps::split(caps, restore_cap_count).ok_or_else(|| invalid("The restore cap partition is invalid"))?;
         let mut fork_pins = ForkPins::default();
-        for pin in snapshot.fork_pins {
+        for pin in listed(snapshot.fork_pins_count, snapshot.fork_pins, "fork_pins")? {
             let child = SNAPSHOT.fixed::<16>(pin.child, "a pinned fork's child")?;
             SNAPSHOT.once(fork_pins.fork_pin(&child).is_none(), "a pinned fork")?;
             fork_pins.pin_fork(child, PinnedRoot { at: Lsn(SNAPSHOT.required(pin.at, "a pinned fork's position")?), root: SNAPSHOT.fixed::<32>(pin.root, "a pinned fork's root")? })?;
         }
         let mut kept_names = Map::new();
-        for kept in snapshot.kept_names {
+        for kept in listed(snapshot.kept_names_count, snapshot.kept_names, "kept_names")? {
             let child = SNAPSHOT.fixed::<16>(kept.child, "a kept fork")?;
             SNAPSHOT.once(kept_names.insert(child, SNAPSHOT.required(kept.name, "a kept fork's name")?).is_none(), "a kept fork")?;
         }
@@ -262,7 +270,7 @@ impl Schema for Lineage {
             }
             Ok(span)
         };
-        let inherited_undone = snapshot.inherited_undone.into_iter().map(undone_span).collect::<Result<Vec<_>>>()?;
+        let inherited_undone = listed(snapshot.inherited_undone_count, snapshot.inherited_undone, "inherited_undone")?.into_iter().map(undone_span).collect::<Result<Vec<_>>>()?;
         let inherited_restore = snapshot.inherited_restore.map(undone_span).transpose()?;
         let lineage = Self {
             id: LineageId(SNAPSHOT.fixed::<16>(snapshot.id, "the lineage id")?),
@@ -277,14 +285,14 @@ impl Schema for Lineage {
             }).transpose()?,
             depth: SNAPSHOT.required(snapshot.depth, "the fork depth")?,
             succeeds_loss: snapshot.succeeds_loss.map(|lost| SNAPSHOT.fixed::<16>(Some(lost), "the lost predecessor")).transpose()?,
-            ancestors: snapshot.ancestors.into_iter().map(|ancestor| Ok(Ancestor {
+            ancestors: listed(snapshot.ancestors_count, snapshot.ancestors, "ancestors")?.into_iter().map(|ancestor| Ok(Ancestor {
                 database_id: SNAPSHOT.fixed::<16>(ancestor.database_id, "an ancestor")?,
                 forked_at: SNAPSHOT.required(ancestor.forked_at, "an ancestor's fork position")?,
             })).collect::<Result<_>>()?,
             caps,
             fork_pins,
-            restores: snapshot.restores.into_iter().map(decode_restore).collect::<Result<_>>()?,
-            evicted_restore: snapshot.evicted_restore.into_iter().map(|mark| {
+            restores: listed(snapshot.restores_count, snapshot.restores, "restores")?.into_iter().map(decode_restore).collect::<Result<_>>()?,
+            evicted_restore: listed(snapshot.evicted_restore_count, snapshot.evicted_restore, "evicted_restore")?.into_iter().map(|mark| {
                 let MarkFields { position, cap, at, marker_commit_micros, previous_marker } = folded_fields::restore_mark(mark);
                 Ok(EvictedRestore {
                     previous_marker,
@@ -378,13 +386,17 @@ impl Schema for Retention {
             closed_pins: self.closed.entries().map(|(name, until)| proto::ClosedPin {
                 name: Some(name.clone()), until: until.map(|until| until.0),
             }).collect(),
+            scoped_count: Some(self.scoped.len() as u64),
+            pins_count: Some(self.pins.len() as u64),
+            refused_pin_requests_count: Some(self.refused.len() as u64),
+            closed_pins_count: Some(self.closed.entries().count() as u64),
         }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::RetentionSnapshot::decode(bytes).map_err(malformed)?;
         let mut scoped = Map::new();
-        for entry in snapshot.scoped {
+        for entry in listed(snapshot.scoped_count, snapshot.scoped, "scoped")? {
             let HoldFields {
                 id, owner, basis: held_basis, valid_at, expires_at, publication, publication_written, floor,
             } = folded_fields::scoped_hold(entry);
@@ -405,7 +417,7 @@ impl Schema for Retention {
             SNAPSHOT.once(scoped.insert((hold.owner, hold.id), HeldScope { hold, floor }).is_none(), "a scoped hold")?;
         }
         let mut pins = Map::new();
-        for pin in snapshot.pins {
+        for pin in listed(snapshot.pins_count, snapshot.pins, "pins")? {
             let PinFields {
                 name, time, expires, after, original_at, cursor_started_at_micros, pin_class, settling_request, settles_on,
                 settling_fence, account, account_quota,
@@ -429,13 +441,13 @@ impl Schema for Retention {
             _ => return Err(invalid("A retention snapshot's raised floor needs both its position and its time")),
         };
         let mut refused = Map::new();
-        for fence in snapshot.refused_pin_requests {
+        for fence in listed(snapshot.refused_pin_requests_count, snapshot.refused_pin_requests, "refused_pin_requests")? {
             let request = SNAPSHOT.fixed::<32>(fence.request, "a refused pin request")?;
             let until = Timestamp(SNAPSHOT.required(fence.until, "a refused pin request's fence")?);
             SNAPSHOT.once(refused.insert(request, until).is_none(), "a refused pin request")?;
         }
         let mut closed = Map::new();
-        for entry in snapshot.closed_pins {
+        for entry in listed(snapshot.closed_pins_count, snapshot.closed_pins, "closed_pins")? {
             let name = SNAPSHOT.required(entry.name, "a closed pin's name")?;
             SNAPSHOT.once(closed.insert(name, entry.until.map(Timestamp)).is_none(), "a closed pin")?;
         }
@@ -450,6 +462,7 @@ impl Schema for Erasure {
     const ID: SchemaId = ERASURE_SNAPSHOT_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
+        let held_copies = self.held_copies.entries();
         Ok(proto::ErasureSnapshot {
             deadlines: self.open.entries().iter().map(|entry| proto::EraseDeadlineEntry {
                 at: Some(entry.start),
@@ -479,13 +492,15 @@ impl Schema for Erasure {
             settled_corrections: self.settled_corrections.iter().map(|((version, owner), time)| proto::erasure_snapshot::SettledCorrection {
                 version: Some(*version), owner: Some(*owner), time: Some(time.0),
             }).collect(),
-            held_copies: self.held_copies.entries(),
+            deadlines_count: Some(self.open.entries().len() as u64),
+            held_copies_count: Some(counted(&held_copies)),
+            held_copies,
         }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::ErasureSnapshot::decode(bytes).map_err(malformed)?;
-        let entries = snapshot.deadlines.into_iter().map(|entry| Ok(OpenEntry {
+        let entries = listed(snapshot.deadlines_count, snapshot.deadlines, "deadlines")?.into_iter().map(|entry| Ok(OpenEntry {
             start: SNAPSHOT.required(entry.at, "an erase's position")?,
             deadline: SNAPSHOT.required(entry.deadline, "an erase's deadline")?,
             observation: match SNAPSHOT.required(entry.observation, "an erase's observation")? {
@@ -552,7 +567,7 @@ impl Schema for Erasure {
         }
         Ok(Self {
             open: Arc::new(open), applied_lineage_erases, kept_counts, settled_events,
-            settled_corrections, held_copies: super::held_copies::HeldCopiesRegister::of_entries(snapshot.held_copies)?,
+            settled_corrections, held_copies: super::held_copies::HeldCopiesRegister::of_entries(listed(snapshot.held_copies_count, snapshot.held_copies, "held_copies")?)?,
         })
     }
 }
@@ -1067,6 +1082,12 @@ pub(super) fn basis(entry: Option<proto::BasisEntry>) -> Result<Basis> {
 
 pub(crate) const SNAPSHOT: RecordReader = RecordReader::new(crate::errors::FOLD_INVALID_SNAPSHOT, "A register snapshot");
 
+/// The list that the record counted, or a refusal where entries are missing: a hold, a cap or an open erase that got lost
+/// would otherwise bind nobody.
+pub(super) fn listed<T>(count: Option<u64>, list: Vec<T>, name: &'static str) -> Result<Vec<T>> {
+    whole(name, count, list).map_err(|refused| invalid(format!("A register snapshot's {refused}")))
+}
+
 pub(super) fn malformed(error: prost::DecodeError) -> Anomaly { invalid(error.to_string()) }
 
 /// Bytes that are not the message of the section that names them.
@@ -1241,6 +1262,7 @@ mod tests {
             LineageSnapshotBitemporalExt {
                 cap_valid_times: vec![BitemporalCapValidTime { cap_index, valid_time }],
             }.encode(&mut bytes).unwrap();
+            proto::LineageSnapshot { cap_valid_times_count: Some(2), ..Default::default() }.encode(&mut bytes).unwrap();
             assert_eq!(Lineage::try_decode(&bytes).unwrap_err().code.name, crate::errors::FOLD_INVALID_SNAPSHOT.name);
         }
         Ok(())
@@ -1297,6 +1319,8 @@ mod tests {
         assert!(Lineage::try_decode(&invalid_partition.encode_to_vec()).is_err());
         let mut missing = original.clone();
         missing.evicted_restore.remove(0);
+        assert!(Lineage::try_decode(&missing.encode_to_vec()).is_err(), "fewer entries than the record counted");
+        missing.evicted_restore_count = Some(1);
         assert!(Lineage::try_decode(&missing.encode_to_vec()).is_err());
         let mut detached = original.clone();
         detached.restores[0].previous_marker = None;
@@ -1334,6 +1358,10 @@ mod tests {
         let mut stored = proto::LineageSnapshot::decode(lineage.encode().unwrap().as_slice()).unwrap();
         assert!(Lineage::try_decode(&stored.encode_to_vec()).is_ok());
         stored.fork_pins.push(stored.fork_pins[0].clone());
+        stored.fork_pins_count = Some(2);
+        assert!(Lineage::try_decode(&stored.encode_to_vec()).is_err());
+        // A pin that got lost holds nothing for its fork, so the record is refused.
+        stored.fork_pins.clear();
         assert!(Lineage::try_decode(&stored.encode_to_vec()).is_err());
 
         let leg = encode_logical(&LogicalType::Null);
@@ -1355,7 +1383,9 @@ mod tests {
             vec![entry(4, Some(Admitted(100))), entry(4, Some(Admitted(100)))],
             vec![entry(5, Some(Admitted(100))), entry(4, Some(Admitted(100)))],
         ] {
-            let snapshot = proto::ErasureSnapshot { deadlines, ..Default::default() };
+            let snapshot = proto::ErasureSnapshot {
+                deadlines_count: Some(counted(&deadlines)), held_copies_count: Some(0), deadlines, ..Default::default()
+            };
             assert!(Erasure::try_decode(&snapshot.encode_to_vec()).is_err());
         }
     }
@@ -1416,6 +1446,8 @@ mod tests {
             window_micros: Some(60_000_000),
             closed_pins: (0..=rtdb_history::history_pin::MAX_CLOSED_PINS)
                 .map(|i| proto::ClosedPin { name: Some(i.to_string()), until: None }).collect(),
+            closed_pins_count: Some(rtdb_history::history_pin::MAX_CLOSED_PINS as u64 + 1),
+            scoped_count: Some(0), pins_count: Some(0), refused_pin_requests_count: Some(0),
             ..Default::default()
         };
         assert_eq!(Retention::try_decode(&snapshot.encode_to_vec()).unwrap_err().code.name, "rtdb.fold/invalid-snapshot");

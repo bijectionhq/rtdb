@@ -376,6 +376,8 @@ fn a_mask_reaches_what_it_named(subject: hold_and_mask_fields::SubjectRow, mark:
     let told = hold_and_mask_fields::masked_subject(hold_and_mask_fields::masked_subject_message(subject));
     assert(sent.through matches Some(through) ==> told.through == hold_and_mask_fields::Told::Whole(through));
     assert(sent.through is None ==> told.through is Nothing);
+    let exact = crate::needed::whole("exact", told.exact_count, told.exact);
+    assert(exact == Ok::<Vec<_>, crate::needed::Refused>(sent.exact));
     let exact = hold_and_mask_fields::exact_mark(hold_and_mask_fields::exact_mark_message(mark));
     assert(exact == Some(mark));
 }
@@ -505,6 +507,16 @@ fn a_grouped_expiry_settles_where_it_did(row: folded_fields::CarryRow) {
     assert(told.generation == Some(sent.generation) && told.rows == Some(sent.rows) && told.live_erase == Some(sent.live_erase));
     assert(told.admitted_micros == Some(sent.admitted_micros) && told.admitted_version == Some(sent.admitted_version));
     assert(told.absorbed_place == sent.absorbed_place && told.absorbed_shard == sent.absorbed_shard);
+}
+
+/// A list whose loss would leave a duty undone arrives with the entries that its sender counted, or it is refused.
+fn a_counted_list_crosses(sent: Vec<u64>, arrived: Vec<u64>) {
+    let ghost written = sent@;
+    let count = crate::needed::counted(sent.as_slice());
+    let read = crate::needed::whole("list", Some(count), arrived);
+    assert(read matches Ok(list) ==> list@.len() == written.len());
+    assert(arrived@.len() == 0 && written.len() > 0 ==> read is Err);
+    assert(arrived@ == written ==> read matches Ok(list) && list@ == written);
 }
 
 /// Who reads the text of a refusal can tell a field that was left out from one that is zero or that names something else.

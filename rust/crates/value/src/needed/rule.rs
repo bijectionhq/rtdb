@@ -22,6 +22,8 @@ pub enum Lack {
     Another,
     /// It is zero where no zero stands for anything.
     Zero,
+    /// It is a list with another number of entries than its sender counted.
+    Count,
 }
 
 /// A field that no reader may guess at.
@@ -58,12 +60,32 @@ pub fn exact<const N: usize>(field: &'static str, bytes: &[u8]) -> Result<[u8; N
     }
 }
 
+/// What a sender says beside a list whose loss would leave a duty undone or give a right: how many entries it has.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == list@.len()))]
+pub fn counted<T>(list: &[T]) -> u64 { list.len() as u64 }
+
+/// The list that its sender counted, an empty one as well. prost reads a list that was lost as an empty one, so a list
+/// without its count is refused, and so is one with another number of entries.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> count is Some && count->0 == list@.len(),
+    out matches Ok(whole) ==> whole == list,
+    out matches Err(refused) ==> refused.field == field && refused.lack == (if count is None { Lack::Missing } else { Lack::Count }),
+))]
+pub fn whole<T>(field: &'static str, count: Option<u64>, list: Vec<T>) -> Result<Vec<T>, Refused> {
+    match count {
+        None => Err(Refused { field, lack: Lack::Missing }),
+        Some(count) if count == list.len() as u64 => Ok(list),
+        Some(_) => Err(Refused { field, lack: Lack::Count }),
+    }
+}
+
 /// What a refusal says after the name of its field. No two lacks have the same words.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     lack is Missing <==> out@ == "is missing"@,
     lack is Length <==> out@ == "has a wrong length"@,
     lack is Another <==> out@ == "names another one than the request"@,
     lack is Zero <==> out@ == "is zero"@,
+    lack is Count <==> out@ == "has another number of entries than its sender counted"@,
 ))]
 pub fn words(lack: Lack) -> &'static str {
     #[cfg(verus_keep_ghost)]
@@ -72,11 +94,13 @@ pub fn words(lack: Lack) -> &'static str {
         reveal_strlit("has a wrong length");
         reveal_strlit("names another one than the request");
         reveal_strlit("is zero");
+        reveal_strlit("has another number of entries than its sender counted");
     }
     match lack {
         Lack::Missing => "is missing",
         Lack::Length => "has a wrong length",
         Lack::Another => "names another one than the request",
         Lack::Zero => "is zero",
+        Lack::Count => "has another number of entries than its sender counted",
     }
 }

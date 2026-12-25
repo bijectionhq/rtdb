@@ -103,6 +103,16 @@ message LineageSnapshot {
   optional uint64 restore_cap_count = 14;
   // The newest restore of a database whose history this one continues, by the time of its birth. A filtered fork has it too.
   optional UndoneSpanEntry inherited_restore = 15;
+  // How many entries each of these lists has. A list that got lost reads as an empty one, so one without its count, or with
+  // another number of entries, is refused.
+  optional uint64 ancestors_count = 16;
+  optional uint64 caps_count = 17;
+  optional uint64 fork_pins_count = 18;
+  optional uint64 restores_count = 19;
+  optional uint64 evicted_restore_count = 20;
+  optional uint64 kept_names_count = 21;
+  optional uint64 inherited_undone_count = 22;
+  optional uint64 cap_valid_times_count = 23;
 }
 
 message PublicationAddressEntry {
@@ -132,6 +142,12 @@ message RetentionSnapshot {
   repeated RefusedPinRequest refused_pin_requests = 6;
   // Pins released before their acquire folded (out-of-order `[close, acquire]`), each until its witnessed expiry once known.
   repeated ClosedPin closed_pins = 7;
+  // How many entries each of these lists has. A list that got lost reads as an empty one, so one without its count, or with
+  // another number of entries, is refused.
+  optional uint64 scoped_count = 8;
+  optional uint64 pins_count = 9;
+  optional uint64 refused_pin_requests_count = 10;
+  optional uint64 closed_pins_count = 11;
 }
 
 message RefusedPinRequest {
@@ -208,6 +224,10 @@ message ErasureSnapshot {
     }
   }
   repeated HeldCopies held_copies = 7;
+  // How many entries each of these lists has. A list that got lost reads as an empty one, so one without its count, or with
+  // another number of entries, is refused.
+  optional uint64 deadlines_count = 8;
+  optional uint64 held_copies_count = 9;
 }
 
 // The catalog register's pending flush and last root, and the erase punctures it has folded.

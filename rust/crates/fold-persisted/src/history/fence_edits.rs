@@ -180,6 +180,7 @@ pub fn encode_fence_operation(operation: &FenceWrite) -> wire::Operation {
 fn stamp_to_wire(stamp: &LineageStamp) -> fence_floors::Stamp {
     fence_floors::Stamp {
         issuer: Some(issuer_to_wire(stamp.issuer())),
+        sealed_ids_count: Some(stamp.sealed_ids().len() as u64),
         sealed_ids: stamp.sealed_ids().iter().map(|id| id.0.to_vec()).collect(),
         sealed_below: Some(stamp.sealed_below().bytes().to_vec()),
     }
