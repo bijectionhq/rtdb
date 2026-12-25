@@ -910,10 +910,11 @@ enum CensusUnknown {
 }
 
 message CensusTotals {
-  uint64 live_keys = 1;
-  uint64 logical_key_bytes = 2;
-  uint64 logical_value_bytes = 3;
-  uint64 index_bytes = 4;
+  // Every number and every moment is required. A lost one is no zero.
+  optional uint64 live_keys = 1;
+  optional uint64 logical_key_bytes = 2;
+  optional uint64 logical_value_bytes = 3;
+  optional uint64 index_bytes = 4;
   // First moments (sum of deltaS * commit_ts, modulo 2^128), 16 bytes big-endian each.
   bytes live_keys_moment = 5;
   bytes logical_key_bytes_moment = 6;
@@ -935,7 +936,7 @@ message LogicalCensus {
   }
   message Counter {
     string name = 1;
-    sint64 value = 2;
+    optional sint64 value = 2;
     // First moment (sum of deltaS * commit_ts, modulo 2^128), 16 bytes big-endian.
     bytes moment = 3;
   }

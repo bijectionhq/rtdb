@@ -279,7 +279,7 @@ fn cause(reason: Reason) -> Result<Refusal> {
                     .coverage
                     .as_ref()
                     .ok_or("index building lacks coverage")?,
-            ),
+            )?,
         },
         Reason::StageHeld(reason) => Refusal::StageHeld {
             mutation: reason.mutation_index as usize,

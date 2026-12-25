@@ -53,9 +53,9 @@ pub struct SelectorRow {
 #[derive(Clone, Copy)]
 pub struct FootprintForm<'a> {
     pub rows: SelectorForm<'a>,
-    /// The text ranking gave up the exact statistics.
-    pub statistics_limited: bool,
-    pub may_be_sampled: bool,
+    /// The text ranking gave up the exact statistics. The reader refuses an answer that does not say it.
+    pub statistics_limited: Option<bool>,
+    pub may_be_sampled: Option<bool>,
     pub count_digest: &'a Option<Bytes>,
     pub aggregate_digest: &'a Option<Bytes>,
 }
@@ -759,16 +759,16 @@ pub fn footprint(wire: &ReadFootprint) -> FootprintForm<'_> {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.table == Some(table), out.places == row.rows.places, out.families == row.rows.families,
-    out.text_statistics_partition_limit == row.statistics_limited, out.text_scores_may_be_sampled == row.may_be_sampled,
+    out.text_statistics_partition_limit == Some(row.statistics_limited), out.text_scores_may_be_sampled == Some(row.may_be_sampled),
     out.count_contributor_digest == row.count_digest, out.aggregate_contributor_digest == row.aggregate_digest,
     out.dependency == Some(dependency),
 ))]
 pub fn footprint_message(table: Table, row: FootprintRow, dependency: Dependency) -> ReadFootprint {
     let FootprintRow { rows: SelectorRow { places, families }, statistics_limited, may_be_sampled, count_digest, aggregate_digest } = row;
     ReadFootprint {
-        table: Some(table), places, families, text_statistics_partition_limit: statistics_limited,
+        table: Some(table), places, families, text_statistics_partition_limit: Some(statistics_limited),
         count_contributor_digest: count_digest, aggregate_contributor_digest: aggregate_digest, edep_evidence: None,
-        text_scores_may_be_sampled: may_be_sampled, dependency: Some(dependency),
+        text_scores_may_be_sampled: Some(may_be_sampled), dependency: Some(dependency),
     }
 }
 

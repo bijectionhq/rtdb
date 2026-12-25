@@ -280,7 +280,7 @@ impl BoundHeads {
                         ungrouped: Some(census_totals(aggregate.ungrouped_moments())),
                         counters: aggregate.counters().map(|(name, total)| proto::logical_census::Counter {
                             name: name.to_owned(),
-                            value: total.value,
+                            value: Some(total.value),
                             moment: total.moment.to_be_bytes().to_vec().into(),
                         }).collect(),
                     }),
@@ -302,10 +302,10 @@ impl BoundHeads {
 
 fn census_totals(group: rtdb_cell::head_access::GroupTotals) -> proto::CensusTotals {
     proto::CensusTotals {
-        live_keys: group.totals.live_keys,
-        logical_key_bytes: group.totals.logical_key_bytes,
-        logical_value_bytes: group.totals.logical_value_bytes,
-        index_bytes: group.totals.index_bytes,
+        live_keys: Some(group.totals.live_keys),
+        logical_key_bytes: Some(group.totals.logical_key_bytes),
+        logical_value_bytes: Some(group.totals.logical_value_bytes),
+        index_bytes: Some(group.totals.index_bytes),
         live_keys_moment: group.moments[0].to_be_bytes().to_vec().into(),
         logical_key_bytes_moment: group.moments[1].to_be_bytes().to_vec().into(),
         logical_value_bytes_moment: group.moments[2].to_be_bytes().to_vec().into(),

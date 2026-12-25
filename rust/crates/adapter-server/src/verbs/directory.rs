@@ -258,7 +258,8 @@ pub(crate) fn logical_census_reply(
     let valid_log_cut = |cut: Option<&proto::LogCut>| cut.is_none_or(|cut| cut.database_id == request.database_id
         && (cut.log_position != 0 || cut.time_micros.is_none()));
     let valid_totals = |totals: &proto::CensusTotals| {
-        totals.live_keys_moment.len() == 16
+        totals.live_keys.is_some() && totals.logical_key_bytes.is_some() && totals.logical_value_bytes.is_some() && totals.index_bytes.is_some()
+            && totals.live_keys_moment.len() == 16
             && totals.logical_key_bytes_moment.len() == 16
             && totals.logical_value_bytes_moment.len() == 16
             && totals.index_bytes_moment.len() == 16
@@ -296,7 +297,7 @@ pub(crate) fn logical_census_reply(
                     && groups.groups.iter().all(|group| !group.name.is_empty() && group.totals.as_ref().is_some_and(valid_totals))
                     && groups.groups.iter().is_sorted_by(|before, after| before.name < after.name)
                     && groups.counters.iter().all(|counter| !counter.name.is_empty()
-                        && counter.moment.len() == 16
+                        && counter.value.is_some() && counter.moment.len() == 16
                         && groups.groups.binary_search_by(|group| group.name.cmp(&counter.name)).is_err())
                     && groups.counters.iter().is_sorted_by(|before, after| before.name < after.name) => Ok(()),
                 _ => Err(invalid()),

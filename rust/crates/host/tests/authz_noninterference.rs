@@ -778,7 +778,7 @@ fn assert_typed_score_bytes(page: &data::ReadPage, expected: [u8; 8]) -> Vec<[u8
     }
     let Some(data::answer::Answer::Fused(answer)) = &fused.answer else { panic!("expected fusion: {fused:?}") };
     assert_eq!(answer.hits.len(), 2);
-    answer.hits.iter().map(|hit| hit.score.to_be_bytes()).collect()
+    answer.hits.iter().map(|hit| hit.score.unwrap().to_be_bytes()).collect()
 }
 
 #[tokio::test]

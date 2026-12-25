@@ -118,9 +118,9 @@ pub mod data {
         }
         pub struct EdepEvidence { pub evidence: u8 }
         pub struct ReadFootprint {
-            pub table: Option<Table>, pub places: Vec<Vec<u8>>, pub families: Vec<Vec<u8>>, pub text_statistics_partition_limit: bool,
+            pub table: Option<Table>, pub places: Vec<Vec<u8>>, pub families: Vec<Vec<u8>>, pub text_statistics_partition_limit: Option<bool>,
             pub count_contributor_digest: Option<Vec<u8>>, pub aggregate_contributor_digest: Option<Vec<u8>>,
-            pub edep_evidence: Option<EdepEvidence>, pub text_scores_may_be_sampled: bool,
+            pub edep_evidence: Option<EdepEvidence>, pub text_scores_may_be_sampled: Option<bool>,
             pub dependency: Option<read_footprint::Dependency>,
         }
         pub mod read_footprint {

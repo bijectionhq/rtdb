@@ -241,7 +241,7 @@ fn encode_answer<C, D>(
             })
         }
         Answer::Total { count, sums } => Wire::Total(Total {
-            count: *count,
+            count: Some(*count),
             sums: sums.iter().map(|sum| sum.to_be_bytes().to_vec().into()).collect(),
         }),
         Answer::Ranked(page) => Wire::Ranked(Rows {
@@ -267,7 +267,7 @@ fn encode_answer<C, D>(
             components: footprints.iter().zip(served).zip(truncated).map(|((dependency, served), truncated)| proto::answer::fused::Component {
                 footprint: Some(component_footprint(dependency)),
                 served: served.as_ref().map(typed_wire::vector_served_to_wire),
-                truncated: *truncated,
+                truncated: Some(*truncated),
                 ..Default::default()
             }).collect(),
         }),
@@ -455,7 +455,7 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
             }
         }
         Wire::Total(total) => Answer::Total {
-            count: total.count,
+            count: total.count.ok_or_else(|| invalid("a total says how many rows it counts"))?,
             sums: total
                 .sums
                 .iter()
@@ -554,18 +554,20 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
                     if ranks.len() != footprints.len() || ranks.iter().all(Option::is_none)
                         || ranks.iter().zip(&footprints).any(|(rank, component)| rank.is_some_and(|rank|
                             !(1..=MAX_FUSE_WINDOW).contains(&rank) || component.table != table))
-                        || !hit.score.is_finite() || hit.score < 0.0
                     {
-                        return Err(invalid("a fused hit needs a finite score and one slot per component rank"));
+                        return Err(invalid("a fused hit needs one slot per component rank"));
                     }
+                    let score = hit.score.filter(|score| score.is_finite() && *score >= 0.0)
+                        .ok_or_else(|| invalid("a fused hit needs a finite score"))?;
+                    let hit_origin = hit.origin.ok_or_else(|| invalid("a fused hit says whether it is staged"))?;
                     let origin_database = if hit.origin_database.is_empty() { None } else {
                         Some(hit.origin_database.as_ref().try_into().map_err(|_| invalid("a read origin database must hold sixteen bytes"))?)
                     };
-                    if hit.origin == 0 && origin_database.is_some() {
+                    if hit_origin == 0 && origin_database.is_some() {
                         return Err(invalid("a staged read row cannot name an origin database"));
                     }
-                    let origin = origin(&typed_rows::ReadExtra { origin: hit.origin, origin_database, score: None, system_from: None });
-                    Ok((FusedHit { table, row: (row, origin), ranks }, F64(hit.score)))
+                    let origin = origin(&typed_rows::ReadExtra { origin: hit_origin, origin_database, score: None, system_from: None });
+                    Ok((FusedHit { table, row: (row, origin), ranks }, F64(score)))
                 }).collect::<Result<_, Status>>()?
             };
             let resume = fused.resume.as_ref().map(typed_wire::ranked_cursor).transpose()?;
@@ -576,7 +578,9 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
             }
             Answer::Fused {
                 page: RankedPage { rows, resume, footprint: ranked_footprint(fused.footprint.as_ref())?, meta: None },
-                served, truncated: fused.components.iter().map(|component| component.truncated).collect(), footprints,
+                served, footprints,
+                truncated: fused.components.iter().map(|component| component.truncated
+                    .ok_or_else(|| invalid("a fused component says whether it was cut short"))).collect::<Result<_, Status>>()?,
             }
         }
 
@@ -855,8 +859,8 @@ fn footprint_from_wire(footprint: &proto::ReadFootprint) -> Result<ReadFootprint
         places: told.rows.places.iter().map(|place| place.to_vec()).collect(),
         families: told.rows.families.iter().map(|family| family.to_vec()).collect(),
         derived,
-        text_statistics_partition_limit: told.statistics_limited,
-        text_scores_may_be_sampled: told.may_be_sampled,
+        text_statistics_partition_limit: told.statistics_limited.ok_or_else(|| invalid("a footprint says whether its statistics were limited"))?,
+        text_scores_may_be_sampled: told.may_be_sampled.ok_or_else(|| invalid("a footprint says whether its scores may be sampled"))?,
         count_contributor_digest,
         aggregate_contributor_digest,
     })

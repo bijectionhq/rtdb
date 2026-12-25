@@ -155,7 +155,7 @@ message ReadFootprint {
     Empty unwitnessed = 13;
   }
   // The text ranking used exact admitted statistics after exceeding the epoch partition limit.
-  bool text_statistics_partition_limit = 6;
+  optional bool text_statistics_partition_limit = 6;
   // The fixed 32-byte contributor digest authenticated by a complete signed Count's derived witness.
   optional bytes count_contributor_digest = 7;
   // The fixed 32-byte signed contributor digest authenticated by a complete Groups or Total witness.
@@ -168,7 +168,7 @@ message ReadFootprint {
   // The scores of a text or fused page may come from a published sample of the corpus, whose counts
   // are within 1/64 of the corpus or within one. The table's definition, the reader's scope and the
   // request decide this, never the rows. Where text_served is present, its mode tells which it was.
-  bool text_scores_may_be_sampled = 12;
+  optional bool text_scores_may_be_sampled = 12;
 }
 
 message VectorServed {
@@ -347,7 +347,7 @@ message Answer {
     SectionCursor resume = 4;
   }
   message Total {
-    uint64 count = 1;
+    optional uint64 count = 1;
     // Exactly 16 bytes per sum, signed two's-complement, most significant
     // byte first. Sums are in the order declared by IndexDef.Total.
     // Decimal coefficients have the scale of the corresponding column in the
@@ -370,10 +370,10 @@ message Answer {
     message Hit {
       Table table = 1;
       Query.Staged.Row row = 2;
-      double score = 3;
+      optional double score = 3;
       // One slot per component. Present ranks start at one.
       repeated Rank ranks = 4;
-      uint64 origin = 5;
+      optional uint64 origin = 5;
       bytes origin_database = 6;
     }
     message Component {
@@ -382,7 +382,7 @@ message Answer {
       bytes recorded_answer = 3;
       bytes answer_recipe = 4;
       // The component ranked more hits than its 128, so a hit it would rank lower is absent from the fusion.
-      bool truncated = 5;
+      optional bool truncated = 5;
     }
     repeated Hit hits = 1;
     RankedCursor resume = 2;

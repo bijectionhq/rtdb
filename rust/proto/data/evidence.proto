@@ -514,9 +514,10 @@ message SubmitWork {
 
 // The file and live-segment coverage at one cut, across the owners that answered.
 message SectionCoverage {
-  uint64 held = 1;
-  uint64 missing = 2;
-  uint32 owners = 3;
+  // Each is required. Without `missing` an index that is still built would read as whole.
+  optional uint64 held = 1;
+  optional uint64 missing = 2;
+  optional uint32 owners = 3;
 }
 
 message OrderedBoundAttempt {

@@ -150,11 +150,15 @@ pub fn prepare_index_to_wire(def: &TableDef, lease: &StageLease) -> proto::Mutat
 }
 
 pub fn coverage_to_wire(coverage: SectionCoverage) -> proto::SectionCoverage {
-    proto::SectionCoverage { held: coverage.held, missing: coverage.missing, owners: coverage.owners }
+    proto::SectionCoverage { held: Some(coverage.held), missing: Some(coverage.missing), owners: Some(coverage.owners) }
 }
 
-pub fn coverage(wire: &proto::SectionCoverage) -> SectionCoverage {
-    SectionCoverage { held: wire.held, missing: wire.missing, owners: wire.owners }
+pub fn coverage(wire: &proto::SectionCoverage) -> Result<SectionCoverage, Status> {
+    Ok(SectionCoverage {
+        held: present("coverage.held", wire.held).map_err(field_refused)?,
+        missing: present("coverage.missing", wire.missing).map_err(field_refused)?,
+        owners: present("coverage.owners", wire.owners).map_err(field_refused)?,
+    })
 }
 
 pub fn describe_to_wire(table: &TableName) -> proto::Query {
@@ -173,7 +177,7 @@ pub fn described(wire: &proto::Described) -> Result<Described, Status> {
         if stage.owner.len() > StageLease::MAX_OWNER_BYTES {
             return Err(invalid("a stage owner holds at most 64 bytes"));
         }
-        let coverage = coverage(stage.coverage.as_ref().ok_or_else(|| invalid("missing stage coverage"))?);
+        let coverage = coverage(stage.coverage.as_ref().ok_or_else(|| invalid("missing stage coverage"))?)?;
         Ok(DescribedStage {
             name: stage.name.clone(), identity, owner: stage.owner.to_vec(), expires_at_micros: stage.expires_at_micros,
             coverage, stall_code: stage.stall_code.clone(),

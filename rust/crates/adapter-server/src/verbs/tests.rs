@@ -3442,10 +3442,10 @@ fn logical_census_reply_validates_moment_bytes_and_as_of_micros() {
     let valid_cut = proto::Cut { database_id: database_id.clone(), position: 4, time_micros: Some(40) };
     let moment = |v: u128| Bytes::from(v.to_be_bytes().to_vec());
     let valid_totals = || CensusTotals {
-        live_keys: 2,
-        logical_key_bytes: 12,
-        logical_value_bytes: 34,
-        index_bytes: 56,
+        live_keys: Some(2),
+        logical_key_bytes: Some(12),
+        logical_value_bytes: Some(34),
+        index_bytes: Some(56),
         live_keys_moment: moment(200),
         logical_key_bytes_moment: moment(1_200),
         logical_value_bytes_moment: moment(3_400),
@@ -3454,7 +3454,7 @@ fn logical_census_reply_validates_moment_bytes_and_as_of_micros() {
     let valid_groups = || Groups {
         groups: vec![Group { name: "rows".into(), totals: Some(valid_totals()) }],
         ungrouped: Some(valid_totals()),
-        counters: vec![Counter { name: "balance".into(), value: -7, moment: moment((-7i128 as u128).wrapping_mul(100)) }],
+        counters: vec![Counter { name: "balance".into(), value: Some(-7), moment: moment((-7i128 as u128).wrapping_mul(100)) }],
     };
     let census = |groups| Outcome::Census(LogicalCensus {
         head_version: 2,
@@ -3476,6 +3476,14 @@ fn logical_census_reply_validates_moment_bytes_and_as_of_micros() {
     bad_group.groups[0].totals.as_mut().unwrap().index_bytes_moment = Bytes::new();
     assert!(directory::logical_census_reply(&request, &census(bad_group)).is_err());
 
+    let mut lost_total = valid_groups();
+    lost_total.groups[0].totals.as_mut().unwrap().index_bytes = None;
+    assert!(directory::logical_census_reply(&request, &census(lost_total)).is_err(), "a lost total is no empty group");
+
+    let mut lost_counter = valid_groups();
+    lost_counter.counters[0].value = None;
+    assert!(directory::logical_census_reply(&request, &census(lost_counter)).is_err());
+
     let mut bad_counter = valid_groups();
     bad_counter.counters[0].moment = Bytes::from_static(&[1; 15]);
     assert!(directory::logical_census_reply(&request, &census(bad_counter)).is_err());
@@ -3495,8 +3503,8 @@ fn a_logical_census_without_a_named_head_is_total_or_not_final() {
 
     let moment = || Bytes::from_static(&[0; 16]);
     let totals = proto::CensusTotals {
+        live_keys: Some(0), logical_key_bytes: Some(0), logical_value_bytes: Some(0), index_bytes: Some(0),
         live_keys_moment: moment(), logical_key_bytes_moment: moment(), logical_value_bytes_moment: moment(), index_bytes_moment: moment(),
-        ..Default::default()
     };
     let census = Outcome::Census(LogicalCensus {
         head_version: 7, cut: cut.clone(), log_cut: None, register_version: 1, register_digest: vec![4; 32].into(), as_of_micros: 500,

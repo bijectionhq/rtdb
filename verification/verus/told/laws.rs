@@ -462,7 +462,7 @@ fn a_footprint_keeps_what_was_read(
     let wire = carried::footprint_message(table, row, dependency);
     let told = carried::footprint(&wire);
     assert(*told.rows.places == sent.rows.places && *told.rows.families == sent.rows.families);
-    assert(told.statistics_limited == sent.statistics_limited && told.may_be_sampled == sent.may_be_sampled);
+    assert(told.statistics_limited == Some(sent.statistics_limited) && told.may_be_sampled == Some(sent.may_be_sampled));
     assert(*told.count_digest == sent.count_digest && *told.aggregate_digest == sent.aggregate_digest);
 }
 
