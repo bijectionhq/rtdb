@@ -1,0 +1,320 @@
+{
+  "summary": "Which column holds the values of which type: the kind of a column with its extension name, and beside it a zone, a precision and a scale. A type has one column, a column one type, and each reads back what the other wrote. Which kinds one reader serves, which are flat and which hold other columns.",
+  "caller_sources": [
+    "rust/crates/columnar/src/schema.rs",
+    "rust/crates/columnar/src/layout.rs",
+    "rust/crates/columnar/src/hash.rs",
+    "rust/crates/columnar/src/read_allocation.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::scalar_table::column_unit": "rust/crates/columnar/src/scalar_table.rs",
+    "proof::scalar_table::scalar_unit": "rust/crates/columnar/src/scalar_table.rs",
+    "proof::scalar_table::carrier": "rust/crates/columnar/src/scalar_table.rs",
+    "proof::scalar_table::stored": "rust/crates/columnar/src/scalar_table.rs",
+    "proof::scalar_table::scalar_of": "rust/crates/columnar/src/scalar_table.rs",
+    "proof::scalar_table::decimal_of": "rust/crates/columnar/src/scalar_table.rs",
+    "proof::scalar_table::read_alike": "rust/crates/columnar/src/scalar_table.rs",
+    "proof::scalar_table::has_scalar": "rust/crates/columnar/src/scalar_table.rs",
+    "proof::scalar_table::is_flat": "rust/crates/columnar/src/scalar_table.rs",
+    "proof::scalar_table::is_nested": "rust/crates/columnar/src/scalar_table.rs",
+    "proof::laws::a_column_has_one_type": "verification/verus/scalar_table/laws.rs",
+    "proof::laws::a_type_has_one_column": "verification/verus/scalar_table/laws.rs",
+    "proof::laws::a_written_type_is_read_back": "verification/verus/scalar_table/laws.rs",
+    "proof::decimal_storage::decimal_storage_precision": "rust/crates/value/src/decimal_storage.rs",
+    "proof::decimal_storage::decimal_storage_scale": "rust/crates/value/src/decimal_storage.rs"
+  },
+  "controls": {
+    "an_unsigned_number_is_stored_as_signed": {
+      "defect": "A column of small unsigned numbers is written as one of signed ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "find": "ScalarType::U8 => ColumnKind::UInt8,",
+          "replace": "ScalarType::U8 => ColumnKind::Int8,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "function": "stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_negative_size_is_stored": {
+      "defect": "A type of a negative size gets a column.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "find": "if *size < 0 { return None; }",
+          "replace": "if *size < 0 { return Some(Stored { kind: ColumnKind::FixedSizeBinary(0), extension }); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "function": "stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_zone_is_passed_over": {
+      "defect": "A timestamp whose column has a zone is read as local.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "find": "if zoned != zone.is_some() { return None; }",
+          "replace": "let _ = zoned;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "function": "scalar_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_extension_stands_on_any_column": {
+      "defect": "An extension name is believed on a column of another kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "find": "if column.kind != carrier(extension) { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "function": "scalar_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wrong_scale_is_believed": {
+      "defect": "A decimal takes a scale that its column does not carry.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "find": "if p != decimal_storage_precision(precision) || s != decimal_storage_scale(scale) { return None; }",
+          "replace": "if p != decimal_storage_precision(precision) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "function": "decimal_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_has_three_bounds": {
+      "defect": "A range of timestamps stands on a list of three.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "find": "ExtensionType::TimestampTzRange => ColumnKind::FixedSizeList(2),",
+          "replace": "ExtensionType::TimestampTzRange => ColumnKind::FixedSizeList(3),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "function": "carrier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_reader_serves_every_unit": {
+      "defect": "Milliseconds are read as seconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "find": "(ColumnKind::Timestamp { unit, .. }, ColumnKind::Timestamp { unit: other, .. }) => unit == other,",
+          "replace": "(ColumnKind::Timestamp { .. }, ColumnKind::Timestamp { .. }) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "function": "read_alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "binary_values_have_no_type": {
+      "defect": "A column of binary values is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "find": "| ColumnKind::Utf8 | ColumnKind::Binary | ColumnKind::FixedSizeBinary(_) => true,",
+          "replace": "| ColumnKind::Utf8 | ColumnKind::FixedSizeBinary(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "function": "has_scalar",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_list_is_flat": {
+      "defect": "A list is copied without a look at its items.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "find": "ColumnKind::Null | ColumnKind::LargeUtf8 | ColumnKind::LargeBinary => true,",
+          "replace": "ColumnKind::Null | ColumnKind::LargeUtf8 | ColumnKind::LargeBinary | ColumnKind::List => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "function": "is_flat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_set_is_not_nested": {
+      "defect": "A set is taken for a column without items.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "find": "ColumnKind::Struct | ColumnKind::List | ColumnKind::FixedSizeList(_) | ColumnKind::Map { .. }\n",
+          "replace": "ColumnKind::Struct | ColumnKind::FixedSizeList(_) | ColumnKind::Map { .. }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "function": "is_nested",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seconds_are_written_as_milliseconds": {
+      "defect": "A type that counts seconds is written as one of milliseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "find": "fn column_unit(unit: TimeUnit) -> column_type::TimeUnit {\n    match unit {\n        TimeUnit::Second => column_type::TimeUnit::Second,",
+          "replace": "fn column_unit(unit: TimeUnit) -> column_type::TimeUnit {\n    match unit {\n        TimeUnit::Second => column_type::TimeUnit::Millisecond,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "function": "column_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nanoseconds_are_read_as_microseconds": {
+      "defect": "A column that counts nanoseconds is read as one of microseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "find": "column_type::TimeUnit::Nanosecond => TimeUnit::Nanosecond,",
+          "replace": "column_type::TimeUnit::Nanosecond => TimeUnit::Microsecond,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/scalar_table.rs",
+          "function": "scalar_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_type_does_not_name_its_parameters": {
+      "defect": "Two decimals of another scale are told as one type of a column.",
+      "mutate": [
+        {
+          "file": "verification/verus/scalar_table/laws.rs",
+          "find": "        beside(a, zone, parameters), beside(b, zone, parameters),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/scalar_table/laws.rs",
+          "function": "a_column_has_one_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_column_holds_a_type": {
+      "defect": "A column that holds another type is told as the one of this type.",
+      "mutate": [
+        {
+          "file": "verification/verus/scalar_table/laws.rs",
+          "find": "requires denotes(a, scalar), denotes(b, scalar),",
+          "replace": "requires denotes(a, scalar),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/scalar_table/laws.rs",
+          "function": "a_type_has_one_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_type_without_a_column_is_lost": {
+      "defect": "A type that no column can hold counts as one that was not read back.",
+      "mutate": [
+        {
+          "file": "verification/verus/scalar_table/laws.rs",
+          "find": "else { return true; };",
+          "replace": "else { return false; };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/scalar_table/laws.rs",
+          "function": "a_written_type_is_read_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_large_precision_is_carried_as_zero": {
+      "defect": "A precision that Arrow cannot carry is written as 0, which a reader takes for its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_storage.rs",
+          "find": "{ precision as u8 } else { 1 }",
+          "replace": "{ precision as u8 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_storage.rs",
+          "function": "decimal_storage_precision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_least_scale_is_not_carried": {
+      "defect": "The least scale that Arrow can carry is written as 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_storage.rs",
+          "find": "-128 <= scale",
+          "replace": "-128 < scale"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_storage.rs",
+          "function": "decimal_storage_scale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

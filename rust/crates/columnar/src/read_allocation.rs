@@ -2,7 +2,7 @@ use arrow_array::{Array, StructArray, types::{BinaryType, Utf8Type}};
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_value::{byte_sum::ByteSum, error::{Anomaly, Result}, value::Value};
 
-use crate::interleave::Padding;
+use crate::{column_type::ColumnKind, interleave::Padding, scalar_table::{carrier, has_scalar}};
 
 const CELL_BYTES: usize = 256 + 2 * std::mem::size_of::<Value>();
 
@@ -129,15 +129,7 @@ fn schema_bytes(field: &Field, in_union: bool) -> Result<(usize, usize)> {
         let Some(kind) = crate::ExtensionType::from_name(extension) else {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_ARROW_EXTENSION, "Unknown Arrow extension"));
         };
-        let valid = match kind {
-            crate::ExtensionType::Keyword | crate::ExtensionType::Uri => field.data_type() == &DataType::Utf8,
-            crate::ExtensionType::Uuid => field.data_type() == &DataType::FixedSizeBinary(16),
-            crate::ExtensionType::Oid | crate::ExtensionType::RegClass | crate::ExtensionType::RegProc => field.data_type() == &DataType::Int32,
-            crate::ExtensionType::Interval => field.data_type() == &DataType::Interval(arrow_schema::IntervalUnit::MonthDayNano),
-            crate::ExtensionType::Set => matches!(field.data_type(), DataType::List(_)),
-            crate::ExtensionType::TimestampTzRange => matches!(field.data_type(), DataType::FixedSizeList(_, 2)),
-        };
-        if !valid { return Err(Anomaly::from_code(crate::errors::EXTENSION_STORAGE_TYPE, "Arrow storage type disagrees with extension")); }
+        if ColumnKind::of(field.data_type()) != Some(carrier(kind)) { return Err(Anomaly::from_code(crate::errors::EXTENSION_STORAGE_TYPE, "Arrow storage type disagrees with extension")); }
     }
     let mut bytes = add(256, mul(field.name().len(), 4)?)?;
     let mut depth = 1;
@@ -168,7 +160,8 @@ fn schema_bytes(field: &Field, in_union: bool) -> Result<(usize, usize)> {
             child(ends, false)?; child(values, false)?;
         }
         DataType::Timestamp(_, timezone) => bytes = add(bytes, mul(timezone.as_ref().map_or(0, |timezone| timezone.len()), 4)?)?,
-        DataType::Null | DataType::Boolean | DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 | DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64 | DataType::Float16 | DataType::Float32 | DataType::Float64 | DataType::Utf8 | DataType::Binary | DataType::FixedSizeBinary(_) | DataType::Decimal32(_, _) | DataType::Decimal64(_, _) | DataType::Decimal128(_, _) | DataType::Decimal256(_, _) | DataType::Date32 | DataType::Date64 | DataType::Time32(_) | DataType::Time64(_) | DataType::Duration(_) | DataType::Interval(_) => {}
+        DataType::Null => {}
+        data_type if ColumnKind::of(data_type).is_some_and(has_scalar) => {}
         _ => return Err(Anomaly::from_code(crate::errors::ARROW_TYPE, "Unsupported XTDB Arrow type")),
     }
     Ok((bytes, depth))

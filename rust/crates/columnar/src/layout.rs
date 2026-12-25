@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, FixedSizeListArray, ListArray, MapArray, StructArray, UnionArray};
 use arrow_schema::{DataType, Field as ArrowField, UnionMode};
-use crate::copy_selected_cells;
+use crate::{column_type::ColumnKind, copy_selected_cells, scalar_table::{is_flat, is_nested}};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
 
@@ -37,12 +37,11 @@ pub fn flat(data_type: &DataType) -> bool {
 
 /// Layouts with no child arrays, whose cells interleave without any validation that could reject them.
 pub fn scalar_layout(data_type: &DataType) -> bool {
-    data_type.is_primitive() || matches!(data_type, DataType::Boolean | DataType::Utf8 | DataType::LargeUtf8 | DataType::Binary | DataType::LargeBinary | DataType::FixedSizeBinary(_) | DataType::Null)
+    ColumnKind::of(data_type).is_some_and(is_flat)
 }
 
 pub fn nested_layout(data_type: &DataType) -> bool {
-    matches!(data_type, DataType::Struct(_) | DataType::List(_) | DataType::FixedSizeList(_, _)
-        | DataType::Map(_, _) | DataType::Union(_, _) | DataType::RunEndEncoded(_, _))
+    ColumnKind::of(data_type).is_some_and(is_nested)
 }
 
 pub fn compact_arrow_rows(array: &dyn Array, field: &ArrowField, rows: impl Iterator<Item = usize> + Clone,

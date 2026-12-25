@@ -224,6 +224,8 @@
         "rtdb_value::decimal_order::ten_to_monotone": "rust/crates/value/src/decimal_order.rs",
         "rtdb_value::decimal_order::ten_to_positive": "rust/crates/value/src/decimal_order.rs",
         "rtdb_value::decimal_order::zeros_value": "rust/crates/value/src/decimal_order.rs",
+        "rtdb_value::decimal_storage::decimal_storage_precision": "rust/crates/value/src/decimal_storage.rs",
+        "rtdb_value::decimal_storage::decimal_storage_scale": "rust/crates/value/src/decimal_storage.rs",
         "rtdb_value::division::magnitude": "rust/crates/value/src/division.rs",
         "rtdb_value::division::negated": "rust/crates/value/src/division.rs",
         "rtdb_value::division::quotient": "rust/crates/value/src/division.rs",

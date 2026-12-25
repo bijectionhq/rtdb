@@ -2,7 +2,7 @@ use arrow_array::{Array, PrimitiveArray, StringArray, StructArray, types::*};
 use arrow_schema::{DataType, Field, IntervalUnit, TimeUnit};
 use rtdb_value::{error::{Anomaly, Result}, decimal_text::DecimalValue, uri::UriParts, value::Value};
 
-use crate::{EXTENSION_NAME_KEY, ExtensionType, read_value};
+use crate::{EXTENSION_NAME_KEY, ExtensionType, column_type::ColumnKind, read_value, scalar_table::carrier};
 
 use rtdb_value::murmur3::murmur3_32;
 
@@ -176,14 +176,7 @@ fn scalar_hash_with(
     };
     if !field.metadata().is_empty() {
         rtdb_value::decimal_arrow::decimal_field_parameters(field)?;
-        match (field.data_type(), parsed) {
-            (_, None)
-            | (DataType::Int32, Some(ExtensionType::Oid | ExtensionType::RegClass | ExtensionType::RegProc))
-            | (DataType::Utf8, Some(ExtensionType::Keyword | ExtensionType::Uri))
-            | (DataType::FixedSizeBinary(16), Some(ExtensionType::Uuid))
-            | (DataType::Interval(IntervalUnit::MonthDayNano), Some(ExtensionType::Interval)) => {}
-            _ => return Ok(None),
-        }
+        if parsed.is_some_and(|extension| ColumnKind::of(field.data_type()) != Some(carrier(extension))) { return Ok(None); }
     }
     let bytes = |bytes: &[u8]| hash_bytes(bytes, seed) as i32;
     let double = |value: f64| bytes(&value.to_bits().to_be_bytes());

@@ -1,6 +1,8 @@
 use arrow_schema::{DataType, Field};
 use crate::error::{Anomaly, Result};
 
+pub use crate::decimal_storage::{decimal_storage_precision, decimal_storage_scale};
+
 /// Reserved native field metadata; external Arrow schemas must reject this key on ingress.
 pub const INTERNAL_DECIMAL_SCALE_KEY: &str = "rtdb:internal:decimal-scale-i32";
 /// Reserved native field metadata; external Arrow schemas must reject this key on ingress.
@@ -9,12 +11,6 @@ pub const INTERNAL_DECIMAL_PRECISION_KEY: &str = "rtdb:internal:decimal-precisio
 /// Logical decimal metadata; signed precision and scale do not constrain the physical coefficient until an ordinary write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DecimalParameters { pub precision: i32, pub scale: i32, pub bit_width: u16 }
-
-/// Physical Arrow precision used with an independently retained full-precision field annotation.
-pub fn decimal_storage_precision(precision: i32) -> u8 { u8::try_from(precision).unwrap_or(1) }
-
-/// Physical Arrow scale used with an independently retained full-scale field annotation.
-pub fn decimal_storage_scale(scale: i32) -> i8 { i8::try_from(scale).unwrap_or(1) }
 
 /// Reads physical storage parameters, including dictionary values; logical annotations are read by `decimal_field_parameters`.
 pub fn decimal_parameters(data_type: &DataType) -> Option<(u8, i8, u16)> {

@@ -7,6 +7,8 @@ use rtdb_value::{
     logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit},
 };
 
+use crate::{column_type::{self, ColumnKind}, scalar_table::{Stored, read_alike, scalar_of, stored}};
+
 pub use rtdb_value::extension::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY, ExtensionType};
 
 /// Encodes XTDB logical nullability, extension metadata, and physical run-end layouts.
@@ -117,75 +119,71 @@ fn with_extension(field: Field, extension: Option<ExtensionType>) -> Field {
     }
 }
 
-pub(crate) fn arrow_unit(unit: TimeUnit) -> arrow_schema::TimeUnit {
+fn arrow_unit(unit: column_type::TimeUnit) -> arrow_schema::TimeUnit {
     match unit {
-        TimeUnit::Second => arrow_schema::TimeUnit::Second,
-        TimeUnit::Millisecond => arrow_schema::TimeUnit::Millisecond,
-        TimeUnit::Microsecond => arrow_schema::TimeUnit::Microsecond,
-        TimeUnit::Nanosecond => arrow_schema::TimeUnit::Nanosecond,
+        column_type::TimeUnit::Second => arrow_schema::TimeUnit::Second,
+        column_type::TimeUnit::Millisecond => arrow_schema::TimeUnit::Millisecond,
+        column_type::TimeUnit::Microsecond => arrow_schema::TimeUnit::Microsecond,
+        column_type::TimeUnit::Nanosecond => arrow_schema::TimeUnit::Nanosecond,
     }
 }
 
-fn logical_unit(unit: &arrow_schema::TimeUnit) -> TimeUnit {
-    match unit {
-        arrow_schema::TimeUnit::Second => TimeUnit::Second,
-        arrow_schema::TimeUnit::Millisecond => TimeUnit::Millisecond,
-        arrow_schema::TimeUnit::Microsecond => TimeUnit::Microsecond,
-        arrow_schema::TimeUnit::Nanosecond => TimeUnit::Nanosecond,
-    }
+/// Arrow's type of a column of single values, the way back from `ColumnKind::of`. `None` for every other kind.
+fn arrow_type(kind: ColumnKind, zone: Option<&str>) -> Option<DataType> {
+    Some(match kind {
+        ColumnKind::Boolean => DataType::Boolean,
+        ColumnKind::Int8 => DataType::Int8,
+        ColumnKind::Int16 => DataType::Int16,
+        ColumnKind::Int32 => DataType::Int32,
+        ColumnKind::Int64 => DataType::Int64,
+        ColumnKind::UInt8 => DataType::UInt8,
+        ColumnKind::UInt16 => DataType::UInt16,
+        ColumnKind::UInt32 => DataType::UInt32,
+        ColumnKind::UInt64 => DataType::UInt64,
+        ColumnKind::Float16 => DataType::Float16,
+        ColumnKind::Float32 => DataType::Float32,
+        ColumnKind::Float64 => DataType::Float64,
+        ColumnKind::Utf8 => DataType::Utf8,
+        ColumnKind::Binary => DataType::Binary,
+        ColumnKind::FixedSizeBinary(size) => DataType::FixedSizeBinary(i32::try_from(size).ok()?),
+        ColumnKind::Decimal32(precision, scale) => DataType::Decimal32(precision, scale),
+        ColumnKind::Decimal64(precision, scale) => DataType::Decimal64(precision, scale),
+        ColumnKind::Decimal128(precision, scale) => DataType::Decimal128(precision, scale),
+        ColumnKind::Decimal256(precision, scale) => DataType::Decimal256(precision, scale),
+        ColumnKind::Date32 => DataType::Date32,
+        ColumnKind::Date64 => DataType::Date64,
+        ColumnKind::Time32(unit) => DataType::Time32(arrow_unit(unit)),
+        ColumnKind::Time64(unit) => DataType::Time64(arrow_unit(unit)),
+        ColumnKind::Timestamp { unit, .. } => DataType::Timestamp(arrow_unit(unit), zone.map(Arc::from)),
+        ColumnKind::Duration(unit) => DataType::Duration(arrow_unit(unit)),
+        ColumnKind::Interval(unit) => DataType::Interval(match unit {
+            column_type::IntervalUnit::YearMonth => arrow_schema::IntervalUnit::YearMonth,
+            column_type::IntervalUnit::DayTime => arrow_schema::IntervalUnit::DayTime,
+            column_type::IntervalUnit::MonthDayNano => arrow_schema::IntervalUnit::MonthDayNano,
+        }),
+        _ => return None,
+    })
 }
 
 fn scalar_layout(scalar: &ScalarType) -> Result<(DataType, Option<ExtensionType>)> {
-    use ScalarType::*;
-    Ok(match scalar {
-        Bool => (DataType::Boolean, None),
-        I8 => (DataType::Int8, None), I16 => (DataType::Int16, None),
-        I32 => (DataType::Int32, None), I64 => (DataType::Int64, None),
-        U8 => (DataType::UInt8, None), U16 => (DataType::UInt16, None),
-        U32 => (DataType::UInt32, None), U64 => (DataType::UInt64, None),
-        F16 => (DataType::Float16, None), F32 => (DataType::Float32, None), F64 => (DataType::Float64, None),
-        Utf8 => (DataType::Utf8, None), Binary => (DataType::Binary, None),
-        FixedSizeBinary(width) if *width >= 0 => (DataType::FixedSizeBinary(*width), None),
-        FixedSizeBinary(_) => return Err(Anomaly::from_code(crate::errors::BINARY_WIDTH, "Fixed-size binary width must be nonnegative")),
-        Decimal { precision, scale, bit_width: 32 } => (DataType::Decimal32(rtdb_value::decimal_arrow::decimal_storage_precision(*precision), rtdb_value::decimal_arrow::decimal_storage_scale(*scale)), None),
-        Decimal { precision, scale, bit_width: 64 } => (DataType::Decimal64(rtdb_value::decimal_arrow::decimal_storage_precision(*precision), rtdb_value::decimal_arrow::decimal_storage_scale(*scale)), None),
-        Decimal { precision, scale, bit_width: 128 } => (DataType::Decimal128(rtdb_value::decimal_arrow::decimal_storage_precision(*precision), rtdb_value::decimal_arrow::decimal_storage_scale(*scale)), None),
-        Decimal { precision, scale, bit_width: 256 } => (DataType::Decimal256(rtdb_value::decimal_arrow::decimal_storage_precision(*precision), rtdb_value::decimal_arrow::decimal_storage_scale(*scale)), None),
-        Decimal { .. } => return Err(Anomaly::from_code(crate::errors::DECIMAL_WIDTH, "XTDB decimal storage requires 32, 64, 128, or 256 bits")),
-        DateDay => (DataType::Date32, None), DateMilli => (DataType::Date64, None),
-        Time { unit, bit_width: 32 } if matches!(unit, TimeUnit::Second | TimeUnit::Millisecond) => (DataType::Time32(arrow_unit(*unit)), None),
-        Time { unit, bit_width: 64 } if matches!(unit, TimeUnit::Microsecond | TimeUnit::Nanosecond) => (DataType::Time64(arrow_unit(*unit)), None),
-        Time { .. } => return Err(Anomaly::from_code(crate::errors::TIME_WIDTH, "Arrow time width must agree with its unit")),
-        Timestamp { unit, timezone } => (DataType::Timestamp(arrow_unit(*unit), timezone.as_ref().map(|v| Arc::<str>::from(v.as_str()))), None),
-        Duration(unit) => (DataType::Duration(arrow_unit(*unit)), None),
-        Interval(unit) => (DataType::Interval(match unit {
-            IntervalUnit::YearMonth => arrow_schema::IntervalUnit::YearMonth,
-            IntervalUnit::DayTime => arrow_schema::IntervalUnit::DayTime,
-            IntervalUnit::MonthDayNano => arrow_schema::IntervalUnit::MonthDayNano,
-        }), None),
-        IntervalMonthDayMicro => (DataType::Interval(arrow_schema::IntervalUnit::MonthDayNano), Some(ExtensionType::Interval)),
-        Keyword => (DataType::Utf8, Some(ExtensionType::Keyword)),
-        Uuid => (DataType::FixedSizeBinary(16), Some(ExtensionType::Uuid)),
-        Uri => (DataType::Utf8, Some(ExtensionType::Uri)),
-        Oid => (DataType::Int32, Some(ExtensionType::Oid)),
-        RegClass => (DataType::Int32, Some(ExtensionType::RegClass)),
-        RegProc => (DataType::Int32, Some(ExtensionType::RegProc)),
+    let zone = match scalar { ScalarType::Timestamp { timezone, .. } => timezone.as_deref(), _ => None };
+    stored(scalar).and_then(|column| Some((arrow_type(column.kind, zone)?, column.extension))).ok_or_else(|| match scalar {
+        ScalarType::Decimal { .. } => Anomaly::from_code(crate::errors::DECIMAL_WIDTH, "XTDB decimal storage requires 32, 64, 128, or 256 bits"),
+        ScalarType::Time { .. } => Anomaly::from_code(crate::errors::TIME_WIDTH, "Arrow time width must agree with its unit"),
+        _ => Anomaly::from_code(crate::errors::BINARY_WIDTH, "Fixed-size binary width must be nonnegative"),
     })
 }
 
 pub(crate) fn scalar_reader_accepts(scalar: &ScalarType, data_type: &DataType) -> bool {
-    use DataType as D;
-    use ScalarType as S;
-    match (scalar, data_type) {
-        (S::FixedSizeBinary(_), D::FixedSizeBinary(_)) => true,
-        (S::Timestamp { unit, .. }, D::Timestamp(actual, _)) => arrow_unit(*unit) == *actual,
-        (S::Time { unit, .. }, D::Time32(actual) | D::Time64(actual)) => arrow_unit(*unit) == *actual,
-        (S::Decimal { bit_width: 32, .. }, D::Decimal32(..))
-        | (S::Decimal { bit_width: 64, .. }, D::Decimal64(..))
-        | (S::Decimal { bit_width: 128, .. }, D::Decimal128(..))
-        | (S::Decimal { bit_width: 256, .. }, D::Decimal256(..)) => true,
-        _ => scalar_layout(scalar).is_ok_and(|(expected, _)| expected == *data_type),
-    }
+    stored(scalar).zip(ColumnKind::of(data_type)).is_some_and(|(column, kind)| read_alike(column.kind, kind))
+}
+
+/// The type of the single values of a column, with or without an extension name. `None` where it holds none.
+fn scalar_type(field: &Field, extension: Option<ExtensionType>) -> Result<Option<ScalarType>> {
+    let Some(kind) = ColumnKind::of(field.data_type()) else { return Ok(None); };
+    let zone = match field.data_type() { DataType::Timestamp(_, zone) => zone.as_ref().map(|zone| zone.to_string()), _ => None };
+    let parameters = rtdb_value::decimal_arrow::decimal_field_parameters(field)?;
+    Ok(scalar_of(Stored { kind, extension }, zone, parameters.map(|own| (own.precision, own.scale))))
 }
 
 fn validate_map_entries(field: &Field) -> Result<()> {
@@ -204,27 +202,12 @@ pub fn from_field(field: &Field) -> Result<LogicalType> {
         let Some(kind) = ExtensionType::from_name(extension) else {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_ARROW_EXTENSION, format!("Unknown Arrow extension {extension}")));
         };
-        let expected = match kind {
-            ExtensionType::Keyword => LogicalType::Scalar(ScalarType::Keyword),
-            ExtensionType::Uuid => LogicalType::Scalar(ScalarType::Uuid),
-            ExtensionType::Uri => LogicalType::Scalar(ScalarType::Uri),
-            ExtensionType::Oid => LogicalType::Scalar(ScalarType::Oid),
-            ExtensionType::RegClass => LogicalType::Scalar(ScalarType::RegClass),
-            ExtensionType::RegProc => LogicalType::Scalar(ScalarType::RegProc),
-            ExtensionType::Interval => LogicalType::Scalar(ScalarType::IntervalMonthDayMicro),
-            ExtensionType::Set => match field.data_type() {
-                DataType::List(child) => LogicalType::List { kind: ListKind::Set, element: Box::new(from_field(child)?) },
-                _ => return Err(extension_layout_error(extension)),
-            },
-            ExtensionType::TimestampTzRange => match field.data_type() {
-                DataType::FixedSizeList(child, 2) => LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(from_field(child)?) },
-                _ => return Err(extension_layout_error(extension)),
-            },
-        };
-        if matches!(&expected, LogicalType::Scalar(_)) && to_field(field.name(), &expected)?.data_type() != field.data_type() {
-            return Err(extension_layout_error(extension));
+        match (kind, field.data_type()) {
+            (ExtensionType::Set, DataType::List(child)) => LogicalType::List { kind: ListKind::Set, element: Box::new(from_field(child)?) },
+            (ExtensionType::TimestampTzRange, DataType::FixedSizeList(child, 2)) =>
+                LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(from_field(child)?) },
+            _ => LogicalType::Scalar(scalar_type(field, Some(kind))?.ok_or_else(|| extension_layout_error(extension))?),
         }
-        expected
     } else {
         plain_field_type(field)?
     };
@@ -282,29 +265,8 @@ pub(crate) fn numeric_field_matches(field: &Field, logical: &LogicalType) -> Res
 
 fn plain_field_type(field: &Field) -> Result<LogicalType> {
     use DataType::*;
-    let scalar = match field.data_type() {
-        Null => return Ok(if field.is_nullable() { LogicalType::Null } else { LogicalType::Nothing }),
-        Boolean => ScalarType::Bool,
-        Int8 => ScalarType::I8, Int16 => ScalarType::I16, Int32 => ScalarType::I32, Int64 => ScalarType::I64,
-        UInt8 => ScalarType::U8, UInt16 => ScalarType::U16, UInt32 => ScalarType::U32, UInt64 => ScalarType::U64,
-        Float16 => ScalarType::F16, Float32 => ScalarType::F32, Float64 => ScalarType::F64,
-        Utf8 => ScalarType::Utf8, Binary => ScalarType::Binary, FixedSizeBinary(n) => ScalarType::FixedSizeBinary(*n),
-        Decimal32(_, _) | Decimal64(_, _) | Decimal128(_, _) | Decimal256(_, _) => {
-            let parameters = rtdb_value::decimal_arrow::decimal_field_parameters(field)?.ok_or_else(|| {
-                Anomaly::from_code(crate::errors::DECIMAL_WIDTH, "Decimal coefficient must fill its declared signed width")
-            })?;
-            ScalarType::Decimal { precision: parameters.precision, scale: parameters.scale, bit_width: parameters.bit_width }
-        }
-        Date32 => ScalarType::DateDay, Date64 => ScalarType::DateMilli,
-        Time32(unit) => ScalarType::Time { unit: logical_unit(unit), bit_width: 32 },
-        Time64(unit) => ScalarType::Time { unit: logical_unit(unit), bit_width: 64 },
-        Timestamp(unit, timezone) => ScalarType::Timestamp { unit: logical_unit(unit), timezone: timezone.as_ref().map(|z| z.to_string()) },
-        Duration(unit) => ScalarType::Duration(logical_unit(unit)),
-        Interval(unit) => ScalarType::Interval(match unit {
-            arrow_schema::IntervalUnit::YearMonth => IntervalUnit::YearMonth,
-            arrow_schema::IntervalUnit::DayTime => IntervalUnit::DayTime,
-            arrow_schema::IntervalUnit::MonthDayNano => IntervalUnit::MonthDayNano,
-        }),
+    Ok(match field.data_type() {
+        Null => if field.is_nullable() { LogicalType::Null } else { LogicalType::Nothing },
         Struct(children) => {
             let mut fields = StructFields::new();
             for child in children {
@@ -312,13 +274,13 @@ fn plain_field_type(field: &Field) -> Result<LogicalType> {
                     return Err(Anomaly::from_code(crate::errors::DUPLICATE_STRUCT_FIELD, format!("Duplicate struct field {}", child.name())));
                 }
             }
-            return Ok(LogicalType::Struct(fields));
+            LogicalType::Struct(fields)
         }
-        List(child) => return Ok(LogicalType::List { kind: ListKind::List, element: Box::new(from_field(child)?) }),
-        FixedSizeList(child, size) => return Ok(LogicalType::List { kind: ListKind::FixedSizeList(*size), element: Box::new(from_field(child)?) }),
+        List(child) => LogicalType::List { kind: ListKind::List, element: Box::new(from_field(child)?) },
+        FixedSizeList(child, size) => LogicalType::List { kind: ListKind::FixedSizeList(*size), element: Box::new(from_field(child)?) },
         Map(child, sorted) => {
             validate_map_entries(child)?;
-            return Ok(LogicalType::List { kind: ListKind::Map { sorted: *sorted }, element: Box::new(from_field(child)?) });
+            LogicalType::List { kind: ListKind::Map { sorted: *sorted }, element: Box::new(from_field(child)?) }
         }
         Union(children, UnionMode::Dense) => {
             let mut legs = OrderedSet::new();
@@ -329,7 +291,7 @@ fn plain_field_type(field: &Field) -> Result<LogicalType> {
                 }
                 legs.extend(leg.legs());
             }
-            return Ok(LogicalType::from_legs(legs));
+            LogicalType::from_legs(legs)
         }
         RunEndEncoded(run_ends, values) => {
             let width = match run_ends.data_type() {
@@ -345,11 +307,13 @@ fn plain_field_type(field: &Field) -> Result<LogicalType> {
             if matches!(value, LogicalType::Null | LogicalType::Nothing | LogicalType::RunEndEncoded { .. }) {
                 return Err(Anomaly::from_code(crate::errors::RUN_END_TYPE, "Invalid run-end value type"));
             }
-            return Ok(LogicalType::RunEndEncoded { width, value: Box::new(value) });
+            LogicalType::RunEndEncoded { width, value: Box::new(value) }
         }
-        other => return Err(Anomaly::from_code(crate::errors::ARROW_TYPE, format!("Unsupported XTDB Arrow type: {other:?}"))),
-    };
-    Ok(LogicalType::Scalar(scalar))
+        other => LogicalType::Scalar(scalar_type(field, None)?.ok_or_else(|| match other {
+            FixedSizeBinary(_) | Time32(_) | Time64(_) => Anomaly::from_code(rtdb_value::errors::INVALID_TYPE, format!("Invalid scalar type: {other:?}")),
+            _ => Anomaly::from_code(crate::errors::ARROW_TYPE, format!("Unsupported XTDB Arrow type: {other:?}")),
+        })?),
+    })
 }
 
 fn unit_name(unit: TimeUnit) -> &'static str {
@@ -389,4 +353,36 @@ pub fn leg_name(logical: &LogicalType) -> Result<String> {
         _ => return Err(Anomaly::from_code(crate::errors::NON_MONOMORPHIC_LEG, "Union leg naming requires a plain monomorphic type")),
     };
     Ok(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_scalar_type_is_read_back_from_its_field() {
+        use ScalarType::*;
+        let units = [TimeUnit::Second, TimeUnit::Millisecond, TimeUnit::Microsecond, TimeUnit::Nanosecond];
+        let mut types = vec![
+            Bool, I8, I16, I32, I64, U8, U16, U32, U64, F16, F32, F64, Utf8, Binary, FixedSizeBinary(16), FixedSizeBinary(0),
+            Decimal { precision: 9, scale: -2, bit_width: 32 }, Decimal { precision: 300, scale: 200, bit_width: 256 },
+            DateDay, DateMilli, Interval(IntervalUnit::YearMonth), Interval(IntervalUnit::DayTime),
+            Interval(IntervalUnit::MonthDayNano), IntervalMonthDayMicro, Keyword, Uuid, Uri, Oid, RegClass, RegProc,
+        ];
+        types.extend(units.map(|unit| Time { unit, bit_width: if unit < TimeUnit::Microsecond { 32 } else { 64 } }));
+        types.extend(units.map(Duration));
+        types.extend(units.map(|unit| Timestamp { unit, timezone: None }));
+        types.extend(units.map(|unit| Timestamp { unit, timezone: Some("Asia/Tokyo".into()) }));
+        for scalar in types {
+            let field = to_field("x", &LogicalType::Scalar(scalar.clone())).unwrap();
+            assert_eq!(ColumnKind::of(field.data_type()), stored(&scalar).map(|column| column.kind));
+            assert!(scalar_reader_accepts(&scalar, field.data_type()));
+            assert_eq!(from_field(&field).unwrap(), LogicalType::Scalar(scalar));
+        }
+        for wrong in [FixedSizeBinary(-1), Decimal { precision: 1, scale: 1, bit_width: 16 }, Time { unit: TimeUnit::Second, bit_width: 64 }] {
+            assert_eq!(stored(&wrong), None);
+        }
+        let named = with_extension(Field::new("x", DataType::Int64, false), Some(ExtensionType::Oid));
+        assert_eq!(from_field(&named).unwrap_err().code(), crate::errors::EXTENSION_STORAGE_TYPE.name);
+    }
 }

@@ -6,7 +6,9 @@ use crate::ordered::{StructFields, OrderedSet};
 pub mod decimal_join;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod time_unit;
+mod scalar_type;
 
+pub use scalar_type::{IntervalUnit, ScalarType};
 pub use time_unit::TimeUnit;
 #[cfg(verus_keep_ghost)]
 pub(crate) use time_unit::units;
@@ -43,27 +45,7 @@ fn tick_overflow() -> Anomaly {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum IntervalUnit { YearMonth, DayTime, MonthDayNano }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum RunEndWidth { I16, I32, I64 }
-
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum ScalarType {
-    Bool,
-    I8, I16, I32, I64,
-    U8, U16, U32, U64,
-    F16, F32, F64,
-    Utf8, Binary, FixedSizeBinary(i32),
-    Decimal { precision: i32, scale: i32, bit_width: u16 },
-    DateDay, DateMilli,
-    Time { unit: TimeUnit, bit_width: u8 },
-    Timestamp { unit: TimeUnit, timezone: Option<String> },
-    Duration(TimeUnit),
-    Interval(IntervalUnit),
-    IntervalMonthDayMicro,
-    Keyword, Uuid, Uri, Oid, RegClass, RegProc,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum ListKind {

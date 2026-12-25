@@ -10,19 +10,9 @@ pub const EXTENSION_NAME_KEY: &str = "ARROW:extension:name";
 /// Standard Arrow schema metadata key for extension type metadata.
 pub const EXTENSION_METADATA_KEY: &str = "ARROW:extension:metadata";
 
-/// The closed set of Arrow extension types admitted by RTDB.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum ExtensionType {
-    Uuid,
-    Keyword,
-    Uri,
-    Oid,
-    RegClass,
-    RegProc,
-    Set,
-    TimestampTzRange,
-    Interval,
-}
+mod extension_type;
+
+pub use extension_type::ExtensionType;
 
 impl ExtensionType {
     pub const ALL: &'static [Self] = &[
