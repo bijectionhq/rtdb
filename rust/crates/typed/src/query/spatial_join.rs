@@ -74,10 +74,7 @@ impl JoinCursor {
         check_ranked_cut(self.cut, cut)?;
         for cursor in self.left.iter().chain(&self.right) { cursor.check_cut(cut)?; }
         if self.generation != generation {
-            return Err(rtdb_value::error::Anomaly::from_code(
-                rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::RankedContinuationStale).code(),
-                "The join cursor no longer names this read and position",
-            ));
+            return Err(super::page_ended());
         }
         Ok(())
     }

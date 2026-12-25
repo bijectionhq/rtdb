@@ -521,7 +521,7 @@ entity ReadSession {
     readiness: Readiness
     current_read: CapturedRead?
     shard_epoch_current: Boolean
-    -- The last continuation redeemed here was refused ErasedSinceBasis before reading a row.
+    -- The last continuation redeemed here was refused for an erase before reading a row. Its caller hears RankedContinuationStale.
     continuation_refused_erased: Boolean
 
     invariant TrackedReadAlwaysCarriesClaim {
@@ -593,7 +593,8 @@ entity TypedRead {
     -- Only a reader who may see every row of the table gets a page that ends early. It continues after the last key that it looked at (paired with i64::MAX on valid-time tables), a returned row or not.
     -- A page for a reader whom a label restricts reads window after window until it is full or its ranges are read. Its cursor is the last row that it shows.
     -- Two databases that differ only in rows which such a reader may not read give it the same pages, cursors and refusals, except for time.
-    -- An erase is the exception where the next page needs the erase state that the last one had: it refuses the continuation of every section, ranked and spatial page and of every SQL session of the database. The refusal is the same for each reader, but it can come from the erase of a row that the reader may not read.
+    -- The exception is a continuation of a section, ranked, spatial or SQL page, which ends when something in the database changes under it: an erase of any row, a restore, the end of the retention or a rebuilt index.
+    -- A read that goes on from an earlier page hears one refusal for all of them, RankedContinuationStale: begin again. It carries no work and no cut, and only the server's log has the cause. It keeps the custody evidence of R103, which is absent where the read was refused before it opened its cut. So a reader learns that something changed, and never that a row was erased.
     -- A read whose memory is used up is refused. The places and versions that it passes over take memory while it reads them, so hidden ones can cause that refusal. It names neither.
     -- Its order over several places refuses only for the number of rows and slices that it may see.
     -- The recorded answer of such a page covers the ids from its beginning up to that key, as a whole answer over them. A later row beyond the key does not end it.
@@ -987,7 +988,7 @@ entity TypedRead {
     -- For one such exact page under fixed charges and admitted scope, preserve the full positions through the count limit and whether a further hit exists.
     -- After rechecking uniqueness through the first charged exclusion and preserving delivered projections, the identity of a count overflow hit need not agree.
     -- This comparison neither replaces the pinned ranking on resumption nor releases the dependencies of examined rows.
-    -- A continuation for the same database with a different cut or index generation returns RankedContinuationStale.
+    -- A continuation for the same database with a different cut, erase state or index generation returns RankedContinuationStale.
     -- Data Read checks an explicit exact selector against the ranked cursor before routing and carries that refusal with definite non-application.
     -- A cursor from another database or with mismatched query, overlay or ranking evidence is an invalid predicate.
     -- Text resumption requires the same section generation and candidate ranking after erasure and reader admission, bound as an order-independent digest of the scored candidate multiset.
@@ -2519,7 +2520,7 @@ rule RedeemContinuation {
 
 rule RefuseContinuationAcrossErase {
     -- An erase committed or admitted into the family closure since the first page would shift the rows the offset skips, so a survivor could go undelivered.
-    -- The resume refuses ErasedSinceBasis after admitting the selector and before the statement reads a row, so the refusal carries no row content.
+    -- The resume refuses after admitting the selector and before the statement reads a row, so the refusal carries no row content. The caller hears RankedContinuationStale, as for each other event that ends a page.
     -- The refusal is the one any held read already gives on a family advance; it discloses nothing a fresh read at the same basis would not.
     -- An unrelated commit that erases nothing leaves the digest, and the continuation, intact.
     -- Any advance of the closure refuses, including one that hides no row of this statement: a sound widening of the masked outcome set.

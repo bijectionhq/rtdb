@@ -920,6 +920,8 @@ message Refusal {
     Empty fence_enrolled_cell_move = 118;
     GlobalChanged global_changed = 119;
     BindingClosed binding_closed = 120;
+    // NOT_APPLIED: the page of any typed read cannot be continued. Begin the read again, without the cursor. It never tells
+    // the cause, which can be an erase, a restore, the end of the retention or a rebuilt index.
     Empty ranked_continuation_stale = 121;
     Empty reservation_disabled = 122;
     BindingConflict binding_conflict = 123;

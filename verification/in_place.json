@@ -3526,6 +3526,7 @@
         "rtdb_typed::query::window::recharge::recharge": "rust/crates/typed/src/query/window/recharge.rs",
         "rtdb_typed::read::after_window::after_window": "rust/crates/typed/src/read/after_window.rs",
         "rtdb_typed::read::empty_range::occupied::first_occupied": "rust/crates/typed/src/read/empty_range/occupied.rs",
+        "rtdb_typed::read::ended_page::page_told": "rust/crates/typed/src/read/ended_page.rs",
         "rtdb_typed::read::first_expiry::proved::earlier": "rust/crates/typed/src/read/first_expiry/proved.rs",
         "rtdb_typed::read::first_expiry::proved::settle": "rust/crates/typed/src/read/first_expiry/proved.rs",
         "rtdb_typed::read::first_expiry::proved::tell": "rust/crates/typed/src/read/first_expiry/proved.rs",

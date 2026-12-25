@@ -1,6 +1,5 @@
 //! One physical IID page under the same retained cut and read admission as Data Read.
 
-use rtdb_index::read_token::TokenPayload;
 use rtdb_typed::{
     query::{Answer, Query, ScanPredecessor, SectionCursor, SectionPosition, Shape, effective_limit},
     read::{AccessPath, QueryWork, ReadBinding},
@@ -37,7 +36,7 @@ pub(crate) async fn read_strict_scan_at(
         Some(SectionCursor { cut: pinned, context: held, position: SectionPosition::StrictScan { next, predecessor } })
             if *pinned == cut.basis && held == &context && *next > cells.start && u128::from(*next) < cells.end_wide() =>
                 (*next, predecessor.clone()),
-        Some(_) => return Err(rtdb_index::read_token::SectionCursorToken::invalid()),
+        Some(_) => return Err(rtdb_typed::query::page_ended()),
     };
     let remaining = CellRange::new(start, cells.end)?;
     let defined = registry_definitions(head, storage, cut, &mut budget).await?

@@ -1199,6 +1199,20 @@ pub fn pin_typed_read(request: &mut proto::ReadRequest) -> Result<(), Status> {
     Ok(())
 }
 
+/// Whether a query goes on from an earlier page at the cut of that page.
+pub fn continues(queries: &[proto::Query]) -> bool {
+    use proto::query::Shape;
+    queries.iter().any(|query| query.section_after.is_some() || match &query.shape {
+        Some(Shape::Text(text)) => text.after.is_some(),
+        Some(Shape::Vector(vector)) => vector.after.is_some(),
+        Some(Shape::Spatial(spatial)) => spatial.after.is_some(),
+        Some(Shape::Fuse(fuse)) => fuse.after.is_some(),
+        Some(Shape::SpatialJoin(join)) => join.after.is_some(),
+        Some(Shape::NearestJoin(join)) => join.after.is_some(),
+        _ => false,
+    })
+}
+
 /// Resolves the exact cut named by the continuations without changing the encoded request.
 pub fn typed_read_cursor_cut(request: &proto::ReadRequest) -> Result<Option<Cut>, Status> {
     use proto::query::Shape;

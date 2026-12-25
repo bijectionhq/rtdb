@@ -1,0 +1,66 @@
+{
+  "summary": "A read that goes on from an earlier page hears one word for each event that ends the page, so nobody concludes an erase from it.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/protocol/continuation.rs",
+    "rust/crates/database/src/read_progress.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::ended_page::page_told": "rust/crates/typed/src/read/ended_page.rs"
+  },
+  "controls": {
+    "an_erase_is_told": {
+      "defect": "An erase that ended the page keeps its own refusal. A reader learns that a row was erased that they may not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/ended_page.rs",
+          "find": "(true, Some(PageLoss::Erased | PageLoss::Retired | PageLoss::Restored | PageLoss::Differs)) => PageTold::BeginAgain",
+          "replace": "(true, Some(PageLoss::Retired | PageLoss::Restored | PageLoss::Differs)) => PageTold::BeginAgain"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/ended_page.rs",
+          "function": "page_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_end_of_the_retention_is_told": {
+      "defect": "The end of the retention keeps its own refusal. So what is left is an erase or a restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/ended_page.rs",
+          "find": "(true, Some(PageLoss::Erased | PageLoss::Retired | PageLoss::Restored | PageLoss::Differs)) => PageTold::BeginAgain",
+          "replace": "(true, Some(PageLoss::Erased | PageLoss::Restored | PageLoss::Differs)) => PageTold::BeginAgain"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/ended_page.rs",
+          "function": "page_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_first_read_begins_again": {
+      "defect": "A first read is told to begin again, and its caller never hears the cure.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/ended_page.rs",
+          "find": "(true, Some(PageLoss::Erased | PageLoss::Retired | PageLoss::Restored | PageLoss::Differs)) => PageTold::BeginAgain",
+          "replace": "(_, Some(PageLoss::Erased | PageLoss::Retired | PageLoss::Restored | PageLoss::Differs)) => PageTold::BeginAgain"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/ended_page.rs",
+          "function": "page_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

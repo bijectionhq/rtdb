@@ -11734,3 +11734,10 @@ verification/verus/topology_matrix/laws.rs	-	verus	keep	r-w4-query	The named pre
 verification/verus/topology_matrix/laws.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
 verification/verus/topology_matrix/proof.rs	-	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
 verification/verus/topology_matrix/proof.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
+rust/crates/typed/src/read/ended_page.rs	ended_page	verus	keep	r-w4-query	READ-PAGE-ENDED-1: no refusal of a continuation tells which event ended it	design	active
+rust/crates/adapter-server/src/protocol/continuation.rs	ended_page	verus	keep	r-w4-query	READ-PAGE-ENDED-1: no refusal of a continuation tells which event ended it	design	active
+rust/crates/database/src/read_progress.rs	ended_page	verus	keep	r-w4-query	READ-PAGE-ENDED-1: no refusal of a continuation tells which event ended it	design	active
+verification/verus/ended_page/area.json	-	verus	keep	r-w4-query	READ-PAGE-ENDED-1: no refusal of a continuation tells which event ended it	design	active
+verification/verus/ended_page/area.json	ended_page	verus	keep	r-w4-query	READ-PAGE-ENDED-1: no refusal of a continuation tells which event ended it	design	active
+verification/verus/ended_page/proof.rs	-	verus	keep	r-w4-query	READ-PAGE-ENDED-1: no refusal of a continuation tells which event ended it	design	active
+verification/verus/ended_page/proof.rs	ended_page	verus	keep	r-w4-query	READ-PAGE-ENDED-1: no refusal of a continuation tells which event ended it	design	active

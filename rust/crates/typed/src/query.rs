@@ -42,6 +42,7 @@ pub use ranked::{
     checked_projected_hit_bytes, checked_ranked_cursor_bytes, checked_ranked_page_meta_bytes,
     checked_row_page_bytes,
 };
+pub use ranked::page_ended;
 pub(crate) use ranked::{check_ranked_cut, fused_order};
 pub(crate) use fuse::{meets_ceiling, valid_weights};
 pub use section::{ScanCertificateOpening, ScanPredecessor, SectionCursor, SectionPosition};

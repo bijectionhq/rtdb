@@ -203,13 +203,15 @@ pub(crate) fn check_ranked_cut(offered: Cut, selected: Cut) -> Result<()> {
         return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The ranked cursor names another database"));
     }
     if offered != selected {
-        return Err(stale("The ranked cursor names another cut"));
+        return Err(page_ended());
     }
     Ok(())
 }
 
-fn stale(message: &'static str) -> Anomaly {
-    Anomaly::from_code(Kind::Conflict(ConflictKind::RankedContinuationStale).code(), message)
+/// The one refusal of a continuation that the database can no longer serve, of a section and a SQL page as of a ranked one. It
+/// says nothing of the cause ([`crate::read::PageLoss`]).
+pub fn page_ended() -> Anomaly {
+    Anomaly::from_code(Kind::Conflict(ConflictKind::RankedContinuationStale).code(), "This page cannot be continued. Begin the read again.")
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -430,7 +432,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
                 return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "Invalid ranked cursor score"));
             }
             if cursor.generation != generation {
-                return Err(stale("The ranked cursor names another index generation"));
+                return Err(page_ended());
             }
             let approximate = approximate_ranking(ranking);
             after_approximate = matches!(order, RankOrder::Ascending) && cursor.ranking == cursor.position.binding(generation, approximate);

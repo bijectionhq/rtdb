@@ -68,6 +68,8 @@ use crate::{
 mod after_window;
 mod analytics;
 mod empty_range;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ended_page;
 mod first_expiry;
 mod held;
 mod minimum;
@@ -86,6 +88,7 @@ mod row_page;
 pub mod series;
 mod work;
 
+pub use ended_page::{PageLoss, PageTold, page_told};
 pub use first_expiry::ExpiryWindow;
 use held::{Held, Reads, Sought};
 pub(crate) use held::Reach;
@@ -2250,7 +2253,7 @@ impl SectionPageCut {
         if let Some(after) = &query.section_after
             && (after.cut != self.cut.basis || after.context != context)
         {
-            return Err(invalid_predicate("The section cursor does not match the retained read"));
+            return Err(crate::query::page_ended());
         }
         Ok(context)
     }
@@ -2261,7 +2264,7 @@ impl SectionPageCut {
         let Some(after) = &query.section_after else { return Ok(None); };
         let context = SectionCursor::context(query, section, self.scope, self.erasures, self.incarnation);
         if after.cut != self.cut.basis || after.context != context {
-            return Err(invalid_predicate("The section cursor does not match the retained read"));
+            return Err(crate::query::page_ended());
         }
         Ok(Some(context))
     }

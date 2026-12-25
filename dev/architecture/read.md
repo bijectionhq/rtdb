@@ -893,6 +893,7 @@ The cursor binds the component selections, projection identities and ranks, and 
 A shared selection can carry one scored observation, and independent selections carry their component observations.
 Text cursors bind the section generation and candidate ranking after erasure and reader admission, so a change to that ranking requires a fresh read.
 Data Read and the typed evaluator use the same cut check for ranked cursors.
+A typed or SQL read that goes on from an earlier page hears `RankedContinuationStale` for each event that ends the page (`page_told`), and the log names the event.
 A ranked cursor naming a different exact cut of the same database returns `RankedContinuationStale` with definite non-application, including when the mismatch is detected before routing.
 Typed vector reads select candidates from signed entries at the pinned cut and resolve candidate rows by point.
 The requested vector mode defaults to approximate at the declared recall target, and a small filtered population is scored exactly.

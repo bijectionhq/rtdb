@@ -8,7 +8,8 @@ use rtdb_fold_persisted::{HeadState, history::AddressCoverage};
 use rtdb_fold_core::{erasure::LineageErasures};
 use rtdb_fold_core::erasure::{EraseBasis, require_within};
 use rtdb_log::{AppliedWatch, FreshProbe, QuorumHead};
-use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, BusyKind, ConflictKind, Kind, NotFoundKind, Result}, timestamp::Timestamp};
+use rtdb_typed::read::{PageLoss, PageTold, page_told};
 use rtdb_value::id::{Iid, TableRef};
 use tokio::sync::watch;
 use tokio::time::Instant;
@@ -383,6 +384,30 @@ pub use rtdb_fold_core::errors::ERASED_SINCE_BASIS;
 /// Whether `error` says that an erase outran the masks of a read. A new read at a fresh basis takes the masks again.
 /// An error that came over gRPC has the code of its kind and keeps the name of this one beside it, so the name decides.
 pub fn erased_since_basis(error: &Anomaly) -> bool { error.busy_code() == Some(ERASED_SINCE_BASIS.name) }
+
+/// What `error` says of the state behind a page that a reader wants to continue, if it says something of it.
+fn page_loss(error: &Anomaly) -> Option<PageLoss> {
+    if erased_since_basis(error) { return Some(PageLoss::Erased); }
+    match error.kind {
+        Kind::NotFound(NotFoundKind::CutRetired | NotFoundKind::NotRetained) => Some(PageLoss::Retired),
+        Kind::Conflict(ConflictKind::CutUndone | ConflictKind::IncarnationChanged) => Some(PageLoss::Restored),
+        Kind::Conflict(ConflictKind::RankedContinuationStale) => Some(PageLoss::Differs),
+        _ => None,
+    }
+}
+
+/// The error that a read hears for `error`. One that goes on from an earlier page (`continues`) hears one refusal for each event
+/// that ends the page, and the log has the cause.
+pub fn page_refusal(continues: bool, error: Anomaly) -> Anomaly {
+    let loss = page_loss(&error);
+    match page_told(continues, loss) {
+        PageTold::AsItIs => error,
+        PageTold::BeginAgain => {
+            tracing::info!(cause = ?loss, "A page could not be continued");
+            rtdb_typed::query::page_ended()
+        }
+    }
+}
 
 /// The answer of `read`, which admits, captures and reads on its own. It runs once more where an erase outran the masks of its
 /// first run, because nothing of that run left the server. What the first run counted into `report` is dropped.

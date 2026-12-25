@@ -1375,6 +1375,7 @@ pub async fn sealed_read(
     backend: &BoundHeads, request: proto::SealedReadRequest, report: &rtdb_typed::read::ReadReport,
 ) -> Result<UnaryAnswer<proto::SealedReadReply>, Status> {
     use proto::sealed_read_reply::Outcome;
+    let continues = typed_wire::continues(&request.queries);
     let (database, result, work) = match DecodedSealedRead::try_from(request) {
         Ok(mut decoded) => {
             decoded.work = report.clone();
@@ -1391,6 +1392,7 @@ pub async fn sealed_read(
         ),
     };
     let database_id = Bytes::copy_from_slice(&database.0);
+    let result = result.map_err(|reason| crate::protocol::continuation::told_reason(continues, reason, &work));
     Ok(match result {
         Ok((page, release)) => {
             let (page, closure) = page.split();
