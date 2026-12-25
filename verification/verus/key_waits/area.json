@@ -1,0 +1,91 @@
+{
+  "summary": "How long a node waits before it tests its segment keys for a seat again and before it asks a successor again: a first wait, twice as long for each time, up to a most.",
+  "caller_sources": [
+    "rust/crates/cell/src/agent/key_watch.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::wait_step::twice_is_positive": "rust/crates/cell/src/agent/wait_step.rs",
+    "proof::wait_step::doubled": "rust/crates/cell/src/agent/wait_step.rs",
+    "proof::wait_step::wait_to_test": "rust/crates/cell/src/agent/wait_step.rs",
+    "proof::wait_step::test_due": "rust/crates/cell/src/agent/wait_step.rs",
+    "proof::laws::a_time_more_waits_no_less": "verification/verus/key_waits/laws.rs",
+    "proof::laws::no_test_waits_past_the_most": "verification/verus/key_waits/laws.rs"
+  },
+  "controls": {
+    "a_wait_passes_the_most": {
+      "defect": "A wait grows past the longest one that is allowed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/wait_step.rs",
+          "find": "if wait < most { wait } else { most }\n",
+          "replace": "wait\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/wait_step.rs",
+          "function": "doubled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wait_stops_growing": {
+      "defect": "Every wait after the first is as long as the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/wait_step.rs",
+          "find": "wait = if wait > most - wait { most } else { wait + wait };",
+          "replace": "wait = wait;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/wait_step.rs",
+          "function": "doubled",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_first_test_counts_as_a_doubling": {
+      "defect": "The second test already waits twice as long.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/wait_step.rs",
+          "find": "if alike == 0 { 0 } else { alike - 1 }",
+          "replace": "alike"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/wait_step.rs",
+          "function": "wait_to_test",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_untested_seat_waits": {
+      "defect": "A seat that was never tested is not tested.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/wait_step.rs",
+          "find": "        None => true,",
+          "replace": "        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/wait_step.rs",
+          "function": "test_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

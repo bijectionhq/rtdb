@@ -4,8 +4,10 @@ pub mod admission;
 mod asked_passes;
 pub mod key_watch;
 pub mod mover;
+mod pass_step;
 pub mod pool_acts;
 pub mod residency;
+mod wait_step;
 
 use std::sync::{
     Arc, OnceLock, Weak,

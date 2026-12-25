@@ -27,6 +27,7 @@ use super::{
     AgentOptions,
     admission::{Activation, Admission, Admitted, Load, store_prefix},
     key_watch::KeySeat,
+    pass_step::{NextEnd, left_after},
     NodePresence,
 };
 
@@ -801,17 +802,15 @@ impl NodeServing {
             None => MaintenanceProgress::RetrySoon,
             Some(work) => {
                 let more = owed || work.rewrite_pending;
-                match work.next_witness {
+                let next = match work.next_witness {
                     Some(next) => match seat.advance_receipt_witness(next).await? {
-                        rtdb_writer::writer::ReceiptWitness::NotDue if !more =>
-                            MaintenanceProgress::RetryAt { at_micros: next.0 },
-                        rtdb_writer::writer::ReceiptWitness::NotDue
-                        | rtdb_writer::writer::ReceiptWitness::Advanced(_)
-                        | rtdb_writer::writer::ReceiptWitness::RetrySoon => MaintenanceProgress::RetrySoon,
+                        rtdb_writer::writer::ReceiptWitness::NotDue => NextEnd::Ahead(next.0),
+                        rtdb_writer::writer::ReceiptWitness::Advanced(_)
+                        | rtdb_writer::writer::ReceiptWitness::RetrySoon => NextEnd::Reached,
                     },
-                    None if more => MaintenanceProgress::RetrySoon,
-                    None => MaintenanceProgress::Done,
-                }
+                    None => NextEnd::Never,
+                };
+                left_after(more, next).into()
             }
         };
         if let Ok(witnessed) = rtdb_log::KeeperTime::new(&self.seats.pool_log().database(db.0))

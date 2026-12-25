@@ -2,13 +2,15 @@
 //!
 //! A second pass over the catalog would cancel the jobs of the first ([`crate::seat::Seat::bind_maintenance`]).
 
-use std::{collections::{BTreeMap, btree_map::Entry}, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use logkeeper_contract::effects::Tick;
 use parking_lot::Mutex;
 use rtdb_cell_due::{due_queue::DueKind, due_runner::{MaintenanceWork, limits::STOPPED_AFTER}};
 use rtdb_store::register::Db;
 use rtdb_value::error::Anomaly;
+
+use super::pass_step::{Begins, Last, begins};
 
 /// How long an asker waits for the end of a pass. It is well below the time that the asker gives its whole question
 /// ([`super::mover::TAKEOVER_WITHIN`]), so that the answer still arrives.
@@ -82,12 +84,14 @@ impl AskedPasses {
             Pass::Running => true,
             Pass::Failed { at, .. } => now.saturating_duration_since(*at) < STOPPED_AFTER,
         });
-        match passes.entry(key) {
-            Entry::Occupied(entry) if matches!(entry.get(), Pass::Running) => return Begun::Running,
-            Entry::Occupied(entry) => {
-                if let Pass::Failed { work: failed, error, .. } = entry.remove() && failed == *work { return Begun::Failed(error); }
-            }
-            Entry::Vacant(_) => {}
+        let last = passes.get(&key).map(|pass| match pass {
+            Pass::Running => Last::Running,
+            Pass::Failed { work: failed, .. } => Last::Failed { same: failed == work },
+        });
+        match begins(last) {
+            Begins::Waits => return Begun::Running,
+            Begins::Tells => if let Some(Pass::Failed { error, .. }) = passes.remove(&key) { return Begun::Failed(error); },
+            Begins::Pass => {}
         }
         passes.insert(key, Pass::Running);
         Begun::Pass(RunningPass { passes: Arc::clone(self), key, failed: None })

@@ -11,10 +11,10 @@ use rtdb_cell_membership::{dispatch::DispatchBudget, membership::WriterPeer};
 use crate::databases::catalog_name;
 use crate::handoff::{PreWarmAbort, PreWarmConfig, PreWarmPort, PreWarmReady};
 use crate::lifecycle::{acts::WakeBasis, dispatch_unavailable};
-use crate::peer::{Answer, Dialer, NodeRef, Request, Verdict};
+use crate::peer::{Answer, Dialer, MaintenanceProgress, NodeRef, Request, Verdict};
 use crate::seat::SeatKind;
 
-use super::{NodePresence, asked_passes::{AskedPasses, Begun, PASS_ANSWERED_WITHIN, due_kind}, key_watch::QUESTIONS_AT_ONCE, residency::{InUse, NodeServing, WakeKind, not_held}};
+use super::{NodePresence, asked_passes::{AskedPasses, Begun, PASS_ANSWERED_WITHIN, due_kind}, key_watch::QUESTIONS_AT_ONCE, pass_step::{Fires, Left, fires, left_when}, residency::{InUse, NodeServing, WakeKind, not_held}};
 
 pub(super) const TAKEOVER_WITHIN: Duration = Duration::from_secs(30);
 /// How long a move waits for one target while another can still be asked.
@@ -266,7 +266,7 @@ impl Mover {
             _ => return Ok(FireOutcome::Rerouted),
         };
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        let delay = i64::try_from(self.residency.maintenance_retry().as_millis()).unwrap_or(i64::MAX);
+        let delay = u32::try_from(self.residency.maintenance_retry().as_millis()).unwrap_or(u32::MAX);
         Ok(maintenance_fire_outcome(work, progress, now, delay))
     }
 
@@ -333,7 +333,6 @@ impl Mover {
     pub(crate) async fn maintain_here(
         &self, db: Db, work: &rtdb_cell_due::due_runner::MaintenanceWork, claimant: &rtdb_store::register::NodeId,
     ) -> Result<crate::peer::MaintenanceProgress> {
-        use crate::peer::MaintenanceProgress;
         let seats = self.residency.seats();
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         if !seats.registers().timers().holds_maintenance_claim(seats.pool(), db, work, claimant, now).await? {
@@ -353,10 +352,10 @@ impl Mover {
                 residency.maintain_held(hold, &asked).await
             }).await;
             let result = match ended.result {
-                Ok(MaintenanceProgress::Done | MaintenanceProgress::RetryAt { .. }) if ended.stopped_short => Ok(MaintenanceProgress::RetrySoon),
+                Ok(progress) => Ok(left_when(progress.into(), ended.stopped_short).into()),
                 // It did nothing, and the due comes back as it does for a pass that goes on.
                 Err(error) if error.code == rtdb_cell_records::errors::TURN_KEPT => Ok(MaintenanceProgress::StillRunning),
-                result => result,
+                Err(error) => Err(error),
             };
             match &result {
                 Err(error) => pass.failed(asked, error.clone(), clock.now()),
@@ -591,25 +590,39 @@ fn maintenance_fire_outcome(
     work: &rtdb_cell_due::due_runner::MaintenanceWork,
     progress: crate::peer::MaintenanceProgress,
     now_millis: i64,
-    retry_delay_millis: i64,
+    retry_delay_millis: u32,
 ) -> rtdb_cell_due::due_runner::FireOutcome {
-    use crate::peer::MaintenanceProgress;
     use rtdb_cell_due::due_runner::{FireOutcome, MaintenanceWork};
 
-    match progress {
-        MaintenanceProgress::Done => FireOutcome::Done,
-        MaintenanceProgress::StillRunning => FireOutcome::NotYet,
-        MaintenanceProgress::RetrySoon => {
-            if matches!(work, MaintenanceWork::ExpireIndex(_)) {
-                FireOutcome::NotYet
-            } else {
-                FireOutcome::Later { at: now_millis.saturating_add(retry_delay_millis) }
-            }
+    let left = match Left::from(progress) {
+        Left::Until(at_micros) => Left::Until(rtdb_cell_due::pacing::pacing_millis(at_micros)),
+        left => left,
+    };
+    match fires(left, matches!(work, MaintenanceWork::ExpireIndex(_)), now_millis, retry_delay_millis) {
+        Fires::Done => FireOutcome::Done,
+        Fires::NotYet => FireOutcome::NotYet,
+        Fires::Later(at) => FireOutcome::Later { at },
+    }
+}
+
+impl From<MaintenanceProgress> for Left {
+    fn from(progress: MaintenanceProgress) -> Self {
+        match progress {
+            MaintenanceProgress::Done => Self::Nothing,
+            MaintenanceProgress::RetrySoon => Self::More,
+            MaintenanceProgress::RetryAt { at_micros } => Self::Until(at_micros),
+            MaintenanceProgress::StillRunning => Self::GoesOn,
         }
-        MaintenanceProgress::RetryAt { at_micros } => {
-            let target = rtdb_cell_due::pacing::pacing_millis(at_micros);
-            let floor = now_millis.saturating_add(retry_delay_millis);
-            FireOutcome::Later { at: target.max(floor) }
+    }
+}
+
+impl From<Left> for MaintenanceProgress {
+    fn from(left: Left) -> Self {
+        match left {
+            Left::Nothing => Self::Done,
+            Left::More => Self::RetrySoon,
+            Left::Until(at_micros) => Self::RetryAt { at_micros },
+            Left::GoesOn => Self::StillRunning,
         }
     }
 }
@@ -691,7 +704,6 @@ async fn a_node_that_hangs_holds_up_only_its_own_moves() {
 #[cfg(test)]
 #[test]
 fn quiet_maintenance_progress_rearms_for_early_fast_clock_and_multi_horizon_receipts() {
-    use crate::peer::MaintenanceProgress;
     use rtdb_cell_due::due_runner::{FireOutcome, MaintenanceWork};
     use rtdb_typed::model::{IndexStageExpiry, TableName};
 

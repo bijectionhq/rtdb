@@ -9003,6 +9003,16 @@ verification/verus/asked_history/laws.rs	-	verus	keep	r-w1-core	Every uncovered 
 verification/verus/asked_history/laws.rs	asked_history	verus	keep	r-w1-core	Every uncovered position is asked about or reported as left out, never both (asked_history)	design	active
 verification/verus/asked_history/proof.rs	-	verus	keep	r-w1-core	Every uncovered position is asked about or reported as left out, never both (asked_history)	design	active
 verification/verus/asked_history/proof.rs	asked_history	verus	keep	r-w1-core	Every uncovered position is asked about or reported as left out, never both (asked_history)	design	active
+verification/verus/asked_pass/area.json	-	verus	keep	r-w2-fold	What the end of a maintenance pass means for the due that asked for it (no Lean rule)	design	active
+verification/verus/asked_pass/area.json	asked_pass	verus	keep	r-w2-fold	What the end of a maintenance pass means for the due that asked for it (no Lean rule)	design	active
+verification/verus/asked_pass/laws.rs	-	verus	keep	r-w2-fold	What the end of a maintenance pass means for the due that asked for it (no Lean rule)	design	active
+verification/verus/asked_pass/laws.rs	asked_pass	verus	keep	r-w2-fold	What the end of a maintenance pass means for the due that asked for it (no Lean rule)	design	active
+verification/verus/asked_pass/proof.rs	-	verus	keep	r-w2-fold	What the end of a maintenance pass means for the due that asked for it (no Lean rule)	design	active
+verification/verus/asked_pass/proof.rs	asked_pass	verus	keep	r-w2-fold	What the end of a maintenance pass means for the due that asked for it (no Lean rule)	design	active
+rust/crates/cell/src/agent/asked_passes.rs	asked_pass	verus	keep	r-w2-fold	What the end of a maintenance pass means for the due that asked for it (no Lean rule)	inferred	active
+rust/crates/cell/src/agent/mover.rs	asked_pass	verus	keep	r-w2-fold	What the end of a maintenance pass means for the due that asked for it (no Lean rule)	inferred	active
+rust/crates/cell/src/agent/pass_step.rs	asked_pass	verus	keep	r-w2-fold	What the end of a maintenance pass means for the due that asked for it (no Lean rule)	inferred	active
+rust/crates/cell/src/agent/residency.rs	asked_pass	verus	keep	r-w2-fold	What the end of a maintenance pass means for the due that asked for it (no Lean rule)	inferred	active
 rust/crates/erasure/src/passes/erasure/audit/verdict.rs	audit_verdict	verus	keep	r-w7-erase	RTDB.Erase (no Lean rule): an erase is complete only once an audit read everything it had to and found nothing [spec/erasure.allium] (audit_verdict)	design	active
 rust/crates/erasure/src/passes/erasure/audit.rs	audit_verdict	verus	keep	r-w7-erase	RTDB.Erase (no Lean rule): an erase is complete only once an audit read everything it had to and found nothing [spec/erasure.allium] (audit_verdict)	design	active
 verification/verus/audit_verdict/area.json	-	verus	keep	r-w7-erase	RTDB.Erase (no Lean rule): an erase is complete only once an audit read everything it had to and found nothing [spec/erasure.allium] (audit_verdict)	design	active
@@ -13861,6 +13871,14 @@ verification/verus/key_sweep/laws.rs	-	verus	keep	r-w1-core	KEY-SWEEP-1..4: no k
 verification/verus/key_sweep/laws.rs	key_sweep	verus	keep	r-w1-core	KEY-SWEEP-1..4: no key of a log is called gone that nobody saw gone	design	active
 verification/verus/key_sweep/proof.rs	-	verus	keep	r-w1-core	KEY-SWEEP-1..4: no key of a log is called gone that nobody saw gone	design	active
 verification/verus/key_sweep/proof.rs	key_sweep	verus	keep	r-w1-core	KEY-SWEEP-1..4: no key of a log is called gone that nobody saw gone	design	active
+verification/verus/key_waits/area.json	-	verus	keep	r-w2-fold	The waits of a node that cannot use its segment keys (no Lean rule): each is twice the last, up to a most	design	active
+verification/verus/key_waits/area.json	key_waits	verus	keep	r-w2-fold	The waits of a node that cannot use its segment keys (no Lean rule): each is twice the last, up to a most	design	active
+verification/verus/key_waits/laws.rs	-	verus	keep	r-w2-fold	The waits of a node that cannot use its segment keys (no Lean rule): each is twice the last, up to a most	design	active
+verification/verus/key_waits/laws.rs	key_waits	verus	keep	r-w2-fold	The waits of a node that cannot use its segment keys (no Lean rule): each is twice the last, up to a most	design	active
+verification/verus/key_waits/proof.rs	-	verus	keep	r-w2-fold	The waits of a node that cannot use its segment keys (no Lean rule): each is twice the last, up to a most	design	active
+verification/verus/key_waits/proof.rs	key_waits	verus	keep	r-w2-fold	The waits of a node that cannot use its segment keys (no Lean rule): each is twice the last, up to a most	design	active
+rust/crates/cell/src/agent/key_watch.rs	key_waits	verus	keep	r-w2-fold	The waits of a node that cannot use its segment keys (no Lean rule): each is twice the last, up to a most	inferred	active
+rust/crates/cell/src/agent/wait_step.rs	key_waits	verus	keep	r-w2-fold	The waits of a node that cannot use its segment keys (no Lean rule): each is twice the last, up to a most	inferred	active
 rust/crates/tx/src/family/stored_values.rs	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
 rust/crates/typed/src/model/decimal_type.rs	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
 rust/crates/value/src/signed_bytes.rs	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active

@@ -1,0 +1,127 @@
+{
+  "summary": "What becomes of the maintenance that a due asks for: no second pass of a kind begins beside a running one, a failure that nobody heard is told, and the due goes only on a whole pass that left nothing.",
+  "caller_sources": [
+    "rust/crates/cell/src/agent/asked_passes.rs",
+    "rust/crates/cell/src/agent/mover.rs",
+    "rust/crates/cell/src/agent/residency.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::pass_step::begins": "rust/crates/cell/src/agent/pass_step.rs",
+    "proof::pass_step::left_after": "rust/crates/cell/src/agent/pass_step.rs",
+    "proof::pass_step::left_when": "rust/crates/cell/src/agent/pass_step.rs",
+    "proof::pass_step::fires": "rust/crates/cell/src/agent/pass_step.rs",
+    "proof::laws::a_due_goes_on_a_whole_pass_only": "verification/verus/asked_pass/laws.rs",
+    "proof::laws::a_receipt_is_waited_for": "verification/verus/asked_pass/laws.rs"
+  },
+  "controls": {
+    "a_second_pass_begins": {
+      "defect": "A second pass begins and cancels the jobs of the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/pass_step.rs",
+          "find": "Some(Last::Running) => Begins::Waits,",
+          "replace": "Some(Last::Running) => Begins::Pass,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/pass_step.rs",
+          "function": "begins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_works_failure_is_told": {
+      "defect": "The failure of other work is told as the failure of this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/pass_step.rs",
+          "find": "Some(Last::Failed { same: false }) | None => Begins::Pass,",
+          "replace": "Some(Last::Failed { same: false }) => Begins::Tells,\n        None => Begins::Pass,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/pass_step.rs",
+          "function": "begins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owed_job_waits_for_a_receipt": {
+      "defect": "A job that is owed waits until the next receipt ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/pass_step.rs",
+          "find": "(true, _) | (false, NextEnd::Reached) => Left::More,\n        (false, NextEnd::Ahead(at))",
+          "replace": "(true, NextEnd::Never) | (_, NextEnd::Reached) => Left::More,\n        (_, NextEnd::Ahead(at))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/pass_step.rs",
+          "function": "left_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stopped_pass_ends_the_due": {
+      "defect": "A pass that its limits stopped ends the due.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/pass_step.rs",
+          "find": "(Left::Nothing | Left::Until(_), true) => Left::More,",
+          "replace": "(Left::Until(_), true) => Left::More,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/pass_step.rs",
+          "function": "left_when",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_end_ends_the_due": {
+      "defect": "A due goes while its pass still runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/pass_step.rs",
+          "find": "Left::GoesOn => Fires::NotYet,",
+          "replace": "Left::GoesOn => Fires::Done,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/pass_step.rs",
+          "function": "fires",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_due_comes_back_at_once": {
+      "defect": "A due whose time has come by the clock of the node, but not by the keepers, comes back without a pause.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/pass_step.rs",
+          "find": "Fires::Later(if at > soonest { at } else { soonest })",
+          "replace": "Fires::Later(at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/pass_step.rs",
+          "function": "fires",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

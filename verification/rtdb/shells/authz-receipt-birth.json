@@ -37,7 +37,7 @@
         "rust/crates/cell/src/agent/residency.rs"
       ],
       "require": {
-        "the seated pass rechecks the root and tenure before settling": "(?s)async fn maintain_held.*?let cancellation = seat\\.bind_maintenance\\(\\)\\?;[^;]*?seat\\.writer\\(\\)\\.apply_lineage_masks\\(\\)\\.await\\?;\\s+seat\\.writer\\(\\)\\.flush\\(\\)\\.await\\?;.*?let passed = self\\.jobs\\.pass\\(db\\.0, seat\\.writer\\(\\), &seat\\.planning, &cancellation\\)\\.await;\\s+let owed = !matches!\\(passed, Ok\\(false\\)\\);.*?match seat\\.writer\\(\\)\\.job_root\\(\\)\\.await\\? .*?receipt_work\\(db\\.0, root\\)\\.await\\?.*?let progress = match work \\{\\s+None => MaintenanceProgress::RetrySoon,.*?let more = owed \\|\\| work\\.rewrite_pending;.*?match work\\.next_witness.*?seat\\.advance_receipt_witness\\(next\\)\\.await\\?.*?ReceiptWitness::NotDue if !more =>\\s+MaintenanceProgress::RetryAt \\{ at_micros: next\\.0 \\},.*?ReceiptWitness::Advanced\\(_\\)\\s+\\| rtdb_writer::writer::ReceiptWitness::RetrySoon => MaintenanceProgress::RetrySoon,.*?None if more => MaintenanceProgress::RetrySoon,\\s+None => MaintenanceProgress::Done,.*?self\\.require_in_tenure\\(db, &hold\\)\\.await\\?;\\s+if cancellation\\.is_cancelled\\(\\) \\{ return Err\\(not_held\\(\\)\\); \\}\\s+passed\\.map\\(\\|_\\| progress\\)"
+        "the seated pass rechecks the root and tenure before settling": "(?s)async fn maintain_held.*?let cancellation = seat\\.bind_maintenance\\(\\)\\?;[^;]*?seat\\.writer\\(\\)\\.apply_lineage_masks\\(\\)\\.await\\?;\\s+seat\\.writer\\(\\)\\.flush\\(\\)\\.await\\?;.*?let passed = self\\.jobs\\.pass\\(db\\.0, seat\\.writer\\(\\), &seat\\.planning, &cancellation\\)\\.await;\\s+let owed = !matches!\\(passed, Ok\\(false\\)\\);.*?match seat\\.writer\\(\\)\\.job_root\\(\\)\\.await\\? .*?receipt_work\\(db\\.0, root\\)\\.await\\?.*?let progress = match work \\{\\s+None => MaintenanceProgress::RetrySoon,.*?let more = owed \\|\\| work\\.rewrite_pending;.*?match work\\.next_witness.*?seat\\.advance_receipt_witness\\(next\\)\\.await\\?.*?ReceiptWitness::NotDue => NextEnd::Ahead\\(next\\.0\\),\\s+rtdb_writer::writer::ReceiptWitness::Advanced\\(_\\)\\s+\\| rtdb_writer::writer::ReceiptWitness::RetrySoon => NextEnd::Reached,\\s+\\},\\s+None => NextEnd::Never,\\s+\\};\\s+left_after\\(more, next\\)\\.into\\(\\).*?self\\.require_in_tenure\\(db, &hold\\)\\.await\\?;\\s+if cancellation\\.is_cancelled\\(\\) \\{ return Err\\(not_held\\(\\)\\); \\}\\s+passed\\.map\\(\\|_\\| progress\\)"
       }
     },
     {
@@ -45,7 +45,7 @@
         "rust/crates/cell/src/agent/mover.rs"
       ],
       "require": {
-        "future horizons rearm above the pacing floor": "(?s)self\\.residency\\.maintain_held.*?maintenance_fire_outcome\\(work, progress, now, delay\\).*?MaintenanceProgress::RetryAt \\{ at_micros \\} => \\{\\s+let target = rtdb_cell_due::pacing::pacing_millis\\(at_micros\\);\\s+let floor = now_millis\\.saturating_add\\(retry_delay_millis\\);\\s+FireOutcome::Later \\{ at: target\\.max\\(floor\\) \\}"
+        "future horizons rearm above the pacing floor": "(?s)self\\.residency\\.maintain_held.*?maintenance_fire_outcome\\(work, progress, now, delay\\).*?Left::Until\\(at_micros\\) => Left::Until\\(rtdb_cell_due::pacing::pacing_millis\\(at_micros\\)\\),\\s+left => left,\\s+\\};\\s+match fires\\(left, matches!\\(work, MaintenanceWork::ExpireIndex\\(_\\)\\), now_millis, retry_delay_millis\\)"
       }
     },
     {

@@ -11,7 +11,7 @@ use rtdb_store::register::Db;
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Code, Result}};
 use tokio_util::sync::CancellationToken;
 
-use super::mover::{Mover, TAKEOVER_WITHIN};
+use super::{mover::{Mover, TAKEOVER_WITHIN}, wait_step};
 use crate::lifecycle::{acts::MoveFenceTarget, dispatch_unavailable, succession::{KeyAct, KeyQuestion, key_act}};
 use crate::passes::{Due, Job, run_job, stopped_by};
 use crate::peer::{Answer, ProbeKeys, Request};
@@ -36,11 +36,15 @@ const MOVES_TOLD: usize = 2;
 /// Two nodes whose keys fail in turn would otherwise pass a database back and forth for ever. The waits of one node are
 /// sums of a doubling series, so it gives a database away at most eleven times within a day.
 fn wait_after(moves: usize) -> Duration {
-    u32::try_from(moves).ok().and_then(|moves| 1_u32.checked_shl(moves))
-        .map_or(Duration::MAX, |times| SEAT_WITHOUT_KEY_FOR.saturating_mul(times))
+    let moves = u32::try_from(moves).unwrap_or(u32::MAX);
+    Duration::from_micros(wait_step::doubled(micros(SEAT_WITHOUT_KEY_FOR), moves, u64::MAX))
 }
 
 /// How often a node tests its keys for the seats that are in doubt.
+///
+/// After tests in a row with the same outcome the wait before the next one is twice as long each time, and never longer than
+/// the wait before a question. The first waits add up to [`SEAT_WITHOUT_KEY_FOR`], so the test that finds a question due comes
+/// no later for it.
 const LOOK_EVERY: Duration = Duration::from_secs(5);
 /// How long one own test may take. A slower one has failed.
 const OWN_KEYS_WITHIN: Duration = Duration::from_secs(5);
@@ -51,15 +55,6 @@ const LEAVING_WAITS_US: u64 = 0;
 const TESTS_A_LOOK: usize = 64;
 /// How many questions and moves run at once.
 pub(super) const QUESTIONS_AT_ONCE: usize = 16;
-
-/// The wait before the next own test of a seat after `alike` tests in a row with the same outcome: 5 s, twice as long each
-/// time, and never longer than the wait before a question.
-///
-/// The first waits add up to [`SEAT_WITHOUT_KEY_FOR`], so the test that finds a question due comes no later for it.
-fn wait_to_test(alike: u32) -> Duration {
-    let times = 1_u32.checked_shl(alike.saturating_sub(1)).unwrap_or(u32::MAX);
-    LOOK_EVERY.saturating_mul(times).min(SEAT_WITHOUT_KEY_FOR)
-}
 
 /// Seats that this node kept although it cannot use its segment keys, because no successor proved that it can or because the
 /// longer wait after earlier moves still runs.
@@ -115,8 +110,8 @@ impl Doubt {
 
     /// Whether another own test of `seat` is due at `now`.
     fn test_due(&self, seat: KeySeat, now: Tick) -> bool {
-        self.tested.filter(|last| last.seat == seat)
-            .is_none_or(|last| now.saturating_duration_since(last.at) >= wait_to_test(last.alike))
+        let last = self.tested.filter(|last| last.seat == seat).map(|last| (last.alike, micros(now.saturating_duration_since(last.at))));
+        wait_step::test_due(last, micros(LOOK_EVERY), micros(SEAT_WITHOUT_KEY_FOR))
     }
 }
 
@@ -353,6 +348,7 @@ mod tests {
 
     #[test]
     fn own_tests_back_off_to_the_wait_before_a_question_and_not_past_it() {
+        let wait_to_test = |alike| Duration::from_micros(wait_step::wait_to_test(alike, micros(LOOK_EVERY), micros(SEAT_WITHOUT_KEY_FOR)));
         assert_eq!((1..=3).map(wait_to_test).sum::<Duration>(), SEAT_WITHOUT_KEY_FOR, "the fourth test finds the question due");
         for alike in 1..70 { assert!(wait_to_test(alike) <= wait_to_test(alike + 1)); }
         assert_eq!(wait_to_test(u32::MAX), SEAT_WITHOUT_KEY_FOR);

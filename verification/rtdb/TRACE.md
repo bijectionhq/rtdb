@@ -846,6 +846,7 @@ The table says what is registered. A run record says what passed.
 | [`arrow_tail`](../verus/arrow_tail/area.json) | 3 | 3 | `rust/crates/format/src/arrow_tail.rs` |
 | [`ask_step`](../verus/ask_step/area.json) | 6 | 5 | `rust/crates/cell/src/peer/ask_step.rs` |
 | [`asked_history`](../verus/asked_history/area.json) | 5 | 3 | `rust/crates/log/src/unread/accounting.rs`, `rust/crates/log/src/unread/asked.rs` |
+| [`asked_pass`](../verus/asked_pass/area.json) | 6 | 6 | `rust/crates/cell/src/agent/pass_step.rs` |
 | [`attach_run`](../verus/attach_run/area.json) | 8 | 15 | `rust/crates/cell/src/lifecycle/desk/attach_run.rs` |
 | [`attach_turns`](../verus/attach_turns/area.json) | 5 | 4 | `rust/crates/cell/src/control/balancer/attach_turns.rs`, `rust/crates/effects/src/actor/contract.rs` |
 | [`attachment_access`](../verus/attachment_access/area.json) | 14 | 12 | `rust/crates/database/src/attached/tenant_access.rs`, `rust/crates/database/src/serving/access.rs`, `rust/crates/database/src/serving/role.rs` |
@@ -1293,6 +1294,7 @@ The table says what is registered. A run record says what passed.
 | [`key_span`](../verus/key_span/area.json) | 10 | 7 | `rust/crates/value/src/index_key/span.rs`, `rust/crates/value/src/lex_native.rs` |
 | [`key_state`](../verus/key_state/area.json) | 21 | 12 | `rust/crates/keys/src/family_head/recovery/settlement.rs`, `rust/crates/keys/src/key_state.rs`, `rust/crates/seal/src/chunk_nonce.rs`, `rust/crates/value/src/big_endian.rs` |
 | [`key_sweep`](../verus/key_sweep/area.json) | 11 | 12 | `rust/crates/reclaim-ledger/src/collection/key_sweep.rs` |
+| [`key_waits`](../verus/key_waits/area.json) | 6 | 4 | `rust/crates/cell/src/agent/wait_step.rs` |
 | [`keyed_bags`](../verus/keyed_bags/area.json) | 6 | 9 | `rust/crates/typed/src/maintained/keyed_bags.rs` |
 | [`keyed_index`](../verus/keyed_index/area.json) | 7 | 9 | `rust/crates/value/src/keyed.rs`, `rust/crates/value/src/keyed_index.rs` |
 | [`keyed_message`](../verus/keyed_message/area.json) | 16 | 10 | `rust/crates/crypto/src/keyed_message.rs` |

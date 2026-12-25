@@ -3321,7 +3321,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the seated pass rechecks the root and tenure before settling", "passed.map(|_| progress)", "Ok(progress)"),
             ("the seated pass rechecks the root and tenure before settling",
              "seat.writer().apply_lineage_masks().await?;\n        seat.writer().flush().await?;", "seat.writer().flush().await?;"),
-            ("future horizons rearm above the pacing floor", "at: target.max(floor)", "at: floor"),
+            ("future horizons rearm above the pacing floor", "Left::Until(rtdb_cell_due::pacing::pacing_millis(at_micros))", "Left::Until(at_micros / 1_000)"),
             ("the maintenance fire reserves before dispatch and settles its successor",
              "timers.retime_fire(&claim.work, now, again_at, Attempt::Succeeded)", "timers.settle(&claim.work, now)"),
             ("a simultaneous rearm survives successful settlement",
