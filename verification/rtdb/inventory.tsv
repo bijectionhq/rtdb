@@ -12691,3 +12691,12 @@ rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs	birth_run	verus	keep	r
 rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
 rust/crates/effects/src/plan/contract.rs	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
+rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs	replacement_run	verus	keep	r-w1-core	A replacement of a lost region stands only once the source's open erases are on record (replacement_run)	design	active
+rust/crates/cell/src/lifecycle/region_recovery/root.rs	replacement_run	verus	keep	r-w1-core	A replacement of a lost region stands only once the source's open erases are on record (replacement_run)	design	active
+rust/crates/effects/src/plan/contract.rs	replacement_run	verus	keep	r-w1-core	A replacement of a lost region stands only once the source's open erases are on record (replacement_run)	design	active
+verification/verus/replacement_run/area.json	-	verus	keep	r-w1-core	A replacement of a lost region stands only once the source's open erases are on record (replacement_run)	design	active
+verification/verus/replacement_run/area.json	replacement_run	verus	keep	r-w1-core	A replacement of a lost region stands only once the source's open erases are on record (replacement_run)	design	active
+verification/verus/replacement_run/laws.rs	-	verus	keep	r-w1-core	A replacement of a lost region stands only once the source's open erases are on record (replacement_run)	design	active
+verification/verus/replacement_run/laws.rs	replacement_run	verus	keep	r-w1-core	A replacement of a lost region stands only once the source's open erases are on record (replacement_run)	design	active
+verification/verus/replacement_run/proof.rs	-	verus	keep	r-w1-core	A replacement of a lost region stands only once the source's open erases are on record (replacement_run)	design	active
+verification/verus/replacement_run/proof.rs	replacement_run	verus	keep	r-w1-core	A replacement of a lost region stands only once the source's open erases are on record (replacement_run)	design	active

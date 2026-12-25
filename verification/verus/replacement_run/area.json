@@ -1,0 +1,155 @@
+{
+  "summary": "The acts by which an import bears its replacement. The replacement's root is published only after the source's open erases are on record, and its head stands only on such a root. A publication without an answer is settled by a look, and a replacement that is disposed is never born again.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/region_recovery/root.rs"
+  ],
+  "required_functions": {
+    "proof::replacement_run::begin": "rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs",
+    "proof::replacement_run::ReplacementRun::on": "rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs",
+    "proof::replacement_run::ReplacementRun::step": "rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs",
+    "proof::laws::open_erases_come_before_the_replacement": "verification/verus/replacement_run/laws.rs",
+    "proof::laws::a_lost_answer_is_settled_by_a_look": "verification/verus/replacement_run/laws.rs",
+    "proof::laws::a_disposed_replacement_is_not_born": "verification/verus/replacement_run/laws.rs"
+  },
+  "controls": {
+    "the_root_comes_before_the_open_erases": {
+      "defect": "The contract and the step publish the root right after the files, so the open erases of the lost region are owed by nobody.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs",
+          "find": "next(Act::Owe(root), Stage::Owing),",
+          "replace": "next(Act::Publish(root), Stage::Publishing),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs",
+          "find": "Next::Ask(Act::Owe(root), ReplacementRun { stage: Stage::Owing })",
+          "replace": "Next::Ask(Act::Publish(root), ReplacementRun { stage: Stage::Publishing })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/replacement_run/laws.rs",
+          "function": "open_erases_come_before_the_replacement",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_failed_publication_starts_over": {
+      "defect": "The contract and the step import again where the publication failed and no root stands, so a birth has no end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs",
+          "find": "(Stage::Confirming(why), Told::NoRoot) => ends(Err(Unfinished::Failed(why))),",
+          "replace": "(Stage::Confirming(why), Told::NoRoot) => next(Act::Import, Stage::Importing),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs",
+          "find": "(Stage::Confirming(why), Told::NoRoot) => Next::Done(Err(Unfinished::Failed(why))),",
+          "replace": "(Stage::Confirming(_), Told::NoRoot) => Next::Ask(Act::Import, ReplacementRun { stage: Stage::Importing }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/replacement_run/laws.rs",
+          "function": "open_erases_come_before_the_replacement",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_disposed_replacement_is_imported": {
+      "defect": "The contract and the step tell a disposed replacement as the birth of another import.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs",
+          "find": "ends(Err(Unfinished::Disposed)),",
+          "replace": "ends(Err(Unfinished::Another)),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs",
+          "find": "Next::Done(Err(Unfinished::Disposed)),",
+          "replace": "Next::Done(Err(Unfinished::Another)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/replacement_run/laws.rs",
+          "function": "a_disposed_replacement_is_not_born",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_answer_ends_the_birth": {
+      "defect": "The contract and the step end the birth where the publication gave no answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs",
+          "find": "(Stage::Publishing, Told::Failed(why)) => next(Act::Confirm, Stage::Confirming(why)),",
+          "replace": "(Stage::Publishing, Told::Failed(why)) => ends(Err(Unfinished::Failed(why))),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs",
+          "find": "(Stage::Publishing, Told::Failed(why)) => Next::Ask(Act::Confirm, ReplacementRun { stage: Stage::Confirming(why) }),",
+          "replace": "(Stage::Publishing, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/replacement_run/laws.rs",
+          "function": "a_lost_answer_is_settled_by_a_look",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_begins_with_the_head": {
+      "defect": "The run takes the first answer as one about the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs",
+          "find": "    Next::Ask(Act::Look, ReplacementRun { stage: Stage::Looking })\n",
+          "replace": "    Next::Ask(Act::Look, ReplacementRun { stage: Stage::Heading })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_plan_steps_by_itself": {
+      "defect": "The plan's step ends every birth as one of another import.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Done(Err(Unfinished::Another))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

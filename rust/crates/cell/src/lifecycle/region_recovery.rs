@@ -34,6 +34,7 @@ mod import_run;
 mod bucket_run;
 mod pass_step;
 mod release_run;
+mod replacement_run;
 pub mod installer;
 pub mod partner;
 pub mod root;

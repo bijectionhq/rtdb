@@ -9,11 +9,12 @@
 //! `SucceedsLoss { lost: source, start: At(point) }` at position one, on the stream aligned at the certified cut.
 //! The committed birth digest is the digest of the birth root's bytes, which the head names.
 
-use std::{future::Future, sync::Arc};
+use std::{convert::Infallible, future::Future, sync::Arc};
 
 use async_trait::async_trait;
-use logkeeper_contract::{Refusal, RootBasis, WriteError};
+use logkeeper_contract::{Head, Refusal, RootBasis, Versioned, WriteError};
 use rtdb_domain::names::CellName;
+use rtdb_effects::plan::drive;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, birth_object, put_birth_root};
 use rtdb_keys::family_head::recovery::{image::{CertifiedImage, ImageBinding}, replaced::ReplacedRegions};
 use rtdb_history::succession::Succession;
@@ -28,6 +29,7 @@ use rtdb_value::error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result};
 
 use super::history::ReplacementRoot;
 use super::installer::ReplacementBirth;
+use super::replacement_run::{self, Act, Told, Unfinished};
 use crate::{databases::WriterDatabases, lifecycle::{birth_deadlines, seats::{BIRTH_BOUND, BIRTH_IN_FLIGHT, arm_late_birth}}};
 
 /// Passive Object over this Cell's writer storage domain and its pool's log.
@@ -128,48 +130,74 @@ impl ReplacementRoot for ImportedRoots {
                 Kind::Incorrect(IncorrectKind::Invalid).code(), "A replacement root disagrees with its checked image",
             ));
         }
+        let port = |act| async move { Ok::<_, Infallible>(self.birth_act(birth, act).await.unwrap_or_else(Told::Failed)) };
+        let Ok(end) = drive(replacement_run::begin(), port).await;
+        end.map(|(cold, _)| logkeeper_contract::root_digest(&cold.root)).map_err(|unfinished| match unfinished {
+            Unfinished::Disposed => disposed(*replacement),
+            Unfinished::Another => another_birth(),
+            Unfinished::Failed(why) => why,
+            Unfinished::Unsettled => Anomaly::from_code(
+                rtdb_cell_records::errors::ACT_OUTCOME, "An act of the import got the answer to another one; retry",
+            ).with_prior_use_unknown(),
+        })
+    }
+}
+
+/// The replacement's root with the head that stands on it.
+type Born = (ColdImage, Versioned<Head>);
+
+impl ImportedRoots {
+    /// The parked head on `cold`, created now or by an earlier attempt. `None` if the head is another one.
+    async fn stand_head(&self, replacement: Uuid, image: &CertifiedImage, cold: ColdImage) -> Result<Option<Born>> {
+        let ColdRoot::Imported(imported) = cold.decode()? else { return Ok(None) };
+        let log = self.log.database(replacement);
+        let inherited = InheritedDeadlines::decode(&image.base().deadlines)?;
+        let deadlines = birth_deadlines::stage_imported(
+            self.databases.opener(), log.db.cell.as_str(), Db(replacement), &imported, &cold.root, &inherited,
+        ).await?;
+        match log.create_with_deadlines(cold.root.clone(), deadlines).await {
+            Ok(head) => Ok(Some((cold, head))),
+            Err(WriteError::Definite(Refusal::Exists)) => {
+                let head = log.observe_head().await.map_err(log_error)?.head;
+                Ok((ColdImage::of_cold_head(&head.value).as_ref() == Some(&cold)).then_some((cold, head)))
+            }
+            Err(error) => Err(write_error(error)),
+        }
+    }
+
+    /// Carries out one act of `birth`. An error says nothing of whether a write landed.
+    async fn birth_act(&self, birth: &ReplacementBirth<'_>, act: Act<ColdImage, Born>) -> Result<Told<ColdImage, Born, Anomaly>> {
+        let ReplacementBirth { source, replacement, binding, image, .. } = birth;
         let storage = self.databases.opener();
-        let cold = match self.published(*replacement, binding, image).await? {
-            Some(published) => published,
-            None => {
-                if storage.disposal_admitted(*replacement).await? {
-                    // This attempt outlived the replacement that another one bore. Its timer takes the birth record back too.
-                    self.databases.collection().withdraw_late_birth(*replacement).await?;
-                    return Err(disposed(*replacement));
-                }
-                let cold = storage.import_image(*replacement, image, binding, &self.realm()?).await?;
-                // Before the birth root, so a replacement that serves never lacks one of them.
+        Ok(match act {
+            Act::Look | Act::Confirm => self.published(*replacement, binding, image).await?.map_or(Told::NoRoot, Told::Root),
+            Act::Ask => if storage.disposal_admitted(*replacement).await? { Told::Disposed } else { Told::Lives },
+            // This attempt outlived the replacement that another one bore. Its timer takes the birth record back too.
+            Act::Withdraw => {
+                self.databases.collection().withdraw_late_birth(*replacement).await?;
+                Told::Withdrawn
+            }
+            Act::Import => Told::Imported(storage.import_image(*replacement, image, binding, &self.realm()?).await?),
+            Act::Owe(cold) => {
                 self.keep_open_erases(*source, image).await?;
-                // The import has no bound in time, so the root is published by an attempt of its own.
-                let published = self.recording(*replacement, async {
+                Told::Owed(cold)
+            }
+            // The import has no bound in time, so the root is published by an attempt of its own.
+            Act::Publish(cold) => {
+                self.recording(*replacement, async {
                     if storage.disposal_admitted(*replacement).await? { return Err(disposed(*replacement)); }
                     put_birth_root(storage.store().as_ref(), *replacement, &cold, None).await
-                }).await;
-                match published {
-                    Ok(()) => cold,
-                    // A concurrent attempt published first: its root is the birth.
-                    Err(error) => self.published(*replacement, binding, image).await?.ok_or(error)?,
-                }
+                }).await?;
+                Told::Published(cold)
             }
-        };
-        let ColdRoot::Imported(imported) = cold.decode()? else { return Err(another_birth()) };
-        let log = self.log.database(*replacement);
-        let inherited = InheritedDeadlines::decode(&image.base().deadlines)?;
-        let deadlines = birth_deadlines::stage_imported(storage, log.db.cell.as_str(), Db(*replacement), &imported, &cold.root, &inherited).await?;
-        let head = match log.create_with_deadlines(cold.root.clone(), deadlines).await {
-            Ok(head) => head,
-            Err(WriteError::Definite(Refusal::Exists)) => {
-                let observed = log.observe_head().await.map_err(log_error)?;
-                if ColdImage::of_cold_head(&observed.head.value).as_ref() != Some(&cold) {
-                    return Err(another_birth());
-                }
-                observed.head
+            Act::Head(cold) => self.stand_head(*replacement, image, cold).await?.map_or(Told::Another, Told::Headed),
+            // The source is fenced before any birth, so no deadline fires on both sides.
+            Act::Arm((cold, head)) => {
+                let log = self.log.database(*replacement);
+                birth_deadlines::arm(&self.registers, self.databases.as_ref(), &log, &head, Succession::Region, &self.node).await?;
+                Told::Armed((cold, head))
             }
-            Err(error) => return Err(write_error(error)),
-        };
-        // The source is fenced before any birth, so no deadline fires on both sides.
-        birth_deadlines::arm(&self.registers, self.databases.as_ref(), &log, &head, Succession::Region, &self.node).await?;
-        Ok(logkeeper_contract::root_digest(&cold.root))
+        })
     }
 }
 
@@ -183,7 +211,6 @@ fn another_birth() -> Anomaly {
 
 #[cfg(test)]
 pub(in crate::lifecycle) mod tests {
-    use logkeeper_contract::Head;
     use std::num::NonZeroU64;
 
     use rtdb_domain::names::CellName;

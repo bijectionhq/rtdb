@@ -4383,7 +4383,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a timer is armed before an import attempt writes, and the attempt ends before it fires",
              "BIRTH_BOUND.saturating_sub(BIRTH_IN_FLIGHT)", ("BIRTH_BOUND",)),
             ("an import writes its birth record and its birth root under that timer alone",
-             "let published = self.recording(*replacement, async {", ("let published = (async {",)),
+             "self.recording(*replacement, async {", ("(async {",)),
             ("a lost region without its own statement stays outstanding",
              "None => regions.outstanding.push(lost.clone()),", ("None => {}",)),
             ("a purge waits for every outstanding region and its receipt names the destroyed ones",
