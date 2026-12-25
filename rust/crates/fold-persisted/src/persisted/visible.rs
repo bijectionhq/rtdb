@@ -26,7 +26,7 @@ mod start;
 
 pub use receipt::ReceiptVersion;
 pub(super) use receipt::selected_receipt;
-pub(super) use believed::{BelievedHistory, Window, believed, changed_since, is_whole};
+pub(super) use believed::{Aside, BelievedHistory, Window, believed, changed_since, is_whole};
 pub(super) use gather::page_may_add;
 
 /// Whether a page whose newest version has the system time `newest` may hold a version no older than `stop`, the version at

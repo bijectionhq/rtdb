@@ -6443,6 +6443,7 @@
         "rtdb_fold_persisted::history::group_steps::add_all": "rust/crates/fold-persisted/src/history/group_steps.rs",
         "rtdb_fold_persisted::history::group_steps::count_at": "rust/crates/fold-persisted/src/history/group_steps.rs",
         "rtdb_fold_persisted::history::group_steps::merge": "rust/crates/fold-persisted/src/history/group_steps.rs",
+        "rtdb_fold_persisted::history::group_steps::raises": "rust/crates/fold-persisted/src/history/group_steps.rs",
         "rtdb_fold_persisted::history::group_steps::stands": "rust/crates/fold-persisted/src/history/group_steps.rs",
         "rtdb_fold_persisted::history::group_steps::total_inserts": "rust/crates/fold-persisted/src/history/group_steps.rs",
         "rtdb_fold_persisted::history::group_steps::total_pushes": "rust/crates/fold-persisted/src/history/group_steps.rs",
@@ -7206,6 +7207,18 @@
           "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
           "find": "Some(end) => end < floor,",
           "replace": "Some(end) => end <= floor,"
+        },
+        "a_row_that_is_added_after_another_left_is_not_judged": {
+          "function": "rtdb_fold_persisted::history::group_steps::raises",
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "find": "        if held > 0 { return true; }\n",
+          "replace": "        if held > 0 && i == 1 { return true; }\n"
+        },
+        "a_row_that_only_leaves_is_judged": {
+          "function": "rtdb_fold_persisted::history::group_steps::raises",
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "find": "        if held > 0 { return true; }\n",
+          "replace": "        if held != 0 { return true; }\n"
         },
         "two_steps_of_one_time_stand": {
           "function": "rtdb_fold_persisted::history::group_steps::stands",

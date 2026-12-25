@@ -514,7 +514,6 @@ impl ReadSet {
                         let standing = visible::believed(whole, held.from);
                         for event in standing { charge.event(event)?; }
                         held.events = standing.to_vec();
-                        held.unread.clear();
                         continue;
                     }
                     let rows = written.of(*iid);
@@ -550,7 +549,7 @@ impl ReadSet {
                         continue;
                     };
                     let seek = is_seek.then(|| SeekVersions::decided_on(table, at.system_time));
-                    if !bring_forward_range(entries, written, &self.points, table, lo, hi, seek, &mut charge)? {
+                    if !bring_forward_range(entries, written, (&self.points, &self.aside), table, lo, hi, seek, &mut charge)? {
                         residual.insert(key);
                     }
                 }
@@ -626,7 +625,8 @@ impl ReadSet {
 /// Adds retained events to existing nominations, plus newly nominated entities whose base point history was prefetched.
 /// A range holds every version of an entity, and a seek those that `seek` asks for at the new cut.
 pub(super) fn bring_forward_range(
-    entries: &mut RangeEntries, written: &[StoredEvent], points: &BTreeMap<(TableRef, Iid), Vec<StoredEvent>>,
+    entries: &mut RangeEntries, written: &[StoredEvent],
+    (points, aside): (&BTreeMap<(TableRef, Iid), Vec<StoredEvent>>, &AsideCells),
     table: &TableRef, lo: &[u8], hi: &[u8], seek: Option<SeekVersions>, charge: &mut Charge<'_>,
 ) -> Result<bool> {
     let held: BTreeSet<_> = entries.iter().filter_map(|(_, history)| history.first().map(|event| event.iid)).collect();
@@ -650,6 +650,8 @@ pub(super) fn bring_forward_range(
         let Some(key) = nomination else { continue; };
         // Points precede ranges and seeks in ReadKey order. A held point already includes this suffix.
         let Some(history) = points.get(&(table.clone(), event.iid)) else { return Ok(false); };
+        // A range holds whole rows alone. Its own read refuses this one by its name.
+        if aside.whole(table, history).is_err() { return Ok(false); }
         enters.insert(event.iid, (key, history));
     }
     for (_, history) in entries.iter_mut() {

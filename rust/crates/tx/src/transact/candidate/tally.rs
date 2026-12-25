@@ -4,6 +4,7 @@
 use rtdb_fold_persisted::meta::{BranchTable, GroupedCount};
 use rtdb_fold_persisted::history::{CountedGroup, GroupCount, keeps_group_counts};
 use rtdb_fold_persisted::history::group_counts_table;
+use rtdb_fold_persisted::meta::Sighting;
 use rtdb_value::{id::{EntityId, TableRef}, error::Result, time::Interval, timestamp::Timestamp, value::Value};
 
 use super::super::db_writer::{Version, visible};
@@ -11,6 +12,23 @@ use super::super::state::{Rows, current_generation};
 use super::*;
 
 type Steps = BTreeMap<Timestamp, i64>;
+
+/// The versions of a tallied row before a write.
+#[derive(Default)]
+pub(super) struct Before {
+    versions: Vec<Version>,
+    /// The columns that the version of the same place lacks, because no reader decodes them. Only an erase goes on with such a
+    /// row, and for any other write this is empty.
+    aside: Vec<BTreeSet<String>>,
+}
+
+/// What a row adds to the groups of a constraint.
+#[derive(Default)]
+struct Contribution {
+    groups: BTreeMap<Vec<u8>, Steps>,
+    /// A version counts towards a group that nobody can read.
+    unplaced: bool,
+}
 
 impl Candidate<'_> {
     /// Whether a write to `table` moves a tally, so its prior history has to be kept until [`Self::fold_tallies`].
@@ -27,9 +45,33 @@ impl Candidate<'_> {
     /// Keeps the versions of `id` that stood before this candidate's first write to it since the last fold.
     pub(super) fn remember(&mut self, table: &TableRef, id: &EntityId) -> Result<()> {
         if !self.tallied(table) || self.before.contains_key(&(table.clone(), id.clone())) { return Ok(()); }
-        let history = self.standing(table, id, self.counted_from(table))?;
-        self.before.insert((table.clone(), id.clone()), history);
+        let versions = self.standing(table, id, self.counted_from(table))?;
+        self.before.insert((table.clone(), id.clone()), Before { versions, aside: Vec::new() });
         Ok(())
+    }
+
+    /// As [`Self::remember`] for a write that erases versions of the row, which goes on whatever its cells hold.
+    pub(super) fn remember_erased(&mut self, table: &TableRef, id: &EntityId) -> Result<()> {
+        if !self.tallied(table) || self.before.contains_key(&(table.clone(), id.clone())) { return Ok(()); }
+        let before = self.tolerant(table, id)?;
+        self.before.insert((table.clone(), id.clone()), before);
+        Ok(())
+    }
+
+    /// The versions of a row as this candidate stands, with the columns that each lacks.
+    fn tolerant(&self, table: &TableRef, id: &EntityId) -> Result<Before> {
+        let mut aside: Vec<(Version, BTreeSet<String>)> = Vec::new();
+        let versions = self.over(table, id, |reads, table, id| {
+            aside = reads.erased_standing(table, id, self.counted_from(table))?;
+            Ok(aside.iter().map(|(version, _)| version.clone()).collect())
+        })?;
+        // The candidate's own versions come first, and they lack nothing.
+        let own = versions.len().saturating_sub(aside.len());
+        let lacks = std::iter::repeat_n(BTreeSet::new(), own).chain(aside.into_iter().map(|(_, lacks)| lacks));
+        let generation = self.meta.table(table).map_or(0, |definition| definition.generation);
+        let (versions, aside) = versions.into_iter().zip(lacks)
+            .filter(|(version, lacks)| lacks.contains(rtdb_format::SystemColumn::WrittenBasis.name()) || version.in_generation(generation)).unzip();
+        Ok(Before { versions, aside })
     }
 
     /// The count of `group` as this candidate stands: its own tally, else the group's row.
@@ -45,12 +87,27 @@ impl Candidate<'_> {
         let mut groups = BTreeMap::<CountedGroup, Steps>::new();
         let keys = self.view.head.snapshot().lineage_keys();
         for ((table, id), before) in std::mem::take(&mut self.before) {
-            let after = self.standing(&table, &id, self.counted_from(&table))?;
+            let erased = before.aside.iter().any(|lacks| !lacks.is_empty());
+            let after = if erased {
+                self.tolerant(&table, &id)?
+            } else {
+                Before { versions: self.standing(&table, &id, self.counted_from(&table))?, aside: Vec::new() }
+            };
             let Some(definition) = self.meta.table(&table) else { continue; };
             for (constraint, rule) in &definition.grouped_constraints {
                 let Some(epoch) = self.meta.group_count_epoch(&table, constraint) else { continue; };
-                for (sign, history) in [(-1, &before), (1, &after)] {
-                    for (group, steps) in contribution(rule, history, now)? {
+                let (left, stays) = (contribution(rule, &before, now)?, contribution(rule, &after, now)?);
+                if left.unplaced || stays.unplaced {
+                    // One of the constraint's counts is wrong from here on, and nobody can say which.
+                    let any = CountedGroup::keyed(keys, &table, constraint, epoch, &[]).unplaced();
+                    tracing::error!(table = %table, constraint = %constraint,
+                        "An erase takes a row whose group no reader decodes. The constraint's counts are not known from here on, \
+                         and it refuses each write that adds a row to a group, until it is dropped and declared again");
+                    let count = self.group_count(&any)?.one_more()?;
+                    self.counts.insert(any, count);
+                }
+                for (sign, moved) in [(-1, left), (1, stays)] {
+                    for (group, steps) in moved.groups {
                         let into = groups.entry(CountedGroup::keyed(keys, &table, constraint, epoch, &group)).or_default();
                         for (time, step) in steps { *into.entry(time).or_default() += sign * step; }
                     }
@@ -60,7 +117,13 @@ impl Candidate<'_> {
         for (group, steps) in groups {
             let steps = steps.into_iter().filter(|(_, step)| *step != 0).collect::<Vec<_>>();
             if steps.is_empty() { continue; }
-            let count = self.group_count(&group)?.merged(&steps, now)?;
+            let held = self.group_count(&group);
+            if GroupCount::raises(&steps) {
+                // Asked for before the first refusal, so that one round brings both rows.
+                self.group_count(&group.unplaced())?;
+                self.raised.insert(group.clone());
+            }
+            let count = held?.merged(&steps, now)?;
             self.counts.insert(group, count);
         }
         Ok(())
@@ -81,7 +144,7 @@ impl Candidate<'_> {
         let keys = self.view.head.snapshot().lineage_keys();
         for (_, history) in self.entities(table)? {
             for (constraint, epoch, rule) in &declared {
-                for (group, steps) in contribution(rule, &history, now)? {
+                for (group, steps) in contribution(rule, &Before { versions: history.clone(), aside: Vec::new() }, now)?.groups {
                     let into = groups.entry(CountedGroup::keyed(keys, table, constraint, *epoch, &group)).or_default();
                     for (time, step) in steps { *into.entry(time).or_default() += step; }
                 }
@@ -139,7 +202,7 @@ impl Candidate<'_> {
     }
 
     fn constrained_groups(&self) -> impl Iterator<Item = (&CountedGroup, &GroupedCount, &GroupCount)> {
-        self.counts.iter().filter_map(|(counted, count)| {
+        self.counts.iter().filter(|(counted, _)| !counted.is_unplaced()).filter_map(|(counted, count)| {
             let rule = self.meta.table(&counted.table)?.grouped_constraints.get(&counted.constraint)?;
             (self.meta.group_count_epoch(&counted.table, &counted.constraint) == Some(counted.epoch))
                 .then_some((counted, rule, count))
@@ -156,8 +219,17 @@ impl Candidate<'_> {
     }
 
     /// Checks the groups this candidate moved against their constraints.
+    ///
+    /// A constraint that lost a group's count from sight can judge no write that adds a row, so it refuses those by name. An erase
+    /// and any other write that only takes rows away go on.
     pub(super) fn check_grouped_counts(&self) -> Result<()> {
-        for (_, rule, count) in self.constrained_groups() {
+        for (counted, rule, count) in self.constrained_groups() {
+            if self.raised.contains(counted) && !self.group_count(&counted.unplaced())?.is_empty() {
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::GROUP_COUNT_UNKNOWN, format!(
+                    "The counts of the constraint {} are not known, since an erase took a row whose group cannot be read. Drop the \
+                     constraint and declare it again, and it counts the table anew", counted.constraint,
+                )).with_table(&counted.table));
+            }
             if count.at(rule.valid_at.unwrap_or(self.cut.system_time)) > rule.n {
                 return Err(Anomaly::capacity_exceeded());
             }
@@ -168,25 +240,33 @@ impl Candidate<'_> {
 
 /// What one entity's history adds to each group of `rule`, as steps over valid time. A segment that ends at or
 /// before `now` cancels out once the fold merges the steps below the head, so it is not evaluated.
-fn contribution(rule: &GroupedCount, history: &[Version], now: Timestamp) -> Result<BTreeMap<Vec<u8>, Steps>> {
-    let mut groups = BTreeMap::<Vec<u8>, Steps>::new();
+fn contribution(rule: &GroupedCount, history: &Before, now: Timestamp) -> Result<Contribution> {
+    let mut found = Contribution::default();
+    let none = BTreeSet::new();
+    // A version is told from its neighbours by where it lies.
+    let lacks = |version: &Version| history.versions.iter().position(|held| std::ptr::eq(held, version))
+        .and_then(|at| history.aside.get(at)).unwrap_or(&none);
     let mut add = |version: &Version, from: Timestamp, until: Option<Timestamp>| -> Result<()> {
         let Some(cells) = version.cells.as_ref() else { return Ok(()); };
-        let Some(group) = rule.group(cells)? else { return Ok(()); };
-        let steps = groups.entry(group.to_vec()).or_default();
+        let group = match rule.sighted(cells, lacks(version))? {
+            Sighting::Outside => return Ok(()),
+            Sighting::Unread => { found.unplaced = true; return Ok(()); }
+            Sighting::In(group) => group,
+        };
+        let steps = found.groups.entry(group.to_vec()).or_default();
         *steps.entry(from).or_default() += 1;
         if let Some(until) = until { *steps.entry(until).or_default() -= 1; }
         Ok(())
     };
     if let Some(at) = rule.valid_at {
-        if let Some(version) = visible(history, at) { add(version, Timestamp::MIN, None)?; }
+        if let Some(version) = visible(&history.versions, at) { add(version, Timestamp::MIN, None)?; }
     } else if now < Timestamp::MAX {
-        for (start, end, version) in visible_segments(history, Interval::new(now, Timestamp::MAX)?) {
+        for (start, end, version) in visible_segments(&history.versions, Interval::new(now, Timestamp::MAX)?) {
             let (from, until) = segment_steps::steps(start.0, end.0, now.0);
             add(version, Timestamp(from), until.map(Timestamp))?;
         }
     }
-    Ok(groups)
+    Ok(found)
 }
 
 #[cfg(test)]
@@ -235,19 +315,43 @@ mod tests {
             [(0, 1), (1, 3), (6, 8), (8, 9), (9, 10)]);
     }
 
+    fn sound(versions: &[Version]) -> Before { Before { versions: versions.to_vec(), aside: Vec::new() } }
+
+    #[test]
+    fn a_row_whose_group_cannot_be_read_is_placed_in_none_and_told() -> Result<()> {
+        let mut damaged = put(b"", 10, Timestamp(90));
+        damaged.cells = Some(StructFields::new());
+        let lacking = |column: &str, versions: Vec<Version>| {
+            let mut aside = vec![BTreeSet::new(); versions.len()];
+            aside[versions.len() - 1] = BTreeSet::from([column.to_owned()]);
+            Before { versions, aside }
+        };
+        let alone = contribution(&rule(None), &lacking("room", vec![damaged.clone()]), Timestamp(20))?;
+        assert!(alone.unplaced && alone.groups.is_empty());
+        let beside = contribution(&rule(None), &lacking("during", vec![put(b"a", 10, Timestamp(90))]), Timestamp(20))?;
+        assert!(!beside.unplaced && beside.groups.contains_key(&b"a"[..]), "a cell that the rule does not read changes nothing");
+        let covered = contribution(&rule(None), &lacking("room", vec![put(b"a", 10, Timestamp::MAX), damaged.clone()]), Timestamp(20))?;
+        assert!(!covered.unplaced, "a version that shows nothing any more counts nowhere");
+        let mut elsewhere = rule(None);
+        elsewhere.equals.insert("kind".into(), b"seat".to_vec());
+        damaged.cells = Some(StructFields::from([("kind".into(), Value::Binary(b"desk".to_vec()))]));
+        assert!(!contribution(&elsewhere, &lacking("room", vec![damaged]), Timestamp(20))?.unplaced, "the row does not qualify");
+        Ok(())
+    }
+
     #[test]
     fn a_row_counts_from_the_head_until_its_valid_time_ends() -> Result<()> {
         let history = [put(b"a", 10, Timestamp(90))];
-        assert_eq!(contribution(&rule(None), &history, Timestamp(20))?,
+        assert_eq!(contribution(&rule(None), &sound(&history), Timestamp(20))?.groups,
             BTreeMap::from([(b"a".to_vec(), Steps::from([(Timestamp::MIN, 1), (Timestamp(90), -1)]))]));
-        assert!(contribution(&rule(None), &history, Timestamp(90))?.is_empty(), "a row that ended before the head counts nowhere");
+        assert!(contribution(&rule(None), &sound(&history), Timestamp(90))?.groups.is_empty(), "a row that ended before the head counts nowhere");
         Ok(())
     }
 
     #[test]
     fn a_row_moving_group_in_the_future_counts_in_each_from_when_it_is_visible_there() -> Result<()> {
         let history = [put(b"b", 50, Timestamp::MAX), put(b"a", 10, Timestamp::MAX)];
-        let groups = contribution(&rule(None), &history, Timestamp(20))?;
+        let groups = contribution(&rule(None), &sound(&history), Timestamp(20))?.groups;
         assert_eq!(groups, BTreeMap::from([
             (b"a".to_vec(), Steps::from([(Timestamp::MIN, 1), (Timestamp(50), -1)])),
             (b"b".to_vec(), Steps::from([(Timestamp(50), 1)])),
@@ -258,9 +362,9 @@ mod tests {
     #[test]
     fn a_fixed_valid_time_rule_counts_only_what_is_visible_then() -> Result<()> {
         let history = [put(b"a", 10, Timestamp(30))];
-        assert_eq!(contribution(&rule(Some(Timestamp(15))), &history, Timestamp(100))?,
+        assert_eq!(contribution(&rule(Some(Timestamp(15))), &sound(&history), Timestamp(100))?.groups,
             BTreeMap::from([(b"a".to_vec(), Steps::from([(Timestamp::MIN, 1)]))]));
-        assert!(contribution(&rule(Some(Timestamp(40))), &history, Timestamp(100))?.is_empty());
+        assert!(contribution(&rule(Some(Timestamp(40))), &sound(&history), Timestamp(100))?.groups.is_empty());
         Ok(())
     }
 }

@@ -62,7 +62,7 @@ pub async fn prefetch_from(
                     iids.push(*iid);
                     keys.next();
                 }
-                let histories = reader.point_histories(table, &iids, &mut |event| charge.event(event)).await?;
+                let histories = reader.point_histories(table, &iids, &mut set.aside, &mut |event| charge.event(event)).await?;
                 for (iid, events) in iids.into_iter().zip(histories) {
                     set.points.insert((table.clone(), iid), events);
                 }
@@ -76,8 +76,9 @@ pub async fn prefetch_from(
                     keys.next();
                 }
                 let histories = reader.standing_histories(table, &rows, &mut |event| charge.event(event)).await?;
-                for ((iid, from), (events, unread)) in rows.into_iter().zip(histories) {
-                    set.hold_standing((table.clone(), iid), Standing { from, events, unread });
+                for ((iid, from), (events, aside)) in rows.into_iter().zip(histories) {
+                    for (header, columns) in aside { set.aside.note(table, iid, &header, columns); }
+                    set.hold_standing((table.clone(), iid), Standing { from, events });
                 }
             }
             ReadKey::Since { table, iid, since } => {

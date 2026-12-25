@@ -89,6 +89,9 @@ pub(in crate::persisted) fn is_whole(events: &[StoredEvent], from: Timestamp) ->
     !standing(&headers, Window::standing(from)).1
 }
 
+/// The columns of the cells that were left out of puts, because no reader decodes them, each with its version.
+pub(in crate::persisted) type Aside = Vec<(EventHeader, Vec<String>)>;
+
 /// One row's versions as its sources give them.
 #[derive(Debug)]
 pub(in crate::persisted) struct BelievedHistory {
@@ -102,8 +105,7 @@ pub(in crate::persisted) struct BelievedHistory {
     newer_put: bool,
     /// A source held older versions than those read of it.
     left_older: bool,
-    /// The columns of the cells that were left out of the puts read, because no reader decodes them.
-    unread: Vec<String>,
+    unread: Aside,
 }
 
 impl BelievedHistory {
@@ -186,12 +188,14 @@ impl BelievedHistory {
     }
 
     /// Notes the columns of the cells that were left out of a put.
-    pub(in crate::persisted) fn leave_unread(&mut self, mut columns: Vec<String>) { self.unread.append(&mut columns); }
+    pub(in crate::persisted) fn leave_unread(&mut self, header: EventHeader, columns: Vec<String>) {
+        if !columns.is_empty() { self.unread.push((header, columns)); }
+    }
 
     pub(in crate::persisted) fn into_events(self) -> Vec<StoredEvent> { self.events }
 
-    /// The versions, and the columns of the cells that they lack.
-    pub(in crate::persisted) fn into_parts(self) -> (Vec<StoredEvent>, Vec<String>) { (self.events, self.unread) }
+    /// The versions, and the cells that they lack. Some may be of a version that no longer stands.
+    pub(in crate::persisted) fn into_parts(self) -> (Vec<StoredEvent>, Aside) { (self.events, self.unread) }
 }
 
 #[cfg(test)]

@@ -23,6 +23,8 @@ pub struct Shown {
     pub versions: Vec<StoredEvent>,
     /// The units of every version that was read, since the answer tells something of each.
     pub units: BTreeSet<Vec<u8>>,
+    /// The columns that some version of the row lacks, because no reader decodes its cell. The versions do not say which.
+    pub lacks: BTreeSet<String>,
 }
 
 /// The versions of one row as its sources give them, in any order.
@@ -73,7 +75,7 @@ impl Newest {
     fn into_shown(self) -> Shown {
         let mut versions: Vec<_> = self.held.into_values().collect();
         versions.sort_by_key(|(precedence, _)| std::cmp::Reverse(*precedence));
-        Shown { versions: versions.into_iter().map(|(_, event)| event).collect(), units: self.units }
+        Shown { versions: versions.into_iter().map(|(_, event)| event).collect(), units: self.units, lacks: BTreeSet::new() }
     }
 }
 
@@ -84,10 +86,12 @@ impl Reader<'_> {
         let columns: BTreeSet<String> = read.columns.iter().cloned().chain(units).chain([SystemColumn::WrittenBasis.name().to_owned()]).collect();
         let columns: Vec<String> = columns.into_iter().collect();
         let mut newest = Newest::default();
-        self.visit_selected(&read.table, EventSelection::Span(read.iid, read.iid), Some(&columns), &mut |event| {
+        let mut aside = AsideCells::default();
+        self.visit_judged(&read.table, EventSelection::Span(read.iid, read.iid), Some(&columns), None, None, Some(&mut aside), |_, row| {
+            let Ok(event) = row else { return Ok(()) };
             charge.hold(newest.take(read, event)?)
         }).await?;
-        Ok(newest.into_shown())
+        Ok(Shown { lacks: aside.columns(), ..newest.into_shown() })
     }
 }
 

@@ -94,9 +94,11 @@ pub(super) struct Candidate<'a> {
     affected_labels: BTreeSet<Vec<u8>>,
     single_label: bool,
     /// The history each tallied row had before its first write since the last fold of the tallies.
-    before: BTreeMap<(TableRef, EntityId), Vec<Version>>,
+    before: BTreeMap<(TableRef, EntityId), tally::Before>,
     /// The grouped counts this arm moved or recounted, as they stand after its writes.
     counts: BTreeMap<rtdb_fold_persisted::history::CountedGroup, rtdb_fold_persisted::history::GroupCount>,
+    /// The groups to which this arm added a row at some instant. Their constraints judge it.
+    raised: BTreeSet<rtdb_fold_persisted::history::CountedGroup>,
     /// Recomputed census secondary-index bytes for surviving pre-existing rows of reindexed tables.
     census_indexes: BTreeMap<TableRef, Vec<(rtdb_value::id::Iid, Vec<(Interval, u64)>)>>,
     /// The placement class each table this arm declared placed holds (SHARD-v1 §7).
@@ -202,7 +204,7 @@ impl<'a> Candidate<'a> {
             view, meta: if cut == view.meta().head() { view.meta().clone() } else { view.meta().advance(cut)? },
             cut, metadata: Metadata::default(), effects: Vec::new(), author: Author::Nobody, own: BTreeMap::new(),
             touched: BTreeSet::new(), declared: BTreeSet::new(), scope,
-            affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(), counts: BTreeMap::new(),
+            affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(), counts: BTreeMap::new(), raised: BTreeSet::new(),
             census_indexes: BTreeMap::new(), placements: BTreeMap::new(),
             closing: BTreeSet::new(),
         })
@@ -392,7 +394,7 @@ impl<'a> Candidate<'a> {
                     self.execute_row(&effect, cut, &DecisionVisibility::unrestricted())?,
                 super::adapter_resolve::LoweredOp::EraseVersions { table, id, versions, ends_visible, .. } => {
                     self.erase_definition(&table)?;
-                    self.remember(&table, &id)?;
+                    self.remember_erased(&table, &id)?;
                     let iid = self.view.reads.entity_iid(&table, &id)?;
                     let kept_counts = if ends_visible { self.kept_counts(&table, &id, iid, &versions)? } else { BTreeSet::new() };
                     self.effects.push(Effect::EraseVersions {
@@ -479,6 +481,13 @@ impl<'a> Candidate<'a> {
         let mut kept: Vec<_> = index_projection::maintained_keys(&defined, 0, self.cut.system_time.0)
             .filter(|(_, projection, _, _)| index_projection::keeps_on_erase(projection)).collect();
         if kept.is_empty() { return Ok(BTreeSet::new()); }
+        // The group and the sums of a kept event come from the row. A row that lacks a cell carries none, and no group is guessed.
+        let unread = self.view.reads.aside(table, iid, self.cut.system_time)?;
+        if !unread.is_empty() {
+            tracing::error!(table = %table, %iid, columns = ?unread,
+                "An erase takes a row with a cell that no reader decodes. The totals that keep erased rows count one row too few");
+            return Ok(BTreeSet::new());
+        }
         let Some(visible) = self.row(table, row_id, self.cut.system_time)? else { return Ok(BTreeSet::new()); };
         let Some(stored) = visible.cells.as_ref() else { return Ok(BTreeSet::new()); };
         let deadline = if defined.def.expires { cells::expiry(stored)? } else { None };
@@ -694,10 +703,15 @@ impl<'a> Candidate<'a> {
             let labels = |history: Vec<Version>| history.iter()
                 .filter_map(|version| Some(visibility.label(version.cells.as_ref()?).map(<[u8]>::to_vec)))
                 .collect::<BTreeSet<_>>();
+            let mut unread = false;
             let stored = self.over(table, id, |reads, table, id| {
                 let read = super::db_writer::shown_read(&self.meta, self.view.head.snapshot(), table, reads.entity_iid(table, id)?);
-                Ok(super::db_writer::versions(&reads.shown(&read)?.versions))
+                let shown = reads.shown(&read)?;
+                unread = shown.lacks.contains(&visibility.column);
+                Ok(super::db_writer::versions(&shown.versions))
             })?;
+            // Only a writer without a scope may erase a row whose label nobody can read.
+            if unread { self.admit_labels(&BTreeSet::from([None]))?; }
             self.admit_labels(&labels(stored.clone()))?;
             let current = labels(current_generation(&self.meta, table, stored));
             self.affect_labels(definition, current)?;
@@ -708,7 +722,7 @@ impl<'a> Candidate<'a> {
     /// Erases `id`'s row of `table`. A row of a table placed by another column is erased by the iid the decision keyed
     /// it at, since staging cannot take its place from `_id` alone; every other row by its `_id`.
     fn erase(&mut self, table: &TableRef, id: &EntityId) -> Result<()> {
-        self.remember(table, id)?;
+        self.remember_erased(table, id)?;
         let own = self.own(table, id);
         own.erased = true;
         own.versions.clear();

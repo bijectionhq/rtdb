@@ -46,6 +46,9 @@ pub const FUTURE_READ_BASIS: Code = Code::new("rtdb.index/future-read-basis", Ki
 pub const GROUP_COUNT: Code = Code::new("rtdb/group-count", Kind::Fault(FaultKind::Internal));
 pub const GROUP_COUNT_FULL: Code = Code::new("rtdb/group-count-full", Kind::Busy(BusyKind::Busy));
 pub const GROUP_COUNT_ROW: Code = Code::new("rtdb/group-count-row", Kind::Fault(FaultKind::Internal));
+/// An erase took a row whose group no reader could decode, so the constraint no longer knows its counts. Declaring the constraint
+/// anew counts the table again.
+pub const GROUP_COUNT_UNKNOWN: Code = Code::new("rtdb/group-count-unknown", Kind::Conflict(ConflictKind::Conflict));
 pub const HEAD_INSTALL: Code = Code::new("rtdb.index/head-install", Kind::Fault(FaultKind::Internal));
 pub const HEAD_STEP: Code = Code::new("rtdb.index/head-step", Kind::Fault(FaultKind::Internal));
 pub const HISTORY_FLOOR_LOWERED: Code = Code::new("rtdb.history/floor-lowered", Kind::Fault(FaultKind::Internal));

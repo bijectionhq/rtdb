@@ -51,6 +51,13 @@ impl CountedGroup {
         Self { table: table.clone(), constraint: constraint.into(), epoch, group: keys.counted_group(table, constraint, group) }
     }
 
+    /// The row that counts what the constraint of `self` lost sight of: rows that an erase took while no reader could decode the
+    /// cell that names their group. The count of one of its groups is then wrong, and nobody knows of which. The lineage's hash
+    /// of a group is not all zero, but by the chance that two groups share one.
+    pub fn unplaced(&self) -> Self { Self { group: [0; 32], ..self.clone() } }
+
+    pub fn is_unplaced(&self) -> bool { self.group == [0; 32] }
+
     /// The count row's `_id`: every part length-prefixed, so distinct groups never share one.
     pub fn id(&self) -> EntityId { EntityId::Binary(self.id_bytes()) }
 
@@ -99,6 +106,12 @@ impl GroupCount {
         }
         Ok(Self(merged))
     }
+
+    /// Whether `steps` raise a count at some instant. Only then does the constraint have to judge them.
+    pub fn raises(steps: &[(Timestamp, i64)]) -> bool { group_steps::raises(steps) }
+
+    /// The count of one more row that no group is known of.
+    pub fn one_more(&self) -> Result<Self> { self.merged(&[(Timestamp::MIN, 1)], Timestamp::MIN) }
 
     /// The count row of `group`.
     pub fn cells(&self, group: &CountedGroup) -> StructFields<Value> {
@@ -207,6 +220,21 @@ mod tests {
         assert_eq!(cells.get("_id").unwrap().owned_entity_id()?, group.id());
         assert_eq!(GroupCount::from_cells(Some(&cells))?, count);
         assert_eq!(GroupCount::from_cells(None)?, GroupCount::default());
+        Ok(())
+    }
+
+    #[test]
+    fn only_steps_that_add_a_row_at_some_instant_raise_a_count() {
+        let steps = |steps: &[(i64, i64)]| GroupCount::raises(&steps.iter().map(|&(at, step)| (Timestamp(at), step)).collect::<Vec<_>>());
+        assert!(steps(&[(5, 1)]) && steps(&[(1, -1), (5, 2)]));
+        assert!(!steps(&[]) && !steps(&[(5, -1)]) && !steps(&[(1, -1), (5, 1)]), "a row that is gone for a time adds none");
+    }
+
+    #[test]
+    fn the_rows_without_a_known_group_are_counted_apart_from_every_group() -> Result<()> {
+        let group = CountedGroup::keyed(&rtdb_keys::memory::lineage_keys(), &table(), "per_room", 7, b"r1");
+        assert!(group.unplaced().is_unplaced() && !group.is_unplaced() && group.id() != group.unplaced().id());
+        assert_eq!(GroupCount::default().one_more()?.one_more()?.at(Timestamp::MIN), 2);
         Ok(())
     }
 

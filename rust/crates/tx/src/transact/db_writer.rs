@@ -283,6 +283,13 @@ impl RowHistories for Reads<'_> {
 
     fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.point(table, iid) }
 
+    fn retained(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
+        self.held(history_read(table, iid))?;
+        self.set.retained(table, iid)
+    }
+
+    fn aside_of(&self, table: &TableRef, events: &[StoredEvent]) -> BTreeSet<String> { self.set.aside_of(table, events) }
+
     fn shown(&self, read: &ShownRead) -> Result<&Shown> { self.shown(read) }
 
     fn place_rows(&self, table: &TableRef, place: &[u8]) -> Result<Vec<&[StoredEvent]>> {
@@ -376,6 +383,20 @@ impl<'a> Reads<'a> {
     pub(crate) fn believed(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> {
         self.held(row_read(table, iid, from))?;
         self.set.believed(table, iid, least_read(table, from))
+    }
+
+    /// The columns that the versions of [`Self::believed`] lack, because no reader decodes their cells. An erase of the row goes on
+    /// without them, and nothing may be concluded from a cell that is missing there.
+    pub(crate) fn aside(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<BTreeSet<String>> {
+        Ok(self.set.aside_of(table, RowHistories::standing(self, table, iid, from)?))
+    }
+
+    /// The versions of [`Self::standing`] for a row that is erased, each with the columns that it lacks.
+    pub(super) fn erased_standing(&self, table: &TableRef, id: &EntityId, from: Timestamp) -> Result<Vec<(Version, BTreeSet<String>)>> {
+        let events = RowHistories::standing(self, table, self.entity_iid(table, id)?, from)?;
+        Ok(events.iter().map_while(|event| {
+            Some((Version::from_event(event)?, self.set.aside_of(table, std::slice::from_ref(event))))
+        }).collect())
     }
 
     /// The events of the row `iid` after the position `since`, and those that stood there, newest first and as they are stored
@@ -792,7 +813,8 @@ impl ReceiptKeyDefinition {
         &self, base: &HeadState, histories: &dyn RowHistories, table: &TableRef, key: &[u8], iid: Iid, versions: &[EraseMark],
     ) -> Result<BTreeMap<String, u32>> {
         let columns = self.keys.iter().map(|column| column.column()).chain([rtdb_typed::model::PLACE]).map(str::to_owned).collect();
-        let shown = &histories.shown(&ShownRead { table: table.clone(), iid, columns })?.versions;
+        let read = histories.shown(&ShownRead { table: table.clone(), iid, columns })?;
+        let shown = &read.versions;
         let mark = |event: &StoredEvent| EraseMark {
             time: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),
         };
@@ -802,6 +824,7 @@ impl ReceiptKeyDefinition {
         };
         let generation = base.meta.table(table).map_or(0, |definition| definition.generation);
         let keyed: BTreeSet<String> = self.keys.iter().map(|column| column.column().to_owned()).collect();
+        if read.lacks.contains(rtdb_typed::model::PLACE) { return Ok(BTreeMap::new()); }
         let mut signed: Option<BTreeMap<String, u32>> = None;
         for event in images {
             let StoredOperation::Put(cells) = &event.operation else { return Ok(BTreeMap::new()); };
@@ -817,7 +840,9 @@ impl ReceiptKeyDefinition {
                 None => signed = Some(held),
             }
         }
-        Ok(signed.unwrap_or_default())
+        let mut signed = signed.unwrap_or_default();
+        signed.retain(|column, _| !read.lacks.contains(column));
+        Ok(signed)
     }
 }
 

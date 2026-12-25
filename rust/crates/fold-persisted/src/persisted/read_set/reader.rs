@@ -247,7 +247,7 @@ impl<'a> Reader<'a> {
         stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
         visit: &mut Visit<'_>,
     ) -> Result<()> {
-        self.visit_judged(table, selected, put_columns, zone_map_filter, stats, |_, row| match row {
+        self.visit_judged(table, selected, put_columns, zone_map_filter, stats, None, |_, row| match row {
             Ok(event) => visit(event),
             Err(_) => Ok(()),
         }).await
@@ -263,6 +263,7 @@ impl<'a> Reader<'a> {
         put_columns: Option<&[String]>,
         zone_map_filter: Option<&rtdb_format::zone_map::ZoneMapFilter<'_>>,
         stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+        mut aside: Option<&mut AsideCells>,
         mut visit: impl FnMut(Option<&CatalogTrie>, std::result::Result<StoredEvent, RebuildReason>) -> Result<()> + Send,
     ) -> Result<()> {
         let erased = self.snapshot.lineage_erasures();
@@ -283,6 +284,10 @@ impl<'a> Reader<'a> {
             let read = match trie {
                 None => batch.read_event_with_put_columns(row, source_columns),
                 Some(_) => batch.read_event(row),
+            };
+            let read = match aside.as_deref_mut() {
+                Some(aside) => aside.read(table, batch, row, source_columns, read),
+                None => read,
             };
             let judge = |event| self.judge(erased, table, trie, materialized(event));
             let judged = crate::unread_cell::judged_row(batch, row, trie, read, judge)?.map(|mut event| {
@@ -481,13 +486,14 @@ impl<'a> Reader<'a> {
     }
 
     /// Every version of each of `iids` at or below the cut, newest first. The ids are distinct and increasing, and share one
-    /// walk of the files and one decoding of each page.
+    /// walk of the files and one decoding of each page. A cell that no reader decodes is left out of its put and noted in `aside`.
     pub(super) async fn point_histories(
-        &self, table: &TableRef, iids: &[Iid], charge: &mut ChargeEvent<'_>,
+        &self, table: &TableRef, iids: &[Iid], aside: &mut AsideCells, charge: &mut ChargeEvent<'_>,
     ) -> Result<Vec<Vec<StoredEvent>>> {
         let _scratch = self.memory.reserve(iids.len().saturating_mul(size_of::<Iid>() + size_of::<Vec<StoredEvent>>()))?;
         let mut histories = vec![Vec::new(); iids.len()];
-        self.visit_selected(table, EventSelection::Selected(iids), None, &mut |event| {
+        self.visit_judged(table, EventSelection::Selected(iids), None, None, None, Some(aside), |_, row| {
+            let Ok(event) = row else { return Ok(()) };
             charge(&event)?;
             history_of(iids, &mut histories, &event.iid)?.push(event);
             Ok(())

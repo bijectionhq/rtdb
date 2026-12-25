@@ -69,9 +69,17 @@ pub(super) fn ended_labels(
         Ended::Row => {
             let mut read = super::db_writer::shown_read(after, base.snapshot(), table, iid);
             read.columns.extend(columns.iter().map(|column| (*column).to_owned()));
-            &histories.shown(&read)?.versions
+            let shown = histories.shown(&read)?;
+            // A label that nobody can read is told as an unknown one, so every scope hears of the erase.
+            if columns.iter().any(|column| shown.lacks.contains(*column)) { labels.insert(unknown_label()); }
+            &shown.versions
         }
-        Ended::Versions(_) => histories.history(table, iid)?,
+        Ended::Versions(_) => {
+            let every = histories.retained(table, iid)?;
+            let lacks = histories.aside_of(table, every);
+            if columns.iter().any(|column| lacks.contains(*column)) { labels.insert(unknown_label()); }
+            every
+        }
     };
     // Newest first: nothing below an erase of the row stands.
     let standing = held.iter()

@@ -15,7 +15,6 @@ use rtdb_row_deadlines::{RowDeadlineIndex, decode_folded_row_deadline, row_deadl
 use rtdb_history::row_deadline::{RowAddress, armings::{Armings, FoldedRowDeadline, SlotWrite, WrittenArmings, armed_times, live_folded_slots}};
 use {rtdb_log::deadline::RowDeadlineRoots, rtdb_history::row_deadline::Armed};
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_value::row_fate::{RowFate, RowRead, row_fate};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_fold_core::temporal::time_map::{self, TimeLookup, anchored_receipt_id, batch_iid, batch_pos, batches_table, receipts_table};
 use {
@@ -29,6 +28,8 @@ use rtdb_index::section::SectionKey;
 use rtdb_typed::submit::reaction::DeclaredReactionKeys;
 use tokio_util::sync::CancellationToken;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod aside;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod account;
 mod believed;
@@ -79,7 +80,7 @@ mod tests;
 
 pub(crate) use self::nominee::HeaderRange;
 pub use self::{carriers::{CarrierRead, Carriers, Told}, deadlines::*, feed::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*, selection::SelectedPlaces, shown::{Shown, ShownRead}, sources::AccountedRows};
-use self::{account::Account, cells::*, charge::*, live_runs::Charged, nomination::NominationPage, numbered::numbered, reader::*, selection::{Filtered, Selector}, sources::Sources, waiting::Named, walk::{RangeWalk, Shed, Turn}};
+use self::{account::Account, aside::AsideCells, cells::*, charge::*, live_runs::Charged, nomination::NominationPage, numbered::numbered, reader::*, selection::{Filtered, Selector}, sources::Sources, waiting::Named, walk::{RangeWalk, Shed, Turn}};
 
 /// What a resolve reads, fetched at one cut and charged to the batch's admission until it is applied.
 #[derive(Clone, Debug)]
@@ -87,6 +88,8 @@ pub struct ReadSet {
     cut: Cut,
     points: BTreeMap<(TableRef, Iid), Vec<StoredEvent>>,
     believed: BTreeMap<(TableRef, Iid), Standing>,
+    /// The cells that the points and the believed versions lack.
+    aside: AsideCells,
     since: BTreeMap<(TableRef, Iid, u64), Vec<StoredEvent>>,
     carriers: BTreeMap<CarrierRead, Carriers>,
     shown: BTreeMap<ShownRead, Shown>,
@@ -110,8 +113,6 @@ pub struct ReadSet {
 struct Standing {
     from: Timestamp,
     events: Vec<StoredEvent>,
-    /// The columns of the cells that the puts lack, because no reader decodes them.
-    unread: Vec<String>,
 }
 
 impl From<Cut> for ReadSet {
@@ -120,7 +121,7 @@ impl From<Cut> for ReadSet {
 
 impl ReadSet {
     fn new(cut: Cut) -> Self {
-        Self { cut, points: BTreeMap::new(), believed: BTreeMap::new(), since: BTreeMap::new(), carriers: BTreeMap::new(), shown: BTreeMap::new(), ranges: BTreeMap::new(), keys: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), counted: BTreeMap::new(), receipts: BTreeMap::new(),
+        Self { cut, points: BTreeMap::new(), believed: BTreeMap::new(), aside: AsideCells::default(), since: BTreeMap::new(), carriers: BTreeMap::new(), shown: BTreeMap::new(), ranges: BTreeMap::new(), keys: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), counted: BTreeMap::new(), receipts: BTreeMap::new(),
             batch_times: BTreeMap::new(), coverages: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, reaction_layouts: BTreeMap::new(), account: Account::EMPTY }
     }
 
@@ -217,6 +218,7 @@ impl ReadSet {
             return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "A read round was fetched at a different cut"));
         }
         self.points.extend(other.points);
+        self.aside.extend(other.aside);
         for (row, read) in other.believed { self.hold_standing(row, read); }
         self.since.extend(other.since);
         self.carriers.extend(other.carriers);
@@ -263,27 +265,24 @@ impl ReadSet {
         self.batch_times.get(&pos).copied().ok_or_else(miss)
     }
 
-    /// Every event of the entity `iid` in `table`, newest first.
-    pub fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
+    /// Every event of the entity `iid` in `table`, newest first. A row with a cell that no reader decodes is refused, as
+    /// [`Self::believed`] refuses it.
+    pub fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.aside.whole(table, self.retained(table, iid)?) }
+
+    /// As [`Self::point`], for an erase, with a cell that no reader decodes left out of its put ([`Self::aside_of`]).
+    pub fn retained(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
         self.points.get(&(table.clone(), iid)).map(Vec::as_slice).ok_or_else(miss)
     }
+
+    /// The columns that one of `events`, versions of rows of `table` that this set gave, lacks because no reader decodes them.
+    pub fn aside_of(&self, table: &TableRef, events: &[StoredEvent]) -> BTreeSet<String> { self.aside.of_all(table, events) }
 
     /// The versions of the entity `iid` in `table` that stand at the cut from `from` on, newest first ([`ReadKey::Believed`]).
     /// A set that holds more of the row answers from it. Then older versions may follow, which show nothing from `from` on.
     /// A row with a cell that no reader decodes is refused here and stops no other row. Only an erase may go on without it
     /// ([`Self::standing`]).
     pub fn believed(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> {
-        let row = (table.clone(), iid);
-        if let Some(held) = self.believed.get(&row).filter(|held| held.from <= from) {
-            let read = if held.unread.is_empty() { RowRead::Whole } else { RowRead::Unread(&held.unread) };
-            match row_fate::<_, Anomaly>(read, true) {
-                RowFate::Taken | RowFate::Hidden => {}
-                RowFate::Refused(columns) => return Err(Anomaly::from_code(rtdb_catalog::errors::INVALID_ROW,
-                    format!("The row {iid} of {table} holds cells that cannot be decoded, in {}", columns.join(", ")))),
-                RowFate::Again(error) => return Err(error),
-            }
-        }
-        self.standing(table, iid, from)
+        self.aside.whole(table, self.standing(table, iid, from)?)
     }
 
     /// As [`Self::believed`], with a cell that no reader decodes left out of its put. An erase takes the row whatever it
@@ -299,6 +298,7 @@ impl ReadSet {
     pub fn since(&self, table: &TableRef, iid: Iid, since: u64) -> Result<&[StoredEvent]> {
         if let Some(held) = self.since.get(&(table.clone(), iid, since)) { return Ok(held); }
         self.points.get(&(table.clone(), iid)).map(|history| visible::changed_since(history, since)).ok_or_else(miss)
+            .and_then(|versions| self.aside.whole(table, versions))
     }
 
     /// The answer to `read`.

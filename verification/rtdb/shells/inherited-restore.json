@@ -223,7 +223,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set/reader.rs"
       ],
       "require": {
-        "a read and a count of what it leaves out share one decision": "self\\.visit_judged\\(table,\\s+selected,\\s+put_columns,\\s+zone_map_filter,\\s+stats,\\s+\\|_,\\s+row\\|\\s+match\\s+row\\s+\\{\\s+Ok\\(event\\)\\s+=>\\s+visit\\(event\\),\\s+Err\\(_\\)\\s+=>\\s+Ok\\(\\(\\)\\),\\s+\\}\\)\\.await[\\s\\S]*?Some\\(trie\\)\\s+=>\\s+trie\\.clip_event\\(event\\)\\.ok_or\\(RebuildReason::Capped\\)\\?,\\s+\\};\\s+let\\s+event\\s+=\\s+masked_stored_event\\(erased,\\s+table,\\s+event\\)\\.ok_or\\(RebuildReason::Masked\\)\\?;\\s+if\\s+self\\.admits\\(\\&event\\)\\s+\\{\\s+Ok\\(event\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(RebuildReason::Above\\)\\s+\\}"
+        "a read and a count of what it leaves out share one decision": "self\\.visit_judged\\(table,\\s+selected,\\s+put_columns,\\s+zone_map_filter,\\s+stats,\\s+None,\\s+\\|_,\\s+row\\|\\s+match\\s+row\\s+\\{\\s+Ok\\(event\\)\\s+=>\\s+visit\\(event\\),\\s+Err\\(_\\)\\s+=>\\s+Ok\\(\\(\\)\\),\\s+\\}\\)\\.await[\\s\\S]*?Some\\(trie\\)\\s+=>\\s+trie\\.clip_event\\(event\\)\\.ok_or\\(RebuildReason::Capped\\)\\?,\\s+\\};\\s+let\\s+event\\s+=\\s+masked_stored_event\\(erased,\\s+table,\\s+event\\)\\.ok_or\\(RebuildReason::Masked\\)\\?;\\s+if\\s+self\\.admits\\(\\&event\\)\\s+\\{\\s+Ok\\(event\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(RebuildReason::Above\\)\\s+\\}"
       }
     }
   ]

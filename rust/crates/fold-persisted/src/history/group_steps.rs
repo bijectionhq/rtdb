@@ -24,6 +24,13 @@ pub open spec fn total(steps: Seq<Step>, at: int) -> int
     if steps.len() == 0 { 0 } else { total(steps.drop_last(), at) + share(steps.last(), at) }
 }
 
+/// What the steps add up to, whatever their instants.
+pub open spec fn sum(steps: Seq<Step>) -> int
+    decreases steps.len(),
+{
+    if steps.len() == 0 { 0 } else { sum(steps.drop_last()) + steps.last().1 as int }
+}
+
 pub open spec fn ascending(steps: Seq<Step>) -> bool {
     forall|i: int, j: int| 0 <= i < j < steps.len() ==> (#[trigger] steps[i]).0.0 < (#[trigger] steps[j]).0.0
 }
@@ -111,6 +118,38 @@ pub(super) fn stands(steps: &[Step]) -> bool {
         i += 1;
     }
     true
+}
+
+/// Whether the steps add up to more than nothing at some instant, in the order in which they are given.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == exists|n: int| 0 <= n <= steps@.len() && #[trigger] sum(steps@.take(n)) > 0,
+))]
+pub(super) fn raises(steps: &[Step]) -> bool {
+    let mut held = 0i128;
+    let mut i = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(steps@.take(0) =~= Seq::empty()); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= steps@.len(),
+            held == sum(steps@.take(i as int)),
+            -(i as int * 0x8000_0000_0000_0000) <= held <= i as int * 0x8000_0000_0000_0000,
+            forall|n: int| 0 <= n <= i ==> #[trigger] sum(steps@.take(n)) <= 0,
+        decreases steps@.len() - i,
+    ))]
+    while i < steps.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let next = steps@.take(i as int + 1);
+            assert(next.drop_last() =~= steps@.take(i as int));
+            assert(next.last() == steps@[i as int]);
+            assert(sum(next) == held + steps@[i as int].1);
+        }
+        held += steps[i].1 as i128;
+        i += 1;
+        if held > 0 { return true; }
+    }
+    false
 }
 
 /// How many rows count at `at`. A total that no count can be is held to the range.

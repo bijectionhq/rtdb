@@ -32,7 +32,8 @@ fn a_row_with_an_unread_cell_is_refused_to_all_but_an_erase() {
     let mut reads = ReadSet::new(cut);
     for (iid, unread) in [(1, vec!["during".to_owned()]), (2, Vec::new())] {
         let events = vec![put(iid, 1, (0, 9), StructFields::from([("_id".into(), Value::I64(1))]))];
-        reads.hold_standing((table.clone(), Iid([iid; 16])), Standing { from: Timestamp::MIN, events, unread });
+        reads.aside.note(&table, Iid([iid; 16]), &events[0].header(), unread);
+        reads.hold_standing((table.clone(), Iid([iid; 16])), Standing { from: Timestamp::MIN, events });
     }
     let refused = reads.believed(&table, Iid([1; 16]), Timestamp::MIN).unwrap_err();
     assert_eq!(refused.code, rtdb_catalog::errors::INVALID_ROW);

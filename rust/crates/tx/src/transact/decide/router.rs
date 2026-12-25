@@ -276,7 +276,7 @@ pub(in crate::transact) fn erased_row_places(view: &View<'_>, effects: &[Effect]
                 Err(_) => places.unknown = true,
             }
         }
-        places.unknown |= !found;
+        places.unknown |= !found || !shown.lacks.is_empty();
     }
     Ok(rows)
 }

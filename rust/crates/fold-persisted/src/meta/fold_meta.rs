@@ -109,7 +109,27 @@ pub struct GroupedCount {
     pub n: u64,
 }
 
+/// Where a row counts, as far as its cells can be read.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Sighting<'a> {
+    /// The row does not qualify, whatever the cells hold that cannot be read.
+    Outside,
+    In(&'a [u8]),
+    /// It may count towards some group, and no cell says of which.
+    Unread,
+}
+
 impl GroupedCount {
+    /// As [`Self::group`] for a row whose cells in `lacks` no reader decodes. No group is guessed from what is missing.
+    pub fn sighted<'a>(&self, cells: &'a StructFields<Value>, lacks: &BTreeSet<String>) -> Result<Sighting<'a>> {
+        let needed = lacks.contains(rtdb_format::SystemColumn::WrittenBasis.name())
+            || self.equals.keys().chain([&self.column]).any(|column| lacks.contains(column));
+        if !needed { return Ok(self.group(cells)?.map_or(Sighting::Outside, Sighting::In)); }
+        let outside = self.equals.iter().any(|(column, expected)|
+            !lacks.contains(column) && binary_cell(cells.get(column)) != Some(expected.as_slice()));
+        Ok(if outside { Sighting::Outside } else { Sighting::Unread })
+    }
+
     /// The group a visible row counts towards, or `None` when the row does not qualify.
     pub fn group<'a>(&self, cells: &'a StructFields<Value>) -> Result<Option<&'a [u8]>> {
         if !self.equals.iter().all(|(column, expected)| binary_cell(cells.get(column)) == Some(expected.as_slice())) {

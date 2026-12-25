@@ -77,7 +77,7 @@ impl Reader<'_> {
     /// come the columns of such cells, for whoever may not go on without them.
     pub(super) async fn standing_histories(
         &self, table: &TableRef, asked: &[(Iid, Timestamp)], charge: &mut ChargeEvent<'_>,
-    ) -> Result<Vec<(Vec<StoredEvent>, Vec<String>)>> {
+    ) -> Result<Vec<(Vec<StoredEvent>, visible::Aside)>> {
         let asked: Vec<_> = asked.iter().map(|(iid, from)| (*iid, Window::standing(*from))).collect();
         let histories = self.windowed_histories(table, &asked, Opening { aside: true, ..Opening::default() }, charge).await?;
         Ok(histories.into_iter().map(BelievedHistory::into_parts).collect())
@@ -257,7 +257,7 @@ impl Reader<'_> {
                 history.erase(header);
                 break;
             };
-            if matches!(event.operation, StoredOperation::Put(_)) { history.leave_unread(unread); }
+            if matches!(event.operation, StoredOperation::Put(_)) { history.leave_unread(header, unread); }
             charge(&event)?;
             events.push(event);
         }
@@ -378,7 +378,7 @@ pub(super) mod tests {
 
         async fn whole(&self, files: Vec<CatalogTrie>) -> Vec<StoredEvent> {
             let reader = Reader::whole(self.snapshot(files), &self.storage, Arc::clone(&self.memory));
-            reader.point_histories(&self.table, &[ROW], &mut |_| Ok(())).await.unwrap().remove(0)
+            reader.point_histories(&self.table, &[ROW], &mut AsideCells::default(), &mut |_| Ok(())).await.unwrap().remove(0)
         }
     }
 
@@ -397,7 +397,7 @@ pub(super) mod tests {
         let histories = async |iids: &[Iid]| {
             let (storage, io) = store.storage.observe_io();
             let reader = Reader::whole(store.snapshot(files.clone()), &storage, Arc::clone(&store.memory));
-            (reader.point_histories(&store.table, iids, &mut |_| Ok(())).await.unwrap(), io.visited_pages())
+            (reader.point_histories(&store.table, iids, &mut AsideCells::default(), &mut |_| Ok(())).await.unwrap(), io.visited_pages())
         };
         let mut alone = Vec::new();
         for &row in &rows { alone.extend(histories(&[row]).await.0); }
@@ -561,7 +561,7 @@ pub(super) mod tests {
                 assert_eq!(since, visible::changed_since(&whole, basis));
             }
             reader.cut.system_time = Timestamp(1 + next(count as u64) as i64);
-            let older = reader.point_histories(&store.table, &[ROW], &mut |_| Ok(())).await.unwrap().remove(0);
+            let older = reader.point_histories(&store.table, &[ROW], &mut AsideCells::default(), &mut |_| Ok(())).await.unwrap().remove(0);
             let standing = reader.believed_histories(&store.table, &[(ROW, Timestamp::MIN)], &mut |_| Ok(())).await.unwrap().remove(0);
             assert_eq!(standing, visible::believed(&older, Timestamp::MIN), "a page left out for the cut held a version that it admits");
         }

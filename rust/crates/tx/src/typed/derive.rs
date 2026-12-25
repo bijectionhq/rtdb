@@ -62,6 +62,12 @@ pub trait RowHistories {
     /// Every event of the entity `iid` of `table` at the write's basis, newest first.
     fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]>;
 
+    /// As [`Self::history`] for a row that the write erases. A cell that no reader decodes is left out of its put.
+    fn retained(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.history(table, iid) }
+
+    /// The columns that one of `events`, versions of rows of `table` read here, lacks because no reader decodes them.
+    fn aside_of(&self, _table: &TableRef, _events: &[StoredEvent]) -> BTreeSet<String> { BTreeSet::new() }
+
     /// What the versions of a row ever showed in the columns of `read`, for an erase of the whole row.
     fn shown(&self, read: &ShownRead) -> Result<&Shown>;
 
@@ -85,6 +91,10 @@ impl RowHistories for rtdb_fold_persisted::persisted::ReadSet {
     }
 
     fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.point(table, iid) }
+
+    fn retained(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.retained(table, iid) }
+
+    fn aside_of(&self, table: &TableRef, events: &[StoredEvent]) -> BTreeSet<String> { self.aside_of(table, events) }
 
     fn shown(&self, read: &ShownRead) -> Result<&Shown> { self.shown(read) }
 

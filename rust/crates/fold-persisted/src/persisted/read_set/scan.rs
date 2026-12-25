@@ -486,7 +486,7 @@ async fn rows_at_cut(
         let columns = selector.columns();
         // The account of a table of which the filter selects no row.
         let mut without = sources.clone();
-        told(table, reader.visit_judged(table, span, Some(&columns), None, None, |file, row| {
+        told(table, reader.visit_judged(table, span, Some(&columns), None, None, None, |file, row| {
             let event = match at_cut(row)? {
                 Ok(event) => event,
                 Err(why) => return without.leave(file, &why),
@@ -503,7 +503,7 @@ async fn rows_at_cut(
             return Ok(AccountedRows { rows: LiveTable::new(table.clone(), TrieConfig::default()), account: without.settle(&scope)? });
         }
         // A put can select the versions of its row that were read before it, so they are counted once every put was read.
-        told(table, reader.visit_judged(table, span, Some(&columns), None, None, |file, row| {
+        told(table, reader.visit_judged(table, span, Some(&columns), None, None, None, |file, row| {
             let kept = at_cut(row)?.and_then(|event| judged(&event, iids.contains(&event.iid) && selector.takes(&event), file));
             match kept {
                 Ok(()) => sources.keep(file),
@@ -516,7 +516,7 @@ async fn rows_at_cut(
     let iids = iids.into_iter().collect::<Vec<_>>();
     let selected = if by_row.is_none() { span } else { EventSelection::Selected(&iids) };
     let mut events = Vec::new();
-    told(table, reader.visit_judged(table, selected, None, None, None, |file, row| {
+    told(table, reader.visit_judged(table, selected, None, None, None, None, |file, row| {
         let taken = at_cut(row)?.and_then(|event| {
             let selected = by_row.as_ref().is_none_or(|selector| selector.takes(&event));
             judged(&event, selected, file).map(|()| event)

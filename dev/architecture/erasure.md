@@ -1638,6 +1638,10 @@ A cell that no reader decodes, such as a period without an instant from an earli
 
 `rtdb_value::row_fate` decides the same for every work over a whole table: a count of the census, a rebuild of a root, a fork, an index section. A row that an erase or the cut hides is passed over, whatever its cells hold. A row that is shown is never passed over: the work ends, and the log names file, page, id and column. An erase of the row by its id lets the work go on.
 
+An erase always goes, whatever the cells of its row hold. It reads the row with such a cell left out, and concludes nothing from the gap. A label that cannot be read is told as an unknown one, so every scope hears of the erase, and only a writer without a scope may make it. A column that cannot be read signs no coordinate, so every lane hears of it.
+
+A grouped constraint counts rows by a cell. If an erase takes a row whose group cannot be read, one of the counts is wrong and nobody knows which. The commit then writes a row for the constraint beside its counts, and from then on the constraint refuses each write that adds a row to one of its groups with `rtdb/group-count-unknown`. Erases, writes that only take rows away and writes that change no group go on. To end it, drop the constraint and declare it again, which counts the table anew.
+
 ## Failure during physical erasure
 
 The hosted pass samples the masking mark before listing entry keys between equal retirement frontiers.
