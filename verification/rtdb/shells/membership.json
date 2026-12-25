@@ -361,7 +361,7 @@
         "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
-        "a move releases the seat only when its fence is confirmed or unknown": "let\\s+fenced\\s+=\\s+match\\s+serving\\.fence_for_move\\(target\\.basis\\(\\)\\)\\.await\\s+\\{\\s+Ok\\(rtdb_writer::FencedForMove::NotFenced\\(error\\)\\)\\s+=>\\s+return\\s+Err\\(error\\),\\s+fenced\\s+=>\\s+fenced,\\s+\\};\\s+self\\.release\\(db\\)\\.await;\\s+let\\s+cut\\s+=\\s+fenced\\?\\.confirmed\\(\\)\\?;"
+        "a move releases the seat only when its fence is confirmed or unknown": "let\\s+fenced\\s+=\\s+match\\s+serving\\.fence_for_move\\(target\\.basis\\(\\)\\)\\.await\\s+\\{\\s+Ok\\(rtdb_writer::FencedForMove::NotFenced\\(error\\)\\)\\s+=>\\s+return\\s+Err\\(error\\),\\s+fenced\\s+=>\\s+fenced,\\s+\\};\\s+self\\.release\\(db\\)\\.await;\\s+// [^\\n]*\\s+let\\s+cut\\s+=\\s+behind_what_stands\\(true,\\s+fenced\\.and_then\\(rtdb_writer::FencedForMove::confirmed\\)\\)\\?;"
       }
     },
     {

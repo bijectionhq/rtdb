@@ -3,7 +3,7 @@ use std::{cmp::Reverse, collections::{BTreeMap, BTreeSet}, net::SocketAddr, sync
 use futures::{StreamExt, channel::mpsc, stream::FuturesUnordered};
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_store::register::{Db, NodeId};
-use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}}, logkeeper_contract::effects::{Monotonic, WallClock}};
+use {rtdb_value::{coord::DatabaseId, error::{Anomaly, MayStand, Result}}, logkeeper_contract::effects::{Monotonic, WallClock}};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_cell_due::due_runner::limits::within_limits;
@@ -430,7 +430,8 @@ impl Mover {
             tracing::warn!(%db_id, node = candidate.addr(), code = %error.code.name, "A node did not take a database that was handed to it");
             refused = Some(error);
         }
-        Err(refused.unwrap_or_else(dispatch_unavailable))
+        // The writer is fenced here, and a node that did not answer can have taken the database.
+        Err(MayStand::behind(refused.unwrap_or_else(dispatch_unavailable)).into_anomaly())
     }
 
     /// Drain: member `draining`. From then on the node claims no due and starts no act. Each database moves to its `rank`

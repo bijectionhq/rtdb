@@ -1,7 +1,7 @@
 //! Brackets a park with its due reports under the writer turn.
 
 use rtdb_store::register::Db;
-use rtdb_value::error::Result;
+use rtdb_value::error::{Result, behind_what_stands};
 use super::*;
 use rtdb_cell_due::due::Disposition;
 use crate::residency::Tenancy;
@@ -11,10 +11,15 @@ use super::verbs::{ended, quarantined_during};
 impl LifecycleActs {
     /// Idle park of a held database: the plan writes both cover and exact (its cover equals its
     /// exact set) after the serving region ended, and releases the tenancy once the seal lands.
+    ///
+    /// A failure says that the park may have been done where the writer's segment may be closed. The writer says that itself.
     pub async fn park(&self, db: Db) -> Result<SealOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        self.park_locked(db, &tenancy).await
+        let held = tenancy.held();
+        let parked = self.park_locked(db, &tenancy).await;
+        let closed = held.is_some_and(|seated| seated.seat.writer().status().may_be_fenced());
+        behind_what_stands(closed, parked)
     }
 
     /// Idle park of `expected` under the database turn: returns `Ok(None)` without touching a

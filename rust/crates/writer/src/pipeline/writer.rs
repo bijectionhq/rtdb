@@ -720,6 +720,9 @@ pub struct WriterStatus {
 }
 
 impl WriterStatus {
+    /// Whether the segment of this writer may be closed: a fence of it was sent or seen, or the writer holds no seat.
+    pub fn may_be_fenced(&self) -> bool { self.seat.as_ref().is_none_or(|seat| seat.stand().fence_seen()) }
+
     fn of(database: &WriterCore) -> Self {
         let seat = database.seat_status();
         Self {

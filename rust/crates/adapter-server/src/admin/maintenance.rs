@@ -5,7 +5,7 @@ use rtdb_adapter_api::{evidence::retired_wire::CheckedReplyCodec, maintenance::v
 use rtdb_cell::{agent::Agent, control::ControlPlane, peer::{self, ExtensionProtocol, MAINTENANCE_ALPN}};
 use rtdb_identity::{Certified, PoolAddress, network_caps::CellChannel};
 use rtdb_trust::operator::Permit;
-use rtdb_value::{coord::DatabaseId, error::MayStand};
+use rtdb_value::coord::DatabaseId;
 use tonic::{Request, Response, Status, body::Body, metadata::{Ascii, MetadataValue}, server::NamedService};
 use crate::protocol::{decode::data::CheckedRequestCodec, requirement::require_known_features, status::{WriteStatus, forbidden_status, unsupported_status}};
 use super::root_admin::{Connection, channel};
@@ -68,8 +68,7 @@ impl Maintenance {
                 match transfer.successor {
                     Some(to) => self.agent.mover().move_to(db, &to).await,
                     None => self.agent.residency().park(db).await,
-                // The writer can be fenced and handed over before the step that failed.
-                }.map_err(|error| rtdb_wire::grpc::anomaly(MayStand::behind(error).into_anomaly()))?;
+                }.map_err(rtdb_wire::grpc::anomaly)?;
                 false
             }
             Action::Quiesce(_) => {

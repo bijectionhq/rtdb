@@ -10,7 +10,7 @@ use crate::lifecycle::OwnWrite;
 use rtdb_effects::plan::drive;
 use rtdb_cell_due::due_runner::row_deadlines::OwedAtMove;
 use rtdb_cell_due::selected_move::{AdoptedHead, SelectedMove};
-use rtdb_value::counter::next_u64;
+use rtdb_value::{counter::next_u64, error::behind_what_stands};
 
 /// The Move that the destination adopts: its two logs, the source head as it was checked and the fence that the head selects.
 struct MoveAdoption<'a> {
@@ -47,7 +47,7 @@ fn cut_of(head: &Versioned<Head>, writer_epoch: u64) -> SealOutcome {
 
 impl Seats {
     /// Fences the held writer and returns its checked predecessor only after the fence confirms. This node stops serving
-    /// and releases the seat when the segment is closed or may be. A failure before any fence was sent leaves both.
+    /// and releases the seat when the segment is closed or may be, and a failure says so. One before any fence was sent leaves both.
     /// When `target` names a tenure, verifies under the database turn that
     /// both the held seat and observed head still match `(writer_epoch, segment)` before stopping
     /// or fencing, refusing `HEAD_MOVED` if the writer rolled, moved away, or returned on a newer epoch.
@@ -83,7 +83,8 @@ impl Seats {
             fenced => fenced,
         };
         self.release(db).await;
-        let cut = fenced?.confirmed()?;
+        // No answer but a refused fence says that the segment is open.
+        let cut = behind_what_stands(true, fenced.and_then(rtdb_writer::FencedForMove::confirmed))?;
         Ok(Some(Handed { version: cut.version().0, last_writer: cut.writer() }))
     }
 

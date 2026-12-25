@@ -150,8 +150,7 @@
         "rust/crates/adapter-server/src/admin/maintenance.rs"
       ],
       "require": {
-        "a node that ended a maintenance call without a typed error leaves it open": "CheckedReplyCodec::default\\(\\)\\)\\.await\\s*\\.map\\(Response::into_inner\\)\\.map_err\\(WriteStatus::of_node\\)",
-        "a move or a park that failed may have fenced the writer": "\\}\\.map_err\\(\\|error\\| rtdb_wire::grpc::anomaly\\(MayStand::behind\\(error\\)\\.into_anomaly\\(\\)\\)\\)\\?;"
+        "a node that ended a maintenance call without a typed error leaves it open": "CheckedReplyCodec::default\\(\\)\\)\\.await\\s*\\.map\\(Response::into_inner\\)\\.map_err\\(WriteStatus::of_node\\)"
       }
     },
     {
@@ -160,6 +159,38 @@
       ],
       "require": {
         "only the owner of an edit can say that it was not applied": "let effect = match error\\.fate_after_send\\(\\) \\{\\s*Fate::Unknown \\{ \\.\\. \\} => RefusalEffect::MayHaveApplied,\\s*Fate::Refused \\| Fate::Transient => RefusalEffect::NotApplied,[\\s\\S]*?None => Self\\(unsettled_write_status\\(status\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/agent/mover.rs"
+      ],
+      "require": {
+        "a handover that failed behind its fence may have moved the database": "let Some\\(fenced\\) = self\\.residency\\.acts\\(\\)\\.move_writer_for\\([^;]*\\)\\.await\\? else \\{ return Ok\\(\\(\\)\\) \\};[\\s\\S]*?Err\\(MayStand::behind\\(refused\\.unwrap_or_else\\(dispatch_unavailable\\)\\)\\.into_anomaly\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/movement.rs"
+      ],
+      "require": {
+        "a move that sent its fence without an answer may have closed the segment": "NotFenced\\(error\\)\\) => return Err\\(error\\),[\\s\\S]*?behind_what_stands\\(true, fenced\\.and_then\\(rtdb_writer::FencedForMove::confirmed\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/parking.rs"
+      ],
+      "require": {
+        "a failed park says from the writer whether its segment may be closed": "let closed = held\\.is_some_and\\(\\|seated\\| seated\\.seat\\.writer\\(\\)\\.status\\(\\)\\.may_be_fenced\\(\\)\\);\\s*behind_what_stands\\(closed, parked\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "require": {
+        "a writer without a seat or with a seen fence may be fenced": "pub fn may_be_fenced\\(&self\\) -> bool \\{ self\\.seat\\.as_ref\\(\\)\\.is_none_or\\(\\|seat\\| seat\\.stand\\(\\)\\.fence_seen\\(\\)\\) \\}"
       }
     },
     {
