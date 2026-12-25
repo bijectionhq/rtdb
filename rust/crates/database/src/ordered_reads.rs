@@ -1,12 +1,12 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_core::erasure::{LeftInLedger, LineageErasures, RowBoundaries, Slot};
-use rtdb_fold_persisted::{HeadState, index::{Repair, ordered_fronts_at, repaired_sections_at}, persisted::{KeySeek, RowWindowAllowance}};
+use rtdb_fold_persisted::{HeadState, index::{Repair, ordered_fronts_at, repaired_sections_at}, persisted::{KeySeek, RowWindowAllowance, ZoneMapPruningStats}};
 pub use rtdb_fold_persisted::index::{IndexSections, SectionDerivation};
 use rtdb_index::section::{SectionKey, front::{RangeFront, Reading}};
 use rtdb_typed::{changes::{ErasedEdit, surviving_slices}, model::ValidTime};
 use rtdb_value::index_key::{KeyRange, KeyRanges};
-use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_format::{event::{StoredEvent, StoredOperation}, zone_map::ZoneMapQuery};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef, TypedRange}, labels::RowAccess, time::NewestEvent, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_value::coord::{TimedCut as Cut, Version},
@@ -48,6 +48,7 @@ impl<'a> OrderedRanges<'a> {
         Ok(Self { head, storage, cut, erasures })
     }
 
+    #[cfg(test)]
     pub(crate) fn head(&self) -> &HeadState { self.head.fold() }
 
     pub async fn seek(&self, table: &TableRef, ranges: &[OrderedSeek<'_>], budget: &mut ReadBudget) -> Result<Vec<Vec<(EntityId, Vec<StoredEvent>)>>> {
@@ -70,19 +71,39 @@ impl<'a> OrderedRanges<'a> {
         Ok(RowKeyWindow { entries, exhausted })
     }
 
+    /// The versions that the ranges show, over the head and at the cut of this read. A zone map leaves out pages that hold
+    /// no answer, and `stats` counts what it left out.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn seek_projected<T: Send>(
         &self, table: &TableRef, ranges: &[OrderedSeek<'_>], valid: rtdb_typed::filter::ValidSelect, valid_from: Timestamp,
         counts: &(dyn Fn(&[rtdb_fold_persisted::persisted::ProjectedEvent<T>]) -> bool + Send + Sync),
-        allowance: Option<&mut RowWindowAllowance>, budget: &mut ReadBudget,
+        allowance: Option<&mut RowWindowAllowance>,
+        zone_map: Option<&ZoneMapQuery>, stats: Option<&mut ZoneMapPruningStats>, budget: &mut ReadBudget,
         project: impl Fn(&rtdb_format::event::EventRef<'_>) -> Result<Option<T>> + Send + Sync,
         retained_bytes: impl Fn(&T) -> usize + Send + Sync,
     ) -> Result<rtdb_fold_persisted::persisted::RangeSeek<rtdb_fold_persisted::persisted::ProjectedEvent<T>>> {
         let seeks: Vec<_> = ranges.iter().map(|seek| KeySeek { range: seek.range, reverse: seek.reverse, wanted: seek.wanted }).collect();
-        let seek = rtdb_fold_persisted::persisted::seek_projected(
-            self.head.fold(), self.storage.engine_files(), table, self.cut, &seeks, valid, valid_from, counts, allowance, &mut budget.0, project, retained_bytes,
+        let seek = rtdb_fold_persisted::persisted::seek_projected_with_zone_map(
+            self.head.fold(), self.storage.engine_files(), table, self.cut, &seeks, valid, valid_from, counts, allowance, &mut budget.0,
+            zone_map, stats, project, retained_bytes,
         ).await?;
         tracing::trace!(target: "rtdb::operator::typed_seek", pages_decoded = seek.work.pages, versions_decoded = seek.work.versions);
         Ok(seek)
+    }
+
+    /// The versions of each row of `iids`, in their order, over the head and at the cut of this read.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn seek_iids<T: Send + Clone>(
+        &self, table: &TableRef, valid: rtdb_typed::filter::ValidSelect, valid_from: Timestamp, iids: &[Iid], put_columns: &[String],
+        zone_map: Option<&ZoneMapQuery>, stats: Option<&mut ZoneMapPruningStats>, budget: &mut ReadBudget,
+        project: impl Fn(&rtdb_format::event::EventRef<'_>) -> Result<Option<T>> + Send + Sync,
+        retained_bytes: impl Fn(&T) -> usize + Send + Sync,
+    ) -> Result<Vec<Vec<rtdb_fold_persisted::persisted::ProjectedEvent<T>>>> {
+        let (histories, _) = rtdb_fold_persisted::persisted::seek_iids_projected_with_zone_map(
+            self.head.fold(), self.storage.engine_files(), table, self.cut, valid, valid_from, iids, Some(put_columns), &mut budget.0,
+            zone_map, stats, project, retained_bytes,
+        ).await?;
+        Ok(histories)
     }
 
     pub(crate) async fn seek_iid_window<T: Send>(

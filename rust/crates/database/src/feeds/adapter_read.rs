@@ -1007,7 +1007,7 @@ impl DurableSections<'_> {
         let zone_map = self.table_zone_maps.get(&table).filter(|q| !q.is_unrestricted());
         let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
         let mut rows = seek_rank_rows(
-            self.head, self.storage, &self.range, self.cut, self.scope, def, ranges, live_at, holds,
+            self.head, &self.range, self.cut, self.scope, def, ranges, live_at, holds,
             zone_map, Some(&mut local_stats), budget,
         ).await?;
         self.record_zone_map_stats(local_stats);
@@ -1365,34 +1365,11 @@ impl SectionSource for DurableSections<'_> {
         'page: while let Some((range, remaining)) = walk.current() {
             let keys = byte_range(range.keys.clone())?;
             let seek = OrderedSeek { range: &keys, reverse: range.reverse, wanted: Some(remaining.get()) };
-            let found = if let Some(zone_map) = zone_map {
-                let key_seek = rtdb_fold_persisted::persisted::KeySeek {
-                    range: seek.range,
-                    reverse: seek.reverse,
-                    wanted: seek.wanted,
-                };
-                rtdb_fold_persisted::persisted::seek_projected_with_zone_map(
-                    self.range.head(),
-                    self.storage.engine_files(),
-                    &table,
-                    self.cut,
-                    &[key_seek],
-                    valid,
-                    shown_from(def, valid, self.cut),
-                    &counts,
-                    Some(&mut allowance),
-                    &mut budget.0,
-                    Some(zone_map),
-                    Some(&mut local_stats),
-                    typed_put(def, visibility, access),
-                    put_bytes,
-                ).await?
-            } else {
-                self.range.seek_projected(
-                    &table, &[seek], valid, shown_from(def, valid, self.cut), &counts, Some(&mut allowance), budget,
-                    typed_put(def, visibility, access), put_bytes,
-                ).await?
-            };
+            let found = self.range.seek_projected(
+                &table, &[seek], valid, shown_from(def, valid, self.cut), &counts, Some(&mut allowance),
+                zone_map, zone_map.is_some().then_some(&mut local_stats), budget,
+                typed_put(def, visibility, access), put_bytes,
+            ).await?;
             let [entries]: [_; 1] = found.entries.try_into().map_err(|_| {
                 Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Primary seek did not return exactly one range")
             })?;
@@ -1467,7 +1444,7 @@ fn shown_from(def: &Defined, valid: rtdb_typed::filter::ValidSelect, cut: Cut) -
 
 #[allow(clippy::too_many_arguments)]
 async fn seek_rank_rows(
-    head: &CapturedHead, storage: &DatabaseFiles, captured: &OrderedRanges<'_>, cut: Cut, scope: &ReaderScope, def: &Defined,
+    head: &CapturedHead, captured: &OrderedRanges<'_>, cut: Cut, scope: &ReaderScope, def: &Defined,
     ranges: Vec<KeyRange>, live_at: Timestamp, holds: Holds,
     zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
     stats: Option<&mut rtdb_fold_persisted::persisted::ZoneMapPruningStats>,
@@ -1475,13 +1452,13 @@ async fn seek_rank_rows(
 ) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
     let table = def.def.table.table_ref();
     let ranges = ranges.into_iter().map(byte_range).collect::<Result<Vec<_>>>()?;
-    let seeks: Vec<_> = ranges.iter().map(|range| rtdb_fold_persisted::persisted::KeySeek { range, reverse: false, wanted: None }).collect();
+    let seeks: Vec<_> = ranges.iter().map(|range| OrderedSeek { range, reverse: false, wanted: None }).collect();
     let visibility = visibility_at_cut(head, &table, cut.basis);
     let access = scope.for_table(visibility.is_some());
-    let found = rtdb_fold_persisted::persisted::seek_projected_with_zone_map(
-        captured.head(), storage.engine_files(), &table, cut, &seeks, rtdb_typed::filter::ValidSelect::All,
-        shown_from(def, rtdb_typed::filter::ValidSelect::All, cut), &|_| true, None, &mut budget.0,
-        zone_map, stats, holds.put(typed_put(def, visibility, access)), put_bytes,
+    let found = captured.seek_projected(
+        &table, &seeks, rtdb_typed::filter::ValidSelect::All,
+        shown_from(def, rtdb_typed::filter::ValidSelect::All, cut), &|_| true, None,
+        zone_map, stats, budget, holds.put(typed_put(def, visibility, access)), put_bytes,
     ).await?.entries;
     let mut entries = Vec::with_capacity(found.len());
     for group in found {
@@ -2746,20 +2723,17 @@ async fn columnar_window(
 
     'page: while let Some((range, remaining)) = walk.current() {
         let keys = byte_range(range.keys.clone())?;
-        let seek = rtdb_fold_persisted::persisted::KeySeek { range: &keys, reverse: range.reverse, wanted: Some(remaining.get()) };
-        let found = rtdb_fold_persisted::persisted::seek_projected_with_zone_map(
-            source.range.head(),
-            source.storage.engine_files(),
+        let seek = OrderedSeek { range: &keys, reverse: range.reverse, wanted: Some(remaining.get()) };
+        let found = source.range.seek_projected(
             &table,
-            source.cut,
             &[seek],
             predicate.valid,
             shown_from(defined, predicate.valid, source.cut),
             &counts,
             Some(&mut allowance),
-            &mut budget.0,
             zone_map_ref,
             Some(&mut local_stats),
+            budget,
             columnar_put(defined, visibility, access, needed_cols),
             columnar_put_bytes,
         )
@@ -4373,18 +4347,15 @@ async fn eval_late_materialize_rows(
             batch_iids.dedup();
 
             let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
-            let (found_histories, _) = rtdb_fold_persisted::persisted::seek_iids_projected_with_zone_map(
-                source.range.head(),
-                source.storage.engine_files(),
+            let found_histories = source.range.seek_iids(
                 &table,
-                source.cut,
                 query.predicate.valid,
                 shown_from(defined, query.predicate.valid, source.cut),
                 &batch_iids,
-                Some(put_columns.as_slice()),
-                &mut budget.0,
+                put_columns.as_slice(),
                 zm_ref,
                 Some(&mut local_stats),
+                budget,
                 projected_typed_put(defined, visibility, access, &needed_cols),
                 put_bytes,
             )

@@ -253,6 +253,26 @@
       "forbid": {
         "rows of an older cut read past the head of a read": "\\b(?:read_with_limit|prefetch|seek_ranges|seek_row_window)\\((?!\\s*&self,|\\s*&self\\.head, table|\\s*&table)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/ordered_reads.rs"
+      ],
+      "forbid": {
+        "an ordered reader seeks over another head or at another cut than its own": "persisted::seek_\\w+\\((?!\\s*self\\.head\\.fold\\(\\), self\\.storage\\.engine_files\\(\\), table, self\\.cut,)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/database/src/ordered_reads.rs",
+        "rust/crates/database/src/read_files.rs"
+      ],
+      "forbid": {
+        "a seek is given a head and a cut apart from each other": "persisted::seek_\\w+\\("
+      }
     }
   ]
 }

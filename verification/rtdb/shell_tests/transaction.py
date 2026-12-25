@@ -4381,6 +4381,15 @@ class TransactionShellTests(ShellCase):
             ("persisted::seek_row_window(head.fold(), &self.0, table, head.selected(), range,", "persisted::seek_row_window(head, &self.0, table, head.cut(), range,"),
         ):
             self.check_forbidden_replacements("held-copy-subject-erase", "rows of an older cut read past the head of a read", original, (mutant,))
+        for law, original, mutant in (
+            ("an ordered reader seeks over another head or at another cut than its own",
+             "persisted::seek_iid_window(\n            self.head.fold(), self.storage.engine_files(), table, self.cut,",
+             "persisted::seek_iid_window(\n            self.head.fold(), self.storage.engine_files(), table, self.head.cut(),"),
+            ("a seek is given a head and a cut apart from each other",
+             "let found = source.range.seek_projected(\n",
+             "let found = rtdb_fold_persisted::persisted::seek_projected_with_zone_map(\n            source.head.fold(), source.storage.engine_files(),\n"),
+        ):
+            self.check_forbidden_replacements("held-copy-subject-erase", law, original, (mutant,))
 
     def test_a_hold_copies_what_it_is_on_and_nothing_else(self):
         shell = "held-copy-subject-erase"

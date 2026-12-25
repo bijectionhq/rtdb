@@ -164,20 +164,10 @@ impl<T> HistoryEvent for ProjectedEvent<T> {
     fn header(&self) -> EventHeader { self.header }
 }
 
-/// Seeks ordered histories and projects their admitted puts while their Arrow pages are in memory. The caller shows
-/// versions at valid times from `valid_from` on; one it leaves later than the cut reads from the cut's time.
-pub async fn seek_projected<T: Send>(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
-    valid: rtdb_typed::filter::ValidSelect, valid_from: Timestamp,
-    counts: &(dyn Fn(&[ProjectedEvent<T>]) -> bool + Send + Sync),
-    allowance: Option<&mut RowWindowAllowance>, admission: &mut Admission,
-    project: impl Fn(&EventRef<'_>) -> Result<Option<T>> + Send + Sync, retained_bytes: impl Fn(&T) -> usize + Send + Sync,
-) -> Result<RangeSeek<ProjectedEvent<T>>> {
-    seek_projected_with_zone_map(head, storage, table, at, seeks, valid, valid_from, counts, allowance, admission, None, None, project, retained_bytes).await
-}
-
 /// Seeks ordered histories with automatic O(1) `RTDBDIR3` [`rtdb_format::zone_map::ZoneMapQuery`]
 /// page pruning before fetching or decoding persisted Arrow IPC pages.
+/// Admitted puts are projected while their pages are in memory. The caller shows versions at valid times from `valid_from`
+/// on; one it leaves later than the cut reads from the cut's time.
 ///
 /// Cold tables absent from `head`'s resident view are made resident for this read automatically.
 #[allow(clippy::too_many_arguments)]
