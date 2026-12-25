@@ -1006,6 +1006,8 @@ class ProtocolsShellTests(ShellCase):
              "Ask::Archive => archived_frame(self.store, self.domain, self.log.database, at, self.log.replication()).await?,", "Ask::Archive => None,"),
             ("a frame from the archive is held against the genesis of the segment that holds its position",
              "is_none_or(|(_, segment, _)| frame.witness.genesis == segment.genesis)", "is_none_or(|_| true)"),
+            ("a reader that has no log to ask says that it looked at no segment",
+             "if self.log.seat().is_none() && parked.is_none() { return Ok(Told::Unlooked); }", ""),
             ("a read of evidence that failed is told to the search as a failure",
              "port.answer(ask).await.unwrap_or_else(evidence_run::Told::Failed)", "port.answer(ask).await.unwrap_or(evidence_run::Told::Nothing)"),
             ("archive frame retries release under the same genesis and propagates loss",

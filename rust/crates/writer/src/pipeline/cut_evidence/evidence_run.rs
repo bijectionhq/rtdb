@@ -44,8 +44,10 @@ pub enum Told<F, E> {
     Frame { frame: F, fits: bool },
     /// Whoever was asked answered, and has no such frame.
     Nothing,
-    /// The answer to [`Ask::Segment`].
+    /// The answer to [`Ask::Segment`] of a reader that asked the log.
     Holds(bool),
+    /// The other answer to it: this reader has no log to ask, so nobody looked at a segment.
+    Unlooked,
     /// Nobody answered, the answer can't be trusted, or it says that the record is lost.
     Failed(E),
 }
@@ -54,6 +56,8 @@ pub enum Found<F> {
     Frame(F),
     /// The record is committed, and neither the archive nor its segment has a seal over it yet.
     Pending,
+    /// The record is committed and the archive has no seal over it yet. This reader could not look at its segment.
+    NotArchived,
 }
 
 pub enum Refusal<E> {
@@ -73,7 +77,8 @@ enum Stage {
     Remembering,
     Locating,
     Reading,
-    Late,
+    /// `looked` says that a segment was asked before.
+    Late { looked: bool },
 }
 
 /// The search for one record's evidence, waiting for one answer.
@@ -96,6 +101,8 @@ pub uninterp spec fn shows<F>(frame: F, at: u64) -> bool;
 pub uninterp spec fn archive_lacks(at: u64) -> bool;
 /// No segment of this database holds `at`, or the one that does answered that it has no sealed frame there.
 pub uninterp spec fn segment_lacks(at: u64) -> bool;
+/// This reader has no log in which it could look for the segment of `at`.
+pub uninterp spec fn unlooked(at: u64) -> bool;
 
 /// The archive answers before the log is looked at: the record can have left its segment, or no seat knows the segments.
 pub open spec fn archive_first(wanted: Wanted) -> bool { wanted.at < wanted.floor || !wanted.seated }
@@ -108,6 +115,7 @@ pub open spec fn answered<F, E>(wanted: Wanted, ask: Ask, told: Told<F, E>) -> b
         (Ask::Memory, Told::Frame { frame, fits }) => fits ==> shows(frame, wanted.at),
         (Ask::Memory, Told::Nothing) => true,
         (Ask::Segment, Told::Holds(holds)) => !holds ==> segment_lacks(wanted.at),
+        (Ask::Segment, Told::Unlooked) => unlooked(wanted.at),
         (Ask::Read, Told::Frame { frame, fits }) => fits ==> shows(frame, wanted.at),
         (Ask::Read, Told::Nothing) => segment_lacks(wanted.at),
         _ => false,
@@ -126,7 +134,8 @@ impl EvidenceRun {
             (Stage::Remembering, Ask::Memory) => applied && wanted.memory,
             (Stage::Locating, Ask::Segment) => applied,
             (Stage::Reading, Ask::Read) => applied,
-            (Stage::Late, Ask::Archive) => applied && segment_lacks(wanted.at),
+            (Stage::Late { looked }, Ask::Archive) =>
+                applied && if looked { segment_lacks(wanted.at) } else { unlooked(wanted.at) },
             _ => false,
         }
     }
@@ -137,18 +146,20 @@ impl EvidenceRun {
             Stage::Remembering => 3,
             Stage::Locating => 2,
             Stage::Reading => 1,
-            Stage::Late => 0,
+            Stage::Late { .. } => 0,
         }
     }
 }
 
-/// What the search says of the record is true. It has four words for it, and none of them stands for "I could not read it".
+/// What the search says of the record is true. None of its words stands for "I could not read it", and a reader that looked at
+/// no segment says so.
 pub open spec fn true_of<F, E>(wanted: Wanted, end: End<F, E>) -> bool {
     match end {
         Ok(Found::Frame(frame)) => shows(frame, wanted.at),
         Ok(Found::Pending) => wanted.inherited < wanted.at <= wanted.head && archive_lacks(wanted.at) && segment_lacks(wanted.at),
+        Ok(Found::NotArchived) => wanted.inherited < wanted.at <= wanted.head && archive_lacks(wanted.at) && unlooked(wanted.at),
         Err(Refusal::NotApplied) => wanted.at > wanted.head && (archive_first(wanted) ==> archive_lacks(wanted.at)),
-        Err(Refusal::NotOwn) => wanted.at <= wanted.inherited && archive_lacks(wanted.at) && segment_lacks(wanted.at),
+        Err(Refusal::NotOwn) => wanted.at <= wanted.inherited && archive_lacks(wanted.at) && (segment_lacks(wanted.at) || unlooked(wanted.at)),
         Err(Refusal::Foreign) | Err(Refusal::Failed(_)) => true,
         Err(Refusal::Stray) => false,
     }
@@ -204,16 +215,23 @@ impl<F, E> Plan<(Ask, Wanted), Told<F, E>, End<F, E>> for EvidenceRun {
         let wanted = self.wanted;
         match (self.stage, answer) {
             (_, Told::Failed(why)) => Next::Done(Err(Refusal::Failed(why))),
-            (Stage::Early | Stage::Remembering | Stage::Reading | Stage::Late, Told::Frame { frame, fits }) =>
+            (Stage::Early | Stage::Remembering | Stage::Reading | Stage::Late { .. }, Told::Frame { frame, fits }) =>
                 Next::Done(if fits { Ok(Found::Frame(frame)) } else { Err(Refusal::Foreign) }),
             (Stage::Early, Told::Nothing) => beyond_the_archive(wanted),
             (Stage::Remembering, Told::Nothing) =>
                 Next::Ask((Ask::Segment, wanted), EvidenceRun { wanted, stage: Stage::Locating }),
             (Stage::Locating, Told::Holds(true)) => Next::Ask((Ask::Read, wanted), EvidenceRun { wanted, stage: Stage::Reading }),
             (Stage::Locating, Told::Holds(false)) | (Stage::Reading, Told::Nothing) =>
-                Next::Ask((Ask::Archive, wanted), EvidenceRun { wanted, stage: Stage::Late }),
-            (Stage::Late, Told::Nothing) =>
-                Next::Done(if wanted.at > wanted.inherited { Ok(Found::Pending) } else { Err(Refusal::NotOwn) }),
+                Next::Ask((Ask::Archive, wanted), EvidenceRun { wanted, stage: Stage::Late { looked: true } }),
+            (Stage::Locating, Told::Unlooked) =>
+                Next::Ask((Ask::Archive, wanted), EvidenceRun { wanted, stage: Stage::Late { looked: false } }),
+            (Stage::Late { looked }, Told::Nothing) => Next::Done(if wanted.at <= wanted.inherited {
+                Err(Refusal::NotOwn)
+            } else if looked {
+                Ok(Found::Pending)
+            } else {
+                Ok(Found::NotArchived)
+            }),
             _ => Next::Done(Err(Refusal::Stray)),
         }
     }

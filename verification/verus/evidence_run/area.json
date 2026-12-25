@@ -15,7 +15,8 @@
     "proof::evidence_run::beyond_the_archive": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
     "proof::evidence_run::EvidenceRun::step": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
     "proof::laws::a_pending_record_is_committed_here": "verification/verus/evidence_run/laws.rs",
-    "proof::laws::a_failed_read_is_no_absence": "verification/verus/evidence_run/laws.rs"
+    "proof::laws::a_failed_read_is_no_absence": "verification/verus/evidence_run/laws.rs",
+    "proof::laws::who_did_not_look_says_so": "verification/verus/evidence_run/laws.rs"
   },
   "controls": {
     "a_seatless_reader_skips_the_archive": {
@@ -125,7 +126,7 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
-          "find": "(Stage::Locating, Told::Holds(false)) | (Stage::Reading, Told::Nothing) =>\n                Next::Ask((Ask::Archive, wanted), EvidenceRun { wanted, stage: Stage::Late }),",
+          "find": "(Stage::Locating, Told::Holds(false)) | (Stage::Reading, Told::Nothing) =>\n                Next::Ask((Ask::Archive, wanted), EvidenceRun { wanted, stage: Stage::Late { looked: true } }),",
           "replace": "(Stage::Locating, Told::Holds(false)) | (Stage::Reading, Told::Nothing) =>\n                Next::Done(Ok(Found::Pending)),"
         }
       ],
@@ -142,8 +143,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
-          "find": "if wanted.at > wanted.inherited {",
-          "replace": "if wanted.at >= wanted.inherited {"
+          "find": "Next::Done(if wanted.at <= wanted.inherited {",
+          "replace": "Next::Done(if wanted.at < wanted.inherited {"
         }
       ],
       "expect": [
@@ -193,7 +194,7 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
-          "find": "Err(Refusal::NotOwn) => wanted.at <= wanted.inherited && archive_lacks(wanted.at) && segment_lacks(wanted.at),",
+          "find": "Err(Refusal::NotOwn) => wanted.at <= wanted.inherited && archive_lacks(wanted.at) && (segment_lacks(wanted.at) || unlooked(wanted.at)),",
           "replace": "Err(Refusal::NotOwn) => wanted.at <= wanted.inherited,"
         }
       ],
@@ -201,6 +202,40 @@
         {
           "file": "verification/verus/evidence_run/laws.rs",
           "function": "a_failed_read_is_no_absence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "who_did_not_look_says_pending": {
+      "defect": "Nobody looked at a segment, and the record is told as pending in it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "find": "            (Stage::Locating, Told::Unlooked) =>\n                Next::Ask((Ask::Archive, wanted), EvidenceRun { wanted, stage: Stage::Late { looked: false } }),",
+          "replace": "            (Stage::Locating, Told::Unlooked) =>\n                Next::Ask((Ask::Archive, wanted), EvidenceRun { wanted, stage: Stage::Late { looked: true } }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "not_archived_forgets_that_nobody_looked": {
+      "defect": "The word for a record that is not archived no longer says that nobody looked at its segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "find": "wanted.at <= wanted.head && archive_lacks(wanted.at) && unlooked(wanted.at),",
+          "replace": "wanted.at <= wanted.head && archive_lacks(wanted.at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/evidence_run/laws.rs",
+          "function": "who_did_not_look_says_so",
           "category": "postcondition not satisfied"
         }
       ]

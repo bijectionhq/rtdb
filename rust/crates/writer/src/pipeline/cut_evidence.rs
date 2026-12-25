@@ -772,7 +772,8 @@ impl EvidencePort<'_> {
         }).await;
         match end {
             Ok(evidence_run::Found::Frame(frame)) => Ok(Some(frame)),
-            Ok(evidence_run::Found::Pending) => Ok(None),
+            // Either way the record is committed, and its evidence comes with a later read.
+            Ok(evidence_run::Found::Pending | evidence_run::Found::NotArchived) => Ok(None),
             Err(evidence_run::Refusal::Failed(error)) => Err(error),
             Err(evidence_run::Refusal::NotApplied) =>
                 Err(Anomaly::from_code(crate::errors::CUT_NOT_APPLIED, "The requested cut is not applied here")),
@@ -800,6 +801,7 @@ impl EvidencePort<'_> {
                     None => None,
                 };
                 let parked = if let HomeFrameLookup::Parked(log) = self.lookup { Some(log) } else { None };
+                if self.log.seat().is_none() && parked.is_none() { return Ok(Told::Unlooked); }
                 if self.holding.is_none() && let Some(log) = parked {
                     self.holding = log.segment_holding(at).await.map_err(log_error)?.into_segment_or_loss()?
                         .filter(|(segment, _)| segment.genesis.db.same_database(&log.db))
