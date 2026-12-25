@@ -14109,3 +14109,11 @@ verification/verus/cache_step/laws.rs	-	verus	keep	r-w1-core	After an erase coun
 verification/verus/cache_step/laws.rs	cache_step	verus	keep	r-w1-core	After an erase counts on a node, none of its caches serves the object from an earlier read (cache_step)	design	active
 verification/verus/cache_step/proof.rs	-	verus	keep	r-w1-core	After an erase counts on a node, none of its caches serves the object from an earlier read (cache_step)	design	active
 verification/verus/cache_step/proof.rs	cache_step	verus	keep	r-w1-core	After an erase counts on a node, none of its caches serves the object from an earlier read (cache_step)	design	active
+rust/crates/writer/src/pipeline/seat/opening_step.rs	opening_step	verus	keep	r-w1-core	What a writer that opens still has to read above its root, and when the erase ledgers read with the root stand (opening_step)	design	active
+rust/crates/writer/src/pipeline/seat.rs	opening_step	verus	keep	r-w1-core	What a writer that opens still has to read above its root, and when the erase ledgers read with the root stand (opening_step)	design	active
+verification/verus/opening_step/area.json	-	verus	keep	r-w1-core	What a writer that opens still has to read above its root, and when the erase ledgers read with the root stand (opening_step)	design	active
+verification/verus/opening_step/area.json	opening_step	verus	keep	r-w1-core	What a writer that opens still has to read above its root, and when the erase ledgers read with the root stand (opening_step)	design	active
+verification/verus/opening_step/laws.rs	-	verus	keep	r-w1-core	What a writer that opens still has to read above its root, and when the erase ledgers read with the root stand (opening_step)	design	active
+verification/verus/opening_step/laws.rs	opening_step	verus	keep	r-w1-core	What a writer that opens still has to read above its root, and when the erase ledgers read with the root stand (opening_step)	design	active
+verification/verus/opening_step/proof.rs	-	verus	keep	r-w1-core	What a writer that opens still has to read above its root, and when the erase ledgers read with the root stand (opening_step)	design	active
+verification/verus/opening_step/proof.rs	opening_step	verus	keep	r-w1-core	What a writer that opens still has to read above its root, and when the erase ledgers read with the root stand (opening_step)	design	active

@@ -150,6 +150,7 @@ pub(super) struct SeatOpened {
 }
 
 mod mode;
+mod opening_step;
 mod recovery_cause;
 mod phase;
 mod roll_step;
@@ -157,6 +158,7 @@ mod serving;
 mod tenure_step;
 mod view;
 mod warm_prefix;
+use opening_step::{Reached, clean_wake, passed_over, work};
 use roll_step::{AfterFailure, after_failure};
 use tenure_step::{RollCause, read_stands, reads_on, roll_starts};
 use view::Departure;
@@ -506,7 +508,7 @@ impl WriterCore {
     /// and a drop that stopped partway already took records above `opened`, so the older root does not reach the log.
     fn require_replay_from(&self, opened: Lsn) -> Result<()> {
         let Some(image) = self.require_prefix()?.replayed().map(|replayed| replayed.image()) else { return Ok(()) };
-        if image <= opened.0 { return Ok(()); }
+        if !passed_over(opened.0, Some(image)) { return Ok(()); }
         let database = self.options.database;
         let refused = Anomaly::from_code(crate::errors::ROOT_DAMAGED, format!(
             "The root object at {image} of {database} does not open, and the log no longer holds every record above the older root at {}. \
@@ -522,7 +524,7 @@ impl WriterCore {
     /// passes over the object of a published root only when it does not open.
     fn replace_passed_root(&mut self, opened: Lsn) -> Result<()> {
         let Some(newest) = self.require_prefix()?.newest_root().map(|root| root.root_publish.clone()) else { return Ok(()) };
-        if newest.through.0 <= opened.0 { return Ok(()); }
+        if !passed_over(opened.0, Some(newest.through.0)) { return Ok(()); }
         self.damaged_root = Some(super::flush::registered(&newest));
         self.options.incidents.record(rtdb_observe::Incident::new(
             crate::incidents::ROOT_OBJECT_DAMAGED_TOTAL, crate::errors::ROOT_DAMAGED.name,
@@ -775,12 +777,9 @@ impl SeatLifecycle<'_> {
         let cold = base.root();
         let opened = root.through;
         let start = opened_from(&log, &oldest, &root)?;
-        let clean_cold = empty_tail
-            && opened == observed.head.value.recorded()
-            && matches!(
-                segment.genesis.predecessor,
-                Predecessor::Empty | Predecessor::Checkpoint(_) | Predecessor::Root { .. }
-            );
+        let clean_cold = clean_wake(
+            empty_tail, opened.0, observed.head.value.recorded().0, matches!(segment.genesis.predecessor, Predecessor::Segment { .. }),
+        );
         // Also when an earlier writer sealed the woken segment and its own open was refused.
         let woken = start.parked();
         if self.database.seat.fresh.as_ref().is_none_or(|probe| probe.db() != log.database()) {
@@ -941,7 +940,9 @@ impl SeatLifecycle<'_> {
         let through = Lsn(claim.head());
         // The preload took the database for a founder. A root of its own does not say that it succeeds a loss, its fold does.
         let founder = { let meta = &state.transactions.head().meta; meta.ancestors().is_empty() && meta.succeeds_loss().is_none() };
-        let masks_current = ledgers_preloaded && through == opened && founder;
+        let work = work(Reached {
+            clean: clean_cold, opened: opened.0, through: through.0, preloaded: ledgers_preloaded, founder,
+        });
         let state = state.with_frame_facts(self.database.db_log.facts());
         self.database.install_committed(state, observed).await?;
         if ledgers_preloaded { self.database.erasure().report_ledger_growth(0); }
@@ -955,16 +956,16 @@ impl SeatLifecycle<'_> {
                 digest: root.root_publish.root,
             });
         }
-        if !clean_cold {
+        if work.archive {
             self.database.recover_archive_prefix(opened).await?;
         }
         // On a clean Cold wake `tail` is empty (so `recover_archive_prefix` has no tail segments);
         // only replay if the segment already holds records above `opened`.
-        if !clean_cold || through != opened {
+        if work.replay {
             self.database.catch_up(through).await?;
             self.database.require_replay_from(opened)?;
         }
-        if masks_current {
+        if work.masks_stand {
             self.database.publish_exact_mirror();
         } else {
             self.database.leave_settled_rows(cold).await?;

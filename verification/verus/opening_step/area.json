@@ -1,0 +1,107 @@
+{
+  "summary": "What a writer that opens still has to read. Records above the opened root are always replayed, erase ledgers read with the root stand only where nothing was replayed for a database without ancestors, and a newer root that the walk passed over is seen.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/seat.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::opening_step::clean_wake": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+    "proof::opening_step::work": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+    "proof::opening_step::passed_over": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+    "proof::laws::a_writer_opens_at_the_end_of_its_log": "verification/verus/opening_step/laws.rs"
+  },
+  "controls": {
+    "a_clean_wake_skips_the_log": {
+      "defect": "A writer that woke from a parked root does not read the records above it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "find": "replay: !reached.clean || above,",
+          "replace": "replay: !reached.clean,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "function": "work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ledgers_of_a_fork_stand": {
+      "defect": "A fork serves under its own erase ledgers alone, without those of its ancestors.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "find": "masks_stand: reached.preloaded && reached.founder && !above",
+          "replace": "masks_stand: reached.preloaded && !above"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "function": "work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wake_below_the_recorded_end_is_clean": {
+      "defect": "A head that recorded records above the root counts as a clean wake.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "find": "    empty_tail && opened == recorded && !continues_segment\n}",
+          "replace": "    empty_tail && opened <= recorded && !continues_segment\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "function": "clean_wake",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_passed_root_is_not_seen": {
+      "defect": "The writer does not see that it opened below a newer root.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "find": "Some(at) => opened < at,",
+          "replace": "Some(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "function": "passed_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_serve_masks_from_before_a_replay": {
+      "defect": "Code and contract keep the ledgers read with the root after records above it were replayed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "find": "(reached.preloaded && reached.founder && reached.through == reached.opened)",
+          "replace": "(reached.preloaded && reached.founder)"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "find": "masks_stand: reached.preloaded && reached.founder && !above",
+          "replace": "masks_stand: reached.preloaded && reached.founder"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/opening_step/laws.rs",
+          "function": "a_writer_opens_at_the_end_of_its_log",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

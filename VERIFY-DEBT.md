@@ -10031,3 +10031,5 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - **A tagged enum refuses the fields that its variant does not have (2026-12-25, by reading).** Serde attributes only, in files that the areas of quarantine, retirement, register and attachment access mount.
   Owes the build and the tests of the 14 crates that changed, those areas, the shell `unknown-fields` with its six planted errors (`shell_tests/trust.py`), and `proof_index.py --write` for the row in `SHELL-LAWS.md`.
 - **Every decision about a live pin has a contract (`history/src/history_pin.rs`, 2026-12-25).** Owes the in-place proof of `rust/crates/history` with 14 more functions and 16 new controls, a build of `rtdb-history`, its `history_pin` tests, and the shell plants of `change-feed`, `cursor-hold` and `capacity-refusal`.
+- The opening of a writer: `seat/opening_step.rs` says what is read above the root.
+  Owes area `opening_step` (new, 5 controls), shell `multi-replay`, the build and the tests of `rtdb-writer`.
