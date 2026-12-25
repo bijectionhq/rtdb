@@ -1061,6 +1061,12 @@ def broken(root):
             for record in records if record["functions"]}
 
 
+def trusted_sites(root):
+    """`(path, item, line, kind)` of everything that a Rust source takes as given."""
+    return sorted({(record["path"], name, line, kind) for record in read(root, (".rs",))[0]
+                   for name, kind, line in record["trusted"]})
+
+
 def scan(root=ROOT):
     """Every finding of a tree, and how many functions promise something."""
     read_, jsons = read(root, (".rs", ".lean"))

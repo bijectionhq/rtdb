@@ -18,13 +18,14 @@ type) gets exactly one status:
                 Logkeeper's own census answers for what stands behind it
   trusted       an explicit TCB entry: external_body, admit() or assume( in the body,
                 a contract for a function of another crate (external_fn_specification),
-                or a trusted scope entry. Also a method whose trait states a contract, in an impl
-                that Verus does not read: verified code that is generic in the trait relies on the
-                contract, and nothing checks this body
+                or a trusted scope entry
   open          decides something and is not yet covered. A function under verifier::external
                 is open whatever contract it states: Verus does not read it, so nothing about
                 it is proved and nothing is assumed. A type that is only named to Verus
-                (external_type_specification) is no function: vacuity_audit.py lists it
+                (external_type_specification) is no function: vacuity_audit.py lists it.
+                Also a method whose trait states a contract, in an impl that Verus does not read:
+                verified code that is generic in the trait relies on the contract, and nothing
+                checks this body. It is never glue, however plain the body is
   schedule      order and time, which no proof of ours covers (`order_of`, and glue.py): a select,
                 a timeout, a spawn, a poll, a guard held across an await, or a second durable
                 write. It is not covered, also when its steps are proved. The basis names the
@@ -41,6 +42,10 @@ type) gets exactly one status:
 The column `planted` counts the verified and linked functions whose contract a registered control
 breaks, by the rule of vacuity_audit.py. That each control is refused as it says, only its run shows.
 Glue has no contract, so it is never in this number.
+
+The column `assumed_own` counts what verified code assumes of our own code: the open functions of the last
+kind. A second line under census-units.tsv counts the trust that stands in no row, since a row is a function of
+a shipped file: each axiom, and each `external_body` and `assume_specification` in the files of the proofs.
 
 The scan is a pure source inventory: it reads files and runs no compiler,
 prover or test. The same engine serves Bijection, RTDB and Logkeeper; each
@@ -126,6 +131,8 @@ ASSUMED_BASIS = "contract assumed: mounted, but no area verifies it"
 UNUSED_LINK = "linked to an unused definition"
 # An impl without a Verus attribute: Verus passes over it in silence.
 UNREAD_IMPL = "contract of its trait, in an impl that Verus does not read"
+# Its status until glue.py is done: neither covered nor to be judged. Then it is open.
+ASSUMED_OWN = "assumed of our own code"
 # Whether Verus reads such a contract at all is unknown until a run names its function.
 UNNAMED_IN_PLACE = "contract that no in-place run of this source names"
 UNCHECKED_BODY = re.compile(r"\bproof\s*\{[^{}]*(?<![.\w])(?:admit\s*\(\s*\)|assume\s*\()")
@@ -1183,7 +1190,7 @@ def take_census(repo: Repo):
                 if status == "shell":
                     status, reviewed = "open", basis  # glue.py may still certify it
                 if status == "open" and relied_on(path, item):
-                    status, basis, reviewed = "trusted", UNREAD_IMPL, None
+                    status, basis, reviewed = ASSUMED_OWN, UNREAD_IMPL, None
             rows.append({
                 "path": path, "line": item["line"], "kind": item["kind"], "name": name,
                 "unit": repo.crate_of(path), "tier": "test" if basis == "test code" else rule["tier"],
@@ -1208,6 +1215,9 @@ def take_census(repo: Repo):
         if r["status"] == "schedule":
             r["cover"] = ordered.get(f"{r['path']}::{r['name']}", {})
             r["basis"] += "; order covered by " + (" and ".join(f"{k} {v}" for k, v in sorted(r["cover"].items())) or "none")
+    for r in rows:
+        if r["status"] == ASSUMED_OWN:
+            r["status"], r["reason"] = "open", UNREAD_IMPL
     repo.check_schedule(ordered, rows, scanned)
     if repo.drifted and not repo.report_drift:
         raise SystemExit("\n".join(repo.drifted))
@@ -1260,6 +1270,24 @@ def strict(rows) -> tuple[int, str]:
     return found, f"{100.0 * found / in_scope:.2f}" if in_scope else "-"
 
 
+def assumed(rows) -> int:
+    """How many methods of our own code have a contract that a proof relies on and nothing checks."""
+    return sum(r["basis"] == UNREAD_IMPL for r in rows)
+
+
+def trust_line(root: Path) -> str:
+    """What the proofs take as given beside the rows, found by the audit's own reader of a source."""
+    by = defaultdict(set)
+    for path, name, line, kind in vacuity_audit.trusted_sites(root):
+        by[kind, path.startswith("verification/")].add((path, name, line))
+    bodies = by["external_body", True]
+    return (f"trust that is in no row: axioms {len(by['axiom fn', False]) + len(by['axiom fn', True])} "
+            f"(in shipped files {len(by['axiom fn', False])}, in files of the proofs {len(by['axiom fn', True])}); "
+            f"external bodies in stand-ins {len(bodies)}, in {len({path for path, _, _ in bodies})} files; "
+            f"assumed contracts of library functions "
+            f"{len(by['assume_specification', False]) + len(by['assume_specification', True])}")
+
+
 def scoreboard(name: str, rows, issues=None, outdated: int = 0) -> str:
     counts = tally(rows)
     covered, in_scope, pct = score(counts)
@@ -1279,7 +1307,7 @@ def scoreboard(name: str, rows, issues=None, outdated: int = 0) -> str:
             f"types {by['type']}); kernel tier {kc}/{ki} = {kp:.2f}%; "
             f"Verus-only twins {sum(r['basis'] == TWIN_BASIS for r in rows)}; "
             f"unused links {sum(r['basis'] == UNUSED_LINK for r in rows)}; {order_board(rows)}; "
-            f"trait contracts in impls that Verus does not read {sum(r['basis'] == UNREAD_IMPL for r in rows)}; "
+            f"{ASSUMED_OWN} {assumed(rows)}; "
             f"in-place contracts that no run names {sum(r['basis'] == UNNAMED_IN_PLACE for r in rows)}, "
             f"named by a run of older source {outdated}"
             + f"; contracts only assumed {sum(r['basis'] == ASSUMED_BASIS for r in rows)}"
@@ -1294,8 +1322,8 @@ def order_board(rows) -> str:
             f"steps proved {sum(r.get('stepped', False) for r in found)})")
 
 
-def render(rows, name: str, issues=None, outdated: int = 0) -> tuple[str, str]:
-    header = ["path", "unit", "tier", "items"] + list(STATUSES) + ["planted", "areas"]
+def render(rows, name: str, issues=None, outdated: int = 0, trust: str = "") -> tuple[str, str]:
+    header = ["path", "unit", "tier", "items"] + list(STATUSES) + ["planted", "assumed_own", "areas"]
     by_file = defaultdict(list)
     for r in rows:
         by_file[r["path"]].append(r)
@@ -1306,13 +1334,13 @@ def render(rows, name: str, issues=None, outdated: int = 0) -> tuple[str, str]:
         rs = by_file[path]
         areas = sorted({a for r in rs if r["status"] == "verified" for a in r["basis"].split(",")})
         tiers = sorted({r["tier"] for r in rs})
-        w.writerow([path, rs[0]["unit"], "+".join(tiers), len(rs), *tally(rs), strict(rs)[0], ";".join(areas) or "-"])
+        w.writerow([path, rs[0]["unit"], "+".join(tiers), len(rs), *tally(rs), strict(rs)[0], assumed(rs), ";".join(areas) or "-"])
     by_unit = defaultdict(list)
     for r in rows:
         by_unit[(r["unit"], r["tier"] if r["tier"] != "test" else "-")].append(r)
     units = io.StringIO()
     w = csv.writer(units, delimiter="\t", lineterminator="\n")
-    w.writerow(["unit", "tier", "items"] + list(STATUSES) + ["covered_pct", "planted", "planted_pct"])
+    w.writerow(["unit", "tier", "items"] + list(STATUSES) + ["covered_pct", "planted", "planted_pct", "assumed_own"])
     merged = defaultdict(list)
     for (unit, _), rs in by_unit.items():
         merged[unit].extend(rs)
@@ -1320,10 +1348,10 @@ def render(rows, name: str, issues=None, outdated: int = 0) -> tuple[str, str]:
         rs = merged[unit]
         tiers = sorted({r["tier"] for r in rs} - {"test"}) or ["test"]
         c, i, p = score(tally(rs))
-        w.writerow([unit, "+".join(tiers), len(rs), *tally(rs), f"{p:.2f}" if i else "-", *strict(rs)])
+        w.writerow([unit, "+".join(tiers), len(rs), *tally(rs), f"{p:.2f}" if i else "-", *strict(rs), assumed(rs)])
     c, i, p = score(tally(rows))
-    w.writerow(["TOTAL", "-", len(rows), *tally(rows), f"{p:.2f}", *strict(rows)])
-    units.write(f"# {scoreboard(name, rows, issues, outdated)}\n")
+    w.writerow(["TOTAL", "-", len(rows), *tally(rows), f"{p:.2f}", *strict(rows), assumed(rows)])
+    units.write(f"# {scoreboard(name, rows, issues, outdated)}\n# {trust}\n")
     return out.getvalue(), units.getvalue()
 
 
@@ -1333,8 +1361,9 @@ def summary(repo: Repo, name: str) -> dict:
     rows, stale = census(repo)
     issues = repo.link_issues() if repo.registrations else None
     shown = ("path", "line", "kind", "name", "unit", "tier", "status", "basis", "reason")
-    return {"tables": render(rows, name, issues, repo.outdated),
-            "score": scoreboard(name, rows, issues, repo.outdated), "stale": stale,
+    trust = trust_line(repo.root)
+    return {"tables": render(rows, name, issues, repo.outdated, trust),
+            "score": scoreboard(name, rows, issues, repo.outdated) + "\n" + trust, "stale": stale,
             "issues": issues, "drifted": repo.drifted,
             "rows": pickle.dumps([{k: r[k] for k in shown if k in r} for r in rows], protocol=5)}
 

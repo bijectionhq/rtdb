@@ -1171,6 +1171,25 @@ class PassedOver(unittest.TestCase):
                             "fn made() -> impl Iterator<Item = u8> { g() }\n")
         self.assertEqual([item["unread"] for item in found["items"]], [None, None])
 
+    def test_its_methods_are_open_and_never_glue_and_have_a_count_of_their_own(self):
+        below = "impl Below for u8 {\n    fn below(&self) -> bool { true }\n    fn plain(&self) -> bool { true }\n}\n"
+        axiom = "verus! {\naxiom fn taken() ensures 1 == 1;\n}\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            for path, text in {"Cargo.toml": '[package]\nname = "sample"\n', "src/lib.rs": self.TRAIT + below + axiom,
+                               "scope.json": json.dumps({"units": [], "mechanical_glue": {"methods": []}}),
+                               "verification/verus/area/away.rs": "verus! {\n#[verifier::external_body]\nfn away() {}\n}\n"}.items():
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text(text)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            rows, _ = census.census(census.Repo(root, root / "scope.json"))
+            self.assertEqual([(r["status"], r["basis"]) for r in rows if r["name"] == "below"], [("open", census.UNREAD_IMPL)])
+            self.assertEqual(census.assumed(rows), 1)
+            trust = census.trust_line(root)
+        self.assertIn("axioms 1 (in shipped files 1, in files of the proofs 0)", trust)
+        self.assertIn("external bodies in stand-ins 1, in 1 files", trust)
+
 
 if __name__ == "__main__":
     unittest.main()

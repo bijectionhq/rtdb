@@ -146,7 +146,6 @@ rust/crates/adapter-server/src/ingress.rs	forwarded_effect	shell	ingress_step::h
 rust/crates/adapter-server/src/ingress.rs	ingress_refusal	shell	ingress_step::key_claim decides; each claim names its status; open callees: unsettled_write_status (adapter-server/src/protocol/status.rs)
 rust/crates/adapter-server/src/lib.rs	execute	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/protocol/decode/cell.rs	feed_interval	shell	puts each value in the field that names it
-rust/crates/adapter-server/src/protocol/decode/data.rs	check_fields	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/protocol/decode/data.rs	encoder	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/protocol/decode/data.rs	to_wire	shell	puts each value in the field that names it
 rust/crates/adapter-server/src/protocol/epochs.rs	epochs_to_wire	shell	passes the call on with its own arguments; open callees: observed_epochs_to_wire (adapter-api/src/typed/epochs.rs)
@@ -167,13 +166,11 @@ rust/crates/adapter-server/src/protocol/interests.rs	tables	shell	gives back wha
 rust/crates/adapter-server/src/protocol/interests.rs	target	shell	gives back what it holds
 rust/crates/adapter-server/src/protocol/interests.rs	witness_observed	shell	passes the call on with its own arguments; open callees: observed (adapter-server/src/protocol/interests/witnesses.rs)
 rust/crates/adapter-server/src/protocol/interests.rs	witness_recheck	shell	gives back what it holds
-rust/crates/adapter-server/src/protocol/interests/place.rs	kinds	shell	lists the kinds of the values of two bounds
 rust/crates/adapter-server/src/protocol/interests/witnesses.rs	recheck	shell	gives back what it holds
 rust/crates/adapter-server/src/protocol/native.rs	lower_unique	shell	puts each value in the field that names it; open callees: table (adapter-server/src/protocol/fields.rs)
 rust/crates/adapter-server/src/protocol/pages.rs	delivery_position	shell	gives back what it holds
 rust/crates/adapter-server/src/protocol/pages.rs	live_hold	shell	feed_hold_step::held decides; words its answer; open callees: cursor_expired (this file)
 rust/crates/adapter-server/src/protocol/pages.rs	read_cut	shell	passes the call on with its own arguments; open callees: timed_cut_to_wire (this file)
-rust/crates/adapter-server/src/protocol/pages.rs	restore_marker	shell	puts each value in the field that names it
 rust/crates/adapter-server/src/protocol/principal.rs	principal_pin_name	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/protocol/release.rs	from_unerasable	shell	passes the call on with its own arguments; open callees: from_read (this file)
 rust/crates/adapter-server/src/protocol/release.rs	map	shell	passes the call on with its own arguments
@@ -542,7 +539,6 @@ rust/crates/cell/src/lifecycle/region_recovery.rs	latest	shell	passes the call t
 rust/crates/cell/src/lifecycle/region_recovery/assembly.rs	run	shell	runs the bucket pass and the shipper side by side
 rust/crates/cell/src/lifecycle/region_recovery/barrier.rs	in_pool	shell	opens the log of the database in the pool
 rust/crates/cell/src/lifecycle/region_recovery/barrier.rs	routed	shell	takes the log of routed_pool
-rust/crates/cell/src/lifecycle/region_recovery/buckets.rs	close	shell	destroys the generation and then closes its bucket; open callees: close_bucket (keys/src/family_head/recovery/witness.rs)
 rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	coverage	shell	asks the configured coverage about the database
 rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	of	shell	copies the covered version of the database and the time of the census under the lock, with the shipped limit
 rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	run	shell	runs the two observers side by side; open callees: observe_generation (this file), observe_coverage (this file)
@@ -1084,7 +1080,6 @@ rust/crates/fold-persisted/src/history/global_generations.rs	through	shell	makes
 rust/crates/fold-persisted/src/history/held_copies.rs	open_held_copies	shell	gives back what `open` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/index_rows.rs	try_decode	shell	hands the bytes to the decoder and names its error; the decoder decides what is refused
 rust/crates/fold-persisted/src/history/index_rows.rs	with_index_rows	shell	sets `index_rows` to the argument and gives the value back
-rust/crates/fold-persisted/src/history/lineage_mask.rs	masked_subject_to_proto	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/history/lineage_mask.rs	try_decode	shell	hands the bytes to the decoder and names its error; the decoder decides what is refused
 rust/crates/fold-persisted/src/history/named_line.rs	lost	shell	Line::lost decides; renames its reason
 rust/crates/fold-persisted/src/history/named_line.rs	named_line	shell	gives back what `floor_version`, `inherited_through`, `index`, `addresses_signed_from` answer for its own arguments and fields
@@ -1141,7 +1136,6 @@ rust/crates/fold-persisted/src/live/rows.rs	inferred_event_put_types	shell	gives
 rust/crates/fold-persisted/src/live/rows.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/live/rows.rs	len	shell	2 functions of this name, each: gives back what `len` answers for its own arguments and fields
 rust/crates/fold-persisted/src/live/rows.rs	new	shell	gives back what `from_funded`, `admit_raw` answer for its own arguments and fields
-rust/crates/fold-persisted/src/live/rows.rs	proof	shell	gives back what `downgrade` answers for its own arguments and fields
 rust/crates/fold-persisted/src/live/rows.rs	put_field_type	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/live/state.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/live/state/staged.rs	push_binary_uniform	shell	gives back what `push_binaries`, `repeat_n` answer for its own arguments and fields
@@ -2101,8 +2095,6 @@ rust/crates/tx/src/family/request.rs	decode	shell	passes its bytes to decode_can
 rust/crates/tx/src/family/request.rs	logical_sha256	shell	digests the canonical request; open callees: digest (tx/src/model.rs or tx/src/replay.rs)
 rust/crates/tx/src/family/request.rs	placed_of	shell	decodes the id and the locality, each from its own field; open callees: entity_id_of (tx/src/family.rs)
 rust/crates/tx/src/family/request.rs	recorded_fingerprint	shell	passes the canonical request at the anchor to retry_fingerprint; open callees: retry_fingerprint (this file), canonical_request_at (this file)
-rust/crates/tx/src/family/request.rs	window	shell	names the two bounds, each in its own field
-rust/crates/tx/src/family/request.rs	window_of	shell	names the two bounds, each from its own field
 rust/crates/tx/src/index_settlement.rs	needs_epoch_rows	shell	index_derive::needs_epoch_rows decides; open callees: needs_epoch_rows (tx/src/index_derive.rs)
 rust/crates/tx/src/ledger.rs	expired_key	shell	words the refusal KeyExpired and says that an earlier use is unknown
 rust/crates/tx/src/model.rs	client_admission_digest	shell	gives back the digest of the admission tag, where there is one
