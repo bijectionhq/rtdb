@@ -90,7 +90,6 @@ pub struct Node {
     catalog_metrics: Arc<dyn CatalogMetrics>,
     scan_fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
     shared_plans: Arc<crate::SharedPlans>,
-    anchor_router: Option<Arc<dyn rtdb_database::transaction::AnchorRouter>>,
     session_keyring: Option<Arc<crate::portable::SessionStateKeyring>>,
     /// The cell's principal-scoped key bindings every name-only keyed request (Native Transact/TxStatus, SQL commit)
     /// resolves first; none outside a cell.
@@ -151,7 +150,6 @@ impl Node {
             catalog_metrics,
             scan_fragmenter,
             shared_plans,
-            anchor_router: None,
             session_keyring,
             key_births: None,
             serving_role: rtdb_database::serving::ServingRole::ReadWrite,
@@ -214,11 +212,6 @@ impl Node {
     pub fn serving_catalog(&self) -> Arc<dyn rtdb_database::serving::ServingCatalog> { self.catalog().clone() }
 
     pub fn memory(&self) -> &Arc<MemoryBudget> { &self.factory.memory }
-
-    pub fn with_anchor_router(mut self, router: Arc<dyn rtdb_database::transaction::AnchorRouter>) -> Self {
-        self.anchor_router = Some(router);
-        self
-    }
 
     /// Binds each keyed request's key to the database birth of its first admission through the cell's `births`.
     pub fn with_key_births(mut self, births: Arc<dyn crate::key_births::KeyBirths>) -> Self {
@@ -583,8 +576,7 @@ impl rtdb_database::attached::LocalAttachments for Node {
     ) -> Result<()> {
         let serving = crate::serving::Attachment::new(rtdb_database::serving::HostedDatabase::new(handle, Arc::clone(self.memory()))
             .with_attachment_access(access)
-            .with_capability_scope(pool, feed_key)
-            .with_anchor_router(self.anchor_router.clone()));
+            .with_capability_scope(pool, feed_key));
         self.attach_hosted(name, Arc::new(serving), placement, permit).await.map(drop)
     }
 

@@ -661,106 +661,36 @@ async fn a_forks_record_of_its_parents_erase_ends_the_feed_of_a_reader_of_a_labe
 }
 
 #[tokio::test]
-async fn anchored_writes_route_with_or_without_a_namespace_and_visibility() {
-    use rtdb_database::transaction::{AnchorRouter, AnchoredRequest, OrderedTransaction};
-    use rtdb_tx::transact::Receipt;
-    use rtdb_value::{error::RouteRefusal, id::Place};
-
-    struct Router {
-        namespace: Option<[u8; 32]>,
-        visibility: Option<DecisionVisibility>,
-    }
-
-    #[async_trait::async_trait]
-    impl AnchorRouter for Router {
-        async fn route(&self, _: &DatabaseHandle, pool: &str, place: Place, request: AnchoredRequest) -> Result<Receipt> {
-            assert_eq!(pool, "pool");
-            assert_eq!(place, Place::At([3; 4]));
-            match (request, self.namespace) {
-                (AnchoredRequest::Transact { request, namespace, visibility }, Some(expected)) => {
-                    assert_eq!(request.anchor, place);
-                    assert_eq!(namespace, expected);
-                    assert_eq!(visibility.read_scope(), self.visibility.as_ref().map_or(&ReaderScope::Unrestricted, |v| v.read_scope()));
-                }
-                (AnchoredRequest::InternalTransact { request, visibility }, None) => {
-                    assert_eq!(request.anchor, place);
-                    assert_eq!(visibility.as_ref().map(DecisionVisibility::read_scope), self.visibility.as_ref().map(DecisionVisibility::read_scope));
-                }
-                _ => panic!("the router received the wrong request authority"),
-            }
-            Err(Anomaly::from_code(Kind::Route(RouteRefusal::NotSeat).code(), "Test routing reached the seated owner"))
-        }
-    }
+async fn an_anchored_write_has_its_receipt_at_its_anchor_and_at_no_other_place() {
+    use rtdb_database::transaction::OrderedTransaction;
+    use rtdb_tx::transaction_api::request::Anchor;
+    use rtdb_value::id::Place;
 
     let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let handle = DatabaseHandle::open(Arc::new(cell.writer(id, 1).await));
-    for (namespace, visibility) in [
-        (None, None),
-        (None, Some(ReaderScope::PublicOnly.for_decision())),
-        (Some([4; 32]), None),
-        (Some([4; 32]), Some(ReaderScope::PublicOnly.for_decision())),
+    let anchor = Anchor { group: "customer".into(), locality: EntityId::Integer(42) };
+    let place = handle.place_of(Some(&anchor));
+    assert_ne!(place, Place::Home);
+    for (transaction, namespace, visibility) in [
+        (1, None, None),
+        (2, None, Some(ReaderScope::Unrestricted.for_decision())),
+        (3, Some([4; 32]), None),
+        (4, Some([4; 32]), Some(ReaderScope::Unrestricted.for_decision())),
     ] {
-        let mut write = write(1, "placed", None);
-        write.anchor = Place::At([3; 4]);
+        let mut write = write(transaction, "placed", None);
+        write.anchor = place;
+        let key = write.key.clone();
         let mut request = OrderedTransaction::from(write);
         if let Some(namespace) = namespace { request = request.with_receipt_namespace(namespace); }
-        if let Some(visibility) = &visibility { request = request.with_visibility(visibility.clone()); }
-        let router = Router { namespace, visibility };
-        let error = handle.transact_via(request, Some((&router, "pool"))).await.unwrap_err();
-        assert_eq!(error.kind, Kind::Route(RouteRefusal::NotSeat));
+        if let Some(visibility) = visibility { request = request.with_visibility(visibility); }
+        let written = handle.transact(request).await.unwrap();
+        assert_eq!(handle.tx_status_at(&key, namespace, place).await.unwrap().basis, written.basis);
+        assert_eq!(handle.tx_status_anchored(&key, namespace, &anchor).await.unwrap().basis, written.basis);
+        let elsewhere = handle.tx_status_at(&key, namespace, Place::Home).await.unwrap_err();
+        assert_eq!(elsewhere.code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
     }
-}
-
-#[tokio::test]
-async fn native_anchor_routing_uses_cached_lineage_keys_without_confirming_a_head() {
-    use futures::FutureExt;
-    use rtdb_database::transaction::{AnchorRouter, AnchoredRequest, OrderedTransaction};
-    use rtdb_tx::{transact::Receipt, transaction_api::request::{Anchor, ClientWrite}};
-    use rtdb_value::{error::RouteRefusal, id::Place};
-
-    struct Router(Place);
-
-    #[async_trait::async_trait]
-    impl AnchorRouter for Router {
-        async fn route(&self, _: &DatabaseHandle, _: &str, place: Place, request: AnchoredRequest) -> Result<Receipt> {
-            assert_eq!(place, self.0);
-            match request {
-                AnchoredRequest::Transact { request, namespace, .. } => {
-                    assert_eq!(request.anchor, place);
-                    assert_eq!(namespace, [4; 32]);
-                }
-                AnchoredRequest::Status { key, namespace } => {
-                    assert_eq!(key, rtdb_value::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap());
-                    assert_eq!(namespace, [4; 32]);
-                }
-                AnchoredRequest::InternalTransact { .. } => panic!("expected a namespaced request"),
-            }
-            Err(Anomaly::from_code(Kind::Route(RouteRefusal::NotSeat).code(), "Test routing reached the seated owner"))
-        }
-    }
-
-    let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-    let id = Uuid::from_u128(1);
-    cell.create(id).await;
-    let writer = Arc::new(cell.writer(id, 1).await);
-    let anchor = Anchor { group: "customer".into(), locality: EntityId::Integer(42) };
-    let head = writer.confirmed_head().await.unwrap();
-    let router = Router(anchor.place(head.snapshot().lineage_keys()));
-    let handle = DatabaseHandle::open(writer);
-    let key = rtdb_value::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap();
-    let request = OrderedTransaction::from_native(ClientWrite {
-        client_admission_tag: None,
-        key: key.clone(), require: vec![], window: Default::default(), requires: vec![], guards: vec![],
-        then: Default::default(), otherwise: Default::default(), anchor: Some(anchor.clone()),
-    }, cell.memory.reserve(64).unwrap()).unwrap().with_receipt_namespace([4; 32]);
-
-    let error = handle.transact_via(request, Some((&router, "pool"))).now_or_never().unwrap().unwrap_err();
-    assert_eq!(error.kind, Kind::Route(RouteRefusal::NotSeat));
-    let error = handle.tx_status_anchored_via(&key, Some([4; 32]), &anchor, Some((&router, "pool")))
-        .now_or_never().unwrap().unwrap_err();
-    assert_eq!(error.kind, Kind::Route(RouteRefusal::NotSeat));
 }
 
 #[tokio::test]

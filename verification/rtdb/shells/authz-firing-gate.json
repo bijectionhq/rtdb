@@ -45,8 +45,8 @@
         "rust/crates/database/src/writes.rs"
       ],
       "require": {
-        "every TxStatus answer projects a sources-retired refusal": "(?s)self\\.writes\\.tx_status\\(key\\)\\.await\\.map\\(Receipt::into_answer\\).*?return router\\.route\\(self, pool, anchor, AnchoredRequest::Status \\{ key: key\\.clone\\(\\), namespace \\}\\)\\.await\\.map\\(Receipt::into_answer\\);.*?self\\.writes\\.anchored_receipt\\(key, namespace, anchor, rtdb_tx::transact::ReceiptMatch::Key\\)\\.await\\.map\\(Receipt::into_answer\\).*?self\\.writes\\.tx_status_scoped\\(key, labels, receipt_namespace\\)\\.await\\.map\\(Receipt::into_answer\\)",
-        "all writer routes project the same decision at the answer boundary": "(?s)match route\\.filter\\(\\|_\\| routed\\) \\{\\s*Some\\(\\(router, pool\\)\\) => router\\.route\\(self, pool, place, request\\)\\.await,\\s*None => self\\.execute_at_home\\(place, request\\)\\.await,\\s*\\}\\.map\\(Receipt::into_answer\\).*?self\\.writes\\.transact_scoped\\(self\\.kernel_request\\(request\\), labels, receipt_namespace, visibility\\)\\s*\\.await\\.map\\(Receipt::into_answer\\).*?self\\.writes\\.transact_at_epoch\\(self\\.kernel_request\\(request\\), epoch, expiry\\)\\.await\\.map\\(Receipt::into_answer\\)"
+        "every TxStatus answer projects a sources-retired refusal": "(?s)self\\.writes\\.tx_status\\(key\\)\\.await\\.map\\(Receipt::into_answer\\).*?self\\.writes\\.anchored_receipt\\(key, namespace, anchor, rtdb_tx::transact::ReceiptMatch::Key\\)\\.await\\.map\\(Receipt::into_answer\\).*?self\\.writes\\.tx_status_scoped\\(key, labels, receipt_namespace\\)\\.await\\.map\\(Receipt::into_answer\\)",
+        "every submission projects the same decision at the answer boundary": "(?s)\\(None, None\\) => self\\.writes\\.transact\\(request\\)\\.await,\\s*\\}\\.map\\(Receipt::into_answer\\).*?self\\.writes\\.transact_scoped\\(self\\.kernel_request\\(request\\), labels, receipt_namespace, visibility\\)\\s*\\.await\\.map\\(Receipt::into_answer\\).*?self\\.writes\\.transact_at_epoch\\(self\\.kernel_request\\(request\\), epoch, expiry\\)\\.await\\.map\\(Receipt::into_answer\\)"
       },
       "forbid": {}
     },

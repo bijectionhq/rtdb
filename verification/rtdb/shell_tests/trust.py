@@ -540,7 +540,7 @@ class TrustShellTests(ShellCase):
             ("every TxStatus answer projects a sources-retired refusal",
              "self.writes.tx_status_scoped(key, labels, receipt_namespace).await.map(Receipt::into_answer)",
              "self.writes.tx_status_scoped(key, labels, receipt_namespace).await"),
-            ("all writer routes project the same decision at the answer boundary",
+            ("every submission projects the same decision at the answer boundary",
              "}.map(Receipt::into_answer)", "}"),
             ("the fresh answer and an exact retry project a sources-retired refusal",
              "let receipt = receipt.into_answer();", "let receipt = receipt;"),

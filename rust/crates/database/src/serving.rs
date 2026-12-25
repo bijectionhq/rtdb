@@ -45,7 +45,7 @@ use crate::{
     read_progress::{AppliedProgress, FeedActivity, FeedAdvance, FeedFamilyBasis, FeedTouch, FeedWatch, InflightBasis, ReadCutProgress, READ_CUT_WAIT, read_past_erase},
     read_selector::{ReadPoint, ReadSelector},
     read_tokens::ReadTokens,
-    transaction::{AnchorRouter, OrderedTransaction},
+    transaction::OrderedTransaction,
 };
 use feed_wait::{FeedWait, Found, Window};
 
@@ -288,7 +288,6 @@ pub struct HostedDatabase {
     handle: Arc<DatabaseHandle>,
     database_id: [u8; 16],
     capability_scope: Option<(String, Vec<u8>)>,
-    anchor_router: Option<Arc<dyn AnchorRouter>>,
     access: AttachmentAccess,
     tokens: ReadTokens,
     memory: Arc<MemoryBudget>,
@@ -353,7 +352,6 @@ impl HostedDatabase {
             handle,
             storage: buffers,
             capability_scope: None,
-            anchor_router: None,
             access: AttachmentAccess::default(),
             memory,
             role: ServingRole::ReadWrite,
@@ -386,25 +384,16 @@ impl HostedDatabase {
         self
     }
 
-    pub fn with_anchor_router(mut self, router: Option<Arc<dyn AnchorRouter>>) -> Self {
-        self.anchor_router = router;
-        self
-    }
-
-    fn anchor_route(&self) -> Option<(&dyn AnchorRouter, &str)> {
-        self.anchor_router.as_deref().zip(self.capability_scope().map(|(pool, _)| pool))
-    }
-
     pub async fn transact(&self, request: OrderedTransaction) -> Result<Receipt> {
-        self.handle.transact_via(request, self.anchor_route()).await
+        self.handle.transact(request).await
     }
 
     pub async fn tx_status_at(&self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, place: rtdb_value::id::Place) -> Result<Receipt> {
-        self.handle.tx_status_at_via(key, namespace, place, self.anchor_route()).await
+        self.handle.tx_status_at(key, namespace, place).await
     }
 
     pub async fn tx_status_anchored(&self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: &rtdb_tx::transaction_api::request::Anchor) -> Result<Receipt> {
-        self.handle.tx_status_anchored_via(key, namespace, anchor, self.anchor_route()).await
+        self.handle.tx_status_anchored(key, namespace, anchor).await
     }
 
     pub fn with_attachment_access(mut self, access: AttachmentAccess) -> Self {

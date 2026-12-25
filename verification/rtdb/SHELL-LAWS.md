@@ -2676,8 +2676,8 @@ No law was loosened, nothing went GONE BY DESIGN, and none was a code regression
 | `authz-firing-gate` · a retained frameless sources-retired receipt replays as its recorded re-evaluate refusal | **ADDED** | Dropping the projection from `retained` (so an exact retry answers a key conflict) fails. |
 | `authz-firing-gate` · the projection is decided from the receipt alone | **ADDED** | The kind check selects only the retirement conflict. |
 | `authz-firing-gate` · only a frameless refusal can invoke the answer projection | **ADDED** | An existing adapter result precludes the projection. |
-| `authz-firing-gate` · every TxStatus answer projects a sources-retired refusal | **ADDED** | All local and routed status methods project the original answer. |
-| `authz-firing-gate` · all writer routes project the same decision at the answer boundary | **ADDED** | Routed and ordinary submissions use one projection. |
+| `authz-firing-gate` · every TxStatus answer projects a sources-retired refusal | **ADDED** | All status methods project the original answer. |
+| `authz-firing-gate` · every submission projects the same decision at the answer boundary | **ADDED** | Every submission uses one projection. |
 | `authz-firing-gate` · the original birth directory projects the same held answer | **ADDED** | A directory hit returns that receipt after projection. |
 | `authz-firing-gate` · the fresh answer and an exact retry project a sources-retired refusal | **ADDED** | Both callers use the same adapter reply and keep the reservation guard. |
 

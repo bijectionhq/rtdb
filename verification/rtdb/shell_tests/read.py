@@ -457,23 +457,23 @@ class ReadShellTests(ShellCase):
             ("the anchor chooses the shard of an unscoped receipt only; a scoped receipt is never anchored",
              "(Self::Scoped { .. }, Some(_)) => Err(", "(Self::Scoped { writer, scope }, Some(_)) => Ok(writer.tx_status_scoped(key, &scope, cancellation).await?).or(Err("),
             ("an anchored receipt is read at the shard owning the anchor's place in the current lineage",
-             "self.tx_status_at_via(key, namespace, place, route).await", "self.tx_status(key).await"),
-            ("the placed attachment routes a native anchored receipt read",
-             "self.handle.tx_status_anchored_via(key, namespace, anchor, self.anchor_route()).await",
-             "self.handle.tx_status_anchored_via(key, namespace, anchor, None).await"),
+             "self.tx_status_at(key, namespace, place).await", "self.tx_status(key).await"),
+            ("the placed attachment reads a native anchored receipt at its anchor",
+             "self.handle.tx_status_anchored(key, namespace, anchor).await",
+             "self.handle.tx_status_at(key, namespace, rtdb_value::id::Place::Home).await"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_a_placed_write_keeps_its_admission_and_routing(self):
+    def test_a_placed_write_keeps_its_admission_and_its_writer(self):
         shell = "view-cache"
         self.check_rejected_replacements(
             shell, "the Multi writer admits ordinary requests and submits them to its database under cancellation",
             "cancellation.run_until_cancelled(self.0.placed.transact(request)).await",
             ("Some(self.0.placed.transact(request).await)",))
         self.check_rejected_replacements(
-            shell, "the placed attachment submits the admitted ordinary request with its routing authority",
-            "self.handle.transact_via(request, self.anchor_route()).await",
-            ("self.handle.transact_via(request, None).await",))
+            shell, "the placed attachment submits the admitted ordinary request to the one writer of its database",
+            "self.handle.transact(request).await",
+            ("self.handle.transact_at_epoch(request, 0, Timestamp(0)).await",))
 
     def test_an_owner_fences_its_writes_and_flush_against_the_committed_mask_and_a_purge_claims_before_it_rewrites(self):
         shell = "owner-mask-fence"
