@@ -201,11 +201,7 @@ impl WriterCore {
     /// mark. A job that is not armed for certain runs here; the root is not published where neither lands.
     async fn cover_boundary(&mut self, root: (u64, [u8; 32])) -> Result<()> {
         self.erasure_work().masked_under(&LedgerMark::empty());
-        let Err(error) = self.erasure_work().cover_while_nobody_waits(root).await else { return Ok(()) };
-        if self.flush_cut.unrooted.is_some() { return Err(error); }
-        tracing::error!(code = %error.code, database = %self.options.database,
-            "An erase job failed over a recovered boundary root; it is due again");
-        Ok(())
+        self.erasure_work().cover_while_nobody_waits(root).await
     }
 
     /// Writes the state at the sealed `end` under the erases last read, every row and every version, into files and a
