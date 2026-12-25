@@ -481,25 +481,11 @@ impl RetirementSettlement<'_> {
         let Some((bytes, tag)) = self.store.get_tagged(&self.key).await? else { return Ok(false) };
         if tag != self.tag { return Ok(false); }
         let mut record = Retirement::decode(&bytes)?;
-        let added: std::collections::BTreeSet<&ObjectKey> =
-            record.added.iter().map(|entry| entry.key()).collect();
-        let eligible: std::collections::BTreeSet<&ObjectKey> = record
-            .retired
-            .iter()
-            .map(|entry| entry.key())
-            .chain(record.seals.iter().map(|(key, _)| key))
-            .collect();
-        for object in objects {
-            if added.contains(object) || !eligible.contains(object) {
-                return Ok(false);
-            }
-        }
-        let mut changed = false;
-        for object in objects {
-            if record.reserved.insert(object.clone()) {
-                changed = true;
-            }
-        }
+        let added: BTreeSet<&ObjectKey> = record.added.iter().map(RetiredObject::key).collect();
+        let may_go: BTreeSet<&ObjectKey> =
+            record.retired.iter().map(RetiredObject::key).chain(record.seals.iter().map(|(key, _)| key)).collect();
+        let objects: Vec<&ObjectKey> = objects.iter().collect();
+        let Some(changed) = object_names::reserve(&objects, &may_go, &added, &mut record.reserved) else { return Ok(false) };
         if changed {
             match self.store.replace(&self.key, &tag, record.encode()?).await? {
                 ReplaceOutcome::Replaced(next) => self.tag = next,
@@ -529,6 +515,29 @@ pub struct Retirement {
     seals: BTreeSet<(ObjectKey, UnitSeal)>,
     /// Exact ordinary candidates and sealed successors already committed to erase.
     reserved: BTreeSet<ObjectKey>,
+}
+
+/// Every name that one record holds, as [`object_names`] reads it.
+struct Names<'a> {
+    retired: Vec<&'a RetiredObject>,
+    added: Vec<&'a RetiredObject>,
+    reserved: Vec<&'a ObjectKey>,
+    seals: Vec<&'a (ObjectKey, UnitSeal)>,
+}
+
+impl<'a> Names<'a> {
+    fn of(record: &'a Retirement) -> Self {
+        Self {
+            retired: record.retired.iter().collect(),
+            added: record.added.iter().collect(),
+            reserved: record.reserved.iter().collect(),
+            seals: record.seals.iter().collect(),
+        }
+    }
+
+    fn side(&self) -> object_names::Side<'_, &'a RetiredObject, &'a ObjectKey, &'a (ObjectKey, UnitSeal)> {
+        object_names::Side { retired: &self.retired, added: &self.added, reserved: &self.reserved, seals: &self.seals }
+    }
 }
 
 /// A validated, encoded retirement ready for the writer's monotone register write.
@@ -594,9 +603,10 @@ impl Retirement {
 
     fn identity(&self) -> RegisteredRoot { (self.at, self.root) }
 
-    pub fn new(at: u64, root: [u8; 32], mut retired: BTreeSet<RetiredObject>, added: BTreeSet<RetiredObject>) -> Self {
-        retired.retain(|object| !added.contains(object));
-        Self { format: COLLECTION_FORMAT, at, root, retired, added, seals: BTreeSet::new(), reserved: BTreeSet::new() }
+    pub fn new(at: u64, root: [u8; 32], retired: BTreeSet<RetiredObject>, added: BTreeSet<RetiredObject>) -> Self {
+        let mut kept = BTreeSet::new();
+        object_names::take_unadded(&mut kept, &retired.iter().collect::<Vec<_>>(), &added);
+        Self { format: COLLECTION_FORMAT, at, root, retired: kept, added, seals: BTreeSet::new(), reserved: BTreeSet::new() }
     }
 
     /// The record of the root at `at` with top digest `root`. An object the root adds is never one it retires, whichever image
@@ -624,15 +634,19 @@ impl Retirement {
     /// (`RTDB.Writer.RootLife`) reads them; a root's retirement itself is the CutView floor passing it (`RootLife.retired`).
     pub fn join(&self, other: &Retirement) -> Option<Retirement> {
         if self.identity() != other.identity() { return None; }
-        let added: BTreeSet<_> = self.added.union(&other.added).cloned().collect();
-        let retired = self.retired.union(&other.retired).cloned().collect();
-        let mut merged = Retirement::new(self.at, self.root, retired, added);
-        merged.seals = self.seals.union(&other.seals).cloned().collect();
-        merged.reserved = self.reserved.union(&other.reserved).cloned().collect();
-        if merged.added.iter().any(|object| merged.reserved.contains(object.key())) {
-            return None;
-        }
-        Some(merged)
+        let (one, more) = (Names::of(self), Names::of(other));
+        let Joined { retired, added, reserved, seals } = object_names::join(one.side(), more.side(), RetiredObject::key)?;
+        Some(Self { format: COLLECTION_FORMAT, at: self.at, root: self.root, retired, added, seals, reserved })
+    }
+
+    /// Whether the record adds nothing that is reserved for its erase.
+    fn adds_nothing_reserved(&self) -> bool {
+        object_names::none_reserved(&self.added.iter().collect::<Vec<_>>(), &self.reserved, RetiredObject::key)
+    }
+
+    /// Whether every sealed name has one seal.
+    fn seals_each_name_once(&self) -> bool {
+        object_names::once_each::<_, BTreeSet<&ObjectKey>>(&self.seals.iter().map(|(key, _)| key).collect::<Vec<_>>())
     }
 
     pub fn retired_keys(&self) -> Vec<ObjectKey> {
@@ -663,9 +677,7 @@ impl Retirement {
             ));
         }
         let retirement: Self = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
-        if retirement.added.iter().any(|object| retirement.reserved.contains(object.key())) {
-            return Err(malformed_retirement());
-        }
+        if !retirement.adds_nothing_reserved() { return Err(malformed_retirement()); }
         if retirement.seals.iter().any(|(key, _)| !rtdb_unit_store::unit_name::is_unit(key)) {
             return Err(malformed_retirement());
         }
@@ -845,6 +857,7 @@ pub use disposal_step::DisposalEnd;
 use disposal_step::{Completion, Receipt};
 use drop_gate::{Gate, Opening};
 use key_sweep::Swept;
+use object_names::Joined;
 mod ending;
 pub use ending::StoredEnding;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -868,6 +881,7 @@ pub use late_writes::LateWrites;
 mod loss_holds;
 mod loss_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod object_names;
 mod release;
 mod release_row_run;
 mod retirement;
@@ -1323,9 +1337,7 @@ impl<'a> CollectionRecords<'a> {
         if &current != observed { return Ok(None); }
         current.seals.extend(seals);
         // The same name cannot change sealing identity across retries.
-        if current.seals.iter().map(|(key, _)| key).collect::<BTreeSet<_>>().len() != current.seals.len() {
-            return Err(malformed_retirement());
-        }
+        if !current.seals_each_name_once() { return Err(malformed_retirement()); }
         let tag = if current == *observed {
             tag
         } else {

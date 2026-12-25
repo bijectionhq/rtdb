@@ -9997,7 +9997,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Owes the new area `late_claim` (4 functions, 6 controls), and the build and tests of `rtdb-reclaim-ledger`. Read, not proved: `destroy_late_ring` finds each name that its keyring opens.
 - **What is left open in reclaim-ledger, each with its reason (2026-12-25, by reading).**
   - Carriers of a step that is proved elsewhere (`collection.rs`, `loss_holds.rs`, `keeper_release.rs`, `late_writes.rs`, `trim.rs`, `held_answers.rs`): they read, call and write, and the store and Logkeeper answer. The order of their calls is read, and bound by the shells that name them.
-  - `Retirement::{join,from_keys,decode}`, `reserve_objects` and `prepare_settlement` work on ordered sets of object names. Verus has no order for text there. The shell `shared-reach` binds the three that let an object go.
+  - `Retirement::from_keys` and `decode` parse. What they check of the names is proved in `object_names.rs`.
   - `SegmentExtent::fenced`, `terminal_extent` and `predecessor_drop_admitted` compare what a Logkeeper genesis names. The shells `kept-evidence` and `restorable-floor` bind them, and `frontier` proves what follows from the extent.
   - `witness_usable` is the lease of Logkeeper's law, which Logkeeper proves.
   - `evidence_bound`, `last_time` and `expired_upload` read packs and names. The shells `restorable-floor` and `archive-floor-coordinates` bind them.
@@ -10082,3 +10082,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - **`rtdb-typed-memory` is a database in memory for tests, without files; no production build may depend on it (2026-12-25).** Its functions are counted apart from the shipped code.
   Nothing is owed: this says what the crate is.
 - **The searches by time are shipped steps (`history/src/basis/time_search.rs`, 2026-12-25).** Owes the areas `time_search` (14 functions, 14 controls), `time_span` and `basis_selection`, the in-place proof of `rust/crates/history`, a build of `rtdb-history`, its `basis` tests, the tests of `rtdb-fold-persisted` on `open_basis` and `batch_times`, and the shell plants of `hosted-history-basis` and `version-time`.
+- **A join of two retirement records loses no name and adds none (reclaim-ledger, 2026-12-25, by reading).** `collection/object_names.rs`. An object that either record adds is not retired, what is reserved for its erase cannot be added by a later write, and a pass reserves only names that the record retires or seals.
+  Owes the new area `retirement_names` (12 functions, 17 controls), the three shell rules of `shared-reach` with their planted errors (`history.py`, `reclamation.py`), and the build and tests of `rtdb-value` and `rtdb-reclaim-ledger`.
+  Premises: a standard set is a set (`keyed`, whose `Grouped` now stands for `BTreeSet` too), and two object names are one exactly when their texts are (area `object_key_order`). Read, not proved: `Names::of` lists every set of the record.

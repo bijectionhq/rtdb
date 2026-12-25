@@ -1540,6 +1540,7 @@ The table says what is registered. A run record says what passed.
 | [`retention_floor`](../verus/retention_floor/area.json) | 16 | 10 | `rust/crates/writer/src/retention/floor_step.rs` |
 | [`retire_run`](../verus/retire_run/area.json) | 6 | 11 | `rust/crates/cell/src/lifecycle/seats/retire_run.rs` |
 | [`retired_floor`](../verus/retired_floor/area.json) | 7 | 7 | `rust/crates/keys/src/family_head/retired_floor.rs` |
+| [`retirement_names`](../verus/retirement_names/area.json) | 12 | 17 | `rust/crates/reclaim-ledger/src/collection/object_names.rs` |
 | [`retirement_window`](../verus/retirement_window/area.json) | 7 | 7 | `rust/crates/erase-ledger/src/retirement/window.rs` |
 | [`retracted_rows`](../verus/retracted_rows/area.json) | 9 | 5 | `rust/crates/format/src/timeseries/retracted_rows.rs` |
 | [`retraction_cut`](../verus/retraction_cut/area.json) | 36 | 23 | `rust/crates/fold-persisted/src/persisted/timeseries_store/standing_slot.rs`, `rust/crates/format/src/timeseries/retraction_cut.rs`, `rust/crates/format/src/timeseries/retraction_frame.rs` |

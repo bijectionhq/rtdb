@@ -4156,8 +4156,8 @@ class HistoryShellTests(ShellCase):
              "raised.position, raised.time.0, meta.placed(), restorable.position, restorable.time_micros,",
              ("raised.position, raised.time.0, false, restorable.position, restorable.time_micros,",)),
             ("a retirement record never retires a key it adds (SHARD-v2 §2, K11)",
-             "retired.retain(|object| !added.contains(object));",
-             ("", "retired.retain(|object| added.contains(object));",)),
+             "retired: kept, added,",
+             ("", "retired, added,",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(

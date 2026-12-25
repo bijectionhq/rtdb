@@ -258,6 +258,16 @@ mod believed {
         fn leave(&mut self, item: &(A, &'t T)) -> bool { self.remove(&(item.0, item.1.clone())).is_some() }
     }
 
+    impl<T: Ord> Grouped<T> for BTreeSet<T> {
+        fn none() -> Self { BTreeSet::new() }
+        fn is_none(&self) -> bool { self.is_empty() }
+    }
+
+    impl<'t, T: Ord + Clone> Grouped<&'t T> for BTreeSet<T> {
+        fn none() -> Self { BTreeSet::new() }
+        fn is_none(&self) -> bool { self.is_empty() }
+    }
+
     impl<'t, T: Ord + Clone> Grouped<&'t T> for imbl::OrdSet<T> {
         fn none() -> Self { imbl::OrdSet::new() }
         fn is_none(&self) -> bool { self.is_empty() }
@@ -425,6 +435,10 @@ mod tests {
         assert!(Grouped::<&String>::is_none(&group));
         group.insert(String::from("one"));
         assert!(!Grouped::<&String>::is_none(&group));
+        let (one, mut plain) = (String::from("one"), <BTreeSet<String> as Grouped<&String>>::none());
+        assert!(Grouped::<&String>::is_none(&plain) && plain.enter(&one) && !Grouped::<&String>::is_none(&plain));
+        let mut borrowed = <BTreeSet<&String> as Grouped<&String>>::none();
+        assert!(Grouped::<&String>::is_none(&borrowed) && Members::<&String>::enter(&mut borrowed, &one) && !Grouped::<&String>::is_none(&borrowed));
     }
 
     #[test]

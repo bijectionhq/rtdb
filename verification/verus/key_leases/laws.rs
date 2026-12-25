@@ -48,7 +48,7 @@ fn an_unconfirmed_key_holds_everything<D: Copy, P: Fn(D) -> bool + Copy>(
     assert(erase && every);
 }
 
-/// KEY-LEASES-3: whoever asks for every erase waits for each lease that a single erase waits for without knowing where it stands.
+/// KEY-LEASES-3: a lease that holds every erase also holds each single one, wherever that one stands.
 fn a_lease_without_a_place_holds_every_erase<D: Copy, P: Fn(D) -> bool + Copy>(
     rows: &[Lease<D>], reflected_at: u64, bound: u64, past: P, Ghost(ended): Ghost<Reading<D, bool>>,
 )

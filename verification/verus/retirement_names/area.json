@@ -1,0 +1,318 @@
+{
+  "summary": "The names of the objects that a root retires, adds, seals and reserves. A join of two records of one root holds what either holds and no more, an added object is never retired, what is reserved for its erase cannot be added, and a pass reserves only what the record lets go. Premises: a set is a set (keyed), and the caller lists all that its sets hold.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/reclaim-ledger/src/collection.rs"
+  ],
+  "required_functions": {
+    "proof::object_names::take_in": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+    "proof::object_names::take_unadded": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+    "proof::object_names::none_reserved": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+    "proof::object_names::join": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+    "proof::object_names::all_may_go": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+    "proof::object_names::reserve": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+    "proof::object_names::once_each": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+    "proof::laws::a_join_loses_no_name_and_adds_none": "verification/verus/retirement_names/laws.rs",
+    "proof::laws::a_join_is_the_same_in_either_order": "verification/verus/retirement_names/laws.rs",
+    "proof::laws::a_reserved_object_is_never_added_again": "verification/verus/retirement_names/laws.rs",
+    "proof::laws::only_what_may_go_is_reserved": "verification/verus/retirement_names/laws.rs",
+    "proof::laws::a_name_has_one_seal": "verification/verus/retirement_names/laws.rs"
+  },
+  "controls": {
+    "a_join_forgets_an_added_name": {
+      "defect": "The join takes the added names of one record only.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "    take_in(&mut added, other.added);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_join_forgets_a_retired_name": {
+      "defect": "The join takes the retired names of one record only.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "    take_unadded(&mut retired, other.retired, &added);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_join_forgets_a_reservation": {
+      "defect": "What the other record reserved is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "    take_in(&mut reserved, other.reserved);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_join_forgets_a_seal": {
+      "defect": "The seals of the other record are lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "    take_in(&mut seals, other.seals);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_added_object_is_retired": {
+      "defect": "An object that the root adds is retired too.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "        if !added.holds(&item) { into.enter(item); }",
+          "replace": "        into.enter(item);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "function": "take_unadded",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_first_name_is_left_out": {
+      "defect": "A walk begins behind the first name.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "pub(super) fn take_in<T: Copy, S: Members<T>>(into: &mut S, items: &[T]) {\n    let mut at: usize = 0;",
+          "replace": "pub(super) fn take_in<T: Copy, S: Members<T>>(into: &mut S, items: &[T]) {\n    let mut at: usize = if items.len() > 0 { 1 } else { 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "function": "take_in",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_reserved_name_is_overlooked": {
+      "defect": "A reserved name counts as free.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "        if reserved.holds(&named) { return false; }",
+          "replace": "        if reserved.holds(&named) { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "function": "none_reserved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_added_object_may_go": {
+      "defect": "An object that the record adds may be erased.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "if added.holds(&object) || !may_go.holds(&object)",
+          "replace": "if !may_go.holds(&object)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "function": "all_may_go",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_foreign_object_may_go": {
+      "defect": "An object that the record does not name may be erased.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "if added.holds(&object) || !may_go.holds(&object)",
+          "replace": "if added.holds(&object)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "function": "all_may_go",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "some_are_reserved_before_a_refusal": {
+      "defect": "A batch with a name that may not go is reserved.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "    if !all_may_go(objects, may_go, added) { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "function": "reserve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_reservation_is_not_told": {
+      "defect": "The record changed and is not written.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "        if entered { changed = true; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "function": "reserve",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_name_sealed_twice_passes": {
+      "defect": "A name with two seals passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "        if !fresh { return false; }",
+          "replace": "        if !fresh { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "function": "once_each",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_joins_a_record_with_itself": {
+      "defect": "The joined record comes from one side only.",
+      "mutate": [
+        {
+          "file": "verification/verus/retirement_names/laws.rs",
+          "find": "    join(one, other, name, Ghost(by))",
+          "replace": "    join(one, one, name, Ghost(by))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retirement_names/laws.rs",
+          "function": "a_join_loses_no_name_and_adds_none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_other_order_is_another_join": {
+      "defect": "The second join leaves one record out.",
+      "mutate": [
+        {
+          "file": "verification/verus/retirement_names/laws.rs",
+          "find": "join(side(other), side(one), name, Ghost(by))",
+          "replace": "join(side(other), side(other), name, Ghost(by))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retirement_names/laws.rs",
+          "function": "a_join_is_the_same_in_either_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_joins_without_the_reservation": {
+      "defect": "The later record is joined with itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/retirement_names/laws.rs",
+          "find": "join(stands, later, name, Ghost(by))",
+          "replace": "join(later, later, name, Ghost(by))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retirement_names/laws.rs",
+          "function": "a_reserved_object_is_never_added_again",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_swaps_what_may_go": {
+      "defect": "What the record adds counts as what may go.",
+      "mutate": [
+        {
+          "file": "verification/verus/retirement_names/laws.rs",
+          "find": "reserve(objects, may_go, added, reserved)",
+          "replace": "reserve(objects, added, may_go, reserved)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retirement_names/laws.rs",
+          "function": "only_what_may_go_is_reserved",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_asks_no_seal": {
+      "defect": "No name is asked for its seal.",
+      "mutate": [
+        {
+          "file": "verification/verus/retirement_names/laws.rs",
+          "find": "    let out = once_each::<K, S>(named);",
+          "replace": "    let out = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retirement_names/laws.rs",
+          "function": "a_name_has_one_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

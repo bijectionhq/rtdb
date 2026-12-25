@@ -654,11 +654,10 @@ class ReclamationShellTests(ShellCase):
              "(root.0 == reader && roots.cut.published.contains(&(root.1, root.2)))", "root.0 == reader"),
             (custody, "self.storage.units().keys().cover(&sealed).await?;", ""),
             ("an exact object the same record adds stays out of collection", "if !revision.reserve_objects(&keys).await? {", "if false {"),
-            (revision, "if merged.added.iter().any(|object| merged.reserved.contains(object.key())) {", "if false {"),
+            (revision, "object_names::join(one.side(), more.side(), RetiredObject::key)?", "object_names::join(one.side(), one.side(), RetiredObject::key)?"),
             (revision, "store.head_fresh(object.key()).await?;", ""),
             (revision, "if &current != observed { return Ok(None); }", ""),
             (revision, "store.delete_tagged(&self.key, &self.tag).await?", "store.delete(&self.key).await?"),
-            (revision, "merged.seals = self.seals.union(&other.seals).cloned().collect();", ""),
             ("retirement finishes only after settling the captured revision",
              "if let Some(settlement) = settlement && !left {", "if let Some(settlement) = settlement {"),
         ):
