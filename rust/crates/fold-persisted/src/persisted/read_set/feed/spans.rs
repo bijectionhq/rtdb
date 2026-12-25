@@ -35,6 +35,32 @@ pub(super) open spec fn ascending<T>(rows: Seq<(Vec<u8>, T)>) -> bool {
     forall|i: int, j: int| 0 <= i < j < rows.len() ==> lex::before((#[trigger] rows[i]).0@, (#[trigger] rows[j]).0@)
 }
 
+/// One of `spans` passes `test`.
+pub(super) open spec fn covered<T>(spans: Seq<T>, test: spec_fn(T) -> bool) -> bool {
+    exists|i: int| 0 <= i < spans.len() && test(#[trigger] spans[i])
+}
+
+pub(super) open spec fn holds_id(id: Seq<u8>) -> spec_fn((Iid, Iid)) -> bool { |span: (Iid, Iid)| within(span, id) }
+
+pub(super) open spec fn holds_key<'a, 'b>(key: Seq<u8>) -> spec_fn((&'a [u8], &'b [u8])) -> bool {
+    |span: (&'a [u8], &'b [u8])| has(span.0@, span.1@, key)
+}
+
+proof fn one_more<T>(spans: Seq<T>, next: T, test: spec_fn(T) -> bool)
+    ensures covered(spans.push(next), test) == (covered(spans, test) || test(next)),
+{
+    let all = spans.push(next);
+    if covered(all, test) {
+        let i = choose|i: int| 0 <= i < all.len() && test(#[trigger] all[i]);
+        if i < spans.len() { assert(spans[i] == all[i]); }
+    }
+    if covered(spans, test) {
+        let i = choose|i: int| 0 <= i < spans.len() && test(#[trigger] spans[i]);
+        assert(all[i] == spans[i]);
+    }
+    assert(all[spans.len() as int] == next);
+}
+
 /// The order of two keys around a third one between them.
 proof fn around(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
     ensures
@@ -322,6 +348,110 @@ pub(super) fn joined_keys<'a, 'b>(last: (&'a [u8], &'b [u8]), next: (&'a [u8], &
     Some(both)
 }
 
+/// The same ids in as few spans as meet: none is lost where two become one, and none is added. It holds in any order. Ascending spans give the fewest.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    forall|id: Seq<u8>| #[trigger] covered(out@, holds_id(id)) == covered(spans@, holds_id(id)),
+))]
+#[allow(clippy::arithmetic_side_effects, clippy::indexing_slicing, reason = "Verus proves the sum in range and the index in bounds.")]
+pub(super) fn merged_ids(spans: &[(Iid, Iid)]) -> Vec<(Iid, Iid)> {
+    let mut out: Vec<(Iid, Iid)> = Vec::new();
+    let mut at: usize = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(spans@.take(0) =~= out@); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= spans@.len(),
+            forall|id: Seq<u8>| #[trigger] covered(out@, holds_id(id)) == covered(spans@.take(at as int), holds_id(id)),
+        decreases spans@.len() - at,
+    ))]
+    while at < spans.len() {
+        let next = spans[at];
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = out@; }
+        let both = if out.len() == 0 { None } else {
+            let last = out[out.len() - 1];
+            if below(next.0.0.as_slice(), last.0.0.as_slice()) { None } else { joined(last, next) }
+        };
+        if both.is_some() { let _ = out.pop(); }
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost rest = out@; }
+        let grown = match both { Some(both) => both, None => next };
+        out.push(grown);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(spans@.take(at + 1) =~= spans@.take(at as int).push(next));
+            assert forall|id: Seq<u8>| #[trigger] covered(out@, holds_id(id))
+                == covered(spans@.take(at + 1), holds_id(id)) by {
+                let test = holds_id(id);
+                assert(covered(before, test) == covered(spans@.take(at as int), test));
+                one_more(spans@.take(at as int), next, test);
+                one_more(rest, grown, test);
+                if both is Some {
+                    assert(before =~= rest.push(before.last()));
+                    one_more(rest, before.last(), test);
+                    assert(test(grown) == (test(before.last()) || test(next)));
+                }
+            }
+        }
+        at += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(spans@.take(at as int) =~= spans@); }
+    out
+}
+
+/// [`merged_ids`] for ranges `[lo, hi)` of keys. An empty `hi` is no end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    forall|key: Seq<u8>| #[trigger] covered(out@, holds_key(key)) == covered(spans@, holds_key(key)),
+))]
+#[allow(clippy::arithmetic_side_effects, clippy::indexing_slicing, reason = "Verus proves the sum in range and the index in bounds.")]
+pub(super) fn merged_keys<'a, 'b>(spans: &[(&'a [u8], &'b [u8])]) -> Vec<(&'a [u8], &'b [u8])> {
+    let mut out: Vec<(&'a [u8], &'b [u8])> = Vec::new();
+    let mut at: usize = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(spans@.take(0) =~= out@); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= spans@.len(),
+            forall|key: Seq<u8>| #[trigger] covered(out@, holds_key(key)) == covered(spans@.take(at as int), holds_key(key)),
+        decreases spans@.len() - at,
+    ))]
+    while at < spans.len() {
+        let next = spans[at];
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = out@; }
+        let both = if out.len() == 0 { None } else {
+            let last = out[out.len() - 1];
+            if below(next.0, last.0) { None } else { joined_keys(last, next) }
+        };
+        if both.is_some() { let _ = out.pop(); }
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost rest = out@; }
+        let grown = match both { Some(both) => both, None => next };
+        out.push(grown);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(spans@.take(at + 1) =~= spans@.take(at as int).push(next));
+            assert forall|key: Seq<u8>| #[trigger] covered(out@, holds_key(key))
+                == covered(spans@.take(at + 1), holds_key(key)) by {
+                let test = holds_key(key);
+                assert(covered(before, test) == covered(spans@.take(at as int), test));
+                one_more(spans@.take(at as int), next, test);
+                one_more(rest, grown, test);
+                if both is Some {
+                    assert(before =~= rest.push(before.last()));
+                    one_more(rest, before.last(), test);
+                    assert(test(grown) == (test(before.last()) || test(next)));
+                }
+            }
+        }
+        at += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(spans@.take(at as int) =~= spans@); }
+    out
+}
+
 /// Whether one of `spans` holds `key`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     separated(spans@) ==> out == (exists|i: int| 0 <= i < spans@.len() && has((#[trigger] spans@[i]).0@, spans@[i].1@, key@)),
@@ -505,6 +635,10 @@ mod tests {
         assert_eq!((keys(b"b", b""), keys(b"a", b"c"), keys(b"", b"")), (b"bc".to_vec(), b"ab".to_vec(), b"abc".to_vec()));
         assert!(keys(b"c", b"a").is_empty() && keys(b"d", b"").is_empty());
         let spans: [(&[u8], &[u8]); 2] = [(b"a", b"b"), (b"c", b"")];
+        let open: [(&[u8], &[u8]); 4] = [(b"a", b"b"), (b"b", b"c"), (b"d", b"f"), (b"e", b"")];
+        assert_eq!(merged_keys(&open), [(&b"a"[..], &b"c"[..]), (&b"d"[..], &b""[..])]);
+        let id = |n: u8| Iid([n; 16]);
+        assert_eq!(merged_ids(&[(id(1), id(3)), (id(2), id(2)), (id(5), id(6))]), [(id(1), id(3)), (id(5), id(6))]);
         assert_eq!([&b""[..], b"a", b"b", b"c", b"d"].map(|key| contains(&spans, key)), [false, true, false, true, true]);
     }
 }

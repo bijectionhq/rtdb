@@ -322,7 +322,7 @@ impl OwnerCounterSnapshot {
         }
         Arc::make_mut(&mut self.0).histories.retain(|_, history| {
             history.images.trim_below(floor);
-            !matches!(history.images.entries(), [(version, Image::Retired)] if *version <= floor)
+            !matches!(history.images.only_from(floor), Some(Image::Retired))
         });
     }
 

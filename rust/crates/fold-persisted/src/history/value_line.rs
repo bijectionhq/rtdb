@@ -477,6 +477,21 @@ impl<T> ValueLine<T> {
         last
     }
 
+    /// The one value that every cut from `floor` on reads. None where a later entry gives some of them another one.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.wf(),
+        ensures
+            out matches Some(value) ==> forall|at: u64| floor.0 <= at
+                ==> (#[trigger] standing(self.view(), at) matches Some(entry) && entry.1 == *value),
+            out is None ==> self.view().len() == 0 || self.view().last().0.0 > floor.0,
+    ))]
+    pub fn only_from(&self, floor: Version) -> Option<&T> {
+        match self.last() {
+            Some(entry) => if entry.0.0 <= floor.0 { Some(&entry.1) } else { None },
+            None => None,
+        }
+    }
+
     /// Whether [`Self::trim_below`] would drop an entry.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.wf(),
@@ -567,6 +582,12 @@ mod tests {
         trimmed.trim_below(Version(8));
         assert_eq!(trimmed.entries(), [(Version(5), 50), (Version(9), 90)]);
         assert_eq!(trimmed.ends_by(Version(8)), Err(PastCut));
+    }
+
+    #[test]
+    fn one_value_stands_from_a_floor_that_no_later_entry_passes() {
+        let line = line(&[2, 5]);
+        assert_eq!([4, 5, 9].map(|floor| line.only_from(Version(floor)).copied()), [None, Some(50), Some(50)]);
     }
 
     #[test]

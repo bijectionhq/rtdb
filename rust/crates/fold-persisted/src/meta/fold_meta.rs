@@ -117,8 +117,7 @@ impl GroupedCount {
         }
         let invalid = || Anomaly::from_code(crate::errors::CONSTRAINT_KEY, "A qualifying row needs a binary group key of the declared width");
         let key = binary_cell(cells.get(&self.column)).ok_or_else(invalid)?;
-        let width = self.prefix_bytes.map_or(key.len(), |width| width as usize);
-        key.get(..width).map(Some).ok_or_else(invalid)
+        super::key_bounds::group_part(key, self.prefix_bytes).map(Some).ok_or_else(invalid)
     }
 }
 

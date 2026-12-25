@@ -85,9 +85,8 @@ impl CountRange {
     #[allow(clippy::unreachable, reason = "`Reader::count` answers these ranges from signed sections. An answer here would count the wrong rows.")]
     pub(super) fn matches(&self, cells: &StructFields<Value>) -> bool {
         match self {
-            Self::Keys { column, lower, upper, .. } => cells.get(column).and_then(index_key).is_some_and(|key| {
-                lower.as_deref().is_none_or(|lower| key >= lower) && upper.as_deref().is_none_or(|upper| key < upper)
-            }),
+            Self::Keys { column, lower, upper, .. } => cells.get(column).and_then(index_key)
+                .is_some_and(|key| crate::meta::key_bounds::lies_between(key, lower.as_deref(), upper.as_deref())),
             Self::Present { columns, .. } => columns.iter().all(|column| {
                 cells.get(column).is_some_and(|value| !matches!(value, Value::Null | Value::Undefined))
             }),
@@ -104,8 +103,7 @@ impl CountRange {
         let Self::LargestGroup { column, prefix_bytes, .. } = self else { return Ok(None); };
         let invalid = || Anomaly::from_code(crate::errors::CONSTRAINT_KEY, "A qualifying row needs a binary group key of the declared width");
         let key = binary_cell(cells.get(column)).ok_or_else(invalid)?;
-        let width = prefix_bytes.map_or(key.len(), |width| width as usize);
-        key.get(..width).map(Some).ok_or_else(invalid)
+        crate::meta::key_bounds::group_part(key, *prefix_bytes).map(Some).ok_or_else(invalid)
     }
 }
 

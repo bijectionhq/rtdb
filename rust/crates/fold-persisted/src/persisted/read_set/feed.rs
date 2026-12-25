@@ -529,18 +529,12 @@ pub(super) fn contains(intervals: &[(&[u8], &[u8])], key: &[u8]) -> bool { spans
 
 fn merge_intervals(intervals: &mut Vec<(&[u8], &[u8])>) {
     intervals.sort_unstable();
-    intervals.dedup_by(|next, previous| match spans::joined_keys(*previous, *next) {
-        Some(both) => { *previous = both; true }
-        None => false,
-    });
+    *intervals = spans::merged_keys(intervals);
 }
 
 fn merge_routes(routes: &mut Vec<(Iid, Iid)>) {
     routes.sort_unstable();
-    routes.dedup_by(|next, previous| match spans::joined(*previous, *next) {
-        Some(both) => { *previous = both; true }
-        None => false,
-    });
+    *routes = spans::merged_ids(routes);
 }
 
 pub fn feed_put_key(events: &[StoredEvent]) -> Result<Option<&[u8]>> {

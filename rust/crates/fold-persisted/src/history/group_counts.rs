@@ -14,6 +14,9 @@
 //! The row is shared by every subject in the group, so an erase cannot puncture it without corrupting the others'
 //! counts; keyed, it neither holds nor confirms the erased value, as the iids of erased rows do not.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod name_parts;
+
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value},
     rtdb_keys::lineage::LineageKeys,
@@ -63,14 +66,8 @@ impl CountedGroup {
 
     /// The table whose rows the count row keyed `id` counts.
     pub(crate) fn counted_table(id: &[u8]) -> Option<TableRef> {
-        fn part(id: &[u8]) -> Option<(&str, &[u8])> {
-            let (length, rest) = id.split_first_chunk::<8>()?;
-            let (name, rest) = rest.split_at_checked(usize::try_from(u64::from_be_bytes(*length)).ok()?)?;
-            Some((std::str::from_utf8(name).ok()?, rest))
-        }
-        let (schema, rest) = part(id)?;
-        let (table, _) = part(rest)?;
-        Some(TableRef::new(schema, table))
+        let (schema, table) = name_parts::schema_and_table(id)?;
+        Some(TableRef::new(std::str::from_utf8(schema).ok()?, std::str::from_utf8(table).ok()?))
     }
 }
 

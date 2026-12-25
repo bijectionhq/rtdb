@@ -45,8 +45,7 @@ impl TextWriteUpdates {
             || sql.values().any(BTreeMap::is_empty)
             || projections.values().any(|places| places.is_empty() || places.values().any(|update| {
                 match update {
-                    TextWriteEdit::Seed { baseline, .. } => baseline.basis.database_id() != cut.basis.database_id()
-                        || baseline.basis.version() >= cut.basis.version() || baseline.system_time > cut.system_time,
+                    TextWriteEdit::Seed { baseline, .. } => !crate::history::goes_on(*baseline, cut),
                     TextWriteEdit::Advance(_) => false,
                 }
             }))

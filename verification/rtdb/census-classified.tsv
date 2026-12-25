@@ -2651,6 +2651,7 @@ rust/crates/fold-persisted/src/history/group_counts.rs	from_steps	shell	refuses 
 rust/crates/fold-persisted/src/history/group_counts.rs	merged	shell	hands the steps to `merge` and refuses a count over its bound
 rust/crates/fold-persisted/src/history/group_counts.rs	cells	shell	writes each step as its time and its amount
 rust/crates/fold-persisted/src/history/group_counts.rs	from_cells	shell	refuses bytes that are no pairs of words; `from_steps` judges the pairs
+rust/crates/fold-persisted/src/history/group_counts.rs	counted_table	shell	reads the two names that `schema_and_table` finds as text
 rust/crates/fold-persisted/src/history/held_copies.rs	false_record	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/history/held_copies.rs	step	shell	asks `over_below` of each earlier one and enters what `followed` answers
 rust/crates/fold-persisted/src/history/held_copies.rs	compact	shell	drops the ones that `over_below` names
@@ -2734,6 +2735,7 @@ rust/crates/fold-persisted/src/persisted/read_set/feed.rs	push_charged	shell	cha
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	let_go	shell	gives back the bytes that `feed_event_bytes` counted for the event
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	route	shell	refuses a range that is not open and hands both routes to `common`
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	selection	shell	a span for one row and a list for any other number
+rust/crates/fold-persisted/src/persisted/read_set/feed.rs	merge_routes	shell	sorts the spans and hands them to `merged_ids`, which keeps every id in any order
 rust/crates/fold-persisted/src/persisted/read_set/keys.rs	table	shell	gives the table of each kind of read
 rust/crates/fold-persisted/src/persisted/read_set/keys.rs	valid_at	shell	gives the time of each kind of count that has one
 rust/crates/fold-persisted/src/persisted/read_set/keys.rs	visible	shell	hands the events to `selected_event` and the found one to `selected_receipt`

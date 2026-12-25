@@ -5745,6 +5745,8 @@
         "rtdb_fold_persisted::history::erasure::open::with_name": "rust/crates/fold-persisted/src/history/erasure/open.rs",
         "rtdb_fold_persisted::history::fence_edits::turn::turn": "rust/crates/fold-persisted/src/history/fence_edits/turn.rs",
         "rtdb_fold_persisted::history::fork_child::line_start::line_start": "rust/crates/fold-persisted/src/history/fork_child/line_start.rs",
+        "rtdb_fold_persisted::history::group_counts::name_parts::first_part": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs",
+        "rtdb_fold_persisted::history::group_counts::name_parts::schema_and_table": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs",
         "rtdb_fold_persisted::history::group_steps::add": "rust/crates/fold-persisted/src/history/group_steps.rs",
         "rtdb_fold_persisted::history::group_steps::add_all": "rust/crates/fold-persisted/src/history/group_steps.rs",
         "rtdb_fold_persisted::history::group_steps::count_at": "rust/crates/fold-persisted/src/history/group_steps.rs",
@@ -5872,6 +5874,7 @@
         "rtdb_fold_persisted::history::value_line::ValueLine::last": "rust/crates/fold-persisted/src/history/value_line.rs",
         "rtdb_fold_persisted::history::value_line::ValueLine::last_version": "rust/crates/fold-persisted/src/history/value_line.rs",
         "rtdb_fold_persisted::history::value_line::ValueLine::new": "rust/crates/fold-persisted/src/history/value_line.rs",
+        "rtdb_fold_persisted::history::value_line::ValueLine::only_from": "rust/crates/fold-persisted/src/history/value_line.rs",
         "rtdb_fold_persisted::history::value_line::ValueLine::reaching": "rust/crates/fold-persisted/src/history/value_line.rs",
         "rtdb_fold_persisted::history::value_line::ValueLine::restate_last": "rust/crates/fold-persisted/src/history/value_line.rs",
         "rtdb_fold_persisted::history::value_line::ValueLine::rewind": "rust/crates/fold-persisted/src/history/value_line.rs",
@@ -5965,6 +5968,7 @@
         "rtdb_fold_persisted::meta::clock::latest": "rust/crates/fold-persisted/src/meta/clock.rs",
         "rtdb_fold_persisted::meta::clock::order_time": "rust/crates/fold-persisted/src/meta/clock.rs",
         "rtdb_fold_persisted::meta::clock::predecessor": "rust/crates/fold-persisted/src/meta/clock.rs",
+        "rtdb_fold_persisted::meta::key_bounds::group_part": "rust/crates/fold-persisted/src/meta/key_bounds.rs",
         "rtdb_fold_persisted::meta::key_bounds::lies_between": "rust/crates/fold-persisted/src/meta/key_bounds.rs",
         "rtdb_fold_persisted::persisted::batch_times::asked::asked": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
         "rtdb_fold_persisted::persisted::first_ids::FirstIds::below": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
@@ -6029,6 +6033,8 @@
         "rtdb_fold_persisted::persisted::read_set::feed::spans::ends_within": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
         "rtdb_fold_persisted::persisted::read_set::feed::spans::joined": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
         "rtdb_fold_persisted::persisted::read_set::feed::spans::joined_keys": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+        "rtdb_fold_persisted::persisted::read_set::feed::spans::merged_ids": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+        "rtdb_fold_persisted::persisted::read_set::feed::spans::merged_keys": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
         "rtdb_fold_persisted::persisted::read_set::feed::spans::one_key": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
         "rtdb_fold_persisted::persisted::read_set::feed::spans::place": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
         "rtdb_fold_persisted::persisted::read_set::feed::spans::selected": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
@@ -6638,6 +6644,42 @@
           "file": "rust/crates/fold-persisted/src/meta/key_bounds.rs",
           "find": "Some(high) => matches!(lex_native::compare(key, high), Ordering::Less),",
           "replace": "Some(high) => !matches!(lex_native::compare(key, high), Ordering::Greater),"
+        },
+        "a_range_that_meets_none_is_lost": {
+          "function": "rtdb_fold_persisted::persisted::read_set::feed::spans::merged_keys",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "find": "if below(next.0, last.0) { None } else { joined_keys(last, next) }",
+          "replace": "if below(next.0, last.0) { None } else { Some(last) }"
+        },
+        "a_span_that_meets_none_is_lost": {
+          "function": "rtdb_fold_persisted::persisted::read_set::feed::spans::merged_ids",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "find": "{ None } else { joined(last, next) }",
+          "replace": "{ None } else { Some(last) }"
+        },
+        "a_name_takes_the_byte_after_it": {
+          "function": "rtdb_fold_persisted::history::group_counts::name_parts::first_part",
+          "file": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs",
+          "find": "(&after[0..end], &after[end..after.len()])",
+          "replace": "(&after[0..end], &after[0..after.len()])"
+        },
+        "the_table_is_read_as_the_schema": {
+          "function": "rtdb_fold_persisted::history::group_counts::name_parts::schema_and_table",
+          "file": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs",
+          "find": "Some((table, _)) => Some((schema, table)),",
+          "replace": "Some((table, _)) => Some((table, schema)),"
+        },
+        "a_later_value_is_passed_over": {
+          "function": "rtdb_fold_persisted::history::value_line::ValueLine::only_from",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "if entry.0.0 <= floor.0 { Some(&entry.1) } else { None }",
+          "replace": "{ let _ = floor; Some(&entry.1) }"
+        },
+        "a_short_key_has_a_group": {
+          "function": "rtdb_fold_persisted::meta::key_bounds::group_part",
+          "file": "rust/crates/fold-persisted/src/meta/key_bounds.rs",
+          "find": "if key.len() < width as usize { None } else {",
+          "replace": "if key.len() < width as usize { Some(key) } else {"
         }
       }
     },
