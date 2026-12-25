@@ -1718,7 +1718,7 @@ async fn adapter_read_all(
     let wire_query = rtdb_adapter_api::typed::query_to_wire(&query, None).unwrap();
     let mut req = tonic::Request::new(rtdb_adapter_api::data::v1::ReadRequest {
         database: "rtdb".into(),
-        database_id: Some(bytes::Bytes::copy_from_slice(&adapter_db_id().0)),
+        identity: Some(rtdb_adapter_api::data::v1::read_request::Identity::DatabaseId(bytes::Bytes::copy_from_slice(&adapter_db_id().0))),
         queries: vec![wire_query],
         ..Default::default()
     });

@@ -460,7 +460,7 @@ fn a_strict_scan_cursor_round_trips_and_pins_its_read() {
     assert_eq!(typed_read_cursor_cut(&request).unwrap(), Some(cursor.cut()));
     pin_typed_read(&mut request).unwrap();
     assert_eq!(ReadAt::from_wire(request.selector.as_ref()), ReadAt::Exact(cursor.cut().position()));
-    assert_eq!(request.database_id.as_deref(), Some(cursor.cut().database_id().as_slice()));
+    assert_eq!(request.named_database(), Some(cursor.cut().database_id().as_slice()));
 }
 
 #[test]

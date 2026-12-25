@@ -29,7 +29,7 @@ impl Adapter {
         };
         let (name, id, writer_epoch) = (self.target.name.clone(), Bytes::copy_from_slice(&self.target.id), self.target.writer_epoch);
         let read = |queries, report_work| wire::ReadRequest {
-            database: name.clone(), database_id: Some(id.clone()),
+            database: name.clone(), identity: Some(wire::read_request::Identity::DatabaseId(id.clone())),
             writer_epoch, queries, report_work, wait_millis: 10_000, ..Default::default()
         };
         for report_work in [true, false] {
@@ -82,7 +82,7 @@ impl Adapter {
             shape: Shape::CompleteCount, staged: Default::default(), section_after: None,
         }, None)?;
         let head = wire::ReadRequest {
-            database: self.target.name.clone(), database_id: Some(Bytes::copy_from_slice(&self.target.id)),
+            database: self.target.name.clone(), identity: Some(wire::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&self.target.id))),
             writer_epoch: self.target.writer_epoch, queries: vec![query], wait_millis: 10_000, ..Default::default()
         };
         let witnessed = self.read_page(head.clone()).await?;

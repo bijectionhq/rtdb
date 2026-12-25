@@ -27,6 +27,38 @@ pub mod data {
             }
         }
 
+        /// Which database a call is for: the one of an id, or whichever one has the name. A call that says neither is refused.
+        macro_rules! identities {
+            ($($module:ident, $field:literal;)*) => {$(
+                impl $module::Identity {
+                    /// The choice of a caller that knows the id of its database, or knows only the name.
+                    pub fn of(database_id: Option<prost::bytes::Bytes>) -> Self {
+                        match database_id { Some(id) => Self::DatabaseId(id), None => Self::ByName(Empty {}) }
+                    }
+
+                    /// The id that the call named, or none for a call by name.
+                    pub fn told(identity: Option<&Self>) -> Result<Option<&prost::bytes::Bytes>, Refused> {
+                        limit_of($field, identity.map(|identity| match identity {
+                            Self::DatabaseId(id) => Reach::To(id),
+                            Self::ByName(_) => Reach::Everything,
+                        }))
+                    }
+                }
+            )*};
+        }
+        identities! {
+            read_request, "read.identity";
+            read_index_request, "read_index.identity";
+            place_request, "place.identity";
+        }
+
+        impl ReadRequest {
+            /// The id in the request. It doesn't tell a read by name from one that says nothing: `Identity::told` does.
+            pub fn named_database(&self) -> Option<&[u8]> {
+                match &self.identity { Some(read_request::Identity::DatabaseId(id)) => Some(id.as_ref()), _ => None }
+            }
+        }
+
         impl changes_open::Until {
             /// The end of a feed at `through`, or of one that follows the database.
             pub fn of(through: Option<u64>) -> Self {

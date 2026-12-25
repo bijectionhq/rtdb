@@ -412,7 +412,7 @@ impl FamilySubjects {
             .family_root(&body.database, admitted.principal().tenant_member(), capability)
             .await
             .map_err(member_error)?;
-        if let Some(id) = &body.database_id {
+        if let Some(id) = proto::read_request::Identity::told(body.identity.as_ref()).map_err(rtdb_adapter_api::status::field_refused)? {
             crate::protocol::database::admit(root, id).map_err(read_index_refusal)?;
         }
         routing
@@ -638,7 +638,11 @@ impl FamilySubjects {
             proves_key: origin.proof.key() == Some(capability.subject_key()),
             through_peer: origin.relayed,
             home_admitted: origin.authorized_pool.as_ref() == Some(&home),
-            one_root: query.and_then(|query| query.database_id.as_ref()).is_none_or(|id| id.as_ref() == root.0.as_slice()),
+            one_root: match query.map(|query| proto::read_request::Identity::told(query.identity.as_ref())) {
+                None | Some(Ok(None)) => true,
+                Some(Ok(Some(id))) => id.as_ref() == root.0.as_slice(),
+                Some(Err(_)) => false,
+            },
         };
         if !admits_client(claim) {
             return Err(protected());

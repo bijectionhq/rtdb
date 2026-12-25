@@ -103,7 +103,7 @@ impl Cell {
 fn read_request(database: &str) -> proto::ReadRequest {
     proto::ReadRequest {
         database: database.into(),
-        database_id: Some(Bytes::copy_from_slice(&super::support::database_id(database))),
+        identity: Some(proto::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&super::support::database_id(database)))),
         ..Default::default()
     }
 }
@@ -420,7 +420,7 @@ async fn adapter_read_answers_its_authenticated_placement_and_refuses_an_unroute
     };
     assert!(page.complete);
     assert_eq!(page.cut.unwrap().database_id.as_ref(), &super::support::database_id("tenant"));
-    let other = proto::ReadRequest { database_id: Some(Bytes::from_static(&TENANT.0)), ..read_request("tenant") };
+    let other = proto::ReadRequest { identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from_static(&TENANT.0))), ..read_request("tenant") };
     let proto::read_reply::Outcome::Refusal(rebound) = client.read_outcome(other).await else {
         panic!("a read naming another database id is refused");
     };
@@ -777,7 +777,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     let mut read_client = Data::connect(&writer.server, Some("rtdb:secret")).await;
     let exact = |at| proto::ReadRequest {
         database: "tenant".into(),
-        database_id: Some(Bytes::copy_from_slice(&database.0)),
+        identity: Some(proto::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&database.0))),
         selector: Some(proto::read_request::Selector::At(at)),
         require_cut_evidence: true, ..Default::default()
     };
@@ -860,7 +860,7 @@ async fn pool_data_calls_route_many_databases_locally_and_relay_the_write() {
     let reads = reader_ids.map(|id| {
         let mut client = client.clone();
         let request = proto::ReadRequest {
-            database: format!("db-{id}"), database_id: Some(Bytes::from(vec![id; 16])), require_cut_evidence: true,
+            database: format!("db-{id}"), identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from(vec![id; 16]))), require_cut_evidence: true,
             selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(0)), ..Default::default()
         };
         async move {
@@ -1004,7 +1004,7 @@ async fn a_pool_read_is_relayed_to_its_follower_which_refuses_a_min_cut_it_has_n
     }), &[]).await;
     let mut client = Data::connect(&node.server, Some("rtdb:secret")).await;
     let read = |min_cut: Option<u64>| proto::ReadRequest {
-        database: "db-4".into(), database_id: Some(Bytes::from(vec![4; 16])), selector: min_cut.map(rtdb_adapter_api::data::v1::read_request::Selector::MinCut), wait_millis: 0,
+        database: "db-4".into(), identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from(vec![4; 16]))), selector: min_cut.map(rtdb_adapter_api::data::v1::read_request::Selector::MinCut), wait_millis: 0,
         ..Default::default()
     };
 
@@ -1271,7 +1271,7 @@ async fn writer_and_counting_node() -> (Running, Running, Arc<CountingNode>) {
 
 fn tenant_read() -> proto::ReadRequest {
     proto::ReadRequest {
-        database: "tenant".into(), database_id: Some(Bytes::copy_from_slice(&super::support::database_id("tenant"))),
+        database: "tenant".into(), identity: Some(proto::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&super::support::database_id("tenant")))),
         ..Default::default()
     }
 }
@@ -2119,7 +2119,7 @@ mod writer_scope {
     }
 
     fn read() -> proto::ReadRequest {
-        proto::ReadRequest { database_id: Some(Bytes::from_static(&TENANT.0)), record_answers: true, ..Default::default() }
+        proto::ReadRequest { identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from_static(&TENANT.0))), record_answers: true, ..Default::default() }
     }
 
     /// A typed read: one count query over `app.rows`.
@@ -2364,7 +2364,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             section_after: None,
         };
         let request = proto::ReadRequest {
-            database: "tenant".into(), database_id: Some(DATABASE.as_bytes().to_vec().into()), selector: at.map(rtdb_adapter_api::data::v1::read_request::Selector::At), queries: vec![query],
+            database: "tenant".into(), identity: Some(proto::read_request::Identity::DatabaseId(DATABASE.as_bytes().to_vec().into())), selector: at.map(rtdb_adapter_api::data::v1::read_request::Selector::At), queries: vec![query],
             ..Default::default()
         };
         let reply = client.read_outcome(request).await;
@@ -2424,7 +2424,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         running.node.attach_hosted("tenant".into(), serving, AttachmentGeneration { database: DATABASE.into(), writer_epoch: 1 }, permit).await.unwrap();
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         let read = || proto::ReadRequest {
-            database: "tenant".into(), database_id: Some(Bytes::copy_from_slice(DATABASE.as_bytes())),
+            database: "tenant".into(), identity: Some(proto::read_request::Identity::DatabaseId(Bytes::copy_from_slice(DATABASE.as_bytes()))),
             selector: rtdb_adapter_api::typed::ReadAt::Speculative.to_wire(), ..Default::default()
         };
         let read_reply::Outcome::Page(page) = client.read_outcome(read()).await else { panic!("the seat publishes a snapshot") };
@@ -2486,7 +2486,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         running.node.attach_hosted("tenant".into(), serving, AttachmentGeneration { database: DATABASE.into(), writer_epoch: epoch }, permit).await.unwrap();
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         let read = proto::ReadRequest {
-            database: "tenant".into(), database_id: Some(Bytes::copy_from_slice(DATABASE.as_bytes())),
+            database: "tenant".into(), identity: Some(proto::read_request::Identity::DatabaseId(Bytes::copy_from_slice(DATABASE.as_bytes()))),
             selector: rtdb_adapter_api::typed::ReadAt::Speculative.to_wire(), ..Default::default()
         };
         let read_reply::Outcome::Page(page) = client.read_outcome(read).await else { panic!("expected a live speculative page") };
@@ -2522,7 +2522,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         running.node.attach_hosted("tenant".into(), serving, AttachmentGeneration { database: DATABASE.into(), writer_epoch: epoch }, permit).await.unwrap();
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         let read = proto::ReadRequest {
-            database: "tenant".into(), database_id: Some(Bytes::copy_from_slice(DATABASE.as_bytes())),
+            database: "tenant".into(), identity: Some(proto::read_request::Identity::DatabaseId(Bytes::copy_from_slice(DATABASE.as_bytes()))),
             writer_epoch: Some(epoch), selector: rtdb_adapter_api::typed::ReadAt::Speculative.to_wire(), ..Default::default()
         };
         let read_reply::Outcome::Page(page) = client.read_outcome(read).await else { panic!("expected a speculative page") };
@@ -3111,7 +3111,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let commit_version = cuts[0].position;
         let read = proto::ReadRequest {
             database: "tenant".into(),
-            database_id: Some(DATABASE.as_bytes().to_vec().into()),
+            identity: Some(proto::read_request::Identity::DatabaseId(DATABASE.as_bytes().to_vec().into())),
             selector: Some(proto::read_request::Selector::At(commit_version)),
             queries: vec![proto::Query {
                 predicate: Some(proto::Predicate { table: Some(table()), places: vec![Bytes::from_static(PLACE)], ..Default::default() }),
@@ -3378,7 +3378,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         };
         let read = |queries| proto::ReadRequest {
             database: "tenant".into(),
-            database_id: Some(DATABASE.as_bytes().to_vec().into()),
+            identity: Some(proto::read_request::Identity::DatabaseId(DATABASE.as_bytes().to_vec().into())),
             selector: Some(proto::read_request::Selector::At(written)),
             queries, ..Default::default()
         };

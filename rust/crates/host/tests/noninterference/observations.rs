@@ -301,7 +301,7 @@ pub async fn data_read(
         user,
         data::ReadRequest {
             database: database.into(),
-            database_id: Some(id.to_vec().into()),
+            identity: Some(data::read_request::Identity::DatabaseId(id.to_vec().into())),
             queries,
             report_work: true,
             // The observed tokens include the recorded answers, which only a transactional read holds.

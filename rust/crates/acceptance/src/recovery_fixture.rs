@@ -202,7 +202,7 @@ impl RecoveryFixture {
         loop {
             let mut request = Request::new(ReadRequest {
                 database: DATABASE.into(),
-                database_id: Some(self.id.as_bytes().to_vec().into()),
+                identity: Some(read_request::Identity::DatabaseId(self.id.as_bytes().to_vec().into())),
                 ..Default::default()
             });
             request

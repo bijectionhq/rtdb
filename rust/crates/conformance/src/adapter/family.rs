@@ -73,7 +73,7 @@ impl Adapter {
     async fn mint(&mut self, tag: u8, nonce: u8) -> Result<BoundUnit> {
         let request = self.request(wire::PlaceRequest {
             database: self.target.name.clone(),
-            database_id: Some(Bytes::copy_from_slice(&self.target.id)),
+            identity: Some(wire::place_request::Identity::DatabaseId(Bytes::copy_from_slice(&self.target.id))),
             table: Some(typed::table_to_wire(&binding::table())),
             key: row_key(&place(tag), &[tag; 32]).into(),
         });
@@ -142,7 +142,7 @@ impl Adapter {
         for page_index in 0..8 {
             let request = self.request(wire::ReadRequest {
                 database: self.target.name.clone(),
-                database_id: Some(Bytes::copy_from_slice(&self.target.id)),
+                identity: Some(wire::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&self.target.id))),
                 queries: vec![wire::Query {
                     predicate: Some(wire::Predicate {
                         table: Some(typed::table_to_wire(&binding::table())),

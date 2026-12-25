@@ -519,7 +519,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     ).await);
     let read = rtdb_adapter_api::data::v1::ReadRequest {
         database: create.name.clone(),
-        database_id: Some(create.database_id.clone()),
+        identity: Some(rtdb_adapter_api::data::v1::read_request::Identity::DatabaseId(create.database_id.clone())),
         selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(0)),
         wait_millis: 10_000,
         ..Default::default()
@@ -770,7 +770,7 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
         let pool_b = PoolName::try_from("pool-b".to_owned()).unwrap();
         let query = data::ReadRequest {
             database: "family-root".into(),
-            database_id: Some(root_id.0.as_bytes().to_vec().into()),
+            identity: Some(data::read_request::Identity::DatabaseId(root_id.0.as_bytes().to_vec().into())),
             queries: vec![data::Query {
                 predicate: Some(data::Predicate {
                     table: Some(rtdb_adapter_api::typed::table_to_wire(&rtdb_typed::erase::binding::table())),
@@ -1399,7 +1399,7 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
     let read = |name: &str, id: rtdb_store::register::Db| {
         let mut request = tonic::Request::new(rtdb_adapter_api::data::v1::ReadRequest {
             database: name.to_owned(),
-            database_id: Some(id.0.as_bytes().to_vec().into()),
+            identity: Some(rtdb_adapter_api::data::v1::read_request::Identity::DatabaseId(id.0.as_bytes().to_vec().into())),
             selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(0)),
             wait_millis: 10_000,
             ..Default::default()

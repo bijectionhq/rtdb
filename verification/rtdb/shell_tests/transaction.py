@@ -5032,7 +5032,7 @@ class TransactionShellTests(ShellCase):
             ("typed continuation batches keep agreement and ranked staleness as distinct decisions",
              "if !matches!(self.0, Some(CursorCut::Ranked(_))) {", "if true {"),
             ("adapter reduces every decoded cut before checking the exact selector",
-             "cuts.include(intent, request.database_id.as_deref()).map_err(|_| invalid(CUT_AGREEMENT))?;",
+             "cuts.include(intent, request.named_database()).map_err(|_| invalid(CUT_AGREEMENT))?;",
              "cuts.include(intent, None).map_err(|_| invalid(CUT_AGREEMENT))?;"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))

@@ -497,7 +497,13 @@ message ReadRequest {
   // the published history window or retained by a pin, except a placed exact row
   // read carries a Pinned certificate over its rows' cells.
   // Position zero is the empty prefix and uses the genesis anchor.
-  optional bytes database_id = 1;
+  // Required.
+  oneof identity {
+    // The read is for this database alone. If the name was bound to another one, it is refused Gone.
+    bytes database_id = 1;
+    // The read is for whichever database has the name when it arrives.
+    Empty by_name = 23;
+  }
   // A later arm needs a feature of its own, which the reader names in x-rtdb-require. A server that does not know the feature or
   // the arm refuses the read, and never answers it at the head.
   oneof selector {
@@ -565,7 +571,13 @@ message ReadRequest {
 // Internal exchange between authenticated pool members under the caller's authority.
 message ReadIndexRequest {
   string database = 1;
-  optional bytes database_id = 2;
+  // Required.
+  oneof identity {
+    // The read index is for this database alone. If the name was bound to another one, it is refused Gone.
+    bytes database_id = 2;
+    // The read index is for whichever database has the name when it arrives.
+    Empty by_name = 6;
+  }
   optional uint64 writer_epoch = 3;
   reserved 4;
   reserved "want_covering_seal";
@@ -589,7 +601,13 @@ message WorkBudget {
 
 message PlaceRequest {
   string database = 1;
-  optional bytes database_id = 2;
+  // Required.
+  oneof identity {
+    // The question is for this database alone. If the name was bound to another one, it is refused Gone.
+    bytes database_id = 2;
+    // The question is for whichever database has the name when it arrives.
+    Empty by_name = 5;
+  }
   Table table = 3;
   // The canonical storage key of the typed base row.
   bytes key = 4;

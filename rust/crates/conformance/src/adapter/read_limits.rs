@@ -10,7 +10,7 @@ impl Adapter {
     pub(super) async fn read_request_bytes(&mut self) -> Result<()> {
         let query = self.count_selectors(READ_ENVELOPE_BYTES / (MAX_KEY_BYTES * 2), MAX_KEY_BYTES);
         let base = wire::ReadRequest {
-            database: self.target.name.clone(), database_id: Some(Bytes::copy_from_slice(&self.target.id)),
+            database: self.target.name.clone(), identity: Some(wire::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&self.target.id))),
             writer_epoch: self.target.writer_epoch, queries: vec![query.clone()], ..Default::default()
         };
         assert!(base.encoded_len() <= READ_ENVELOPE_BYTES);
@@ -27,7 +27,7 @@ impl Adapter {
         let query = self.count_selectors(100, 8);
         let table = query.predicate.as_ref().and_then(|predicate| predicate.table.clone()).unwrap();
         let request = wire::ReadRequest {
-            database: self.target.name.clone(), database_id: Some(Bytes::copy_from_slice(&self.target.id)),
+            database: self.target.name.clone(), identity: Some(wire::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&self.target.id))),
             writer_epoch: self.target.writer_epoch, queries: vec![query], ..Default::default()
         };
         assert!(request.encoded_len() < READ_ENVELOPE_BYTES);

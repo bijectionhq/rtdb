@@ -404,7 +404,6 @@ impl TryFrom<&proto::HandoffRequest> for DecodedHandoff {
     }
 }
 
-#[derive(Clone, Copy)]
 pub struct DecodedEraseStatus {
     pub database: DatabaseId,
     /// None only where the sender said that the call is bound to no writer epoch.
@@ -627,11 +626,12 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
     fn try_from(request: &proto::ReadRequest) -> std::result::Result<Self, Status> {
         refuse_audit_proof(request.require_audit_proof)?;
         request.check_bytes(request.encoded_len())?;
+        let named = proto::read_request::Identity::told(request.identity.as_ref()).map_err(field_refused)?;
         let cursor = typed_wire::typed_read_cursor_cut(request)
             .map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?;
         let (at, database) = match cursor {
             Some(cut) => (ReadAt::Exact(cut.position()), Some(DatabaseId(cut.database_id()))),
-            None => (ReadAt::from_wire(request.selector.as_ref()), request.database_id.as_deref().map(database).transpose()?),
+            None => (ReadAt::from_wire(request.selector.as_ref()), named.map(|id| database(id)).transpose()?),
         };
         require_pair(at != ReadAt::Head, Bound::Needs, database.is_some(), "a selected typed read cut requires a database id")?;
         let query_count = request.queries.len();
@@ -743,7 +743,8 @@ impl TryFrom<proto::ReadIndexRequest> for DecodedReadIndex {
     fn try_from(request: proto::ReadIndexRequest) -> std::result::Result<Self, Status> {
         Ok(Self {
             name: request.database,
-            database: request.database_id.as_deref().map(database).transpose()?,
+            database: proto::read_index_request::Identity::told(request.identity.as_ref()).map_err(field_refused)?
+                .map(|id| database(id)).transpose()?,
             writer_epoch: request.writer_epoch,
             want_signed_cut: request.want_signed_cut,
         })
@@ -761,7 +762,7 @@ impl DecodedReadIndex {
     pub fn to_wire(&self) -> proto::ReadIndexRequest {
         proto::ReadIndexRequest {
             database: self.name.clone(),
-            database_id: self.database.map(crate::protocol::database::to_wire),
+            identity: Some(proto::read_index_request::Identity::of(self.database.map(crate::protocol::database::to_wire))),
             writer_epoch: self.writer_epoch,
             want_signed_cut: self.want_signed_cut,
         }
@@ -1258,6 +1259,7 @@ mod tests {
     fn a_signed_cut_omits_only_the_genesis_of_the_segment_the_caller_holds() {
         let ask = |held: &'static [u8]| {
             let request = proto::ReadRequest {
+                identity: Some(proto::read_request::Identity::ByName(proto::Empty {})),
                 signed_cut: Some(proto::SignedCutRequest { held_segment: Bytes::from_static(held) }), ..Default::default()
             };
             DecodedRead::try_from(&request).map(|decoded| decoded.signed_cut.unwrap())
@@ -1271,7 +1273,7 @@ mod tests {
         let short = ask(&[3; 16]).unwrap().without_held(signed.clone());
         assert_eq!(short, proto::SignedCut { genesis: Bytes::new(), ..signed });
         assert!(ask(&[3; 15]).is_err());
-        assert!(DecodedRead::try_from(&proto::ReadRequest::default()).unwrap().signed_cut.is_none());
+        assert!(DecodedRead::try_from(&proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), ..Default::default() }).unwrap().signed_cut.is_none());
     }
 
     #[test]
@@ -1279,7 +1281,7 @@ mod tests {
         let database = DatabaseId([6; 16]);
         let mut wire = proto::ReadIndexRequest {
             database: "orders".into(),
-            database_id: Some(crate::protocol::database::to_wire(database)),
+            identity: Some(proto::read_index_request::Identity::DatabaseId(crate::protocol::database::to_wire(database))),
             writer_epoch: Some(12),
             want_signed_cut: true,
         };
@@ -1288,10 +1290,12 @@ mod tests {
         assert_eq!(decoded.require_database(database), Ok(()));
         let rebound = DatabaseId([7; 16]);
         assert_eq!(decoded.require_database(rebound), Err(crate::protocol::database::rebound(rebound)));
-        wire.database_id = None;
+        wire.identity = Some(proto::read_index_request::Identity::ByName(proto::Empty {}));
         assert_eq!(DecodedReadIndex::try_from(wire.clone()).unwrap().require_database(rebound), Ok(()));
-        wire.database_id = Some(Bytes::from_static(&[6; 15]));
-        assert!(DecodedReadIndex::try_from(wire).is_err());
+        wire.identity = Some(proto::read_index_request::Identity::DatabaseId(Bytes::from_static(&[6; 15])));
+        assert!(DecodedReadIndex::try_from(wire.clone()).is_err());
+        wire.identity = None;
+        assert!(DecodedReadIndex::try_from(wire).is_err(), "silence names no database");
     }
 
     #[test]
@@ -1422,7 +1426,7 @@ mod tests {
         let database = DatabaseId([6; 16]);
         let mut request = proto::ReadRequest {
             database: "orders".into(),
-            database_id: Some(Bytes::copy_from_slice(&database.0)),
+            identity: Some(proto::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&database.0))),
             writer_epoch: Some(5),
             selector: ReadAt::Exact(12).to_wire(),
             wait_millis: u32::MAX,
@@ -1444,8 +1448,12 @@ mod tests {
         request.signed_cut = Some(proto::SignedCutRequest::default());
         assert!(DecodedRead::try_from(&request).is_err(), "no writer signs a speculative head");
         request.signed_cut = None;
-        request.database_id = None;
-        assert!(DecodedRead::try_from(&request).is_err());
+        request.identity = Some(proto::read_request::Identity::ByName(proto::Empty {}));
+        assert!(DecodedRead::try_from(&request).is_err(), "a named position needs the id");
+        request.selector = None;
+        assert_eq!(DecodedRead::try_from(&request).unwrap().database, None);
+        request.identity = None;
+        assert!(DecodedRead::try_from(&request).is_err(), "silence names no database");
     }
 
     #[test]
@@ -1465,7 +1473,7 @@ mod tests {
         });
         let request = proto::ReadRequest {
             database: "orders".into(),
-            database_id: Some(Bytes::copy_from_slice(&[6; 16])),
+            identity: Some(proto::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&[6; 16]))),
             selector: ReadAt::Exact(13).to_wire(),
             queries: vec![proto::Query {
                 predicate: Some(proto::Predicate {
@@ -1592,7 +1600,7 @@ mod tests {
             .map(|index| Bytes::copy_from_slice(&index.to_be_bytes())).collect();
         let wider = DecodedSealedRead::try_from(request.clone()).unwrap();
         assert_eq!(wider.queries[0].query.predicate.places.len(), 65);
-        let live = proto::ReadRequest { queries: request.queries.clone(), ..Default::default() };
+        let live = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), queries: request.queries.clone(), ..Default::default() };
         assert_eq!(DecodedRead::try_from(&live).unwrap().queries.unwrap()[0].query.predicate.places.len(), 65);
         request.queries[0].predicate.as_mut().unwrap().filter = Some(proto::Filter::default());
         assert!(matches!(DecodedSealedRead::try_from(request.clone()), Err(SealedReadDecodeError::InvalidPredicate(id, cause)) if id == database && !cause.detail.is_empty()));
@@ -1613,7 +1621,7 @@ mod tests {
             ..Default::default()
         };
         let queries = vec![query.clone(), query];
-        let live = proto::ReadRequest { queries: queries.clone(), ..Default::default() };
+        let live = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), queries: queries.clone(), ..Default::default() };
         let Err(live) = DecodedRead::try_from(&live) else { panic!("oversized live request admitted") };
         let sealed = proto::SealedReadRequest { queries, ..Default::default() };
         let Err(SealedReadDecodeError::Malformed(sealed)) = DecodedSealedRead::try_from(sealed)
@@ -1639,7 +1647,7 @@ mod tests {
         assert_eq!(proto::SubmitRequest::decode(mutations.slice(..8)).unwrap().mutations.len(), 4);
         assert_eq!(refusal(decode_checked_request::<proto::SubmitRequest>(mutations, &memory).unwrap_err()), expected);
 
-        let queries = |count| proto::ReadRequest { queries: vec![proto::Query::default(); count], ..Default::default() }.encode_to_vec();
+        let queries = |count| proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), queries: vec![proto::Query::default(); count], ..Default::default() }.encode_to_vec();
         assert!(decode_read_frame::<proto::ReadRequest>(queries(64).as_slice(), &memory).is_ok());
         let refused = decode_read_frame::<proto::ReadRequest>(queries(65).as_slice(), &memory).unwrap_err();
         assert!(matches!(refusal(refused), Some(proto::refusal::Reason::LimitExceeded(limit))
@@ -1662,7 +1670,7 @@ mod tests {
                 if limit.kind() == proto::refusal::LimitKind::ReadRequestBytes));
         }
 
-        repeated_field(proto::ReadRequest { database: "x".repeat(READ_ENVELOPE_BYTES / 2), ..Default::default() });
+        repeated_field(proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), database: "x".repeat(READ_ENVELOPE_BYTES / 2), ..Default::default() });
         repeated_field(proto::SealedReadRequest { database_id: Bytes::from(vec![1; READ_ENVELOPE_BYTES / 2]), ..Default::default() });
     }
 
@@ -1693,7 +1701,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        let live = proto::ReadRequest { queries: vec![query.clone()], ..Default::default() };
+        let live = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), queries: vec![query.clone()], ..Default::default() };
         let admitted = decode_read_frame::<proto::ReadRequest>(live.encode_to_vec().as_slice(), &DecodeMemory::alone()).unwrap();
         assert_eq!(DecodedRead::try_from(&admitted).unwrap().at, ReadAt::Exact(17));
         let returned = admitted.queries[0].section_after.as_ref().unwrap();
@@ -1714,6 +1722,7 @@ mod tests {
     #[test]
     fn a_family_read_at_the_byte_limit_has_room_for_its_continuation() {
         let mut request = proto::ReadRequest {
+            identity: Some(proto::read_request::Identity::ByName(proto::Empty {})),
             database: "x".repeat(READ_ENVELOPE_BYTES),
             queries: vec![proto::Query {
                 shape: Some(proto::query::Shape::FamilySubjects(proto::query::FamilySubjects {
@@ -1740,6 +1749,7 @@ mod tests {
     #[test]
     fn a_read_at_the_byte_limit_routes_by_its_cursor() {
         let mut request = proto::ReadRequest {
+            identity: Some(proto::read_request::Identity::ByName(proto::Empty {})),
             database: "x".repeat(READ_ENVELOPE_BYTES),
             queries: vec![proto::Query {
                 predicate: Some(proto::Predicate {
@@ -1762,7 +1772,7 @@ mod tests {
         assert_eq!(decoded.at, ReadAt::Exact(17));
         assert_eq!(decoded.database, Some(DatabaseId([2; 16])));
         assert!(decoded.queries.is_ok());
-        assert!(request.selector.is_none() && request.database_id.is_none());
+        assert!(request.selector.is_none() && request.named_database().is_none());
     }
 
     #[test]
@@ -1776,7 +1786,7 @@ mod tests {
             shape: Some(proto::query::Shape::Rows(proto::query::Rows::default())),
             ..Default::default()
         };
-        let head = proto::ReadRequest { queries: vec![query.clone()], ..Default::default() };
+        let head = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), queries: vec![query.clone()], ..Default::default() };
         assert!(!DecodedRead::try_from(&head).unwrap().cut_evidence);
         let sealed = proto::SealedReadRequest {
             database_id: Bytes::from_static(&[1; 16]), at: 1, queries: vec![query.clone()], ..Default::default()
@@ -1819,6 +1829,7 @@ mod tests {
         };
 
         let zero_read = proto::ReadRequest {
+            identity: Some(proto::read_request::Identity::ByName(proto::Empty {})),
             queries: vec![base_query.clone()],
             max_page_bytes: Some(0),
             ..Default::default()
@@ -1826,6 +1837,7 @@ mod tests {
         assert_eq!(DecodedRead::try_from(&zero_read).err().unwrap().code(), tonic::Code::InvalidArgument);
 
         let bounded_read = proto::ReadRequest {
+            identity: Some(proto::read_request::Identity::ByName(proto::Empty {})),
             queries: vec![base_query.clone()],
             max_page_bytes: Some(65_536),
             ..Default::default()
@@ -1868,12 +1880,14 @@ mod tests {
         };
 
         let default_req = proto::ReadRequest {
+            identity: Some(proto::read_request::Identity::ByName(proto::Empty {})),
             queries: vec![base_query.clone()],
             ..Default::default()
         };
         assert_eq!(DecodedRead::try_from(&default_req).unwrap().witness, AnswerWitness::Inline);
 
         let transactional_req = proto::ReadRequest {
+            identity: Some(proto::read_request::Identity::ByName(proto::Empty {})),
             queries: vec![base_query],
             record_answers: true,
             ..Default::default()
@@ -1905,7 +1919,7 @@ mod tests {
             ..Default::default()
         };
         let invalid_req = proto::ReadRequest {
-            database_id: Some(Bytes::from_static(&[1; 16])),
+            identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from_static(&[1; 16]))),
             selector: Some(proto::read_request::Selector::At(1)),
             queries: vec![contributors_query],
             ..Default::default()
@@ -1930,7 +1944,7 @@ mod tests {
             ..Default::default()
         };
         let named = proto::ReadRequest {
-            database_id: Some(Bytes::from_static(&[1; 16])),
+            identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from_static(&[1; 16]))),
             selector: Some(proto::read_request::Selector::At(1)),
             queries: vec![count],
             ..Default::default()

@@ -21,7 +21,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "the Place call checks the database binding before returning a hint (R87 R91)": "if let Some\\(requested\\) = &body\\.database_id \\{\\s*crate::protocol::database::admit\\(call\\.database_id\\(\\), requested\\)\\.map_err\\(refused\\)\\?;\\s*\\}\\s*let cell = call\\.place_row\\(&table, &body\\.key\\)\\.await\\.map_err\\(refused\\)\\?;\\s*Ok\\(place_reply\\(cell\\)\\)"
+        "the Place call checks the database binding before returning a hint (R87 R91)": "let named = proto::place_request::Identity::told\\(body\\.identity\\.as_ref\\(\\)\\)\\.map_err\\([^\\n]*\\)\\?\\.cloned\\(\\);[\\s\\S]*?if let Some\\(requested\\) = &named \\{\\s*crate::protocol::database::admit\\(call\\.database_id\\(\\), requested\\)\\.map_err\\(refused\\)\\?;\\s*\\}\\s*let cell = call\\.place_row\\(&table, &body\\.key\\)\\.await\\.map_err\\(refused\\)\\?;\\s*Ok\\(place_reply\\(cell\\)\\)"
       }
     },
     {

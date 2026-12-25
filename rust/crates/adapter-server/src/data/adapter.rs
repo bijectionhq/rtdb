@@ -2364,7 +2364,7 @@ mod tests {
         }
 
         fn read() -> ReadRequest {
-            ReadRequest { database_id: Some(to_wire(TENANT)), record_answers: true, ..Default::default() }
+            ReadRequest { identity: Some(read_request::Identity::DatabaseId(to_wire(TENANT))), record_answers: true, ..Default::default() }
         }
 
         /// A typed read: one count query over `app.rows`.
@@ -3716,7 +3716,7 @@ mod tests {
                 .fleet_clock_bounds()
                 .expect("seated writer exposes live fleet clock bounds");
             let req = ReadRequest {
-                database_id: Some(to_wire(TENANT)),
+                identity: Some(read_request::Identity::DatabaseId(to_wire(TENANT))),
                 queries: Vec::new(),
                 ..Default::default()
             };

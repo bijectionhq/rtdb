@@ -165,7 +165,7 @@ impl ScanFixture {
 
     async fn page(&mut self, query: &proto::Query) -> proto::ReadPage {
         let request = proto::ReadRequest {
-            database: "tenant".into(), database_id: Some(Bytes::from_static(&TENANT.0)),
+            database: "tenant".into(), identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from_static(&TENANT.0))),
             queries: vec![query.clone()], ..Default::default()
         };
         let request = self.request(request);

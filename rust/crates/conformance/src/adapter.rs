@@ -505,7 +505,7 @@ impl Runner for Adapter {
         };
         let request = self.request(wire::ReadRequest {
             database: target.name.clone(),
-            database_id: Some(Bytes::copy_from_slice(&target.id)),
+            identity: Some(wire::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&target.id))),
             writer_epoch: target.writer_epoch,
             selector: at.map(rtdb_adapter_api::data::v1::read_request::Selector::At),
             queries: vec![typed::query_to_wire(query, None)?],

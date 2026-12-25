@@ -917,6 +917,7 @@ impl DataService {
         let request = self.unary_request(request, UnaryBudget::Read(1))?;
         let body = &request.body;
         let table = rtdb_adapter_api::typed::table(body.table.as_ref())?;
+        let named = proto::place_request::Identity::told(body.identity.as_ref()).map_err(rtdb_adapter_api::status::field_refused)?.cloned();
         let visibility = request.admitted.principal().decision_visibility(&body.database);
         let binds_unit = binds_unit(&table, &body.key, &visibility);
         let route = WriterRoute { verb: WriterVerb::Place { binds_unit }, name: body.database.clone(), epoch: None };
@@ -924,7 +925,7 @@ impl DataService {
             request, route,
             move |call, body, _, _| async move {
                 let refused = |why| refusal(Verb::Place, why, "Place refused");
-                if let Some(requested) = &body.database_id {
+                if let Some(requested) = &named {
                     crate::protocol::database::admit(call.database_id(), requested).map_err(refused)?;
                 }
                 let cell = call.place_row(&table, &body.key).await.map_err(refused)?;
@@ -2597,7 +2598,7 @@ mod tests {
 
     #[test]
     fn report_work_changes_neither_the_charged_request_nor_peer_cut_admission() {
-        let mut plain = proto::ReadRequest { database: "orders".into(), ..Default::default() };
+        let mut plain = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), database: "orders".into(), ..Default::default() };
         let mut profiled = proto::ReadRequest { report_work: true, ..plain.clone() };
         let basis = Cut::new([2; 16], 42);
         let mut metadata = MetadataMap::new();
@@ -2748,15 +2749,15 @@ mod tests {
         let basis = Cut::new([2; 16], 42);
         let value = tonic::metadata::MetadataValue::from_bytes(&basis.to_bytes());
         let mut metadata = MetadataMap::new();
-        let request = proto::ReadRequest::default();
+        let request = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), ..Default::default() };
         assert_eq!(peer_read_index(false, &metadata, &DecodedRead::try_from(&request).unwrap()).unwrap(), None);
         metadata.insert_bin(READ_INDEX_HEADER, value.clone());
         assert!(peer_read_index(false, &metadata, &DecodedRead::try_from(&request).unwrap()).is_err());
         assert_eq!(peer_read_index(true, &metadata, &DecodedRead::try_from(&request).unwrap()).unwrap(), Some(CertifiedCut { basis, signed_cut: None }));
-        let replaced = proto::ReadRequest { database_id: Some(to_wire(DatabaseId([3; 16]))), ..Default::default() };
+        let replaced = proto::ReadRequest { identity: Some(proto::read_request::Identity::DatabaseId(to_wire(DatabaseId([3; 16])))), ..Default::default() };
         assert!(peer_read_index(true, &metadata, &DecodedRead::try_from(&replaced).unwrap()).is_err());
         let pinned = proto::ReadRequest {
-            database_id: Some(to_wire(DatabaseId([2; 16]))),
+            identity: Some(proto::read_request::Identity::DatabaseId(to_wire(DatabaseId([2; 16])))),
             selector: ReadAt::Exact(43).to_wire(),
             ..Default::default()
         };
@@ -2766,10 +2767,10 @@ mod tests {
         let historical = proto::ReadRequest { selector: ReadAt::Exact(40).to_wire(), ..scoped };
         let decoded = DecodedRead::try_from(&historical).unwrap();
         assert_eq!(peer_read_index(true, &metadata, &decoded).unwrap().unwrap().basis, Cut::new([2; 16], 40));
-        let foreign = proto::ReadRequest { database_id: Some(to_wire(DatabaseId([3; 16]))), ..historical };
+        let foreign = proto::ReadRequest { identity: Some(proto::read_request::Identity::DatabaseId(to_wire(DatabaseId([3; 16])))), ..historical };
         assert!(peer_read_index(true, &metadata, &DecodedRead::try_from(&foreign).unwrap()).is_err());
         let speculative = proto::ReadRequest {
-            database_id: Some(to_wire(DatabaseId([2; 16]))),
+            identity: Some(proto::read_request::Identity::DatabaseId(to_wire(DatabaseId([2; 16])))),
             selector: ReadAt::Speculative.to_wire(),
             ..Default::default()
         };
@@ -3182,7 +3183,7 @@ mod tests {
         };
         let read = |at: Option<u64>, expect_epochs: proto::EpochExpectation| Request::new(proto::ReadRequest {
             database: "orders".into(),
-            database_id: Some(to_wire(db_id)),
+            identity: Some(proto::read_request::Identity::DatabaseId(to_wire(db_id))),
             selector: at.map(proto::read_request::Selector::At),
             expect_epochs: Some(expect_epochs),
             ..Default::default()
@@ -3562,7 +3563,7 @@ mod tests {
         };
         let status = client.read(Request::new(proto::ReadRequest {
             database: "orders".into(),
-            database_id: Some(to_wire(db_id)),
+            identity: Some(proto::read_request::Identity::DatabaseId(to_wire(db_id))),
             queries: vec![rtdb_adapter_api::typed::query_to_wire(&missing_query, None).unwrap()],
             expect_epochs: Some(stale_wire.clone()),
             report_work: true,
@@ -3627,7 +3628,7 @@ mod tests {
         };
         let fresh_reply = client.read(Request::new(proto::ReadRequest {
             database: "orders".into(),
-            database_id: Some(to_wire(db_id)),
+            identity: Some(proto::read_request::Identity::DatabaseId(to_wire(db_id))),
             queries: vec![rtdb_adapter_api::typed::query_to_wire(&real_query, None).unwrap()],
             expect_epochs: Some(fresh_wire),
             report_work: true,
@@ -3845,7 +3846,7 @@ mod tests {
         // 1. A non-transactional read (the default) returns exact rows with empty recorded_answer/answer_recipe and holds no witness.
         let omitted_reply = client.read(Request::new(proto::ReadRequest {
             database: "itemsdb".into(),
-            database_id: Some(to_wire(db_id)),
+            identity: Some(proto::read_request::Identity::DatabaseId(to_wire(db_id))),
             queries: vec![wire_query.clone()],
             ..Default::default()
         })).await.unwrap().into_inner().message().await.unwrap().unwrap();
@@ -3861,7 +3862,7 @@ mod tests {
         // 2. A transactional read (`record_answers: true`) returns identical rows AND holds its witness in ephemeral custody.
         let default_reply = client.read(Request::new(proto::ReadRequest {
             database: "itemsdb".into(),
-            database_id: Some(to_wire(db_id)),
+            identity: Some(proto::read_request::Identity::DatabaseId(to_wire(db_id))),
             queries: vec![wire_query.clone()],
             record_answers: true,
             ..Default::default()
@@ -3879,7 +3880,7 @@ mod tests {
         // An unwitnessed read at a named position returns the same rows, holds nothing and carries the seal only when asked.
         let named = proto::ReadRequest {
             database: "itemsdb".into(),
-            database_id: Some(to_wire(db_id)),
+            identity: Some(proto::read_request::Identity::DatabaseId(to_wire(db_id))),
             selector: Some(proto::read_request::Selector::At(default_page.cut.as_ref().unwrap().position)),
             queries: vec![wire_query.clone()],
             ..Default::default()
@@ -3907,7 +3908,7 @@ mod tests {
         assert!(direct.health().finish_block().await.unwrap());
         let warm_seed = client.read(Request::new(proto::ReadRequest {
             database: "itemsdb".into(),
-            database_id: Some(to_wire(db_id)),
+            identity: Some(proto::read_request::Identity::DatabaseId(to_wire(db_id))),
             queries: vec![wire_query.clone()],
             ..Default::default()
         })).await.unwrap().into_inner().message().await.unwrap().unwrap();
@@ -3922,7 +3923,7 @@ mod tests {
         for _ in 0..3 {
             let reply = client.read(Request::new(proto::ReadRequest {
                 database: "itemsdb".into(),
-                database_id: Some(to_wire(db_id)),
+                identity: Some(proto::read_request::Identity::DatabaseId(to_wire(db_id))),
                 queries: vec![wire_query.clone()],
                 ..Default::default()
             })).await.unwrap().into_inner().message().await.unwrap().unwrap();

@@ -453,7 +453,7 @@
         "rust/crates/adapter-api/src/typed.rs"
       ],
       "require": {
-        "adapter reduces every decoded cut before checking the exact selector": "(?s)fn typed_read_cursor_cut\\(.*?for query in &request\\.queries \\{.*?CursorCut::Ranked\\(ranked_cursor\\(after\\)\\?\\.cut\\).*?CursorCut::Section\\(SealedSectionCursor::from_wire\\(after\\)\\?\\.cut\\(\\)\\).*?cuts\\.include\\(intent, request\\.database_id\\.as_deref\\(\\)\\)\\.map_err\\(\\|_\\| invalid\\(CUT_AGREEMENT\\)\\)\\?;\\s*\\}.*?ReadAt::Exact\\(position\\) => \\{\\s*cuts\\.require_exact\\(Version\\(position\\)\\).*?if error\\.is\\(&Kind::Conflict\\(ConflictKind::RankedContinuationStale\\)\\) \\{\\s*rtdb_wire::grpc::anomaly\\(error\\).*?ReadAt::AtLeast\\(_\\) \\| ReadAt::Speculative => return Err\\(invalid\\(CUT_AGREEMENT\\)\\)"
+        "adapter reduces every decoded cut before checking the exact selector": "(?s)fn typed_read_cursor_cut\\(.*?for query in &request\\.queries \\{.*?CursorCut::Ranked\\(ranked_cursor\\(after\\)\\?\\.cut\\).*?CursorCut::Section\\(SealedSectionCursor::from_wire\\(after\\)\\?\\.cut\\(\\)\\).*?cuts\\.include\\(intent, request\\.named_database\\(\\)\\)\\.map_err\\(\\|_\\| invalid\\(CUT_AGREEMENT\\)\\)\\?;\\s*\\}.*?ReadAt::Exact\\(position\\) => \\{\\s*cuts\\.require_exact\\(Version\\(position\\)\\).*?if error\\.is\\(&Kind::Conflict\\(ConflictKind::RankedContinuationStale\\)\\) \\{\\s*rtdb_wire::grpc::anomaly\\(error\\).*?ReadAt::AtLeast\\(_\\) \\| ReadAt::Speculative => return Err\\(invalid\\(CUT_AGREEMENT\\)\\)"
       }
     },
     {

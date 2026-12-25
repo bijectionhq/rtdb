@@ -1194,7 +1194,7 @@ pub fn ranked_cursor_to_wire(cursor: &RankedCursor) -> proto::RankedCursor {
 pub fn pin_typed_read(request: &mut proto::ReadRequest) -> Result<(), Status> {
     if let Some(cut) = typed_read_cursor_cut(request)? {
         request.selector = ReadAt::Exact(cut.position()).to_wire();
-        request.database_id = Some(Bytes::copy_from_slice(&cut.database_id()));
+        request.identity = Some(proto::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&cut.database_id())));
     }
     Ok(())
 }
@@ -1228,7 +1228,7 @@ pub fn typed_read_cursor_cut(request: &proto::ReadRequest) -> Result<Option<Cut>
             (None, None, None) => continue,
             _ => return Err(invalid("the section cursor must accompany a section-paged query")),
         };
-        cuts.include(intent, request.database_id.as_deref()).map_err(|_| invalid(CUT_AGREEMENT))?;
+        cuts.include(intent, request.named_database()).map_err(|_| invalid(CUT_AGREEMENT))?;
     }
     if cuts.common().is_some() {
         match at {
@@ -1409,7 +1409,7 @@ mod tests {
             };
             pin_typed_read(&mut request).unwrap();
             assert_eq!(ReadAt::from_wire(request.selector.as_ref()), ReadAt::Exact(21));
-            assert_eq!(request.database_id.as_deref(), Some(&[1; 16][..]));
+            assert_eq!(request.named_database(), Some(&[1; 16][..]));
             request.selector = ReadAt::AtLeast(20).to_wire();
             assert!(pin_typed_read(&mut request).is_err());
             request.selector = ReadAt::Exact(22).to_wire();
@@ -1418,7 +1418,7 @@ mod tests {
             use rtdb_value::error::{ConflictKind, Kind, OutcomeEffect};
             assert_eq!(error.kind, Kind::Conflict(ConflictKind::RankedContinuationStale));
             assert_eq!(error.effect(), OutcomeEffect::NotApplied);
-            request.database_id = Some(Bytes::copy_from_slice(&[9; 16]));
+            request.identity = Some(proto::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&[9; 16])));
             let invalid = pin_typed_read(&mut request).unwrap_err();
             assert_eq!(invalid.code(), tonic::Code::InvalidArgument);
             let refusal = proto::Refusal::decode(invalid.details()).unwrap();
@@ -1441,7 +1441,7 @@ mod tests {
         };
         pin_typed_read(&mut request).unwrap();
         assert_eq!(ReadAt::from_wire(request.selector.as_ref()), ReadAt::Exact(17));
-        assert_eq!(request.database_id.as_deref(), Some(&[2; 16][..]));
+        assert_eq!(request.named_database(), Some(&[2; 16][..]));
         request.selector = ReadAt::Exact(18).to_wire();
         assert!(pin_typed_read(&mut request).is_err());
     }
