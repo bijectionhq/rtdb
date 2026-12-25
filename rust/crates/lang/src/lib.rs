@@ -92,7 +92,7 @@ pub use types::{
     CastTarget, CastTimezone, DeferredInterval, DeferredPrecision, IntervalField, IntervalFieldInput, IntervalQualifier,
     MALFORMED_XTQL_CAST, SqlInteger, boolean_type,
     default_decimal_type, fractional_precision, is_float_scalar, is_integer_scalar, is_null_only, is_signed_integer,
-    is_numeric_scalar, is_temporal_scalar, least_upper_bound, promote_scalar, arithmetic_scalar,
+    names_object, is_numeric_scalar, is_temporal_scalar, least_upper_bound, promote_scalar, arithmetic_scalar,
     unify_temporal, validate_comparison_types, validate_equality_types, validate_predicate_comparison_types, validate_sort_key_types,
 };
 pub use value_ops::{

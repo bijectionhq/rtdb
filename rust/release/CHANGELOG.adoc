@@ -1047,6 +1047,7 @@ They now answer the account that the connection was admitted as and the search p
 Rows that recorded `xtdb` keep it: nothing in them tells who wrote them.
 A connection that proved a key and no account has no user: these functions fail there with `rtdb.lang/no-session-value`, and `SET ROLE rtdb` is refused.
 Where a trust rule admits a connection, the account is the name that the client gave, so `current_user` is no proof of who is asking.
+A condition that holds a `regclass` or a `regproc`, also in a list or as the text of a column, is evaluated by the node that the client is connected to. A part of a scan on another node knew no search path and one table, so the query failed or left rows out.
 `has_table_privilege` and its kind no longer take `rtdb` as a name for the current user, unless the user is `rtdb`.
 
 === A session whose time zone a node does not know can set another

@@ -14,6 +14,7 @@ mod catalog;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lookup_replay;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod names_once;
 mod expr;
 mod relation;
@@ -33,7 +34,7 @@ pub use expr::*;
 pub use rtdb_lang::{
     CastPlan, CastTarget, CastTimezone, ComputeDispatch, EffectDispatch, IntervalField,
     IntervalQualifier, ScalarId, Volatility, analyzer_index, default_decimal_type,
-    fractional_precision, range_bin_element_type, truncation_zone, validate_comparison_types, validate_predicate_comparison_types,
+    fractional_precision, names_object, range_bin_element_type, truncation_zone, validate_comparison_types, validate_predicate_comparison_types,
     validate_equality_types,
 };
 pub use rtdb_text::Analyzer;

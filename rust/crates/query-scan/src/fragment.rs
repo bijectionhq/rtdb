@@ -6,7 +6,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::BoxBatchCursor;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_format::{FragmentBytes, encode_batch, iid_bounds::paths_of_length, metadata::iid_path::path_range};
-use rtdb_plan::{Scan, TemporalFilter};
+use rtdb_plan::{Scan, TemporalFilter, names_object};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -89,13 +89,20 @@ pub struct ScanFragment {
 }
 
 /// Whether `predicate` evaluates alike on any node: it names no parameter or outer row, calls nothing that reads the
-/// clock, the session or chance, and casts no text to a table or a function, whose name is looked up on the session's path.
+/// clock, the session or chance, and holds no table or function. Such a value is found by its name on the session's path, and
+/// its text is the name that the whole catalog gives it, of which the other node knows one table. A cast may read the time zone,
+/// because the fragment carries it.
 fn portable(predicate: &rtdb_plan::Expr) -> bool {
     let mut portable = true;
+    // A value comes from a constant, a column, a call or a cast, so no other expression has to be asked for its type.
     predicate.visit(&mut |expr| match expr {
         rtdb_plan::Expr::Parameter { .. } | rtdb_plan::Expr::Correlated { .. } => portable = false,
         rtdb_plan::Expr::Call { dispatch, .. } if dispatch.volatility() != rtdb_plan::Volatility::Immutable => portable = false,
         rtdb_plan::Expr::Cast { plan, .. } if plan.reads_names() => portable = false,
+        rtdb_plan::Expr::Literal(value) if names_object(&value.logical_type()) => portable = false,
+        rtdb_plan::Expr::Column { data_type, .. } | rtdb_plan::Expr::Field { data_type, .. }
+        | rtdb_plan::Expr::Call { return_type: data_type, .. } if names_object(data_type) => portable = false,
+        rtdb_plan::Expr::RowCopy(fields) if fields.iter().any(|field| names_object(&field.data_type)) => portable = false,
         _ => {}
     });
     portable
@@ -286,7 +293,14 @@ mod tests {
         let text = |value: &str| Expr::Literal(Value::Utf8(value.into()));
         let table = Expr::cast(text("orders"), rtdb_plan::CastTarget::RegClass).unwrap();
         let user = Expr::call(ScalarId::CurrentUser, vec![]).unwrap();
-        for predicate in [Expr::binary(BinaryOp::Eq, table, Expr::Literal(Value::I64(1))), Expr::binary(BinaryOp::Eq, text("alice"), user)] {
+        let regclass = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::RegClass);
+        let listed = Expr::cast(text("{orders}"), rtdb_plan::CastTarget::List(Box::new(rtdb_plan::CastTarget::RegClass))).unwrap();
+        let named = Expr::cast(Expr::Column { id: rtdb_plan::ColumnId(1), data_type: regclass }, rtdb_plan::CastTarget::SqlText).unwrap();
+        let equals = |left, right| Expr::binary(BinaryOp::Eq, left, right);
+        for predicate in [
+            equals(table, Expr::Literal(Value::I64(1))), equals(text("alice"), user), equals(listed.clone(), listed), equals(named, text("orders")),
+            equals(Expr::Literal(Value::RegClass(7)), Expr::Literal(Value::I64(7))),
+        ] {
             assert!(!portable(&predicate));
             assert!(fragment(vec![predicate]).scan.predicates.is_empty());
         }
