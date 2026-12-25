@@ -195,6 +195,7 @@
         "rust/crates/keys/src/family_head/recovery/cell.rs"
       ],
       "require": {
+        "the fence of a lost cell never says that a loss which it sent or found recorded was not applied": "let sent = unrecorded\\(&current\\);\\s*if sent \\{[\\s\\S]*?let selected = behind_what_stands\\(sent, current\\.select_fence\\(loss\\)\\)\\?;\\s*if selected\\.expires_at != admitted\\.reader_expires_at \\{\\s*(?://[^\\n]*\\s*)*return behind_what_stands\\(true, Err\\(writer_fenced\\(\\)\\)\\);\\s*\\}",
         "a replacement binding names the certified position and version of its source": "pub fn is_taken_over_at\\(&self, position: u64, version: u64\\) -> bool \\{\\s*takes_over\\(SourceCut \\{ position, version \\}, SourceCut \\{ position: self\\.covered_position, version: self\\.covered_version \\}\\)[\\s\\S]*?if !database\\.is_taken_over_at\\(self\\.covered_position, self\\.covered_version\\)\\s*\\|\\| self\\.database_certificate_digest != database\\.certificate_digest",
         "a recovery reader is admitted only on a keeper round that began before its grant ended": "(?s)pub fn reader_live\\(expires_at: Timestamp, now: OnlineBounds\\) -> Result<\\(\\)> \\{\\s*match IrreversibleDeadline::at\\(expires_at\\.0\\)\\.judge\\(now\\.into_bounded_interval\\(\\)\\) \\{\\s*DeadlineVerdict::NotYet => Ok\\(\\(\\)\\),\\s*DeadlineVerdict::Past => Err"
       }

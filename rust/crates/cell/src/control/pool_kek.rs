@@ -35,38 +35,38 @@ impl ControlPlane {
         let by = operator.caller.principal();
         match asked(newest, replaces) {
             Asked::Runs => {}
-            Asked::Passed => {
-                self.settle_passed(pool, replaces, by).await?;
-                return Err(other_pool_kek(pool, replaces, newest));
-            }
+            Asked::Passed => return Ok(self.passed(pool, replaces, newest, by).await?),
             Asked::Ahead => return Err(other_pool_kek(pool, replaces, newest)),
         }
         records.order_pool_kek(cell, pool, replaces, by, self.wall.now().as_millis()).await?;
-        let told = match self.ask_pool_kek(pool, PoolKekRequest::Replace { from: replaces }, budget).await
-            .map_err(Anomaly::with_prior_use_unknown)?
-        {
+        Ok(self.run_order(pool, replaces, by, budget).await?)
+    }
+
+    /// Has a node run the recorded order to replace `replaces`.
+    async fn run_order(&self, pool: &Pool, replaces: u32, by: &str, budget: &DispatchBudget) -> AfterApply<Reply> {
+        let told = match self.ask_pool_kek(pool, PoolKekRequest::Replace { from: replaces }, budget).await? {
             PoolKekAnswer::Replaced { by } => Told::Replaced { by },
             PoolKekAnswer::Other { newest } => Told::Other { newest },
             PoolKekAnswer::Newest { .. } => Told::Unasked,
         };
         match ending(told, replaces) {
             Ending::Stands => {
-                let order = records.settle_pool_kek(cell, pool, replaces, by, self.wall.now().as_millis()).await
-                    .map_err(Anomaly::with_prior_use_unknown)?
-                    .ok_or_else(|| unexpected_pool_kek().with_prior_use_unknown())?;
+                let order = self.desk.records()
+                    .settle_pool_kek(self.desk.cell(), pool, replaces, by, self.wall.now().as_millis()).await?
+                    .ok_or_else(unexpected_pool_kek)?;
                 Ok(Reply::PoolKekRotated { order })
             }
-            Ending::Passed { newest } => {
-                self.settle_passed(pool, replaces, by).await.map_err(Anomaly::with_prior_use_unknown)?;
-                Err(other_pool_kek(pool, replaces, newest).with_prior_use_unknown())
-            }
-            Ending::Unknown => Err(unexpected_pool_kek().with_prior_use_unknown()),
+            Ending::Passed { newest } => self.passed(pool, replaces, newest, by).await,
+            Ending::Unknown => Err(unexpected_pool_kek().into()),
         }
     }
 
-    /// Settles the order to replace `replaces`, if one stands unsettled: a later rotation proves that it took effect.
-    async fn settle_passed(&self, pool: &Pool, replaces: u32, by: &str) -> Result<()> {
-        self.desk.records().settle_pool_kek(self.desk.cell(), pool, replaces, by, self.wall.now().as_millis()).await.map(drop)
+    /// The refusal once a rotation later than the one of `replaces` took place. It settles the order to replace `replaces`
+    /// if one stands unsettled, for the later rotation proves that it took effect. This request, or an earlier send of it,
+    /// can have caused that rotation, so no failure here says that nothing was applied.
+    async fn passed(&self, pool: &Pool, replaces: u32, newest: u32, by: &str) -> AfterApply<Reply> {
+        self.desk.records().settle_pool_kek(self.desk.cell(), pool, replaces, by, self.wall.now().as_millis()).await?;
+        Err(other_pool_kek(pool, replaces, newest).into())
     }
 
     async fn newest_pool_kek(&self, pool: &Pool, budget: &DispatchBudget) -> Result<u32> {

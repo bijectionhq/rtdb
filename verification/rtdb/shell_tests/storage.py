@@ -743,6 +743,12 @@ class StorageShellTests(ShellCase):
              "(salt != [0; 32]).then_some(Self(salt))", "Some(Self(salt))"),
             ("the relayed canonical seal distinguishes the logical cut from the keeper position",
              "= SigningDomain::RecoveryCertificateRead;", "= SigningDomain::MemberRead;"),
+            ("the fence of a lost cell never says that a loss which it sent or found recorded was not applied",
+             "behind_what_stands(sent, current.select_fence(loss))?;",
+             "current.select_fence(loss)?;"),
+            ("the fence of a lost cell never says that a loss which it sent or found recorded was not applied",
+             "return behind_what_stands(true, Err(writer_fenced()));",
+             "return Err(writer_fenced());"),
             ("the recovery certificate read signing domain keeps its version",
              '"rtdb.data.v1/recovery-certificate-read/v2"', '"rtdb.data.v1/recovery-certificate-read/v1"'),
         ):

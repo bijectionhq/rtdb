@@ -29,7 +29,7 @@ use rtdb_identity::issuer_records::PoolDomainRecord;
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_trust::capability::PoolCeiling;
 use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
-use rtdb_value::{error::{Anomaly, Kind, MayStand, NotFoundKind, Result, Retry}, retry_identity::BoundedIdentity};
+use rtdb_value::{error::{AfterApply, Anomaly, Kind, MayStand, NotFoundKind, Result, Retry}, retry_identity::BoundedIdentity};
 use rtdb_domain::{names::CellName, tenant::{TenantSelector, TenantSelectors}};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;

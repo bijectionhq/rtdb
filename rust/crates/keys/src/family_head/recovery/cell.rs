@@ -19,7 +19,7 @@ use rtdb_crypto::{PublicKey, Signer, signed::Signed};
 use rtdb_value::{
     coord::Version,
     counter::follows,
-    error::{Anomaly, BusyKind, ConflictKind, Kind, NotFoundKind, Result},
+    error::{Anomaly, BusyKind, ConflictKind, Kind, NotFoundKind, Result, behind_what_stands},
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
@@ -633,7 +633,8 @@ impl WriterAuthority for JournalWriterAuthority {
                 grant.fence.loss == *loss && grant.expires_at < admitted.reader_expires_at,
         };
         let mut current = self.journal.read_generation(&loss.source_cell).await?;
-        if unrecorded(&current) {
+        let sent = unrecorded(&current);
+        if sent {
             let admission = self.journal.admit_loss(admitted).await;
             current = self.journal.read_generation(&loss.source_cell).await.map_err(Anomaly::with_prior_use_unknown)?;
             if unrecorded(&current) {
@@ -641,9 +642,11 @@ impl WriterAuthority for JournalWriterAuthority {
                 return Err(fault("The Cell writer journal did not record its admitted loss").with_prior_use_unknown());
             }
         }
-        let selected = current.select_fence(loss)?;
+        // The admission that this call sent may stand, although another decision followed it.
+        let selected = behind_what_stands(sent, current.select_fence(loss))?;
         if selected.expires_at != admitted.reader_expires_at {
-            return Err(writer_fenced());
+            // The loss is recorded, by this call or an earlier one, and its grant was renewed since.
+            return behind_what_stands(true, Err(writer_fenced()));
         }
         if matches!(current, WriterGeneration::Retired(_)) {
             return Ok(selected);
@@ -910,9 +913,11 @@ mod tests {
         let later = AdmittedLoss { loss: loss.clone(), reader_expires_at: Timestamp(120) };
         let longer = ReaderGrant { expires_at: Timestamp(120), ..settled };
         assert_eq!(authority.fence(&later).await.unwrap(), longer);
-        assert!(authority.fence(&renewed).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
+        let outrun = authority.fence(&renewed).await.unwrap_err();
+        assert!(outrun.is(&Kind::Conflict(ConflictKind::Fenced)) && outrun.prior_use_unknown(), "the same loss stands under a longer grant");
         let other = AdmittedLoss { loss: RegionLoss { operation: Uuid::from_u128(15), ..loss }, reader_expires_at: Timestamp(150) };
-        assert!(authority.fence(&other).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
+        let refused = authority.fence(&other).await.unwrap_err();
+        assert!(refused.is(&Kind::Conflict(ConflictKind::Fenced)) && !refused.prior_use_unknown(), "nothing of another loss was sent");
         assert_eq!(journal.read_generation("source").await.unwrap(), WriterGeneration::Retired(longer));
     }
 }
