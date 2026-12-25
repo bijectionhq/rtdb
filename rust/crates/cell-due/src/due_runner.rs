@@ -55,6 +55,7 @@ mod claim_step;
 mod claims;
 mod firing;
 pub mod late;
+mod late_step;
 mod lease_step;
 mod leave_step;
 pub mod limits;

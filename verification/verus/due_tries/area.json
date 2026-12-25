@@ -100,6 +100,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_clock_that_was_put_back_gives_a_negative_age": {
+      "defect": "A clock that was put back makes an item fail for less than no time, and the ages between which an operator is told cross.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/attempt_step.rs",
+          "find": "if gap <= 0 { 0 } else",
+          "replace": "if gap <= 0 { -1 } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/attempt_step.rs",
+          "function": "between",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

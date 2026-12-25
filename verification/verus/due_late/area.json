@@ -1,0 +1,68 @@
+{
+  "summary": "How late a row due is and when the log tells of it. surely_passed moves the time that the keepers confirmed on, and is_logged says when a due that did not fire is told again.",
+  "caller_sources": [
+    "rust/crates/cell-due/src/due_runner/late.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::late_step::surely_passed": "rust/crates/cell-due/src/due_runner/late_step.rs",
+    "proof::late_step::is_logged": "rust/crates/cell-due/src/due_runner/late_step.rs",
+    "proof::laws::a_due_is_never_late_before_its_time": "verification/verus/due_late/laws.rs",
+    "proof::laws::a_due_that_stays_late_is_told_again": "verification/verus/due_late/laws.rs"
+  },
+  "controls": {
+    "the_whole_count_is_added": {
+      "defect": "A node whose clock runs fast tells of a due as late before its time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/late_step.rs",
+          "find": "at as i128 + (counted / 2) as i128",
+          "replace": "at as i128 + counted as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/late_step.rs",
+          "function": "surely_passed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_due_is_told_once": {
+      "defect": "A due that stays late is told once and never again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/late_step.rs",
+          "find": "Some(logged) => age as i128 - logged as i128 >= again as i128,",
+          "replace": "Some(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/late_step.rs",
+          "function": "is_logged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_due_is_never_told": {
+      "defect": "No operator hears of a due that is late for the first time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/late_step.rs",
+          "find": "None => true,",
+          "replace": "None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/late_step.rs",
+          "function": "is_logged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -84,7 +84,7 @@ fn item(marker: &DueMarker) -> (&'static str, String) { (marker.kind.as_str(), m
 
 impl Watched {
     fn confirmed_now(&self, now: Tick) -> Option<Millis> {
-        self.confirmed.map(|(at, seen)| at.saturating_add(millis(now.saturating_duration_since(seen) / 2)))
+        self.confirmed.map(|(at, seen)| super::late_step::surely_passed(at, millis(now.saturating_duration_since(seen))))
     }
 }
 
@@ -154,7 +154,7 @@ impl RowDueWatch {
         let (logged, waited) = watched.standing.get(&item(marker)).map_or((None, false), |due| (due.logged, due.waits));
         let waits = waits.unwrap_or(waited);
         let age = confirmed.map_or(0, |confirmed| confirmed.saturating_sub(held.deadline));
-        let logs = age >= LOGGED_AFTER && logged.is_none_or(|logged| age.saturating_sub(logged) >= LOGGED_AGAIN);
+        let logs = super::late_step::is_logged(age, logged, LOGGED_AFTER, LOGGED_AGAIN);
         watched.standing.insert(item(marker), Standing {
             deadline: held.deadline, shard: held.work.bucket().clone(), waits, until: again.saturating_add(HEARD_WITHIN),
             logged: if logs { Some(age) } else { logged },

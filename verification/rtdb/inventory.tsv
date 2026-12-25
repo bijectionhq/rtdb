@@ -14873,3 +14873,11 @@ verification/verus/due_pass/laws.rs	due_pass	verus	keep	r-w1-core	How the walk o
 verification/verus/due_pass/proof.rs	-	verus	keep	r-w1-core	How the walk over the segments that ask for a collection goes on (due_pass) [spec/log.allium]	design	active
 verification/verus/due_pass/proof.rs	due_pass	verus	keep	r-w1-core	How the walk over the segments that ask for a collection goes on (due_pass) [spec/log.allium]	design	active
 rust/crates/cell-due/src/due_queue.rs	due_pass	verus	keep	r-w1-core	How the walk over the segments that ask for a collection goes on (due_pass) [spec/log.allium]	inferred	active
+rust/crates/cell-due/src/due_runner/late_step.rs	due_late	verus	keep	r-w1-core	How late a row due is and when the log tells of it (due_late) [spec/log.allium]	design	active
+verification/verus/due_late/area.json	-	verus	keep	r-w1-core	How late a row due is and when the log tells of it (due_late) [spec/log.allium]	design	active
+verification/verus/due_late/area.json	due_late	verus	keep	r-w1-core	How late a row due is and when the log tells of it (due_late) [spec/log.allium]	design	active
+verification/verus/due_late/laws.rs	-	verus	keep	r-w1-core	How late a row due is and when the log tells of it (due_late) [spec/log.allium]	design	active
+verification/verus/due_late/laws.rs	due_late	verus	keep	r-w1-core	How late a row due is and when the log tells of it (due_late) [spec/log.allium]	design	active
+verification/verus/due_late/proof.rs	-	verus	keep	r-w1-core	How late a row due is and when the log tells of it (due_late) [spec/log.allium]	design	active
+verification/verus/due_late/proof.rs	due_late	verus	keep	r-w1-core	How late a row due is and when the log tells of it (due_late) [spec/log.allium]	design	active
+rust/crates/cell-due/src/due_runner/late.rs	due_late	verus	keep	r-w1-core	How late a row due is and when the log tells of it (due_late) [spec/log.allium]	inferred	active
