@@ -100,7 +100,7 @@
         "rust/crates/lineage/src/lineage/lost_holds.rs"
       ],
       "require": {
-        "a decision is written only over the version it was judged on": "let SeenHolds \\{ mut record, tag \\} = release\\.seen;[\\s\\S]*?record\\.stored\\(store, tag\\.as_ref\\(\\)\\)\\.await"
+        "a decision is written only over the version it was judged on": "let SeenHolds \\{ mut record, tag, failed: _ \\} = release\\.seen;[\\s\\S]*?record\\.stored\\(store, tag\\.as_ref\\(\\)\\)\\.await"
       }
     }
   ]

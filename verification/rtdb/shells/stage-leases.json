@@ -38,7 +38,7 @@
         "rust/crates/writer/src/publication/directory.rs"
       ],
       "require": {
-        "no part is staged without an admitted lease, so none is held without an end": "let until = match body\\.stage_lease\\(\\) \\{\\s*Some\\(StageLease::Admitted \\{ until, witnessed_upper \\}\\) if witnessed_upper < until => until,\\s*_ => return Err\\([\\s\\S]*?part\\.lease_until = Some\\(until\\);"
+        "no part is staged without an admitted lease, so none is held without an end": "let until = match body\\.stage_lease\\(\\) \\{\\s*Some\\(StageLease::Admitted \\{ until, witnessed_upper \\}\\) if witnessed_upper < until => until,\\s*_ => return Err\\([\\s\\S]*?part\\.lease_until = Some\\(until\\);\\s*let empty = BTreeSet::new\\(\\);"
       }
     },
     {

@@ -893,7 +893,7 @@ class WriterShellTests(ShellCase):
         ended = "Self::Ended(decision) => return Err(StandingRefusal::Ended(decision.clone())),"
         erase_cas = "erase_step(cut.parked(), held, expected_head.parked(), next_cut.parked(), writer_epoch, non_erase_at)"
         moved = "cut: SuspensionCut { head_version: next_head_version, ..*cut },\n                            verified_through"
-        release = "if releases_tenancy {\n            self.release_sealed_tenancy(tenancy).await;\n        }"
+        release = "if releases_tenancy {\n                self.release_sealed_tenancy(tenancy).await;\n            }"
         for law, original, replacement in (
             ("an ended standing refuses every event with its decision before any event is read", ended,
              "Self::Ended(_) => (&Service::Serving { retired_through: 0 }, &None, &None),"),
@@ -3909,8 +3909,8 @@ class WriterShellTests(ShellCase):
             ("let opens = WriterVerb::Submit { writes: rights.contains(Right::Write) };",
              "let opens = WriterVerb::Submit { writes: rights.contains(Right::Write) || first.mutations.is_empty() };"),
             # or reads the frame some other way than the writer's lowering.
-            ("let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes)?;",
-             "let first_decoded = DecodedSubmit::decode(&SubmitRequest::default(), first_wire_bytes)?;"),
+            ("let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes, admitted.memory())?;",
+             "let first_decoded = DecodedSubmit::decode(&SubmitRequest::default(), first_wire_bytes, admitted.memory())?;"),
             ("let mut pending = Some((first_decoded, first_charge, first_digest));",
              "let mut pending = Some((DecodedSubmit::decode(&SubmitRequest::default(), first_wire_bytes)?, first_charge, first_digest));"),
         ):

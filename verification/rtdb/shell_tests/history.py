@@ -2966,12 +2966,12 @@ class HistoryShellTests(ShellCase):
             ("a head that is restored keeps its catalog and caps each of its files",
              "let view = resident_view(self.catalog(), &meta)?;", "let view = resident_view(self.catalog(), &self.meta)?;"),
             ("the view of a catalog lists each resident table with its files under their caps",
-             "        if catalog.retirement(table).is_some() { continue; }\n        if let Some(tries) = catalog.resident_tries(table) {",
-             "        if let Some(tries) = catalog.resident_tries(table) {"),
+             "        if let Some(tries) = catalog.resident_tries(table) {",
+             "        if let Some(tries) = Option::<rtdb_catalog::ResidentTries>::None {"),
             ("a view takes every file of a listing, each under its cap",
              "    tries.files().iter().map(|file| {", "    tries.files().iter().skip(1).map(|file| {"),
             ("a table whose files the view does not list is read from its catalog first",
-             "                && !self.snapshot().trie_catalog().holds(table))", "                && false)"),
+             " && !self.snapshot().trie_catalog().holds(table))", " && false)"),
             ("a view holds a table only when it lists its live files",
              "self.tables.get(table).is_some_and(|state| state.listed)", "self.tables.contains_key(table)"),
             ("a view refuses a second file at one position",
@@ -3327,8 +3327,8 @@ class HistoryShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             "restore-scales", "awake restore does not compare the head version with the catalog LSN",
-            'if !head.live().last_writes().is_empty() {\n            return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED,',
-            ('if head.cut().basis.position() > at.0 || !head.live().last_writes().is_empty() {\n            return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED,',),
+            'if !head.live().last_writes().is_empty() {\n                    return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED,',
+            ('if head.cut().basis.position() > at.0 || !head.live().last_writes().is_empty() {\n                    return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED,',),
         )
 
     def test_ordered_cow_page_verifies_length_and_digest_before_decoding(self):

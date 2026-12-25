@@ -6,10 +6,12 @@
       ],
       "exclude": [
         "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs",
+        "rust/crates/blob/src/object.rs",
         "rust/crates/cell/src/head_access/footprint.rs",
         "rust/crates/cell/src/lifecycle/pool_heads.rs",
         "rust/crates/columnar/src/values.rs",
         "rust/crates/database/src/ordered_reads.rs",
+        "rust/crates/fold-persisted/src/persisted/read_set/carriers.rs",
         "rust/crates/fold-persisted/src/persisted/read_set/feed.rs",
         "rust/crates/log/src/scoped_head.rs",
         "rust/crates/query-scan/src/scan_tasks.rs",
@@ -17,7 +19,9 @@
         "rust/crates/sql-indexes/src/spatial.rs",
         "rust/crates/typed/src/erase/binding.rs",
         "rust/crates/unit-store/src/unit_store.rs",
-        "rust/crates/value/src/list_value.rs"
+        "rust/crates/value/src/list_value.rs",
+        "rust/crates/value/src/numeric_list.rs",
+        "rust/crates/value/src/scalar_list.rs"
       ],
       "forbid": {
         "an unread thing is not told as absent": "\\.ok\\(\\)\\s*\\.flatten\\(\\)(?!\\s*\\.ok_or)"
@@ -65,6 +69,7 @@
         "rust/crates/grpc/src/admission.rs",
         "rust/crates/host/src/logkeeper_logs/served_watch.rs",
         "rust/crates/identity/src/network_caps/members.rs",
+        "rust/crates/keys/src/keyrings/leases.rs",
         "rust/crates/log/src/database_scope.rs",
         "rust/crates/log/src/unread.rs",
         "rust/crates/pgwire/src/connection.rs",

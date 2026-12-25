@@ -384,7 +384,7 @@ class TrustShellTests(ShellCase):
             ("assigned database erasure needs both explicit right and access",
              "if self.0 & access_step::ERASE != 0 {", "if self.0 & access_step::WRITE != 0 {"),
             ("erasure requires a proved actor and whole-target label coverage",
-             "&& self.labels_on(database) == &LabelCoverage::All {", "{"),
+             "let all_labels = self.labels_on(database) == &LabelCoverage::All;", "let all_labels = true;"),
             ("erase status and floor raising select different authorities and seats",
              "verb: WriterVerb::RaiseFloor,", "verb: WriterVerb::EraseStatus { at_epoch: true },"),
             ("public staging and publication reject erasing branches before storage dispatch",

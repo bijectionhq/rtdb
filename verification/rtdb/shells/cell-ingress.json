@@ -47,7 +47,7 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "only the same cell's ingress can assert a client origin": "own\\.is_data\\(\\) && own\\.cell == peer\\.scope\\.cell && peer\\.scope\\.is_ingress\\(\\) && peer\\.role == PoolRole::Ingress",
+        "only the same cell's ingress can assert a client origin": "may_open\\(pool_of\\(own\\), pool_of\\(&peer\\.scope\\), own\\.cell == peer\\.scope\\.cell, peer\\.scope\\.same_pool\\(own\\), holder, opens\\)[\\s\\S]*?fn admits_ingress_http2\\(own: &PoolAddress, peer: &Certified\\) -> bool \\{ opens\\(own, peer, Opens::Clients\\) \\}",
         "the dedicated ALPN checks that role before it serves": "if channel\\.alpn_protocol\\(\\) == Some\\(INGRESS_ALPN\\.as_bytes\\(\\)\\) \\{[\\s\\S]*?if !admits_ingress_http2\\(\\&scope, channel\\.peer\\(\\)\\) \\{\\s*return Err\\(open_forbidden\\(\\)\\);[\\s\\S]*?return ingress\\.accept_cell_ingress\\(channel\\.into_stream\\(\\), pool\\);",
         "the ingress dials an authenticated member of the exact pool in its own cell": "async fn dial_with\\([\\s\\S]*?self\\.admission\\.admit\\(stream, Usage::Server\\)[\\s\\S]*?pub async fn open_ingress_http2\\([\\s\\S]*?let channel = self\\.dial_alpn\\(member\\.record\\.addr\\(\\), INGRESS_ALPN\\)\\.await\\?;\\s*let peer = channel\\.peer\\(\\);\\s*if peer\\.scope\\.pool\\(\\) != pool\\.as_str\\(\\) \\|\\| !peer\\.scope\\.is_data\\(\\) \\|\\| peer\\.role != PoolRole::Member[\\s\\S]*?member\\.record\\.writer_key\\(\\) != Some\\(peer\\.key\\)[\\s\\S]*?return Err[\\s\\S]*?async fn dial_alpn\\([\\s\\S]*?self\\.dial_with\\(addr, config\\)\\.await\\?;"
       }

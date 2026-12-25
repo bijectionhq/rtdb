@@ -1648,8 +1648,8 @@ class ReclamationShellTests(ShellCase):
         )
         needs_lost = "a lost object keeps its keyring while a root, a fork or a recovery point needs it"
         for original, replacement in (
-            ("Reader::Found(_) => Look::Found,\n            Reader::Absent(_) => if", "Reader::Found(_) => Look::Absent,\n            Reader::Absent(_) => if"),
-            ("if self.outlives_points(family, db, object).await? { Look::Absent } else { Look::Found }", "Look::Absent"),
+            ("Reader::Found(_) => false,\n            Reader::Absent(_) => if", "Reader::Found(_) => return Ok(Look::Absent),\n            Reader::Absent(_) => if"),
+            ("if self.outlives_points(family, db, object).await? { return Ok(Look::Absent) } else { true }", "return Ok(Look::Absent)"),
         ):
             self.check_rejected_replacements("reverse-birth", needs_lost, original, (replacement,))
 
@@ -1681,7 +1681,7 @@ class ReclamationShellTests(ShellCase):
         )
 
         current_root_match = (
-            "Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(RootCustody::Unheld),\n"
+            "Err(rtdb_blob::error::Error::MissingObject(_)) => return self.missing_root_custody(family, db, key).await,\n"
             "            Err(error) => return Err(error.into()),"
         )
         self.check_rejected_replacements(

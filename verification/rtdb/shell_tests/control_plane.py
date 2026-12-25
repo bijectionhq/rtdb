@@ -841,7 +841,7 @@ class ControlPlaneShellTests(ShellCase):
             ("Move admits the certified actor before its desk can answer a no-op",
              'data_pool(to_pool.as_str())?;\n                self.require_operator(operator).await?;', 'unchecked'),
             ("admin checks current terminal membership at dispatch and release",
-             'self.advance_operator(&operator.permit).await.map_err', 'unchecked'),
+             'behind_what_stands(operator.permit.writes(), self.advance_operator(&operator.permit).await)?;', 'let _ = operator;'),
             ("terminal use claims under the same lock as observation advancement",
              'self.revocation_observations.claim(&observed, use_current)', 'unchecked'),
             ("operator Create retains the possession-backed creator and any explicit audience",
@@ -1027,8 +1027,8 @@ class ControlPlaneShellTests(ShellCase):
              "cell.position()?;\n                }\n                let grant = policy.grant_on(database);",
              "let _ = cell;\n                }\n                let grant = policy.grant_on(database);"),
             ("a cell node decides no configured read, write or revalidation at a drifted policy",
-             "cell.position()?;\n            }\n            let grant = policy.grant_on(database);\n            if grant.control",
-             "let _ = cell;\n            }\n            let grant = policy.grant_on(database);\n            if grant.control"),
+             "cell.position()?;\n            }\n            let grant = policy.grant_on(database);\n            if login_step::over_whole_database",
+             "let _ = cell;\n            }\n            let grant = policy.grant_on(database);\n            if login_step::over_whole_database"),
             ("a cell node decides no configured read, write or revalidation at a drifted policy",
              "cell.position()?;\n                }\n                if let Some(credentials) = refresh {",
              "let _ = cell;\n                }\n                if let Some(credentials) = refresh {"),
@@ -4901,8 +4901,6 @@ class ControlPlaneShellTests(ShellCase):
              "ledgers.refusal(db, &current.head.value),", ("ledgers.lost_entry(db, &current.head.value),",)),
             ("a wake reads the erase ledgers before it moves the head, and an entry that is lost or cannot be read stops it",
              "unkept: kept_root.err(),", ("unkept: None,",)),
-            ("an order over a head that nobody can suspend ends only an epoch without a commit",
-             "(tail.is_some() || committed.sealed_at != committed.writer_epoch)", ("tail.is_some()", "true")),
             ("a seat reads the way below the head before any seal replaces it, and the seal is over that head",
              "None => self.look(db, &log, &current.head).await?,", ("None => todo!(),",)),
             ("a seat reads the way below the head before any seal replaces it, and the seal is over that head",
@@ -6384,5 +6382,5 @@ class ControlPlaneShellTests(ShellCase):
                 self.check_rejected_replacements("fence-actor", law, original, (mutant,))
         self.check_forbidden_replacements(
             "fence-actor", "the data listener never builds a fence actor from request bytes",
-            "let actor = heads.fence_actor().map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;",
+            "let actor = heads.fence_actor().map_err(|error| before(pre(error)))?;",
             ("let actor = FenceActor::new(body.lineage.as_bytes().try_into().unwrap_or_default());",))

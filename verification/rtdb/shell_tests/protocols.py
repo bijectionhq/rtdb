@@ -2585,9 +2585,9 @@ class ProtocolsShellTests(ShellCase):
     def test_cell_ingress_peer_requires_the_ingress_certificate_and_bound_request_origin(self):
         shell = "cell-ingress"
         self.check_rejected_replacements(shell, "only the same cell's ingress can assert a client origin",
-            "own.is_data() && own.cell == peer.scope.cell && peer.scope.is_ingress() && peer.role == PoolRole::Ingress",
-            ("own.is_data() && own.cell == peer.scope.cell && peer.role == PoolRole::Ingress",
-             "own.is_data() && peer.scope.is_ingress() && peer.role == PoolRole::Ingress"))
+            "may_open(pool_of(own), pool_of(&peer.scope), own.cell == peer.scope.cell, peer.scope.same_pool(own), holder, opens)",
+            ("may_open(pool_of(own), pool_of(&peer.scope), true, peer.scope.same_pool(own), holder, opens)",
+             "true"))
         self.check_rejected_replacements(shell, "the relay refuses a request naming a different pool",
             "if client.pool != connection.0.as_str() {", ("if false {",))
         self.check_rejected_replacements(shell, "client issuer trust belongs to the ingress identity's cell",
@@ -2746,8 +2746,8 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements("whole-stream", law, original, (mutant,))
         for law, original, mutant in (
             ("no gRPC client reads an answer without the check of its end",
-             "Grpc::new(WholeAnswers::of(channel(stream.into_stream()).await.map_err(rtdb_wire::grpc::anomaly)?))",
-             "Grpc::new(channel(stream.into_stream()).await.map_err(rtdb_wire::grpc::anomaly)?)"),
+             "tonic::client::Grpc::new(WholeAnswers::of(channel(stream.into_stream()).await.map_err(refused)?))",
+             "tonic::client::Grpc::new(channel(stream.into_stream()).await.map_err(refused)?)"),
             ("no other place serves gRPC without the check of the end of its answers",
              ".add_service(WholeAnswers::of(self.clone()))", ".add_service(self.clone())"),
         ):

@@ -27,7 +27,7 @@
       ],
       "require": {
         "only a turn whose footprint the decision changes blocks a reserved attempt": "(?s)rival\\.footprint\\.iter\\(\\)\\.any\\(\\|footprint\\| footprint\\.changed\\(changes, delta, occupied\\)\\)",
-        "a guard matches its signed dependency": "let read = \\|section: &SectionKey, entry: &SignedEntry\\| dependency\\.live_at\\(section\\)\\.is_none_or\\(\\|instant\\| \\{\\s*entry\\.temporal_bounds\\(\\)\\.is_none_or\\(\\|\\(_, expires\\)\\| instant\\.0 < expires\\)\\s*\\}\\);\\s*registry_replaced\\s*\\|\\|\\s*row_changed\\s*\\|\\|\\s*dependency\\.matcher\\(Use::Unchanged\\)\\.commit\\(delta,\\s*read,\\s*\\|_\\|\\s*true\\)\\s*==\\s*Effect::Recheck"
+        "a guard matches its signed dependency": "let read = \\|section: &SectionKey, entry: &SignedEntry\\| dependency\\.live_at\\(section\\)\\.is_none_or\\(\\|instant\\| \\{\\s*entry\\.temporal_bounds\\(\\)\\.is_none_or\\(\\|\\(_, expires\\)\\| instant\\.0 < expires\\)\\s*\\}\\);\\s*registry_replaced\\s*\\|\\|\\s*row_changed\\s*\\|\\|\\s*dependency\\.matcher\\(Use::Unchanged\\)\\.commit\\(delta,\\s*read\\)\\s*==\\s*Effect::Recheck"
       }
     },
     {

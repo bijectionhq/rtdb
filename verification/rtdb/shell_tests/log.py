@@ -1052,8 +1052,8 @@ class LogShellTests(ShellCase):
             (atomic, "reserved, at.0, staged_here", "reserved, floor.position, staged_here"),
             (atomic, "annex.floor_lsn = Some(at);", "annex.floor_lsn = None;"),
             (atomic, " && version == trim.over", ""),
-            (projected, ".chain(self.pin)", ""),
-            (projected, ".chain(head.meta.oldest_pin())", ""),
+            (projected, "self.pin.map(|pin| pin.0)", "None"),
+            (projected, "head.meta.oldest_pin().map(|pin| pin.0)", "None"),
             (policy, "same_holds: prepared.snapshot.still_applies(self.database),", "same_holds: true,"),
             (policy, "same_pin: self.database.pinned_floor_time() == prepared.pin,", "same_pin: true,"),
             (policy, "if !stays_in_force(now) { return Ok(false); }", ""),
@@ -1229,7 +1229,7 @@ class LogShellTests(ShellCase):
             ("the collection frontier stops before an overlapping withdrawn or unexpired copy",
              "retirements, |id| id.as_u128(), |until|", "retirements, |_| 0, |until|"),
             ("the collection frontier stops before an overlapping withdrawn or unexpired copy",
-             "until.judge(now) == rtdb_log::DeadlineVerdict::Past", "true"),
+             "|id| id.as_u128(), |until| until.judge(now) == rtdb_log::DeadlineVerdict::Past", "|id| id.as_u128(), |_| true"),
             ("the predecessor guard uses exact identity and settlement without a lease expiry test",
              "barrier_end, retirements, |id| id.as_u128())", "barrier_end, retirements, |_| 0)"),
             ("the predecessor guard uses exact identity and settlement without a lease expiry test",
@@ -1616,6 +1616,7 @@ class LogShellTests(ShellCase):
         self.check_rejected_replacements(
             shell, law, "Ok(pending) => pending.outcome.await,", ("Ok(pending) => return pending.outcome.await,",), occurrences=2,
         )
+        expired = "Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Expired)))"
         resend = "self.send_waiting_stand(at, &records, kind, max_wall_us, verifier).await"
         self.check_rejected_replacements(
             shell, law, resend, (

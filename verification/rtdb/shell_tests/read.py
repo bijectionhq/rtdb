@@ -357,7 +357,7 @@ class ReadShellTests(ShellCase):
     def test_an_admitted_read_cannot_leave_its_head_cut_or_tables(self):
         for law, original, replacement in (
             ("write preparation and execution both project the session floor",
-             "open.read_basis(timezone, self.read_floor.as_deref().map(|floor| &floor.value))", "open.read_basis(timezone, None)"),
+             "open.read_basis(timezone, search_path, self.read_floor.as_deref().map(|floor| &floor.value))", "open.read_basis(timezone, search_path, None)"),
             ("both open write paths pass the floor into capture",
              "self.read = true;\n        self.staged.capture(timezone, search_path, floor)", "self.read = true;\n        self.staged.capture(timezone, search_path, None)"),
             ("the session floor names the same database and a covered durable position",
@@ -664,7 +664,7 @@ class ReadShellTests(ShellCase):
     def test_rtdb_v1_query_cannot_open_its_view_inside_the_response_stream(self):
         self.check_rejected_replacements(
             "view-cache", "an rtdb.v1 query finishes opening its first batch before constructing the response stream",
-            "let (opened, first) = self.open_first_batch(&call, request).await?;",
+            "let (opened, first) = self.open_first_batch(&call, request).await.map_err(|error| status::page_status(continues, error))?;",
             ("let (opened, first) = (todo!(), todo!());",),
         )
         self.check_forbidden_replacements(

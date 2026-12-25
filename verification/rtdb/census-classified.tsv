@@ -195,7 +195,6 @@ rust/crates/auth/src/lib.rs	client_credentials	shell	require_secret_transport an
 rust/crates/auth/src/lib.rs	configured_footprint	shell	authorize_whole decides
 rust/crates/auth/src/lib.rs	open	shell	passes the call to open_with without a cell; open callees: open_with (this file)
 rust/crates/auth/src/lib.rs	verify_password	shell	prove_password decides; the account is then configured; open callees: prove_password (this file)
-rust/crates/auth/src/oidc.rs	principal	shell	authenticate_token and admit decide
 rust/crates/blob/src/io_region.rs	admit_read	shell	keeps the owner and the target with what admit grants; open callees: admit (this file)
 rust/crates/blob/src/io_region.rs	child	shell	passes the call to child_holding
 rust/crates/blob/src/io_region.rs	close_and_wait	shell	closes the region and waits for its tasks; open callees: close (this file)
@@ -225,7 +224,6 @@ rust/crates/blob/src/probe.rs	failures	shell	one atomic load
 rust/crates/blob/src/probe.rs	head	shell	passes the call to the inner store
 rust/crates/blob/src/profile.rs	open	shell	opens one file and reads its length; open callees: open (blob/src/object.rs)
 rust/crates/blob/src/profile.rs	seek	shell	one seek of the file
-rust/crates/blob/src/read_lease.rs	local_cutoff	shell	takes the tick of local_wakeup; open callees: local_wakeup (this file)
 rust/crates/blob/src/spaces.rs	allocate_fork	shell	allocates at the qualified key; check_fork_token decides whether the token is for it; open callees: check_fork_token (this file)
 rust/crates/blob/src/spaces.rs	cancel_fork	shell	cancels after check_fork_token, which decides whether the token is for the key; open callees: check_fork_token (this file), open (blob/src/object.rs)
 rust/crates/blob/src/spaces.rs	certifies_tagged_absence	shell	passes the call to the store; open callees: certifies_tagged_absence (blob/src/store.rs)
@@ -681,7 +679,6 @@ rust/crates/database/src/read.rs	follower_head	shell	takes the head of the repli
 rust/crates/database/src/read.rs	follower_progress	shell	asks the replica that followed_handle gives; open callees: progress (database/src/replica.rs or database/src/serving.rs)
 rust/crates/database/src/read.rs	mask	shell	opens the head under the masks of family_closure
 rust/crates/database/src/read.rs	observe_family_mask	shell	takes the masks of read_masks
-rust/crates/database/src/read.rs	require_follows	shell	passes the call to followed_handle, which decides
 rust/crates/database/src/read_capture.rs	admit	shell	opens the cut and passes the cap of the selector to AdmittedCut::from_basis; open callees: open (this file)
 rust/crates/database/src/read_capture.rs	exact	shell	passes the basis to resolve as an exact selector; open callees: resolve (this file)
 rust/crates/database/src/read_capture.rs	into_capture	shell	passes the read to DatabaseCapture::from_read
@@ -734,7 +731,6 @@ rust/crates/database/src/serving.rs	adapter_submit_writer	shell	passes the call 
 rust/crates/database/src/serving.rs	adapter_tip_seal	shell	runs the call of the handle under the caller's cancellation
 rust/crates/database/src/serving.rs	adapter_witnessed_lower	shell	reads the lower bound of one witnessed time
 rust/crates/database/src/serving.rs	adapter_writer	shell	passes the call to the handle
-rust/crates/database/src/serving.rs	admit	shell	runs admitted, which decides, under the caller's cancellation; open callees: admitted (this file)
 rust/crates/database/src/serving.rs	admit_statement_cut_within	shell	runs wait_for_statement_cut under the caller's cancellation; open callees: wait_for_statement_cut (this file)
 rust/crates/database/src/serving.rs	admitted_feed_head	shell	takes the head of admitted_change_head
 rust/crates/database/src/serving.rs	check_erased_since	shell	runs the check of the handle, which decides, under the caller's cancellation; open callees: check_erased_since (database/src/read_progress.rs)
@@ -742,7 +738,6 @@ rust/crates/database/src/serving.rs	clear_erased_since	shell	check_erased_since 
 rust/crates/database/src/serving.rs	confirmed_fences	shell	copies the fences of one linearizable head; open callees: state (database/src/delivery/egress.rs)
 rust/crates/database/src/serving.rs	feed_router_places	shell	passes the positions to changed_router_places; open callees: changed_router_places (tx/src/typed/routers.rs)
 rust/crates/database/src/serving.rs	finish_block	shell	passes the call to the handle; open callees: finish_block (database/src/lib.rs)
-rust/crates/database/src/serving.rs	follower	shell	require_follows decides
 rust/crates/database/src/serving.rs	keeper_round	shell	reads one witnessed time
 rust/crates/database/src/serving.rs	lookup_reaction_layout	shell	passes the call to the writer
 rust/crates/database/src/serving.rs	open_reaction_lane	shell	passes the call to the writer
@@ -768,7 +763,6 @@ rust/crates/database/src/writes.rs	transact	shell	passes the call to transact_vi
 rust/crates/database/src/writes.rs	transact_at_epoch	shell	require_unrestricted_decision decides; then the writer transacts; open callees: require_unrestricted_decision (database/src/transaction.rs)
 rust/crates/database/src/writes.rs	tx_status	shell	takes the answer of the writer's receipt
 rust/crates/database/src/writes.rs	tx_status_anchored	shell	passes the call to tx_status_anchored_via without a route
-rust/crates/database/src/writes.rs	tx_status_anchored_via	shell	derives the place through Anchor::place and passes it on; open callees: place (database/src/read_progress.rs), tx_status_at_via (this file)
 rust/crates/database/src/writes.rs	tx_status_at	shell	passes the call to tx_status_at_via without a route; open callees: tx_status_at_via (this file)
 rust/crates/database/src/writes.rs	tx_status_scoped	shell	takes the answer of the writer's receipt
 rust/crates/delivery/src/delivery.rs	poll_flush	shell	the handoff's check decides; then the call goes to the inner stream; open callees: check (this file)
@@ -940,11 +934,9 @@ rust/crates/fold-persisted/src/catalog/pages/tables.rs	clear_prepared	shell	give
 rust/crates/fold-persisted/src/catalog/pages/tables.rs	flushed	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/pages/tables.rs	get	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/pages/tables.rs	get_mut	shell	gives back what `get_mut` answers for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	history_floor	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/pages/tables.rs	keys	shell	gives back a field, or the same view of each entry of a field
 rust/crates/fold-persisted/src/catalog/pages/tables.rs	last_erase	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/pages/tables.rs	pruned_through	shell	gives back what `get` answers for its own arguments and fields
-rust/crates/fold-persisted/src/catalog/pages/tables.rs	retirement	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/pages/tables.rs	tables	shell	gives back a field, or the same view of each entry of a field
 rust/crates/fold-persisted/src/catalog/retirement.rs	published	shell	gives back what `new`, `published_object_key` answer for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/roots.rs	following	shell	gives back what `of`, `following` answer for its own arguments and fields
@@ -1297,7 +1289,6 @@ rust/crates/fold-persisted/src/persisted/timeseries_store.rs	encode_sample	shell
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	encode_standalone	shell	gives back what `encode_manifest_proto`, `encode_to_vec` answer for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	erased_at	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/fold-persisted/src/persisted/timeseries_store.rs	may_match	shell	gives back what `may_match` answers for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	series_store	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	admit_cut	shell	refuses the cut that `cut_retired` names
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	reduce_ops	shell	pushes each operation in order
@@ -1394,7 +1385,6 @@ rust/crates/history/src/writer_evidence.rs	verify_writer	shell	certificate::veri
 rust/crates/host/src/config/bounded.rs	visit_some	shell	passes the call to deserialize
 rust/crates/host/src/config/domain.rs	authorize	shell	EnabledRetirement::authorize decides; open callees: authorize (host/src/config/authentication.rs)
 rust/crates/host/src/config/hosted.rs	check	shell	passes the document and the embedded contract to check_value, which decides; open callees: check_value (this file)
-rust/crates/host/src/config/mod.rs	apple_sync	shell	AppleSync::from_setting decides what the setting means; open callees: from_setting (store-fs/src/durability.rs), environment (host/src/config/bounded.rs), with_context (value/src/error.rs)
 rust/crates/host/src/config/node.rs	execution_memory	shell	builds the budget of node_options after require_page_schema, which decides; open callees: node_options (this file), require_page_schema (this file)
 rust/crates/host/src/config/node.rs	require_bound_local_root_loopback	shell	passes the address to require_local_root_loopback, which decides; open callees: require_local_root_loopback (this file)
 rust/crates/host/src/config/yaml.rs	nullable_string	shell	takes the field and passes it to scalar_string; open callees: take_nullable (this file), scalar_string (this file)
@@ -1586,7 +1576,6 @@ rust/crates/keys/src/keyrings/leases.rs	live	shell	passes the key to live_cached
 rust/crates/keys/src/keyrings/leases.rs	now	shell	reads the clock
 rust/crates/keys/src/keyrings/leases.rs	runs	shell	passes both times in nanoseconds to lease_step::is_running, which decides
 rust/crates/keys/src/keyrings/lineage_secrets.rs	adopt_recovered	shell	passes the founder and the key to adopt; open callees: adopt (this file)
-rust/crates/keys/src/keyrings/lineage_secrets.rs	create_key	shell	one conditional create of the key home; each state it finds keeps its own answer; open callees: commit (keys/src/family_head.rs)
 rust/crates/keys/src/keyrings/lineage_secrets.rs	delete	shell	clears the lease under its lock and passes one retirement to the key home; open callees: slot (keys/src/bucket.rs or keys/src/keyrings/leases.rs), clear (keys/src/keyrings/leases.rs), commit (keys/src/family_head.rs)
 rust/crates/keys/src/keyrings/lineage_secrets.rs	open	shell	opens the reader of the primary region and the key home
 rust/crates/keys/src/keyrings/lineage_secrets.rs	revoke_custody	shell	passes one retirement to the key home; open callees: commit (keys/src/family_head.rs), hex (keys/src/bucket.rs)
@@ -1790,7 +1779,6 @@ rust/crates/query/src/context.rs	monotonic_now	shell	reads the clock once; open 
 rust/crates/query/src/context.rs	reading	shell	enter_reading, read_before_cutoff and grant_delivery decide around the work; open callees: enter_reading (this file), read_before_cutoff (this file)
 rust/crates/query/src/context.rs	spill_reader	shell	opens the spilled file for reading
 rust/crates/query/src/context/admission.rs	check_cancelled	shell	check_cancellation decides; open callees: check_cancellation (query/src/context.rs)
-rust/crates/query/src/context/snapshot.rs	check_view_lease	shell	the lease's check decides, if there is a lease
 rust/crates/query/src/cursor.rs	cancel	shell	cancels the token and ends the trace
 rust/crates/query/src/cursor.rs	delivery_grant	shell	passes the call to the context
 rust/crates/query/src/cursor.rs	drop	shell	cancels the token and ends the trace
@@ -1984,10 +1972,8 @@ rust/crates/session/src/serving/held_query_delivery.rs	still_reads	shell	passes 
 rust/crates/session/src/serving/multi.rs	admit	shell	passes the call to admit_query; open callees: admit_query (this file)
 rust/crates/session/src/serving/multi.rs	applied_head	shell	runs the call of the hosted database under the caller's cancellation
 rust/crates/session/src/serving/multi.rs	changes	shell	passes the call on with its own arguments; open callees: changes (session/src/admission.rs or session/src/visibility.rs)
-rust/crates/session/src/serving/multi.rs	follower	shell	passes the call to follower of the hosted database, which decides
 rust/crates/session/src/serving/multi.rs	native_tx_status	shell	asks for one status, with the anchor if there is one, until it is cancelled
 rust/crates/session/src/serving/multi.rs	place_of	shell	passes the call on with its own arguments
-rust/crates/session/src/serving/multi.rs	query	shell	takes the read of admit and the answer of progress
 rust/crates/session/src/serving/multi.rs	transact	shell	runs the call of the hosted database under the caller's cancellation
 rust/crates/session/src/serving/multi.rs	transact_at_epoch	shell	require_writable decides; then the call of the handle runs under the caller's cancellation; open callees: require_writable (session/src/node_runtime.rs or session/src/node_runtime/database.rs)
 rust/crates/session/src/serving/multi.rs	transact_scoped	shell	require_writable decides; then the call of the handle runs under the caller's cancellation; open callees: require_writable (session/src/node_runtime.rs or session/src/node_runtime/database.rs)
@@ -2075,7 +2061,6 @@ rust/crates/session/src/statement_read.rs	prepare_typed	shell	passes the call to
 rust/crates/session/src/statement_read.rs	record_consumer_error	shell	passes the call on with its own arguments
 rust/crates/session/src/statement_read.rs	require_erasure_digest	shell	passes the fingerprint to require_erasure_digest, which decides; open callees: erasure_fingerprint (this file)
 rust/crates/session/src/statement_read.rs	result_schema	shell	passes the call on with its own arguments; open callees: result_schema_bound (session/src/statement.rs)
-rust/crates/session/src/statement_read.rs	retention_deadline	shell	gives back what it holds
 rust/crates/session/src/statement_read.rs	table_binding	shell	passes the name to table_binding_reserved; open callees: table_binding_reserved (query/src/context/snapshot.rs)
 rust/crates/session/src/statement_read.rs	table_names	shell	passes the call to table_names_reserved; open callees: table_names_reserved (query/src/context/snapshot.rs)
 rust/crates/session/src/statement_read.rs	under_trace_parent	shell	passes the call on with its own arguments
@@ -2090,7 +2075,6 @@ rust/crates/session/src/visibility.rs	query	shell	admit_scoped decides; its read
 rust/crates/sql-ident/src/lib.rs	fold_unquoted_ident	shell	unquoted::fold decides the text
 rust/crates/sql/src/bind.rs	check_bound	shell	the checks of the report and of the literals decide; open callees: check (sql/src/literal_admission.rs or sql/src/planning_diagnostic.rs)
 rust/crates/store-fs/src/blob_store.rs	held	shell	takes the shared file lock of a holder, or builds the store from its parts; open callees: lock_file (this file), from_probe (blob/src/namespace.rs)
-rust/crates/store-fs/src/blob_store.rs	lock	shell	takes the process mutex and then one exclusive file lock
 rust/crates/store-fs/src/blob_store.rs	open	shell	opens the lock file or probes the root, and passes the result on; open callees: open_probed (this file), from_probed (blob/src/spaces.rs), lock_file (this file)
 rust/crates/store-fs/src/blob_store.rs	prepare_stage	shell	writes one stage file and syncs it before it is handed on; open callees: write_stage (this file)
 rust/crates/store-fs/src/durability.rs	link	shell	one link through Disk of the law
@@ -2113,7 +2097,6 @@ rust/crates/store/src/register.rs	create	shell	one conditional create of the reg
 rust/crates/store/src/register.rs	decode_envelope	shell	returns the value that decode_envelope_with_id accepts; open callees: decode_envelope_with_id (this file)
 rust/crates/store/src/register.rs	encode_envelope	shell	passes a fresh write id to encode_envelope_with_id; open callees: fresh (this file)
 rust/crates/store/src/register.rs	encode_envelope_with_id	shell	one serde_json call over the envelope
-rust/crates/store/src/register.rs	from	shell	turns the outcome of one conditional create or replace into a CAS outcome, case for case
 rust/crates/store/src/register.rs	get_tagged	shell	one tagged read of the register space; open callees: register_object_key (this file)
 rust/crates/store/src/register.rs	law_outcome	shell	passes its tagged form to settled_tagged_write of the law, which decides; open callees: tagged (this file)
 rust/crates/store/src/register.rs	list_page	shell	one listing of the register space after the family check; open callees: check_family (this file), list (this file)
@@ -2172,10 +2155,8 @@ rust/crates/tx/src/replay.rs	consumed	shell	passes its head to consumed_at; open
 rust/crates/tx/src/request.rs	held_copies_admission	shell	encodes its arguments, each in its own field
 rust/crates/tx/src/resolution.rs	fingerprint	shell	passes its operations and options to intent_fingerprint; open callees: intent_fingerprint (this file)
 rust/crates/tx/src/time_window.rs	check_not_before	shell	asks opening_wait about the two times
-rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	definition	shell	looks the table up
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	definitions	shell	copies what definitions_arc answers; open callees: definitions_arc (this file)
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	head	shell	names the version and the time of the cut; the other gives back the kept head; open callees: of (this file)
-rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	label_column	shell	looks the table up
 rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	check_slot	shell	passes the parts of the submission to check_seat; open callees: check_seat (this file)
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	owner_of	shell	asks client_write::owner about the table
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	erase_position	shell	asks the head for the position of one erase; open callees: erase_on_history (fold-persisted/src/meta/fold_meta.rs)
@@ -2277,12 +2258,9 @@ rust/crates/unit-store/src/record_payload.rs	restore_digest	shell	passes the sal
 rust/crates/unit-store/src/record_payload.rs	restore_open_salt	shell	passes the salt to restore_open_salt
 rust/crates/unit-store/src/record_payload.rs	salt	shell	projects the salt of the parts; open callees: parts (this file)
 rust/crates/unit-store/src/retirement.rs	admit_object	shell	passes the admission to change_admission, which decides; open callees: change_admission (this file)
-rust/crates/unit-store/src/retirement.rs	begin_create	shell	records one send through change_admission, which decides; open callees: change_admission (this file)
 rust/crates/unit-store/src/retirement.rs	covers_custody	shell	passes the call to covered_by, which decides
 rust/crates/unit-store/src/retirement.rs	erase	shell	one erase; a held object becomes an error
-rust/crates/unit-store/src/retirement.rs	require_open	shell	turns the answer of retired into an error
 rust/crates/unit-store/src/retirement.rs	require_open_name	shell	reads the admission and passes it to require_open; open callees: admission_key (this file), require_open (this file)
-rust/crates/unit-store/src/unit.rs	binding	shell	binds the name and the locator
 rust/crates/unit-store/src/unit.rs	covering	shell	passes the range to the frame header, which decides
 rust/crates/unit-store/src/unit.rs	digest	shell	one digest call
 rust/crates/unit-store/src/unit.rs	flush	shell	passes the call to the writer
@@ -2398,7 +2376,6 @@ rust/crates/writer/src/pipeline/fork.rs	retention_floor	shell	passes the call on
 rust/crates/writer/src/pipeline/fork/census.rs	new	shell	builds the value from its own arguments
 rust/crates/writer/src/pipeline/grant.rs	in_scope	shell	adds the scope to a refusal; open callees: with_context (value/src/error.rs)
 rust/crates/writer/src/pipeline/grant.rs	retired_suspension	shell	builds one refusal
-rust/crates/writer/src/pipeline/log_pressure.rs	exhausted	shell	relief_step::exhausted decides; open callees: facts (this file)
 rust/crates/writer/src/pipeline/log_pressure.rs	relief	shell	relief_step::relief decides; open callees: facts (this file)
 rust/crates/writer/src/pipeline/quarantine.rs	check_quarantine	shell	require_locally_clear decides; open callees: require_locally_clear (this file)
 rust/crates/writer/src/pipeline/quarantine.rs	require_quarantine_clear	shell	require_locally_clear decides; open callees: require_locally_clear (this file)
