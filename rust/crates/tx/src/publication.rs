@@ -30,10 +30,13 @@ impl PublicationId {
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod address;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod condition_kind;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod gathered;
 mod stored_body;
 pub use stored_body::StoredPartBody;
 pub use address::{PartCell, PartKey, directory_end, parse_entry};
+use condition_kind::{Joint, Share};
 
 impl PartCell {
     pub const HOME: Self = Self(None);
@@ -387,39 +390,12 @@ pub fn retained_intent(intent: Digest, custody_edep: Option<u64>, client_admissi
     crate::model::bind_client_admission_fingerprint(crate::model::bind_custody_edep_fingerprint(intent, custody_edep), client_admission)
 }
 
-#[derive(Default)]
-enum ConditionParts {
-    #[default]
-    None,
-    Guards(Vec<Guard>),
-    Adds(Vec<BoundedAdd>),
-    Complete(Condition),
-}
-
-impl ConditionParts {
-    fn append(&mut self, condition: &Condition) -> Result<(), PartError> {
-        match (self, condition) {
-            (slot @ Self::None, Condition::Guards(group)) => *slot = Self::Guards(group.guards().to_vec()),
-            (slot @ Self::None, Condition::Adds(group)) => *slot = Self::Adds(group.adds().to_vec()),
-            (slot @ Self::None, condition @ (Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::AdmittedBoundFit(_) | Condition::ScopedUnique(_))) => {
-                *slot = Self::Complete(condition.clone());
-            }
-            (Self::Guards(guards), Condition::Guards(group)) => guards.extend_from_slice(group.guards()),
-            (Self::Adds(adds), Condition::Adds(group)) => adds.extend_from_slice(group.adds()),
-            (Self::Guards(_) | Self::Adds(_) | Self::Complete(_), _) => return Err(PartError::MixedConditions),
-        }
-        Ok(())
-    }
-
-    fn finish(self, on_false: Vec<Mutation>) -> Result<Option<Alternative>, PartError> {
-        let condition = match self {
-            Self::None if on_false.is_empty() => return Ok(None),
-            Self::None => return Err(PartError::MissingCondition),
-            Self::Guards(guards) => Condition::Guards(AssertionGroup::new(guards).ok_or(PartError::InvalidEncoding)?),
-            Self::Adds(adds) => Condition::Adds(BoundedAddGroup::new(adds).ok_or(PartError::DuplicateAddCell)?),
-            Self::Complete(condition) => condition,
-        };
-        Ok(Some(Alternative { condition, on_false }))
+/// What one part gives to the condition of its publication.
+fn share(condition: &Condition) -> Share {
+    match condition {
+        Condition::Guards(_) => Share::Guards,
+        Condition::Adds(_) => Share::Adds,
+        Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::AdmittedBoundFit(_) | Condition::ScopedUnique(_) => Share::Whole,
     }
 }
 
@@ -429,14 +405,28 @@ pub fn join<'a>(
     database: LogId, retry_key: RetryIdentity, within: Option<HistoryWindow>, parts: impl IntoIterator<Item = &'a Part>,
 ) -> Result<Submit, PartError> {
     let parts: Vec<&Part> = parts.into_iter().collect();
-    let mut condition = ConditionParts::default();
-    for part in &parts {
+    let shares: Vec<Option<Share>> = parts.iter().map(|part| part.condition.as_ref().map(share)).collect();
+    let joint = condition_kind::joint(&shares);
+    for (at, part) in parts.iter().enumerate() {
         part.require_expected_incarnation()?;
-        if let Some(member) = &part.condition {
-            condition.append(member)?;
-        }
+        if joint == (Joint::Mixed { at }) { return Err(PartError::MixedConditions); }
     }
-    let alternative = condition.finish(gather(&parts, |part| part.on_false.as_slice()))?;
+    let on_false = gather(&parts, |part| part.on_false.as_slice());
+    let condition = match joint {
+        Joint::Absent if on_false.is_empty() => None,
+        Joint::Absent => return Err(PartError::MissingCondition),
+        Joint::Guards => {
+            let guards = gather(&parts, |part| match &part.condition { Some(Condition::Guards(group)) => group.guards(), _ => &[] });
+            Some(Condition::Guards(AssertionGroup::new(guards).ok_or(PartError::InvalidEncoding)?))
+        }
+        Joint::Adds => {
+            let adds = gather(&parts, |part| match &part.condition { Some(Condition::Adds(group)) => group.adds(), _ => &[] });
+            Some(Condition::Adds(BoundedAddGroup::new(adds).ok_or(PartError::DuplicateAddCell)?))
+        }
+        Joint::Whole { at } => Some(parts.get(at).and_then(|part| part.condition.clone()).ok_or(PartError::MixedConditions)?),
+        Joint::Mixed { .. } => return Err(PartError::MixedConditions),
+    };
+    let alternative = condition.map(|condition| Alternative { condition, on_false });
     Ok(Submit {
         fence_lineage: None, blinding: None,
         database_id: database.bytes(), retry_key, guards: gather(&parts, |part| part.guards.as_slice()),

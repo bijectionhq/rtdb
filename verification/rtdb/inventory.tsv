@@ -11519,3 +11519,11 @@ verification/verus/fence_gate/laws.rs	fence_gate	verus	keep	r-w1-core	A claim is
 verification/verus/fence_gate/proof.rs	-	verus	keep	r-w1-core	A claim is judged only by a floor whose lineage the register confirmed (fence_gate)	design	active
 verification/verus/fence_gate/proof.rs	fence_gate	verus	keep	r-w1-core	A claim is judged only by a floor whose lineage the register confirmed (fence_gate)	design	active
 rust/crates/tx/src/transact/fences.rs	fence_gate	verus	keep	r-w1-core	A claim is judged only by a floor whose lineage the register confirmed (fence_gate)	design	active
+rust/crates/tx/src/publication/condition_kind.rs	condition_kind	verus	keep	r-w1-core	The shares of all parts give one condition and none is left out (condition_kind)	design	active
+verification/verus/condition_kind/area.json	-	verus	keep	r-w1-core	The shares of all parts give one condition and none is left out (condition_kind)	design	active
+verification/verus/condition_kind/area.json	condition_kind	verus	keep	r-w1-core	The shares of all parts give one condition and none is left out (condition_kind)	design	active
+verification/verus/condition_kind/laws.rs	-	verus	keep	r-w1-core	The shares of all parts give one condition and none is left out (condition_kind)	design	active
+verification/verus/condition_kind/laws.rs	condition_kind	verus	keep	r-w1-core	The shares of all parts give one condition and none is left out (condition_kind)	design	active
+verification/verus/condition_kind/proof.rs	-	verus	keep	r-w1-core	The shares of all parts give one condition and none is left out (condition_kind)	design	active
+verification/verus/condition_kind/proof.rs	condition_kind	verus	keep	r-w1-core	The shares of all parts give one condition and none is left out (condition_kind)	design	active
+rust/crates/tx/src/publication.rs	condition_kind	verus	keep	r-w1-core	The shares of all parts give one condition and none is left out (condition_kind)	design	active

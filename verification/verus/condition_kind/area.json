@@ -1,0 +1,118 @@
+{
+  "summary": "The condition that selects the arm of a staged publication is given by all of its parts together: the shares of a guard list join, the shares of an add list join, and any other condition stands whole in one part that no other part adds to. No share is left out.",
+  "caller_sources": [
+    "rust/crates/tx/src/publication.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::condition_kind::joint": "rust/crates/tx/src/publication/condition_kind.rs",
+    "proof::laws::two_shares_join_only_in_one_list": "verification/verus/condition_kind/laws.rs",
+    "proof::laws::no_share_is_left_out": "verification/verus/condition_kind/laws.rs"
+  },
+  "controls": {
+    "adds_are_taken_for_guards": {
+      "defect": "A part that gives adds joins a guard list, so its adds decide nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/condition_kind.rs",
+          "find": "(Joint::Absent | Joint::Guards, Share::Guards) => Joint::Guards",
+          "replace": "(Joint::Absent | Joint::Guards, Share::Guards | Share::Adds) => Joint::Guards"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/condition_kind.rs",
+          "function": "joint",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_second_whole_condition_replaces_the_first": {
+      "defect": "A second whole condition takes the place of the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/condition_kind.rs",
+          "find": "(Joint::Absent, Share::Whole) =>",
+          "replace": "(Joint::Absent | Joint::Whole { .. }, Share::Whole) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/condition_kind.rs",
+          "function": "joint",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_mixed_condition_names_another_part": {
+      "defect": "The part that does not join is named wrongly, so the publication is not refused there.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/condition_kind.rs",
+          "find": "_ => return Joint::Mixed { at },",
+          "replace": "_ => return Joint::Mixed { at: 0 },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/condition_kind.rs",
+          "function": "joint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_part_is_not_looked_at": {
+      "defect": "The condition of the last part is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/condition_kind.rs",
+          "find": "while at < shares.len() {",
+          "replace": "while at + 1 < shares.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/condition_kind.rs",
+          "function": "joint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mixed_shares_join": {
+      "defect": "Two shares that do not join are taken together.",
+      "mutate": [
+        {
+          "file": "verification/verus/condition_kind/laws.rs",
+          "find": "Joint::Mixed { .. } => false",
+          "replace": "Joint::Mixed { .. } => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/condition_kind/laws.rs",
+          "function": "two_shares_join_only_in_one_list",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_condition_selects_by_guards": {
+      "defect": "The arm is selected by the guards although a part gives another condition.",
+      "mutate": [
+        {
+          "file": "verification/verus/condition_kind/laws.rs",
+          "find": "        _ => false,\n    }\n}\n\n}",
+          "replace": "        _ => true,\n    }\n}\n\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/condition_kind/laws.rs",
+          "function": "no_share_is_left_out",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

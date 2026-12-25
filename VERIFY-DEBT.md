@@ -8988,3 +8988,4 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Not proved: that two shapes which differ by a whole turn have the same answers. `arcs::turns` is the one place that says it, and it has a test and no contract.
 - **What the record of an erase does with the copies ahead of it, how long a staged leg is live and from when a deadline runs are decided under contract (tx, 2026-12-25, by reading).** New area `closing_step`, eleven controls. No behaviour changes.
 - **Whether the fence claims of a submission are judged is decided under contract (tx, 2026-12-25, by reading).** New area `fence_gate`, 5 controls. No behaviour changes.
+- **Which condition the parts of a staged publication give together is decided under contract (tx, 2026-12-25, by reading).** New area `condition_kind`, 6 controls. No behaviour changes.
