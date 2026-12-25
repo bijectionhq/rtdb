@@ -420,6 +420,8 @@ The log line names the database, the erase and the descendants. The link:../dev/
 
 |`rtdb_erasure_throttle_total`
 |The removal stayed behind after its rewrites ran first, so the database refuses every write but erases. Counted when the refusals begin, then once a minute while they last.
+The database takes writes again once a pass has read every table and projects the rewrite of every file in time. A table that cannot be read keeps the refusals up, even when every other file is in time: the log line names it under "could not be read".
+What to do: repair the tables and files that the log line names first. Then give the node or its workers more rewrite capacity.
 |`RtdbErasureWritesRefused`
 
 |`rtdb_erase_ledger_filling_total`

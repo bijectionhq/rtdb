@@ -10,4 +10,5 @@ pub(crate) mod offload_step;
 pub(super) mod route;
 pub(crate) mod row_fate;
 pub(super) mod same_time_step;
+pub(crate) mod slot_step;
 pub(super) mod step;

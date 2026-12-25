@@ -540,7 +540,8 @@ impl std::fmt::Display for RemovalBehind {
             RemovalState::Unread => {}
             RemovalState::Slow { measured } => write!(formatter, "That is at the measured {measured} bytes a second. At the configured rate it would end in time")?,
             RemovalState::Late => write!(formatter, "Its rewrites run before every other job now")?,
-            RemovalState::WritesRefused => write!(formatter, "Its rewrites ran first and that did not help, so the database refuses writes")?,
+            RemovalState::WritesRefused => write!(formatter, "Its rewrites ran first and that did not help, so the database refuses writes. \
+                It takes them again once a pass has read every table and projects the rewrite of every file in time")?,
         }
         if !self.unread.is_empty() {
             write!(formatter, ". These tables could not be read, and rows in them may have to be gone")?;

@@ -5,7 +5,8 @@
 //! [`ErasureStage::Reprioritized`]: the job alerts `erasure-behind` and runs its rewrites earliest deadline first ahead of every
 //! other job. Only an evaluation made under that reprioritization, which still projects a finish past a deadline, moves it to
 //! [`ErasureStage::Throttled`]: the database's writes (never its erases) are refused Busy `erasure-behind` until an evaluation
-//! projects every finish inside its deadline again.
+//! projects every finish inside its deadline again. A pass that could not read every table makes no such evaluation, so a table that
+//! stays unreadable keeps a throttle that already stands.
 //!
 //! One [`ErasureBehind`] belongs to one database, and with one database per shard (SHARD-v2) that is one shard database: the throttle is
 //! per shard database, narrower than per logical database, so only the shard that is behind its deadlines refuses its writes and a throttle

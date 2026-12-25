@@ -166,7 +166,8 @@ pub trait ErasureTime: Send + Sync {
 /// (SHARD-v2 §5.1 K11, X20): the projection starts from it and every window is the one it falls in, and nothing here reads a
 /// clock. With nothing witnessed nothing is judged and the standing holds, so the pass removes every closed unit as due, which
 /// is early and never late. Unless `all_read`, a table may owe more than `hits` say: nothing is judged in time then, and the
-/// standing holds.
+/// standing holds. So a throttle ends only with a pass that read every table and projects each rewrite in time, or with the process,
+/// whose successor begins on track.
 fn judge_standing(
     behind: &ErasureBehind, hits: &UnitHits, all_read: bool, witnessed: Option<rtdb_value::timestamp::Timestamp>, policy: &ErasurePolicy,
 ) -> Option<ErasureStep> {

@@ -13,8 +13,9 @@ use arrow_schema::{DataType, SchemaRef, UnionMode};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use bytes::Bytes;
 use rtdb_fold_core::erasure::Slot;
+use crate::compact::slot_step::slot_for;
 use {
-    rtdb_value::{error::{Anomaly, Result}, time::{EventOp, Interval}, id::{Iid, StatsSeed}, timestamp::Timestamp, value::Value},
+    rtdb_value::{error::{Anomaly, Result}, time::Interval, id::{Iid, StatsSeed}, timestamp::Timestamp, value::Value},
     rtdb_columnar::frame_digest::frame_digest,
 };
 
@@ -60,11 +61,9 @@ pub fn slot_event_page(
     let mut kinds = Vec::with_capacity(batch.num_rows());
     for row in 0..batch.num_rows() {
         let header = events.header(row)?;
-        let kind = if header.op == EventOp::Erase { None } else {
-            slot(header.iid, header.system_from, header.version().transaction_version().0, header.ordinal())
-                // A delete is a tombstone already. Only the evidence it still stores is left to remove.
-                .filter(|kind| !(*kind == Slot::Tombstone && header.op == EventOp::Delete && !events.holds_evidence(row)))
-        };
+        let named = slot(header.iid, header.system_from, header.version().transaction_version().0, header.ordinal());
+        let evidence = named.is_some() && events.holds_evidence(row);
+        let kind = slot_for(header.op, named, evidence);
         if kind.is_some() { slots.push(row); }
         kinds.push(kind);
     }
@@ -365,7 +364,7 @@ fn without_evidence(column: &dyn Array, slotted: &[bool]) -> Result<ArrayRef> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields};
+    use rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields, time::EventOp};
 
     use super::*;
     use rtdb_format::event::{StoredEvent, StoredOperation};

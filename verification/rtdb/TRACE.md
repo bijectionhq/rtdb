@@ -1381,6 +1381,7 @@ The table says what is registered. A run record says what passed.
 | [`merge_target`](../verus/merge_target/area.json) | 10 | 14 | `rust/crates/maintenance/src/compact/neighbour_step.rs` |
 | [`message_frame`](../verus/message_frame/area.json) | 7 | 7 | `rust/crates/columnar/src/ipc/message_frame.rs` |
 | [`message_place`](../verus/message_place/area.json) | 23 | 17 | `rust/crates/columnar/src/ipc/message_place.rs` |
+| [`page_slots`](../verus/page_slots/area.json) | 4 | 4 | `rust/crates/maintenance/src/compact/slot_step.rs` |
 | [`read_rules`](../verus/read_rules/area.json) | 4 | 4 | `rust/crates/columnar/src/read_rules.rs` |
 | [`column_charge`](../verus/column_charge/area.json) | 8 | 6 | `rust/crates/columnar/src/charge_step.rs` |
 | [`vector_hash`](../verus/vector_hash/area.json) | 2 | 1 | `rust/crates/columnar/src/hash_step.rs` |

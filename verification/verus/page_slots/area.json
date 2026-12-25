@@ -1,0 +1,85 @@
+{
+  "summary": "Which slot a page patch leaves in place of one version. A version that the erase does not name stays. A named one is replaced as the erase says, unless it has nothing left to remove, and then every read shows the same of it. A named version that still stores evidence always loses it. Premise: an erase marker is written without evidence.",
+  "caller_sources": [
+    "rust/crates/maintenance/src/page_values.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::slot_step::slot_for": "rust/crates/maintenance/src/compact/slot_step.rs",
+    "proof::laws::a_version_that_no_erase_names_stays": "verification/verus/page_slots/laws.rs",
+    "proof::laws::a_version_that_is_left_reads_as_the_erase_says": "verification/verus/page_slots/laws.rs",
+    "proof::laws::evidence_does_not_outlast_the_erase": "verification/verus/page_slots/laws.rs"
+  },
+  "controls": {
+    "a_named_put_stays": {
+      "defect": "A patch leaves the document of an erased version in the file.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/slot_step.rs",
+          "find": "        _ => false,",
+          "replace": "        (EventOp::Put, _) => true,\n        _ => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/slot_step.rs",
+          "function": "slot_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_evidence_of_a_delete_stays": {
+      "defect": "A file keeps whom an erased row was deleted by.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/slot_step.rs",
+          "find": "=> !evidence,",
+          "replace": "=> true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/slot_step.rs",
+          "function": "slot_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_delete_of_an_erased_row_stays": {
+      "defect": "An erase of the whole row leaves its delete, so older versions are not hidden by an erase marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/slot_step.rs",
+          "find": "(EventOp::Delete, Some(Slot::Tombstone))",
+          "replace": "(EventOp::Delete, Some(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/slot_step.rs",
+          "function": "slot_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "each_pass_patches_an_erase_marker": {
+      "defect": "A page with an erase marker that the mask names is written anew by each pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/slot_step.rs",
+          "find": "(EventOp::Erase, _) => true,",
+          "replace": "(EventOp::Erase, _) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/slot_step.rs",
+          "function": "slot_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
