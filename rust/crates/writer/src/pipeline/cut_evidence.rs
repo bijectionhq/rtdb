@@ -23,6 +23,7 @@ mod birth_run;
 mod evidence_run;
 mod home_archive;
 mod home_step;
+mod keep_run;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod link_step;
 mod own_birth;
@@ -1044,42 +1045,95 @@ impl ArchiveFeed {
     async fn keep_packs(
         &self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn, closed: bool, birth: bool,
     ) -> Result<ArchivedPacks> {
-        let span = self.span(segment, through, closed);
-        // A segment that owes no pack even from its base needs no read of the archive.
-        if let Ok(kept) = packs::archived(span, Some(segment.genesis.base)) { return Ok(kept); }
-        let archive = Archive::new(self.source.store.as_ref(), &self.source.domain, self.database, log.verifier.now().replication());
-        let mut missing = archive.first_unarchived(archive_range(segment, through)).await?;
-        loop {
-            if let Ok(kept) = packs::archived(span, missing) { return Ok(kept); }
-            let first = missing.ok_or_else(invalid_evidence)?;
-            let target = pack_end(First(first.0), PACK_RECORDS, Through(through.0));
-            let seals = pack_seals(log, segment, First(first.0), target, Through(through.0)).await?;
-            let last = seals.last().ok_or_else(invalid_evidence)?.last;
-            let mut walk = SpanWalk::over(first.0, last.0);
-            let mut openings = Vec::new();
-            while let Some(at) = walk.asks().map(Lsn) {
-                let max = (last.0 - at.0 + 1).min(ARCHIVE_PAGE as u64) as usize;
-                let page = log.segments.read(segment, at, max).await.map_err(log_error)?;
-                if page.records.is_empty() || page.segment != segment.id || page.from != at { return Err(invalid_evidence()); }
-                for (found, record) in &page.records {
-                    if walk.asks().is_none() { break; }
-                    walk.take(found.0, found.0).map_err(|_| invalid_evidence())?;
-                    let opening = StoredFrame::opening(&record.bytes)?;
-                    if opening.commitment()? != record.plain_commit { return Err(invalid_evidence()); }
-                    openings.push(opening);
+        let port = PacksPort { feed: self, log, segment, span: self.span(segment, through, closed), birth, kept: None, stored: None };
+        let Ok((end, port)) = drive(lent(keep_run::begin(segment.genesis.base.0, through.0), port), |(ask, mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(keep_run::Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        end.map_err(|refusal| match refusal {
+            keep_run::Refusal::Failed(error) => error,
+            keep_run::Refusal::Astray | keep_run::Refusal::Stray => invalid_evidence(),
+        })?;
+        port.kept.ok_or_else(invalid_evidence)
+    }
+}
+
+/// The calls of [`keep_run`] for the packs of `span`.
+struct PacksPort<'r> {
+    feed: &'r ArchiveFeed,
+    log: &'r DatabaseLog,
+    segment: &'r SegmentRef,
+    span: PackSpan,
+    birth: bool,
+    /// The evidence, once the archive settles the span.
+    kept: Option<ArchivedPacks>,
+    /// The pack that is stored and not named yet.
+    stored: Option<(super::flush::Publication, rtdb_reclaim_ledger::seal_archive::Pack)>,
+}
+
+impl PacksPort<'_> {
+    async fn answer(&mut self, ask: keep_run::Ask) -> Result<keep_run::Told<Anomaly>> {
+        use keep_run::{Ask, Told};
+
+        let Self { feed, log, segment, span, birth, .. } = *self;
+        let archive = Archive::new(feed.source.store.as_ref(), &feed.source.domain, feed.database, log.verifier.now().replication());
+        Ok(match ask {
+            Ask::Owes { missing } => match packs::archived(span, missing.map(Lsn)) {
+                Ok(kept) => {
+                    self.kept = Some(kept);
+                    Told::Owes(false)
                 }
+                Err(_) => Told::Owes(true),
+            },
+            Ask::Find { .. } => Told::Missing(archive.first_unarchived(archive_range(segment, span.through)).await?.map(|at| at.0)),
+            Ask::Store { first } => {
+                let first = Lsn(first);
+                let (last, bytes) = sealed_pack(log, segment, first, span.through, birth).await?;
+                let publication = super::flush::Publications::sealed(feed.source.units.clone(), feed.tag.clone()).publication();
+                let range = SegmentRange { first, last, segment: segment.id.0 };
+                let pack = archive.keep(publication.store.as_ref(), range, bytes).await?;
+                self.stored = Some((publication, pack));
+                Told::Stored(last.0)
             }
-            let born = first == segment.genesis.base && birth;
-            if born != openings.first().is_some_and(|frame| frame.header.is_genesis()) { return Err(invalid_evidence()); }
-            let bytes = seal_pack::encode(&segment.genesis, &seals, &openings, log.verifier.now().replication())?;
-            let publication = super::flush::Publications::sealed(self.source.units.clone(), self.tag.clone()).publication();
-            let range = SegmentRange { first, last, segment: segment.id.0 };
-            let pack = archive.keep(publication.store.as_ref(), range, bytes).await?;
-            publication.keys.publish().await?;
-            archive.publish(pack).await?;
-            missing = if last == through { None } else { Some(next(last)?) };
+            Ask::Keys { .. } => {
+                let (publication, _) = self.stored.as_ref().ok_or_else(invalid_evidence)?;
+                publication.keys.publish().await?;
+                Told::Done
+            }
+            Ask::Name { .. } => {
+                let (_, pack) = self.stored.take().ok_or_else(invalid_evidence)?;
+                archive.publish(pack).await?;
+                Told::Done
+            }
+        })
+    }
+}
+
+/// The bytes of the pack that begins at `first`, with its last record. `birth` says that the segment's first record is the
+/// database's birth frame.
+async fn sealed_pack(
+    log: &DatabaseLog, segment: &SegmentRef, first: Lsn, through: Lsn, birth: bool,
+) -> Result<(Lsn, bytes::Bytes)> {
+    let target = pack_end(First(first.0), PACK_RECORDS, Through(through.0));
+    let seals = pack_seals(log, segment, First(first.0), target, Through(through.0)).await?;
+    let last = seals.last().ok_or_else(invalid_evidence)?.last;
+    let mut walk = SpanWalk::over(first.0, last.0);
+    let mut openings = Vec::new();
+    while let Some(at) = walk.asks().map(Lsn) {
+        let max = (last.0 - at.0 + 1).min(ARCHIVE_PAGE as u64) as usize;
+        let page = log.segments.read(segment, at, max).await.map_err(log_error)?;
+        if page.records.is_empty() || page.segment != segment.id || page.from != at { return Err(invalid_evidence()); }
+        for (found, record) in &page.records {
+            if walk.asks().is_none() { break; }
+            walk.take(found.0, found.0).map_err(|_| invalid_evidence())?;
+            let opening = StoredFrame::opening(&record.bytes)?;
+            if opening.commitment()? != record.plain_commit { return Err(invalid_evidence()); }
+            openings.push(opening);
         }
     }
+    let born = first == segment.genesis.base && birth;
+    if born != openings.first().is_some_and(|frame| frame.header.is_genesis()) { return Err(invalid_evidence()); }
+    Ok((last, seal_pack::encode(&segment.genesis, &seals, &openings, log.verifier.now().replication())?))
 }
 
 /// The seals of the batches from `first` on, through the one that holds `target`.

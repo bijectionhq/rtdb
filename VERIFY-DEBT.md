@@ -9766,3 +9766,5 @@ the tests of rtdb-columnar, rtdb-format, rtdb-value and rtdb-query-operators. `s
   Owes the shell `change-feed` with its planted errors, and the build and tests of `rtdb-database` (`serving`) and `rtdb-host` (`sealed_changes`).
 - **The floors of a successor and of a fork that never woke (writer, 2026-12-25, by reading).** `floor_step::loss_floor` and `floor_step::stands_on_birth` with `birth_floor` decide `ForkHistory::loss_floor` and `unwoken_fork_floor`.
   Owes the area `restore_floor` with its controls, the shell `inherited-restore` with its planted errors, and the build and tests of `rtdb-writer` (`pipeline::restore`).
+- **The packs of a segment (writer, 2026-12-25, by reading).** `cut_evidence/keep_run.rs` decides `ArchiveFeed::keep_packs`, whose pack is now built by `sealed_pack`.
+  Owes the area `keep_run` with its controls, the shells `restorable-floor`, `seal-evidence` and `reverse-birth` with their planted errors, and the build and tests of `rtdb-writer` (`pipeline::cut_evidence`).

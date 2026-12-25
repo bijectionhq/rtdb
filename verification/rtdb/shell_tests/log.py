@@ -798,8 +798,8 @@ class LogShellTests(ShellCase):
              "verify_opening(&segment, &page, *at, log.verifier.now().replication())?;",
              (f"verify_opening(&segment, &page, *at, {local})?;",)),
             ("reverse-birth", "the birth batch is archived with its original seal and opening",
-             "seal_pack::encode(&segment.genesis, &seals, &openings, log.verifier.now().replication())?;",
-             (f"seal_pack::encode(&segment.genesis, &seals, &openings, {local})?;",)),
+             "seal_pack::encode(&segment.genesis, &seals, &openings, log.verifier.now().replication())?))",
+             (f"seal_pack::encode(&segment.genesis, &seals, &openings, {local})?))",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -892,9 +892,8 @@ class LogShellTests(ShellCase):
     def test_archive_creation_and_recovery_skip_nothing_below_the_floor(self):
         for law, original, mutant in (
             ("no floor skips a pack that the archive does not hold",
-             "if let Ok(kept) = packs::archived(span, missing) { return Ok(kept); }",
-             "let floor = log.head().await.map_err(log_error)?.value.recorded();\n"
-             "            if let Ok(kept) = packs::archived(span, missing.filter(|first| *first >= floor)) { return Ok(kept); }"),
+             "Ask::Owes { missing } => match packs::archived(span, missing.map(Lsn)) {",
+             "Ask::Owes { missing } => match packs::archived(span, missing.map(Lsn).filter(|first| *first >= floor)) {"),
             ("archive recovery skips a pack only if it is already present",
              "prefix_run::covered_through(segment.genesis.base.0, end.0, opened.0)",
              "prefix_run::covered_through(segment.genesis.base.0, end.0, segment.genesis.base.0)"),

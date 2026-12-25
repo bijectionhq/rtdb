@@ -1,0 +1,122 @@
+{
+  "summary": "In which order the packs of a segment reach the archive. A pack is named only after it is stored under durable keys, each one begins where the one before ended, and the archive settles the segment only by a first missing record before which every record is named.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/cut_evidence.rs"
+  ],
+  "required_functions": {
+    "proof::keep_run::begin": "rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs",
+    "proof::keep_run::KeepRun::step": "rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs",
+    "proof::laws::a_closed_segment_is_whole": "verification/verus/keep_run/laws.rs"
+  },
+  "controls": {
+    "a_pack_is_named_before_its_keys_last": {
+      "defect": "The pack is named while its keys can still be lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs",
+          "find": "                (Ask::Keys { first, last }, Stage::Keys { first, last })\n",
+          "replace": "                (Ask::Name { first, last }, Stage::Name { first, last })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_next_pack_leaves_a_record_out": {
+      "defect": "The next pack begins one record too late.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs",
+          "find": "let missing = if last == through { None } else { Some(last + 1) };",
+          "replace": "let missing = if last == through || last + 1 == through { None } else { Some(last + 2) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_pack_settles_the_segment": {
+      "defect": "The run ends after its first pack.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs",
+          "find": "                (Ask::Owes { missing }, Stage::Owes { missing })\n            }\n            _ =>",
+          "replace": "                let _ = missing;\n                return Next::Done(Ok(()));\n            }\n            _ =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_archive_is_not_asked": {
+      "defect": "The run ends well although the segment owes packs and the archive was not asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs",
+          "find": "(Stage::Unasked, Told::Owes(true)) => (Ask::Find { base, through }, Stage::Find),",
+          "replace": "(Stage::Unasked, Told::Owes(true)) => return Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_record_is_left_out": {
+      "defect": "The run begins as if no record were missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs",
+          "find": "Next::Ask(Ask::Owes { missing: Some(base) },",
+          "replace": "Next::Ask(Ask::Owes { missing: None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_segment_is_whole": {
+      "defect": "The law is asked of a segment that may still miss its last pack.",
+      "mutate": [
+        {
+          "file": "verification/verus/keep_run/laws.rs",
+          "find": "        forall|missing: Option<u64>| #[trigger] settled(missing) ==> (missing matches Some(first) ==> through < first),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keep_run/laws.rs",
+          "function": "a_closed_segment_is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

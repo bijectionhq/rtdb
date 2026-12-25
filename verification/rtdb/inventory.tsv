@@ -13118,3 +13118,12 @@ verification/verus/first_rows/proof.rs	-	verus	keep	r-w4-query	FIRST-ROWS-1: a p
 verification/verus/first_rows/proof.rs	first_rows	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
 verification/verus/first_rows/laws.rs	-	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
 verification/verus/first_rows/laws.rs	first_rows	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
+verification/verus/keep_run/area.json	-	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
+verification/verus/keep_run/area.json	keep_run	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
+verification/verus/keep_run/laws.rs	-	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
+verification/verus/keep_run/laws.rs	keep_run	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
+verification/verus/keep_run/proof.rs	-	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
+verification/verus/keep_run/proof.rs	keep_run	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
+rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs	keep_run	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
+rust/crates/effects/src/plan/contract.rs	keep_run	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
+rust/crates/writer/src/pipeline/cut_evidence.rs	keep_run	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
