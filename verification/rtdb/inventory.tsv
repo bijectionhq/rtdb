@@ -12699,6 +12699,7 @@ rust/crates/value/src/tens.rs	decimal_row	verus	keep	r-w4-query	The four operato
 rust/crates/lang/src/decimal_shape.rs	decimal_row	verus	keep	r-w4-query	The four operators over decimals are exact, rounded once and never cut (decimal_row)	design	active
 rust/crates/lang/src/wide.rs	decimal_row	verus	keep	r-w4-query	The four operators over decimals are exact, rounded once and never cut (decimal_row)	design	active
 rust/crates/lang/src/decimal_row.rs	decimal_row	verus	keep	r-w4-query	The four operators over decimals are exact, rounded once and never cut (decimal_row)	design	active
+rust/crates/lang/src/decimal_bytes.rs	decimal_row	verus	keep	r-w4-query	The four operators over decimals are exact, rounded once and never cut (decimal_row)	design	active
 rust/crates/lang/src/value_ops.rs	decimal_row	verus	keep	r-w4-query	The four operators over decimals are exact, rounded once and never cut (decimal_row)	design	active
 verification/verus/decimal_row/area.json	-	verus	keep	r-w4-query	The four operators over decimals are exact, rounded once and never cut (decimal_row)	design	active
 verification/verus/decimal_row/area.json	decimal_row	verus	keep	r-w4-query	The four operators over decimals are exact, rounded once and never cut (decimal_row)	design	active

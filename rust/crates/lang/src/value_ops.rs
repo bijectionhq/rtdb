@@ -38,6 +38,7 @@ use rtdb_value::{
 
 use crate::{
     CastPlan, CastTarget, EmptyCatalogNames, EvalContext, NeverCancelled, StatementInstant,
+    decimal_bytes,
     decimal_row::{self, DecimalFault, Exact, Parts},
     decimal_shape::DecimalShape,
     operator_type::Arithmetic,
@@ -547,12 +548,10 @@ fn divided(parts: Parts) -> (Wide, Wide) {
     (wide(&dividend / &divisor), wide(&dividend % &divisor))
 }
 
-/// The decimal of this type with the coefficient that the limbs spell. The type holds it.
+/// The decimal of this type with the coefficient that the limbs spell, or an overflow where its width does not hold it.
 fn decimal_of(limbs: [u64; 4], shape: DecimalShape) -> Result<DecimalValue> {
-    let bytes: Vec<u8> = limbs.iter().rev().flat_map(|limb| limb.to_be_bytes()).collect();
-    let width = usize::from(shape.bit_width / 8);
-    let kept = bytes.len().checked_sub(width).and_then(|from| bytes.get(from..)).ok_or_else(overflow)?;
-    DecimalValue::new(kept.to_vec(), shape.precision, shape.scale, shape.bit_width)
+    let bytes = decimal_bytes::bytes_of(limbs, shape.bit_width).ok_or_else(overflow)?;
+    DecimalValue::new(bytes, shape.precision, shape.scale, shape.bit_width)
 }
 
 /// What a decimal adds to a sum at `scale`: its coefficient there, in 256 bits of two's complement, the lowest limb
@@ -566,20 +565,10 @@ pub fn decimal_term(input: &DecimalValue, scale: i32) -> Result<[u64; 4]> {
 
 /// The total of a sum as a decimal of this type, or an overflow where its width does not hold the total.
 pub fn decimal_total(total: [u64; 4], precision: i32, scale: i32, bit_width: u16) -> Result<DecimalValue> {
-    let bytes: Vec<u8> = total.iter().rev().flat_map(|limb| limb.to_be_bytes()).collect();
-    store_coefficient(BigInt::from_signed_bytes_be(&bytes), precision, scale, bit_width)
+    decimal_of(total, DecimalShape { precision, scale, bit_width })
 }
 
-/// The limbs of a two's complement number, the lowest first, from its bytes, the highest first.
-fn limbs(bytes: &[u8]) -> Result<[u64; 4]> {
-    if bytes.len() > 32 { return Err(overflow()); }
-    let sign = if bytes.first().is_some_and(|first| *first >= 0x80) { u64::MAX } else { 0 };
-    let mut limbs = [sign; 4];
-    for (limb, part) in limbs.iter_mut().zip(bytes.rchunks(8)) {
-        *limb = part.iter().fold(sign, |number, byte| number << 8 | u64::from(*byte));
-    }
-    Ok(limbs)
-}
+fn limbs(bytes: &[u8]) -> Result<[u64; 4]> { decimal_bytes::limbs_of(bytes).ok_or_else(overflow) }
 
 /// Rounds a decimal to binary64, retaining signed underflow and IEEE infinities.
 pub fn decimal_to_f64(value: &DecimalValue) -> f64 {

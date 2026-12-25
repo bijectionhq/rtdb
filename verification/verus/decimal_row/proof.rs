@@ -18,6 +18,9 @@ pub mod wide;
 #[path = "../../../rust/crates/lang/src/decimal_row.rs"]
 pub mod decimal_row;
 
+#[path = "../../../rust/crates/lang/src/decimal_bytes.rs"]
+pub mod decimal_bytes;
+
 mod laws;
 
 fn main() {}

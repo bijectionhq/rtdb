@@ -220,6 +220,14 @@ fn half_of(bit_width: u16) -> Option<Wide> {
     Some(out)
 }
 
+/// Whether a type of this width holds the number.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (-half(bit_width) <= spelled(limbs@) < half(bit_width))))]
+pub fn fits(limbs: [u64; 4], bit_width: u16) -> bool {
+    let number = read(limbs);
+    let half = match half_of(bit_width) { Some(half) => half, None => return false };
+    if number.negative { at_least(&half, &number.size) } else { !at_least(&number.size, &half) }
+}
+
 /// The limbs of the number, or none where the type does not hold it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(limbs) ==> spelled(limbs@) == number.number() && holds(shape, number.number()),

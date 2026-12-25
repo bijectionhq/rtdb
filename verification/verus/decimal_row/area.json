@@ -1,5 +1,5 @@
 {
-  "summary": "+ - * / % over two decimals, from their coefficients to the coefficient of the type that the table gives. A sum, a product and what % leaves are exact, and a quotient is the nearest number of its last place, a half away from zero (total_of, product_of, remainder_of, quotient_of). A result that the type does not hold is refused, by its precision and by its width, and never cut (settled). Each step between is exact in 640 bits. Quotient and rest come from code that is not read here: a pair that is not what the division gives is refused (divides), so it never becomes a value. -x, ABS and the term of a sum go the same way (sign_changed, at_more_places). Not read: the bytes of a decimal as limbs and back (limbs, decimal_of in value_ops.rs).",
+  "summary": "+ - * / % over two decimals, from their coefficients to the coefficient of the type that the table gives. A sum, a product and what % leaves are exact, and a quotient is the nearest number of its last place, a half away from zero (total_of, product_of, remainder_of, quotient_of). A result that the type does not hold is refused, by its precision and by its width, and never cut (settled). Each step between is exact in 640 bits. Quotient and rest come from code that is not read here: a pair that is not what the division gives is refused (divides), so it never becomes a value. -x, ABS and the term of a sum go the same way (sign_changed, at_more_places). The bytes of a decimal and its limbs write one number, read and written (limbs_of, bytes_of), and a number that the width does not hold is not written.",
   "caller_sources": [
     "rust/crates/lang/src/value_ops.rs"
   ],
@@ -30,6 +30,12 @@
     "proof::decimal_row::remainder_of": "rust/crates/lang/src/decimal_row.rs",
     "proof::decimal_row::sign_changed": "rust/crates/lang/src/decimal_row.rs",
     "proof::decimal_row::at_more_places": "rust/crates/lang/src/decimal_row.rs",
+    "proof::decimal_row::fits": "rust/crates/lang/src/decimal_row.rs",
+    "proof::decimal_bytes::byte": "rust/crates/lang/src/decimal_bytes.rs",
+    "proof::decimal_bytes::limb": "rust/crates/lang/src/decimal_bytes.rs",
+    "proof::decimal_bytes::limbs_of": "rust/crates/lang/src/decimal_bytes.rs",
+    "proof::decimal_bytes::digit": "rust/crates/lang/src/decimal_bytes.rs",
+    "proof::decimal_bytes::bytes_of": "rust/crates/lang/src/decimal_bytes.rs",
     "proof::laws::the_scale_of_the_table_fits": "verification/verus/decimal_row/laws.rs"
   },
   "controls": {
@@ -505,6 +511,108 @@
         {
           "file": "rust/crates/lang/src/decimal_row.rs",
           "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_half_fits": {
+      "defect": "The number past the greatest one of a width is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "{ !at_least(&number.size, &half) }",
+          "replace": "{ at_least(&half, &number.size) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_bytes_are_read_from_the_front": {
+      "defect": "The bytes are read lowest first.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "{ bytes[bytes.len() - 1 - at] } else",
+          "replace": "{ bytes[at] } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "function": "byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_bytes_change_places": {
+      "defect": "Two bytes of a limb change places.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "    byte(bytes, fill, at) as u64\n        + byte(bytes, fill, at + 1) as u64 * 0x100",
+          "replace": "    byte(bytes, fill, at + 1) as u64\n        + byte(bytes, fill, at) as u64 * 0x100"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "function": "limb",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_short_number_is_read_as_wide": {
+      "defect": "A number of 32 bytes is refused as too long.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "if bytes.len() > 32 { return None; }",
+          "replace": "if bytes.len() > 31 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "function": "limbs_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_digit_of_the_next_place": {
+      "defect": "A digit is taken one place too low.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "1 => limb / 0x100,",
+          "replace": "1 => limb,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "function": "digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_written_number_is_refused_at_its_width": {
+      "defect": "No number of 256 bits is written.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "if !fits(limbs, bit_width) { return None; }",
+          "replace": "if !fits(limbs, bit_width) || bit_width == 256 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "function": "bytes_of",
           "category": "postcondition not satisfied"
         }
       ]

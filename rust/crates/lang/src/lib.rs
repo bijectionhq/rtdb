@@ -28,6 +28,8 @@ mod common_type;
 pub mod context;
 mod date_shift;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod decimal_bytes;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod decimal_row;
 pub mod decimal_shape;
 mod declared_integers;
