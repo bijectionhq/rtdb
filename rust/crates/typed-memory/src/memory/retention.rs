@@ -294,7 +294,7 @@ impl MemoryDatabase {
     }
 
     fn trim_sealed_partial_page(
-        &self, after: u64, through: TimedCut, cursor: ChangeCursor, groups: &mut Vec<rtdb_typed::changes::ChangeGroup>,
+        &self, after: u64, through: TimedCut, cursor: ChangeCursor, groups: &mut Vec<rtdb_typed::changes::ChangeGroup<rtdb_typed::changes::ReceiptedChange>>,
     ) -> Result<TimedCut> {
         if cursor.ordinal().is_none() {
             return Ok(through);
@@ -308,7 +308,7 @@ impl MemoryDatabase {
 
     fn finalize_sealed_page(
         &self, erased: &BTreeSet<UnitDigest>, window: rtdb_typed::interest::IndexedChangeWindow,
-        through: TimedCut, groups: Vec<rtdb_typed::changes::ChangeGroup>,
+        through: TimedCut, groups: Vec<rtdb_typed::changes::ChangeGroup<rtdb_typed::changes::ReceiptedChange>>,
         range_completeness: Vec<rtdb_typed::changes::RangeCompleteness>,
     ) -> Result<IndexedSealedChanges> {
         let family = self.erasures.lock().expect("memory erase ledger");

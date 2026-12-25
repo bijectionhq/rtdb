@@ -805,7 +805,7 @@ impl NodeServing {
         db: Db,
         hold: &InUse,
         seat: &Arc<Seat>,
-        expiry: &rtdb_typed::submit::ExpireIndexStage,
+        expiry: &rtdb_typed::model::IndexStageExpiry,
     ) -> Result<crate::peer::MaintenanceProgress> {
         use crate::peer::MaintenanceProgress;
         use rtdb_typed::submit::{Evidence, Refusal, WindowSide};
@@ -827,7 +827,7 @@ impl NodeServing {
         db: Db,
         hold: &InUse,
         seat: &Arc<Seat>,
-        expiry: &rtdb_typed::submit::ExpireIndexStage,
+        expiry: &rtdb_typed::model::IndexStageExpiry,
     ) -> Result<crate::peer::MaintenanceProgress> {
         use crate::peer::MaintenanceProgress;
         let cancellation = seat.bind_maintenance()?;
@@ -1286,7 +1286,7 @@ impl NodeServing {
         let Some(at) = status.expiry_invitation.owed(next, self.presence.wall.now().as_micros()) else { return Ok(()) };
         let marker = DueMarker::of_db(self.seats.pool().clone(), rtdb_cell_due::pacing::pacing_millis(at), DueKind::RowExpiry, db);
         let due = [rtdb_cell_due::database_dues::DatabaseDue::new(marker, self.presence.node().as_str())];
-        self.seats.registers().arm_database_dues(self.seats.cell(), db, Some(self.seats.pool()), &due).await?;
+        self.seats.registers().arm_database_dues(self.seats.cell(), db, Some(self.seats.pool()), &due).await.map(|_| ())?;
         status.expiry_invitation.armed(at);
         Ok(())
     }
@@ -1359,7 +1359,7 @@ impl NodeServing {
         let due = [rtdb_cell_due::database_dues::DatabaseDue::after(
             self.seats.pool(), db, DueKind::Maintenance, now, delay, self.presence.node().as_str(),
         )];
-        self.seats.registers().arm_database_dues(self.seats.cell(), db, Some(self.seats.pool()), &due).await
+        self.seats.registers().arm_database_dues(self.seats.cell(), db, Some(self.seats.pool()), &due).await.map(|_| ())
     }
 
     fn record_job_report(&self, db_id: DatabaseId, serving: &Arc<Seat>, seated_epoch: u64, inputs: JobInputs) {

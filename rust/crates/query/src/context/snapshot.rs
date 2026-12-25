@@ -431,7 +431,7 @@ impl CatalogSnapshot {
             bytes.checked_add(schema).ok_or_else(overflow)
         })?;
         if declarations_only { return Ok(bytes); }
-        defined_columns_bytes(&snapshot.defined_columns(table)?, bytes)
+        defined_columns_bytes(snapshot.defined_columns(table)?.as_ref(), bytes)
     }
 
     pub(crate) fn catalog_table_oid(&self, database: &str, table: &TableRef) -> Result<Option<i32>> {

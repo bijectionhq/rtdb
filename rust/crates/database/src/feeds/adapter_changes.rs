@@ -392,7 +392,7 @@ fn group_keyed_receipts(
 
 #[allow(clippy::too_many_arguments)]
 async fn check_unkeyed_row_erases<Fut: Future<Output = Result<Timestamp>> + Send>(
-    head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, erasures: &RangeErasures,
+    head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, erasures: &RangeErasures<'_>,
     iid: Iid, selected: &BTreeSet<EventPosition>, through: u64, scratch: &mut ReadBudget,
     erase_times: &mut BTreeMap<u64, EraseBatch>, time_at: &(impl Fn(u64) -> Fut + Sync),
 ) -> Result<()> {
@@ -906,7 +906,7 @@ impl Nomination {
     }
 
     fn pinned_iids_for_place(
-        request: &AdapterChangesRequest, row_iids: &rtdb_fold_persisted::persisted::RowIids,
+        request: &AdapterChangesRequest, row_iids: &rtdb_value::id::RowIids,
         place: &[u8], scratch: &mut ReadBudget,
     ) -> Result<Option<BTreeSet<Iid>>> {
         let Some(PlaceRows::Named(ids)) = request.pinned_rows.get(place) else { return Ok(None); };
@@ -921,7 +921,7 @@ impl Nomination {
 
     #[allow(clippy::too_many_arguments)]
     fn collect_place_receipts(
-        head: &CapturedHead, request: &AdapterChangesRequest, row_iids: &rtdb_fold_persisted::persisted::RowIids,
+        head: &CapturedHead, request: &AdapterChangesRequest, row_iids: &rtdb_value::id::RowIids,
         place: &[u8], start: Bound<(Version, [u8; 32])>, through: u64, wanted: Option<usize>,
         scratch: &mut ReadBudget, receipts: &mut BTreeMap<EventPosition, Iid>, asked: &mut BTreeSet<Iid>,
     ) -> Result<()> {
@@ -994,7 +994,7 @@ struct OwnerAddressPage {
     exhausted: bool,
 }
 
-fn row_matches_owner_scan(table: &TableRef, cells: Option<rtdb_domain::cell::CellRange>, row_table: &TableRef, cell: u16) -> bool {
+fn row_matches_owner_scan(table: &TableRef, cells: Option<rtdb_domain::cell::CellRange>, row_table: &TableRef, cell: rtdb_value::cell::Cell) -> bool {
     row_table == table && cells.is_none_or(|cells| cells.contains(cell))
 }
 

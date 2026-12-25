@@ -840,7 +840,7 @@ impl HostedDatabase {
 
     async fn resolve_place_census_start(
         &self, request: &rtdb_typed::place_census::Request,
-    ) -> Result<(Option<u64>, Option<rtdb_typed::place_census::PlaceCensusCursor>, UnopenedHead)> {
+    ) -> Result<(Option<u64>, Option<rtdb_typed::place_census::Cursor>, UnopenedHead)> {
         use rtdb_typed::place_census::Start;
         let (at, cursor, captured_head) = match &request.start {
             Start::Head => {
@@ -951,10 +951,10 @@ impl HostedDatabase {
 
     fn check_speculative_read_gate(&self, queries: &[rtdb_typed::query::Query]) -> Result<()> {
         let has_membership = queries.iter().flat_map(|q| q.predicates()).any(|p| p.has_membership());
-        match serving_step::speculative_read_admitted(self.handle.is_seat(), has_membership) {
+        match serving_step::speculative_read_admitted(!self.handle.is_seat(), !has_membership) {
             serving_step::SpeculativeReadGate::Admit => Ok(()),
-            serving_step::SpeculativeReadGate::NotSeat => Err(rtdb_writer::adapter_submit::not_seat()),
-            serving_step::SpeculativeReadGate::MembershipRequiresCommitted => {
+            serving_step::SpeculativeReadGate::RefuseUnboundDatabase => Err(rtdb_writer::adapter_submit::not_seat()),
+            serving_step::SpeculativeReadGate::RefuseUntestedSpeculative => {
                 Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "An indexed place set requires a committed read"))
             }
         }
@@ -1029,7 +1029,7 @@ impl HostedDatabase {
     #[allow(clippy::too_many_arguments)]
     async fn execute_typed_read_queries(
         &self, head: &CapturedHead, storage: &DatabaseFiles, queries: &[rtdb_typed::query::Query],
-        cut: Cut, register: rtdb_typed::place_census::CensusRegister, scope: &ReaderScope,
+        cut: Cut, register: rtdb_format::census::CensusRegister, scope: &ReaderScope,
         strict_scan: bool, options: crate::feeds::TypedReadOptions, work: &rtdb_typed::read::ReadReport,
     ) -> Result<crate::feeds::AdapterRows> {
         let rows = if strict_scan {
