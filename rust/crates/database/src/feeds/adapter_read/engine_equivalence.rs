@@ -950,6 +950,35 @@ pub fn valid_slices_and_transaction_cuts<R: Reference>() {
     });
 }
 
+/// A NaN equals nothing, and a row that holds one is written, read and erased all the same, also where a count keeps what is
+/// erased.
+pub fn a_row_that_holds_a_nan_is_written_read_and_erased<R: Reference>() {
+    use rtdb_typed::{model::{F32, F64, IndexDef, IndexKind}, submit::EraseUnits};
+
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        let Mutation::Define(mut def) = define(false) else { unreachable!() };
+        for (name, ty) in [("reading", ColumnType::Float64), ("embedding", ColumnType::Vector { dims: 2 })] {
+            def.columns.push(ColumnDef { name: name.into(), ty, nullable: false, backfill: None });
+        }
+        def.indexes = vec![IndexDef { name: "total".into(), kind: IndexKind::Total {
+            group_by: vec![], sums: vec![], keeps_erased: true, overflow: Default::default(), on_expire: Default::default(), bound: None,
+        } }];
+        pair.apply(vec![Mutation::Define(def)]).await;
+        let Mutation::Put { table, mut row } = put(1, 1, None) else { unreachable!() };
+        row.units = [b"unit/gone".to_vec()].into();
+        row.columns.insert("reading".into(), Term::Value(Value::Float64(F64(f64::NAN))));
+        row.columns.insert("embedding".into(), Term::Value(Value::Vector(vec![F32(f32::NAN), F32(1.0)])));
+        pair.apply(vec![Mutation::Put { table, row }]).await;
+        let Answer::Rows { rows, .. } = pair.page(scan(5, None, false), None, false).await.unwrap() else { panic!() };
+        assert_eq!(rows[0].0.columns["reading"], Value::Float64(F64(f64::NAN)));
+        pair.apply(vec![Mutation::Erase(EraseUnits {
+            units: [b"unit/gone".to_vec()].into(), permit: [8; 32], hold: None, requested_at: None,
+        })]).await;
+        let Answer::Rows { rows, .. } = pair.page(scan(5, None, false), None, false).await.unwrap() else { panic!() };
+        assert!(rows.is_empty());
+    });
+}
+
 /// One commit drops the table and defines it again, so the drop, the definition and a new row hold one position. Every plan
 /// shows the old rows at a cut before that commit, and only the new table's rows at that commit and after it.
 pub fn a_table_defined_again_in_the_commit_of_its_drop_shows_no_old_row<R: Reference>() {

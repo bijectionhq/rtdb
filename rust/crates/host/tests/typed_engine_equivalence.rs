@@ -96,6 +96,11 @@ fn valid_slices_and_transaction_cuts() {
 }
 
 #[test]
+fn a_row_that_holds_a_nan_is_written_read_and_erased() {
+    engine_equivalence::a_row_that_holds_a_nan_is_written_read_and_erased::<Embedded>();
+}
+
+#[test]
 fn a_table_defined_again_in_the_commit_of_its_drop_shows_no_old_row() {
     engine_equivalence::a_table_defined_again_in_the_commit_of_its_drop_shows_no_old_row::<Embedded>();
 }

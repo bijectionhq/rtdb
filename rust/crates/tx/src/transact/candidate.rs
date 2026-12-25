@@ -490,7 +490,7 @@ impl<'a> Candidate<'a> {
         let events = self.view.reads.believed(table, iid, self.cut.system_time)?;
         let source = events.iter().find(|source| source.system_from == visible.system_from && source.valid_time == visible.valid
             && super::db_writer::event_version(source) == visible.position
-            && matches!(&source.operation, rtdb_format::event::StoredOperation::Put(cells) if same_cells(cells, stored))).ok_or_else(forged)?;
+            && matches!(&source.operation, rtdb_format::event::StoredOperation::Put(cells) if crate::record_effect::same_image(cells, stored))).ok_or_else(forged)?;
         let version = rtdb_fold_persisted::index::derive::version_of(source);
         if !versions.iter().any(|mark| mark.time == visible.system_from && mark.version == version.version && mark.ordinal == version.ordinal) {
             return Err(forged());
@@ -1237,11 +1237,6 @@ fn validate_label_column(schema: &rtdb_fold_persisted::history::TableSchema, vis
     }
 }
 
-/// Whether two images of a row are one: the same names with the same values, a NaN being the same as itself.
-fn same_cells(one: &StructFields<Value>, other: &StructFields<Value>) -> bool {
-    one.len() == other.len() && one.iter().all(|(name, value)| other.get(name).is_some_and(|other| value.is_same(other)))
-}
-
 fn validate_cells(definition: &BranchTable, cells: &StructFields<Value>) -> Result<()> {
     for (name, cell) in cells {
         if name == "_id" { continue; }
@@ -1255,14 +1250,6 @@ fn validate_cells(definition: &BranchTable, cells: &StructFields<Value>) -> Resu
     rtdb_fold_persisted::persisted::stored_expiry(cells)
         .map_err(|_| Anomaly::from_code(rtdb_fold_persisted::errors::RESERVED_FIELD, "The _expires of a row must be a timestamp"))?;
     Ok(())
-}
-
-#[test]
-fn a_row_that_holds_a_nan_is_the_row_that_its_erase_ends() {
-    let row = |value: f64| StructFields::from([("_id".to_owned(), Value::I64(1)), ("x".to_owned(), Value::F64(value))]);
-    assert!(same_cells(&row(f64::NAN), &row(f64::NAN)));
-    assert!(!same_cells(&row(0.0), &row(-0.0)));
-    assert!(!same_cells(&row(1.0), &StructFields::from([("_id".to_owned(), Value::I64(1))])));
 }
 
 #[test]

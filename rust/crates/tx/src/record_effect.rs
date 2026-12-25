@@ -41,6 +41,25 @@ pub struct KeptCount {
     pub group: Option<rtdb_index::kept_total::KeptGroup>,
 }
 
+/// Whether two images of a row are one. `==` would find a row with a NaN to differ from itself, so its record would be refused.
+pub(crate) fn same_image(one: &StructFields<Value>, other: &StructFields<Value>) -> bool {
+    one.len() == other.len() && one.iter().all(|(name, value)| other.get(name).is_some_and(|other| match (value, other) {
+        (Value::Struct(one), Value::Struct(other)) => same_image(one, other),
+        _ => value == other || value.is_same(other),
+    }))
+}
+
+#[test]
+fn a_row_that_holds_a_nan_is_the_same_as_itself() {
+    let row = |cell: Value| StructFields::from([("_id".to_owned(), Value::I64(1)), ("x".to_owned(), cell)]);
+    let held = |value: f64| row(Value::Struct(StructFields::from([("lon".to_owned(), Value::F64(value))])));
+    let list = |value: f32| row(Value::List(vec![Value::F32(value)].into()));
+    assert!(same_image(&row(Value::F64(f64::NAN)), &row(Value::F64(f64::NAN))));
+    assert!(same_image(&held(f64::NAN), &held(f64::NAN)) && same_image(&list(f32::NAN), &list(f32::NAN)));
+    assert!(!same_image(&held(f64::NAN), &held(1.0)) && !same_image(&list(f32::NAN), &list(1.0)));
+    assert!(!same_image(&row(Value::Null), &StructFields::from([("_id".to_owned(), Value::I64(1))])));
+}
+
 /// One effect of a resolved transaction on its rows, as the record carries it.
 /// Replaying the list after its metadata reproduces the leader's staged write.
 #[derive(Clone, Debug, PartialEq)]

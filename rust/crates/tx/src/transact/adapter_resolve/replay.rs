@@ -354,10 +354,11 @@ pub(in crate::transact) fn check_record(
             let next_put = |actual: Option<&Effect>, table: &TableRef, id: &EntityId, valid, mut cells: StructFields<Value>| -> Result<()> {
                 cells.insert("_id".into(), id.as_value());
                 cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec()));
-                if actual != Some(&Effect::Put { table: table.clone(), valid, cells }) {
-                    return Err(invalid_record());
+                match actual {
+                    Some(Effect::Put { table: put, valid: over, cells: stored })
+                        if put == table && *over == valid && crate::record_effect::same_image(stored, &cells) => Ok(()),
+                    _ => Err(invalid_record()),
                 }
-                Ok(())
             };
             let mut declared = BTreeMap::<TableRef, PlacementClass>::new();
             let mut definitions = tx.metadata.defines().iter();
