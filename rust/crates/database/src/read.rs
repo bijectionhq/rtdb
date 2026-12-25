@@ -155,11 +155,6 @@ impl DatabaseHandle {
         self.source.is_seat()
     }
 
-    /// Refuses `rtdb/follower-unavailable` unless this handle follows its database.
-    pub fn require_follows(&self) -> Result<()> {
-        self.followed_handle().map(drop)
-    }
-
     /// Tells a followed replica that the writer certified `position`, so it folds through it. A cut view's head is
     /// fixed and its admission alone judges whether it covers the position (`CutView` CV3); a seat refuses.
     pub(crate) fn push_certified(&self, position: u64) -> Result<()> {

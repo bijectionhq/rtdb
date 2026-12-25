@@ -784,7 +784,7 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
         assert_eq!(bounded(at, min_cut).await.err().unwrap().code, rtdb_fold_persisted::errors::CUT_RETIRED);
     }
     assert_eq!(
-        attachment.follower().unwrap().placed().check_delivery(older.basis, Timestamp(200), &cancellation).await.unwrap_err().code,
+        attachment.query().admit(rtdb_database::read_selector::ReadSelector::exact(older.basis), Timestamp(200), &cancellation).await.err().unwrap().code,
         rtdb_fold_persisted::errors::CUT_RETIRED,
     );
 }

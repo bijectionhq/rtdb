@@ -38,14 +38,11 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     AttachmentHealth, DatabaseHandle, MinCut, ReadAdmission, ReplicaCut, ReplicaRead, Source,
     delivery::cleared::Cleared,
-    feeds::{ChangePage, ChangeSource, Changes, MultiFollowerProgress, change_page},
-    head_choice::{ReplicaSelection, replica_selection},
-    held_read::HeldRead,
+    feeds::{ChangePage, ChangeSource, Changes, change_page},
     confirmed_head::ConfirmedHead,
     read_capture::{CapturedHead, UnopenedHead},
     read_files::DatabaseFiles,
     read_progress::{AppliedProgress, FeedActivity, FeedAdvance, FeedFamilyBasis, FeedTouch, FeedWatch, InflightBasis, ReadCutProgress, READ_CUT_WAIT, read_past_erase},
-    read_selector::ReadSelector,
     read_tokens::ReadTokens,
     transaction::OrderedTransaction,
 };
@@ -299,12 +296,6 @@ impl HostedDatabase {
             let _grant = delivery.grant().await?;
             Ok(interest)
         })).await.ok_or_else(interrupted)?
-    }
-
-    /// The follower read API of this attachment, whose database must be followed ([`DatabaseHandle::follow`]).
-    pub fn follower(self: &Arc<Self>) -> Result<HostedFollower> {
-        self.handle.require_follows()?;
-        Ok(HostedFollower { serving: Arc::clone(self) })
     }
 
     /// The writer this serves; the control plane drives its writer epoch through it.
@@ -1700,64 +1691,6 @@ impl HostedDatabase {
     }
 }
 
-/// The follower read API of an attachment whose database is followed: reads admitted at the replica's applied head.
-pub struct HostedFollower {
-    serving: Arc<HostedDatabase>,
-}
-
-impl HostedFollower {
-    pub fn placed(&self) -> &HostedDatabase { self.serving.as_ref() }
-
-    fn follower_head(&self) -> Result<UnopenedHead> {
-        self.serving.handle.follower_head()
-    }
-
-    pub async fn progress(&self, cut: Basis, observe: bool, cancellation: &CancellationToken)
-        -> Result<Option<MultiFollowerProgress>> {
-        if !observe { return Ok(None); }
-        cancellation.run_until_cancelled(async {
-            let progress = self.serving.handle.follower_progress().await?;
-            Ok(Some(MultiFollowerProgress::selected(cut, progress)?))
-        }).await.ok_or_else(interrupted)?
-    }
-
-    /// Admits the selected cut at the replica.
-    pub async fn admit(&self, at: ReadSelector, cancellation: &CancellationToken) -> Result<HeldRead> {
-        cancellation.run_until_cancelled(self.admitted(at)).await.ok_or_else(interrupted)?
-    }
-
-    /// A linearizable read waits until the replica shows the cut that the writer confirmed after the read began, and then
-    /// takes the newest cut.
-    async fn admitted(&self, at: ReadSelector) -> Result<HeldRead> {
-        let confirmed = if at.is_linearizable() {
-            Some(self.serving.linearizable_head().await?.cut().basis)
-        } else {
-            None
-        };
-        let Some(ReplicaSelection { at, least }) = replica_selection(at, confirmed) else {
-            return Err(Anomaly::from_code(crate::errors::FOLLOWER_SOURCE, "The follower answers no read as of a time"));
-        };
-        self.serving.wait_for_statement_cut(READ_CUT_WAIT, || async {
-            let floor = self.serving.handle.read_floor(at.required_basis().map(|basis| basis.position())).await?;
-            let head = match least {
-                Some(least) => self.serving.handle.admitted_head(least.position(), self.serving.handle.monotonic.now()).await?,
-                None => self.follower_head()?,
-            };
-            let admission = self.serving.handle.admit_head(floor, &head).await?;
-            let head = admission.mask(&head);
-            let selected = crate::read_capture::admit(&head, &self.serving.storage, at).await?;
-            admission.require_cut(selected.cut().basis.position())?;
-            Ok(HeldRead::from(selected))
-        }).await
-    }
-
-    /// Refuses delivery when the selected basis is no longer readable.
-    pub async fn check_delivery(&self, basis: Basis, _now: Timestamp, cancellation: &CancellationToken) -> Result<()> {
-        cancellation.run_until_cancelled(async {
-            let head = self.follower_head()?;
-            let admission = self.serving.handle.admit_replica_read(&head, Some(basis.position())).await?;
-            crate::read_capture::exact(&admission.mask(&head), &self.serving.storage, basis).await.map(drop)
-        }).await.ok_or_else(interrupted)?
     }
 }
 

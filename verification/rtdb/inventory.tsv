@@ -14411,8 +14411,6 @@ verification/verus/retirement_names/proof.rs	retirement_names	verus	keep	r-w1-co
 rust/crates/database/src/head_choice.rs	head_choice	verus	keep	r-w1-core	Only a head that the writer confirmed answers for the present [rtdb-database]	design	active
 rust/crates/database/src/lib.rs	head_choice	verus	keep	r-w1-core	Only a head that the writer confirmed answers for the present [rtdb-database]	design	active
 rust/crates/database/src/held_read.rs	head_choice	verus	keep	r-w1-core	Only a head that the writer confirmed answers for the present [rtdb-database]	design	active
-rust/crates/database/src/serving.rs	head_choice	verus	keep	r-w1-core	Only a head that the writer confirmed answers for the present [rtdb-database]	design	active
-rust/crates/database/src/feeds/follower_read.rs	head_choice	verus	keep	r-w1-core	Only a head that the writer confirmed answers for the present [rtdb-database]	design	active
 rust/crates/database/src/read_selector.rs	head_choice	verus	keep	r-w1-core	Only a head that the writer confirmed answers for the present [rtdb-database]	design	active
 rust/crates/tx/src/system_time.rs	head_choice	verus	keep	r-w1-core	Only a head that the writer confirmed answers for the present [rtdb-database]	design	active
 verification/verus/head_choice/area.json	-	verus	keep	r-w1-core	Only a head that the writer confirmed answers for the present [rtdb-database]	design	active

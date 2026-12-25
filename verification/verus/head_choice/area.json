@@ -1,10 +1,8 @@
 {
-  "summary": "Which head a read is answered from, and what a node says of a database that it holds: a statement as of a time takes the applied head only if nothing can be added up to that time, no statement about the present is answered from a retained head, a follower answers a linearizable read only once it shows the cut that the writer confirmed, a replica that ended names no head of the writer, and a node whose writes are stopped does not say that it writes. That a head really is confirmed is proved with the seat (`seat_serving`, `fresh_cut`), and that a replica shows no head below the cut it is told in `replica_publication`.",
+  "summary": "Which head a read is answered from, and what a node says of a database that it holds: a statement as of a time takes the applied head only if nothing can be added up to that time, no statement about the present is answered from a retained head, and a node whose writes are stopped does not say that it writes. That a head really is confirmed is proved with the seat (`seat_serving`, `fresh_cut`).",
   "caller_sources": [
     "rust/crates/database/src/lib.rs",
     "rust/crates/database/src/held_read.rs",
-    "rust/crates/database/src/serving.rs",
-    "rust/crates/database/src/feeds/follower_read.rs",
     "rust/crates/database/src/read_selector.rs",
     "rust/crates/tx/src/system_time.rs"
   ],
@@ -16,13 +14,9 @@
   "required_functions": {
     "proof::head_choice::instant_head": "rust/crates/database/src/head_choice.rs",
     "proof::head_choice::retained_cut": "rust/crates/database/src/head_choice.rs",
-    "proof::head_choice::replica_selection": "rust/crates/database/src/head_choice.rs",
-    "proof::head_choice::tells_the_writer_head": "rust/crates/database/src/head_choice.rs",
     "proof::head_choice::health": "rust/crates/database/src/head_choice.rs",
     "proof::laws::a_lagging_head_answers_no_time_that_can_still_change": "verification/verus/head_choice/laws.rs",
     "proof::laws::the_present_is_never_read_from_a_retained_head": "verification/verus/head_choice/laws.rs",
-    "proof::laws::a_linearizable_read_of_a_follower_misses_no_acknowledged_commit": "verification/verus/head_choice/laws.rs",
-    "proof::laws::an_ended_replica_names_no_writer_head": "verification/verus/head_choice/laws.rs",
     "proof::laws::a_stopped_writer_does_not_say_that_it_writes": "verification/verus/head_choice/laws.rs"
   },
   "controls": {
@@ -90,57 +84,6 @@
         {
           "file": "rust/crates/database/src/head_choice.rs",
           "function": "retained_cut",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_follower_answers_a_linearizable_read_at_once": {
-      "defect": "The cut that the writer confirmed is dropped, and the replica answers a linearizable read from the head that it happens to show.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/head_choice.rs",
-          "find": "            least: Some(confirmed),",
-          "replace": "            least: { let _ = confirmed; None },"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/head_choice.rs",
-          "function": "replica_selection",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_floor_of_a_reader_is_lost_at_a_follower": {
-      "defect": "A linearizable read of a follower forgets the floor of its reader, so a restore that undid it is not told.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/head_choice.rs",
-          "find": "            at: ReadSelector { floor: at.floor, point: ReadPoint::Head, cap: at.cap },",
-          "replace": "            at: ReadSelector { floor: None, point: ReadPoint::Head, cap: at.cap },"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/head_choice.rs",
-          "function": "replica_selection",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_old_prefix_passes_for_the_writer_head": {
-      "defect": "A replica whose segment a successor fenced reports its own prefix as the head of the writer.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/head_choice.rs",
-          "find": "    !ended && read.database",
-          "replace": "    read.database"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/head_choice.rs",
-          "function": "tells_the_writer_head",
           "category": "postcondition not satisfied"
         }
       ]

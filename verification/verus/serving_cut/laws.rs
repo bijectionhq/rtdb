@@ -2,6 +2,8 @@
 
 use vstd::prelude::*;
 
+use rtdb_value::coord::Cut as Basis;
+
 use crate::bound::ReplicaRead;
 use crate::cut_step::{TypedCut, can_be_recorded, page_end_at_birth, standing_incarnation, tip_answers};
 
@@ -15,6 +17,16 @@ pub fn a_replica_read_keeps_its_bound(read: ReplicaRead, until: u64, shown: u64)
     if let Some(position) = at.exact() {
         assert(position == through);
     }
+}
+
+// LAW: a certified read holds every commit acknowledged before it: the writer certified a cut at or past that commit, and
+// the replica answers at exactly that cut.
+pub fn a_certified_read_misses_no_acknowledged_commit(certified: Basis, until: u64, acknowledged: u64)
+    requires acknowledged <= certified.version.0,
+{
+    let at = TypedCut::of_replica(ReplicaRead::from_read_index(certified), until);
+    let answered = at.exact();
+    assert(answered == Some(certified.version.0));
 }
 
 // LAW: every change of a page with evidence lies on one side of the birth of its database.

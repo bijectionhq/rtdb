@@ -69,46 +69,6 @@ pub(crate) fn retained_cut(at: ReadSelector) -> Option<Basis> {
     }
 }
 
-/// A read that a followed replica answers.
-#[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(crate) struct ReplicaSelection {
-    pub at: ReadSelector,
-    /// The cut that the replica must show before it answers. It is no floor of the reader: a restore that undid the
-    /// reader's floor is still told.
-    pub least: Option<Basis>,
-}
-
-/// How a followed replica answers `at`. A linearizable read takes the replica's newest cut, once that covers what the
-/// writer `confirmed` after the read began. None for a read as of a time, which only the writer's clock settles, and for
-/// a linearizable read without a confirmed cut.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is None <==> at.point is AsOf || (at.point is Linearizable && confirmed is None),
-    out matches Some(read) ==> (read.at.point is Head || read.at.point is Exact),
-    out matches Some(read) ==> read.at.floor == at.floor && read.at.cap == at.cap,
-    at.point is Linearizable ==> (out matches Some(read) ==> read.least == confirmed && read.at.point is Head),
-    !(at.point is Linearizable) ==> (out matches Some(read) ==> read.at == at && read.least is None),
-))]
-pub(crate) fn replica_selection(at: ReadSelector, confirmed: Option<Basis>) -> Option<ReplicaSelection> {
-    match (at.point, confirmed) {
-        (ReadPoint::Head | ReadPoint::Exact(_), _) => Some(ReplicaSelection { at, least: None }),
-        (ReadPoint::Linearizable, Some(confirmed)) => Some(ReplicaSelection {
-            at: ReadSelector { floor: at.floor, point: ReadPoint::Head, cap: at.cap },
-            least: Some(confirmed),
-        }),
-        (ReadPoint::Linearizable, None) | (ReadPoint::AsOf(_), _) => None,
-    }
-}
-
-/// Whether the prefix of a replica may be told as the head of the writer to a reader of the cut `read`. A replica that
-/// `ended` holds what one writer committed, and its successor may have committed more.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (!ended && read.database == prefix.database && read.version.0 <= prefix_position),
-))]
-pub(crate) fn tells_the_writer_head(ended: bool, read: Basis, prefix: Basis, prefix_position: u64) -> bool {
-    !ended && read.database.same(prefix.database) && read.position() <= prefix_position
-}
-
 /// What a node says of a database that it holds.
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(crate) enum Health<F, R, W> {
@@ -159,25 +119,6 @@ mod tests {
         }
         assert_eq!(retained_cut(ReadSelector::at_least(cut(4))), Some(cut(4)));
         assert_eq!(retained_cut(ReadSelector::exact(cut(3)).with_floor(Some(cut(4)))), Some(cut(4)));
-    }
-
-    #[test]
-    fn a_replica_answers_a_linearizable_read_from_the_confirmed_cut_on() {
-        let asked = ReadSelector::linearizable().with_floor(Some(cut(2)));
-        let read = replica_selection(asked, Some(cut(6))).unwrap();
-        assert_eq!((read.at, read.least), (ReadSelector::at_least(cut(2)), Some(cut(6))));
-        assert_eq!(replica_selection(asked, None), None);
-        assert_eq!(replica_selection(ReadSelector::as_of(Timestamp(3)), Some(cut(6))), None);
-        let exact = ReadSelector::exact(cut(3));
-        assert_eq!(replica_selection(exact, None), Some(ReplicaSelection { at: exact, least: None }));
-    }
-
-    #[test]
-    fn a_replica_that_ended_names_no_writer_head() {
-        assert!(tells_the_writer_head(false, cut(7), cut(9), 9));
-        assert!(!tells_the_writer_head(true, cut(7), cut(9), 9));
-        assert!(!tells_the_writer_head(false, cut(10), cut(9), 9));
-        assert!(!tells_the_writer_head(false, Basis::new([2; 16], 7), cut(9), 9));
     }
 
     #[test]

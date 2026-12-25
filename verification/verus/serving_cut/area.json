@@ -17,6 +17,7 @@
     "proof::cut_step::can_be_recorded": "rust/crates/database/src/serving/cut_step.rs",
     "proof::cut_step::tip_answers": "rust/crates/database/src/serving/cut_step.rs",
     "proof::laws::a_replica_read_keeps_its_bound": "verification/verus/serving_cut/laws.rs",
+    "proof::laws::a_certified_read_misses_no_acknowledged_commit": "verification/verus/serving_cut/laws.rs",
     "proof::laws::a_page_has_changes_of_one_side": "verification/verus/serving_cut/laws.rs",
     "proof::laws::an_undone_predecessor_authorizes_nothing": "verification/verus/serving_cut/laws.rs",
     "proof::laws::an_acknowledged_erase_is_not_denied": "verification/verus/serving_cut/laws.rs",

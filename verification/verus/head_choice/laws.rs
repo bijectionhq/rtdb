@@ -2,9 +2,7 @@
 
 use vstd::prelude::*;
 
-use rtdb_value::coord::Cut as Basis;
-
-use crate::head_choice::{Health, InstantHead, health, instant_head, replica_selection, retained_cut, tells_the_writer_head};
+use crate::head_choice::{Health, InstantHead, health, instant_head, retained_cut};
 use crate::read_selector::{ReadPoint, ReadSelector};
 
 verus! {
@@ -27,29 +25,6 @@ pub fn the_present_is_never_read_from_a_retained_head(at: ReadSelector)
 {
     let cut = retained_cut(at);
     assert(cut is None);
-}
-
-// LAW: a linearizable read of a follower holds every commit acknowledged before it. The writer confirmed a cut at or past
-// that commit, and the replica answers from no head below the least cut that it is told.
-pub fn a_linearizable_read_of_a_follower_misses_no_acknowledged_commit(at: ReadSelector, confirmed: Basis, acknowledged: u64, shown: u64)
-    requires at.point is Linearizable, acknowledged <= confirmed.version.0,
-{
-    let read = replica_selection(at, Some(confirmed));
-    assert(read is Some);
-    if let Some(read) = read {
-        assert(read.least is Some);
-        if let Some(least) = read.least {
-            if least.position() <= shown {
-                assert(acknowledged <= shown);
-            }
-        }
-    }
-}
-
-// LAW: after a takeover no reader is told the old writer's prefix as the head of the writer.
-pub fn an_ended_replica_names_no_writer_head(read: Basis, prefix: Basis, position: u64) {
-    let told = tells_the_writer_head(true, read, prefix, position);
-    assert(!told);
 }
 
 // LAW: a node whose writes are stopped does not say that it writes.

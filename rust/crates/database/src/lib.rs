@@ -317,7 +317,8 @@ impl DatabaseHandle {
         self.applied_head().await
     }
 
-    /// The writer's head, confirmed after the call. Refused `DATABASE_NOT_HELD` where no writer is.
+    /// A head that holds every commit acknowledged before the call. A writer confirms its own, and a deposed one refuses
+    /// `DATABASE_NOT_HELD`. The seat of a followed database applies the log through the head that a quorum round found.
     pub async fn linearizable_head(&self) -> Result<ConfirmedHead> {
         let start = self.monotonic.now();
         let head = self.confirmed_heads.run(false, |_| async {

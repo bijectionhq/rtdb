@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_database::{
-    feeds::{ChangePage, Changes, MultiFollowerProgress},
+    feeds::{ChangePage, Changes},
     held_read::HeldRead, read_capture::{CapturedHead, DatabaseRead, UnopenedHead},
     read_progress::InflightBasis,
     read_selector::ReadSelector,
-    serving::{HostedFollower, HostedDatabase},
+    serving::HostedDatabase,
     transaction::OrderedTransaction,
 };
 use rtdb_tx::transact::Receipt;
@@ -52,25 +52,6 @@ impl Attachment {
     pub fn write(&self) -> WritePort<'_> { WritePort(self) }
 
     pub fn feed(&self) -> FeedPort<'_> { FeedPort(self) }
-
-    pub fn follower(&self) -> Result<FollowerQuery> {
-        Ok(FollowerQuery(self.placed.follower()?))
-    }
-}
-
-/// SQL admission for a followed database.
-pub struct FollowerQuery(HostedFollower);
-
-impl FollowerQuery {
-    pub async fn query(
-        &self, at: ReadSelector, _now: Timestamp, observe_progress: bool, cancellation: &CancellationToken,
-    ) -> Result<(HeldRead, Option<MultiFollowerProgress>)> {
-        let read = self.0.admit(at, cancellation).await?;
-        let progress = self.0.progress(read.cut().basis, observe_progress, cancellation).await?;
-        Ok((read, progress))
-    }
-
-    pub fn placed(&self) -> &HostedFollower { &self.0 }
 }
 
 impl Attachment {
