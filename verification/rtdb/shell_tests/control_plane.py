@@ -5060,7 +5060,7 @@ class ControlPlaneShellTests(ShellCase):
              "if at > self.database.require_prefix()?.head {\n            return Err(birth_evidence_missing());\n        }",
              "if at > self.database.require_prefix()?.head {\n            return Ok(None);\n        }"),
             ("disposal never drops a forked genesis without a durable birth copy",
-             "self.require_durable_birth(log, segment).await?;", ""),
+             "Ask::Birth => view.require_durable_birth(log, segment).await?,", "Ask::Birth => {}"),
             ("disposal never drops a forked genesis without a durable birth copy",
              "if !durable {\n            return Err(super::restore::birth_evidence_missing());\n        }", ""),
             ("disposal never drops a forked genesis without a durable birth copy",

@@ -1,0 +1,225 @@
+{
+  "summary": "In which order the keys of a covered segment's records are destroyed. No key goes before the birth has its copy, the archive accounts for every record and a registered root covers them, and the key of a newest restore that is alone in its segment stays. A run that is told as done went over every record, or no keeper stores the segment. That the calls do what they answer stays with the callers.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/cut_evidence.rs"
+  ],
+  "required_functions": {
+    "proof::puncture_run::begin": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+    "proof::puncture_run::PunctureRun::step": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+    "proof::puncture_run::PunctureRun::no_needed_key_goes": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+    "proof::laws::a_dropped_segment_keeps_no_key": "verification/verus/puncture_run/laws.rs"
+  },
+  "controls": {
+    "an_empty_segment_owes_a_birth": {
+      "defect": "A segment that holds no record is asked for its first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+          "find": "    if span.base > span.through {\n        Next::Ask(Ask::Archive,",
+          "replace": "    if span.base > span.through && span.base == 0 {\n        Next::Ask(Ask::Archive,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keys_go_before_the_birth_is_kept": {
+      "defect": "The run begins with the archive's account, and nobody asked for the copy of the birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+          "find": "        Next::Ask(Ask::Birth, PunctureRun { span, stage: Stage::Birth })\n    }\n}",
+          "replace": "        Next::Ask(Ask::Archive, PunctureRun { span, stage: Stage::Archive })\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keys_go_under_no_root": {
+      "defect": "Records that no registered root covers lose their keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+          "find": "(Stage::Covers, Told::Yes(false)) => Next::Done(Err(Refusal::Basis)),",
+          "replace": "(Stage::Covers, Told::Yes(false)) => Next::Ask(Ask::Restore, PunctureRun { span, stage: Stage::Restore }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_newest_restore_loses_its_key": {
+      "defect": "The record of the newest restore can't be opened any more.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+          "find": "(Stage::Restore, Told::Yes(true)) => Next::Done(Ok(())),",
+          "replace": "(Stage::Restore, Told::Yes(true)) =>\n                Next::Ask(Ask::Page { from: span.base }, PunctureRun { span, stage: Stage::Page { from: span.base } }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_past_the_end_is_taken": {
+      "defect": "A record above the covered end loses its key.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+          "find": "if count == 0 || from > span.through || count - 1 > span.through - from {",
+          "replace": "if count == 0 || from > span.through || count - 1 > u64::MAX - from {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_record_is_passed_over": {
+      "defect": "The first record of a page keeps its key, and the segment is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+          "find": "                Next::Ask(Ask::Puncture { at: from }, PunctureRun { span, stage: Stage::Puncture { at: from, end: from + (count - 1) } })",
+          "replace": "                Next::Ask(Ask::Puncture { at: from + (count - 1) }, PunctureRun { span, stage: Stage::Puncture { at: from + (count - 1), end: from + (count - 1) } })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_ends_the_run": {
+      "defect": "The run is told as done after its first page.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+          "find": "            (Stage::Puncture { at, end }, Told::Done) => if at >= span.through {",
+          "replace": "            (Stage::Puncture { at, end }, Told::Done) => if at >= end {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_record_is_dropped": {
+      "defect": "The keepers don't answer, and the segment goes with keys that nobody destroyed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+          "find": "(Stage::Nowhere { unread }, Told::Yes(false)) => Next::Done(Err(Refusal::Failed(unread))),",
+          "replace": "(Stage::Nowhere { .. }, Told::Yes(false)) => Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_staged_filter_stays": {
+      "defect": "The filter outside the segment stays readable.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+          "find": "(Stage::Nowhere { .. }, Told::Yes(true)) => Next::Ask(Ask::Filter, PunctureRun { span, stage: Stage::Filter }),",
+          "replace": "(Stage::Nowhere { .. }, Told::Yes(true)) => Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_is_read_again_for_ever": {
+      "defect": "The run asks for the same page once more.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+          "find": "Next::Ask(Ask::Page { from: at + 1 }, PunctureRun { span, stage: Stage::Page { from: at + 1 } })",
+          "replace": "Next::Ask(Ask::Page { from: at }, PunctureRun { span, stage: Stage::Page { from: at } })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_run_may_puncture": {
+      "defect": "The lemma asks nothing of the run.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+          "find": "        requires self.asks(Ask::Puncture { at }),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
+          "function": "no_needed_key_goes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_record_of_another_segment_is_gone": {
+      "defect": "The law asks nothing of where the record lies.",
+      "mutate": [
+        {
+          "file": "verification/verus/puncture_run/laws.rs",
+          "find": "        span.base <= at <= span.through,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/puncture_run/laws.rs",
+          "function": "a_dropped_segment_keeps_no_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

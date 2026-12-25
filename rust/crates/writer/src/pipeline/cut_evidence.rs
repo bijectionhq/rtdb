@@ -27,6 +27,7 @@ mod own_birth;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod pack_walk;
 mod packs;
+mod puncture_run;
 pub use home_archive::{HOME_OWNER,
     CertifiedHomePage, HomeArchive, as_certificate_frame, certificate_log_end, home_certificate_extent,
     owner_certificate_required, single_log_page_cut, single_log_scope_owner,
@@ -681,43 +682,19 @@ impl WriteView<'_> {
     pub(super) async fn puncture_segment_records(
         &self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn, basis: &TrimBasis,
     ) -> Result<KeptRecords> {
-        if segment.genesis.base > through { return self.kept_records(log, segment, through).await; }
-        self.require_durable_birth(log, segment).await?;
-        let kept = self.kept_records(log, segment, through).await?;
-        if log.database() != self.database.options.database || !basis.covers(&log.db, through) { return Err(invalid_evidence()); }
-        if log.restore_segment(&segment.genesis.header(), through).await.map_err(log_error)?.is_some() { return Ok(kept); }
-        let sealed = if basis.checkpoint().genesis().id() == segment.id {
-            Some(log.named_read_basis(segment, basis.named(), self.database.options.parent_roots.as_ref()).await.map_err(log_error)?)
-        } else {
-            None
-        };
-        let mut walk = SpanWalk::over(segment.genesis.base.0, through.0);
-        while let Some(next) = walk.asks().map(Lsn) {
-            let read = match &sealed {
-                Some(checkpoint) => log.segments.read_sealed(segment, checkpoint, next, ARCHIVE_PAGE).await,
-                None => log.segments.read(segment, next, ARCHIVE_PAGE).await,
-            };
-            let page = match read {
-                Ok(page) => page,
-                Err(unread) => {
-                    let destroyed = self.database.options.destroyed_stores.as_ref();
-                    if !log.segment_stored_nowhere(segment, through, destroyed).await? { return Err(log_error(unread)); }
-                    tracing::warn!(database = %log.database(), segment = %segment.id.0, from = next.0, through = through.0,
-                        "No keeper stores the segment any more, so the keys of its unread records stay and its own key goes");
-                    self.puncture_staged_filter().await?;
-                    return Ok(kept);
-                }
-            };
-            if page.records.is_empty() || page.segment != segment.id || page.from != next { return Err(invalid_evidence()); }
-            for &(at, _) in &page.records {
-                walk.take(at.0, at.0).map_err(|_| invalid_evidence())?;
-                self.database.db_log.puncture_frame(&page, at, segment, basis).await?;
-            }
-        }
-        Ok(kept)
+        let span = puncture_run::Span { base: segment.genesis.base.0, through: through.0 };
+        let port = PuncturePort { view: self, log, segment, through, basis, kept: None, sealed: None, page: None };
+        let Ok((end, port)) = drive(lent(puncture_run::begin(span), port), |(ask, mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(puncture_run::Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        end.map_err(|refusal| match refusal {
+            puncture_run::Refusal::Failed(error) => error,
+            puncture_run::Refusal::Basis | puncture_run::Refusal::Beyond | puncture_run::Refusal::Stray => invalid_evidence(),
+        })?;
+        port.kept.ok_or_else(invalid_evidence)
     }
 
-    /// Destroys the key of the staged filter that this database's birth root keeps, where it was born of a filtered fork.
     async fn puncture_staged_filter(&self) -> Result<()> {
         let options = &self.database.options;
         let birth = rtdb_fold_persisted::durable_roots::birth_object(self.database.store.as_ref(), options.database).await?;
@@ -726,6 +703,72 @@ impl WriteView<'_> {
                 options.record_keys.puncture_staged_filter(options.database, &fork).await,
             _ => Ok(()),
         }
+    }
+}
+
+/// The calls of [`puncture_run`] over `segment` through `through`, under `basis`.
+struct PuncturePort<'r> {
+    view: &'r WriteView<'r>,
+    log: &'r DatabaseLog,
+    segment: &'r SegmentRef,
+    through: Lsn,
+    basis: &'r TrimBasis,
+    /// The archive's account of the segment.
+    kept: Option<KeptRecords>,
+    /// The seal of a parked segment under its own basis, which its keepers ask for.
+    sealed: Option<logkeeper_contract::NamedCheckpoint>,
+    /// The page whose records lose their keys now.
+    page: Option<logkeeper_contract::AcceptedPage>,
+}
+
+impl PuncturePort<'_> {
+    async fn answer(&mut self, ask: puncture_run::Ask) -> Result<puncture_run::Told<Anomaly>> {
+        use puncture_run::{Ask, Told};
+
+        let Self { view, log, segment, through, basis, .. } = *self;
+        let options = &view.database.options;
+        match ask {
+            Ask::Birth => view.require_durable_birth(log, segment).await?,
+            Ask::Archive => self.kept = Some(view.kept_records(log, segment, through).await?),
+            Ask::Covers => return Ok(Told::Yes(log.database() == options.database && basis.covers(&log.db, through))),
+            Ask::Restore => {
+                let only = log.restore_segment(&segment.genesis.header(), through).await.map_err(log_error)?.is_some();
+                if !only && basis.checkpoint().genesis().id() == segment.id {
+                    self.sealed = Some(log.named_read_basis(segment, basis.named(), options.parent_roots.as_ref()).await.map_err(log_error)?);
+                }
+                return Ok(Told::Yes(only));
+            }
+            Ask::Page { from } => {
+                let from = Lsn(from);
+                let read = match &self.sealed {
+                    Some(checkpoint) => log.segments.read_sealed(segment, checkpoint, from, ARCHIVE_PAGE).await,
+                    None => log.segments.read(segment, from, ARCHIVE_PAGE).await,
+                };
+                let page = match read {
+                    Ok(page) => page,
+                    Err(unread) => return Ok(Told::Unread(log_error(unread))),
+                };
+                let in_place = page.records.iter().zip(from.0..).all(|((at, _), place)| at.0 == place);
+                if page.segment != segment.id || page.from != from || !in_place { return Err(invalid_evidence()); }
+                let count = page.records.len() as u64;
+                self.page = Some(page);
+                return Ok(Told::Page { count });
+            }
+            Ask::Puncture { at } => {
+                let page = self.page.as_ref().ok_or_else(invalid_evidence)?;
+                view.database.db_log.puncture_frame(page, Lsn(at), segment, basis).await?;
+            }
+            Ask::Nowhere => {
+                let nowhere = log.segment_stored_nowhere(segment, through, options.destroyed_stores.as_ref()).await?;
+                if nowhere {
+                    tracing::warn!(database = %log.database(), segment = %segment.id.0, through = through.0,
+                        "No keeper stores the segment any more, so the keys of its unread records stay and its own key goes");
+                }
+                return Ok(Told::Yes(nowhere));
+            }
+            Ask::Filter => view.puncture_staged_filter().await?,
+        }
+        Ok(Told::Done)
     }
 }
 

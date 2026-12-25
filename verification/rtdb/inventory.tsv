@@ -12322,3 +12322,12 @@ verification/verus/release_run/proof.rs	-	verus	keep	r-w1-core	A source of a los
 verification/verus/release_run/proof.rs	release_run	verus	keep	r-w1-core	A source of a lost region is freed only from a replacement whose id is spent and that the witness does not name (release_run)	design	active
 rust/crates/cell/src/lifecycle/region_recovery/installer.rs	release_run	verus	keep	r-w1-core	A source of a lost region is freed only from a replacement whose id is spent and that the witness does not name (release_run)	design	active
 rust/crates/effects/src/plan/contract.rs	release_run	verus	keep	r-w1-core	A source of a lost region is freed only from a replacement whose id is spent and that the witness does not name (release_run)	design	active
+verification/verus/puncture_run/area.json	-	verus	keep	r-w1-core	In which order the keys of a covered segment's records are destroyed (puncture_run)	design	active
+verification/verus/puncture_run/area.json	puncture_run	verus	keep	r-w1-core	In which order the keys of a covered segment's records are destroyed (puncture_run)	design	active
+verification/verus/puncture_run/laws.rs	-	verus	keep	r-w1-core	In which order the keys of a covered segment's records are destroyed (puncture_run)	design	active
+verification/verus/puncture_run/laws.rs	puncture_run	verus	keep	r-w1-core	In which order the keys of a covered segment's records are destroyed (puncture_run)	design	active
+verification/verus/puncture_run/proof.rs	-	verus	keep	r-w1-core	In which order the keys of a covered segment's records are destroyed (puncture_run)	design	active
+verification/verus/puncture_run/proof.rs	puncture_run	verus	keep	r-w1-core	In which order the keys of a covered segment's records are destroyed (puncture_run)	design	active
+rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs	puncture_run	verus	keep	r-w1-core	In which order the keys of a covered segment's records are destroyed (puncture_run)	design	active
+rust/crates/effects/src/plan/contract.rs	puncture_run	verus	keep	r-w1-core	In which order the keys of a covered segment's records are destroyed (puncture_run)	design	active
+rust/crates/writer/src/pipeline/cut_evidence.rs	puncture_run	verus	keep	r-w1-core	In which order the keys of a covered segment's records are destroyed (puncture_run)	design	active

@@ -2603,7 +2603,7 @@ class HistoryShellTests(ShellCase):
             ("the staged filter and birth record seal under the same leaf and carry the same salt",
              "let sealed = payload.seal(&assigned, seal, &name)?;", "let sealed = self.seal(address, &payload).await?;"),
             ("segment puncture takes each original record with its batch",
-             'self.database.db_log.puncture_frame(&page, at, segment, basis).await?;', ""),
+             'view.database.db_log.puncture_frame(page, Lsn(at), segment, basis).await?;', ""),
             ("the patch encodes the redacted batch and hashes only its page bytes",
              "encode_padded_page(schema.as_ref(), &redaction.batch, metadata_length, body_length, memory)?",
              "encode_padded_page(schema.as_ref(), &batch, metadata_length, body_length, memory)?"),
@@ -2696,13 +2696,13 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "frame-commitment", "segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base",
-            "SpanWalk::over(segment.genesis.base.0, through.0)",
-            ("SpanWalk::over(segment.genesis.base.0.saturating_sub(1), through.0)",),
+            "base: segment.genesis.base.0, through: through.0 }",
+            ("base: segment.genesis.base.0.saturating_sub(1), through: through.0 }",),
         )
         self.check_rejected_replacements(
             "frame-commitment", "segment puncture takes each original record with its batch",
-            "self.database.db_log.puncture_frame(&page, at, segment, basis).await?;",
-            ("if page.records.len() == 1 { self.database.db_log.puncture_frame(&page, at, segment, basis).await?; }",),
+            "view.database.db_log.puncture_frame(page, Lsn(at), segment, basis).await?;",
+            ("if page.records.len() == 1 { view.database.db_log.puncture_frame(page, Lsn(at), segment, basis).await?; }",),
         )
 
         self.check_rejected_replacements(
