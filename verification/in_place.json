@@ -3518,6 +3518,8 @@
         "rtdb_typed::read::page_room::WalkCount::wants": "rust/crates/typed/src/read/page_room.rs",
         "rtdb_typed::read::page_room::history_cost": "rust/crates/typed/src/read/page_room.rs",
         "rtdb_typed::read::page_room::most_edits": "rust/crates/typed/src/read/page_room.rs",
+        "rtdb_typed::read::reader_reach::opens": "rust/crates/typed/src/read/reader_reach.rs",
+        "rtdb_typed::read::reader_reach::serves_in_order": "rust/crates/typed/src/read/reader_reach.rs",
         "rtdb_typed::read::row_page::RowPage::into_parts": "rust/crates/typed/src/read/row_page.rs",
         "rtdb_typed::read::row_page::RowPage::is_full": "rust/crates/typed/src/read/row_page.rs",
         "rtdb_typed::read::row_page::RowPage::new": "rust/crates/typed/src/read/row_page.rs",

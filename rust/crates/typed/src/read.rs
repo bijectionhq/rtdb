@@ -79,6 +79,8 @@ mod page_cuts;
 mod page_room;
 mod primary;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reader_reach;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_page;
 pub mod series;
 mod work;
@@ -88,6 +90,7 @@ use held::{Held, Reads, Sought};
 pub(crate) use held::Reach;
 use minimum::{minimum_answer, ordered_minimum};
 use page_bytes::{PageBytes, Room};
+use reader_reach::{Opens, Sight, opens, serves_in_order};
 
 /// The caller's managed writer scope, when the request names an epoch.
 pub struct ReadIndexScope {
@@ -2298,11 +2301,16 @@ pub async fn read_subject_candidates<S: SectionSource>(
 
 /// A scope on the place label can read ordered sections over an exact, fully admitted place selection.
 pub fn ordered_rows_admitted(predicate: &crate::filter::Predicate, visibility: Option<&str>, access: RowAccess<'_>) -> bool {
+    let places = predicate.closed_places();
+    let all_labelled = places.is_some_and(|places| places.iter().all(|place| !place.is_empty() && access.admits(Some(place))));
+    serves_in_order(sight(access), visibility == Some(crate::model::PLACE), places.is_some(), all_labelled)
+}
+
+fn sight(access: RowAccess<'_>) -> Sight {
     match access {
-        RowAccess::All => true,
-        RowAccess::Labels(labels) => visibility == Some(crate::model::PLACE)
-            && predicate.closed_places().is_some_and(|places| places.iter().all(|place| !place.is_empty() && labels.contains(place))),
-        RowAccess::Hidden => false,
+        RowAccess::All => Sight::Every,
+        RowAccess::Labels(_) => Sight::Labelled,
+        RowAccess::Hidden => Sight::Nothing,
     }
 }
 
@@ -2331,12 +2339,12 @@ impl<'a> RankedAccess<'a> {
     pub(crate) fn scope(
         places: BTreeSet<Vec<u8>>, visibility: Option<&str>, access: RowAccess<'a>,
     ) -> (BTreeSet<Vec<u8>>, Self) {
-        match access {
-            RowAccess::All => (places, Self::Unrestricted),
-            RowAccess::Hidden => (places, Self::Hidden),
-            RowAccess::Labels(_) if visibility == Some(crate::model::PLACE) =>
+        match (opens(sight(access), visibility == Some(crate::model::PLACE)), access) {
+            (Opens::Every, _) => (places, Self::Unrestricted),
+            (Opens::AdmittedPlaces, _) =>
                 (places.into_iter().filter(|place| access.admits(Some(place))).collect(), Self::AdmittedPlaces),
-            RowAccess::Labels(labels) => (places, Self::Versions(labels)),
+            (Opens::AdmittedVersions, RowAccess::Labels(labels)) => (places, Self::Versions(labels)),
+            (Opens::AdmittedVersions | Opens::Nothing, _) => (places, Self::Hidden),
         }
     }
 

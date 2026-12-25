@@ -1,0 +1,134 @@
+{
+  "summary": "What a read opens for its reader is chosen by the table's label before a row is read. A place is read whole only where the reader may see each of its rows, so no router, statistic, count or work limit tells of a hidden row.",
+  "caller_sources": [
+    "rust/crates/typed/src/read.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::reader_reach::opens": "rust/crates/typed/src/read/reader_reach.rs",
+    "proof::reader_reach::serves_in_order": "rust/crates/typed/src/read/reader_reach.rs"
+  },
+  "controls": {
+    "a_label_inside_a_place_opens_it_whole": {
+      "defect": "A reader of labels gets a place whole although its rows have labels of their own. Its statistics count hidden rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/reader_reach.rs",
+          "find": "Sight::Labelled => if place_is_label { Opens::AdmittedPlaces } else { Opens::AdmittedVersions },",
+          "replace": "Sight::Labelled => Opens::AdmittedPlaces,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/reader_reach.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_of_labels_opens_every_place": {
+      "defect": "A reader of labels opens the places of others where the place is the label.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/reader_reach.rs",
+          "find": "if place_is_label { Opens::AdmittedPlaces }",
+          "replace": "if place_is_label { Opens::Every }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/reader_reach.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "public_readers_read_versions": {
+      "defect": "A reader who may see nothing of the table reads its versions.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/reader_reach.rs",
+          "find": "Sight::Nothing => Opens::Nothing",
+          "replace": "Sight::Nothing => Opens::AdmittedVersions"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/reader_reach.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ranking_leaves_the_places_of_its_reader_out": {
+      "defect": "A reader who may see each row at a place never gets it whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/reader_reach.rs",
+          "find": "if place_is_label { Opens::AdmittedPlaces }",
+          "replace": "if place_is_label { Opens::AdmittedVersions }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/reader_reach.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ordered_page_looks_at_a_foreign_place": {
+      "defect": "An ordered page serves a request that names a place whose label the reader does not have. Its work limit tells of the rows there.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/reader_reach.rs",
+          "find": "Sight::Labelled => place_is_label && closed && all_labelled",
+          "replace": "Sight::Labelled => place_is_label && closed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/reader_reach.rs",
+          "function": "serves_in_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ordered_page_looks_at_hidden_versions": {
+      "defect": "An ordered page serves a reader of labels although the label is a column.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/reader_reach.rs",
+          "find": "Sight::Labelled => place_is_label && closed && all_labelled",
+          "replace": "Sight::Labelled => closed && all_labelled"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/reader_reach.rs",
+          "function": "serves_in_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_ordered_page_for_a_reader_of_labels": {
+      "defect": "A reader of labels gets no ordered page of his own places.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/reader_reach.rs",
+          "find": "Sight::Labelled => place_is_label && closed && all_labelled",
+          "replace": "Sight::Labelled => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/reader_reach.rs",
+          "function": "serves_in_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

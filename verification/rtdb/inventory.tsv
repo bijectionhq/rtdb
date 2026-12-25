@@ -11599,3 +11599,9 @@ verification/verus/feed_cursor/area.json	-	verus	keep	r-w4-query	FEED-CURSOR-1: 
 verification/verus/feed_cursor/area.json	feed_cursor	verus	keep	r-w4-query	FEED-CURSOR-1: cursors are ordered by the events before them, and no page claims an event that it left out	design	active
 verification/verus/feed_cursor/proof.rs	-	verus	keep	r-w4-query	FEED-CURSOR-1: cursors are ordered by the events before them, and no page claims an event that it left out	design	active
 verification/verus/feed_cursor/proof.rs	feed_cursor	verus	keep	r-w4-query	FEED-CURSOR-1: cursors are ordered by the events before them, and no page claims an event that it left out	design	active
+rust/crates/typed/src/read/reader_reach.rs	reader_reach	verus	keep	r-w4-query	READER-REACH-1: a read takes exactly the rows that its reader may see, and no place with a hidden row whole	design	active
+rust/crates/typed/src/read.rs	reader_reach	verus	keep	r-w4-query	READER-REACH-1: a read takes exactly the rows that its reader may see, and no place with a hidden row whole	design	active
+verification/verus/reader_reach/area.json	-	verus	keep	r-w4-query	READER-REACH-1: a read takes exactly the rows that its reader may see, and no place with a hidden row whole	design	active
+verification/verus/reader_reach/area.json	reader_reach	verus	keep	r-w4-query	READER-REACH-1: a read takes exactly the rows that its reader may see, and no place with a hidden row whole	design	active
+verification/verus/reader_reach/proof.rs	-	verus	keep	r-w4-query	READER-REACH-1: a read takes exactly the rows that its reader may see, and no place with a hidden row whole	design	active
+verification/verus/reader_reach/proof.rs	reader_reach	verus	keep	r-w4-query	READER-REACH-1: a read takes exactly the rows that its reader may see, and no place with a hidden row whole	design	active
