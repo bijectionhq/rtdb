@@ -122,7 +122,6 @@ Look at the tag, because it is no error.
 == After a COMMIT without an answer
 
 SQLSTATE `40003`, and a connection that ends before the answer to `COMMIT` or to a statement that commits by itself, leave the outcome unknown.
-In a transaction with a client key, each error before the key was looked up is `40003` too, and it replaces `40001`: a driver that repeats by itself only on `40001` must be told to repeat the transaction under the same key, which is safe.
 A new `COMMIT` cannot ask for it, and a failed retry does not say that the first one was not applied: it can still be on its way.
 The PostgreSQL protocol and Flight SQL carry no retry key, so the application names its own operation in the transaction:
 

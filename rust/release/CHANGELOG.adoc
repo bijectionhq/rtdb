@@ -832,10 +832,9 @@ It says `NOT_APPLIED` once the original database has been dropped or replaced an
 * A `Transact` or `TxStatus` of `rtdb.v1` that is refused before its key was looked up says `MAY_HAVE_APPLIED`: when a right was taken away, the database is not attached, the node only reads, or the request is wrong.
 The refusal does not say whether the key was used.
 * The replacement of a pool key that a later replacement overtook, and the declaration of a lost region whose grant was renewed since, say `MAY_HAVE_APPLIED`: an earlier send can have done it.
-* A SQL commit under a client key that ends before its key was looked up, or that fails on rows which an earlier send of the same commit wrote, says `MAY_HAVE_APPLIED` (`40003` over the PostgreSQL protocol).
+* A SQL commit under a client key that ends before its key was looked up, or that fails on rows which an earlier send of the same commit wrote, says `MAY_HAVE_APPLIED`.
 * A transaction under a client key that fails before its commit says `MAY_HAVE_APPLIED` too, because an earlier transaction under that key may have been applied: for each refused or failed statement, also a read, for a refused `SET TRANSACTION` that names a key, and when a right is missing. Its `COMMIT` is an error with that effect instead of the answer `ROLLBACK`.
 * When a write of such a transaction cannot be staged, the key is looked up at once. If nothing was applied under it, the failure and all that follows in the transaction say `NOT_APPLIED`, and `COMMIT` answers `ROLLBACK`. If a transaction was committed under it, the error carries its id as `recorded-tx-id`, so a client whose write can never be staged again need not repeat it.
-* While such a key is open, the PostgreSQL protocol reports `40003` for each failed statement, also where it was `40001`. A driver that repeats by itself on `40001` does not do so then. Repeat the whole transaction under the same key: that is safe.
 
 Send the same request again with the same key until it gives a receipt, and do not write under a new key meanwhile.
 The code of each error stays the same, except for a commit that is cancelled or times out before its lookup: it ends as completion unknown.
