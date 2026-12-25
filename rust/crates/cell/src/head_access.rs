@@ -31,6 +31,7 @@ use ended::{OwnHead, ReadThrough};
 mod remote_idle_beacon;
 pub use remote_idle_beacon::RemoteIdleBeacon;
 mod due_page;
+mod filter_step;
 mod row_deadlines;
 mod fired_databases;
 pub use fired_databases::FiredDatabasePage;
@@ -691,8 +692,12 @@ impl HeadAccess {
         let pool = self.logs.of(&reader.pool).await?;
         let opening = reader.opener.record_keys().open_fork_filter(&pool.database(database)).await?;
         let current = head_evidence::observe(&pool, db).await?;
+        match filter_step::filter_head(matches!(current.head.value, Head::End { .. }), current.head.pool == reader.pool) {
+            filter_step::FilterHead::Opens => {}
+            filter_step::FilterHead::Ended => return Err(Anomaly::ended()),
+            filter_step::FilterHead::Elsewhere => return Err(keeper_refusal(Refusal::NotInScope)),
+        }
         if let Some(epoch) = writer_epoch {
-            if matches!(current.head.value, Head::End { .. }) { return Err(Anomaly::ended()); }
             head_evidence::require_scope(&pool, db, &current, epoch).await?;
         }
         Ok(opening)

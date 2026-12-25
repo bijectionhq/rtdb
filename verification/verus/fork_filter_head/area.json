@@ -1,0 +1,51 @@
+{
+  "summary": "Whether the filter of a forked database is opened from a pool.",
+  "caller_sources": [
+    "rust/crates/cell/src/head_access.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::filter_step::filter_head": "rust/crates/cell/src/head_access/filter_step.rs",
+    "proof::laws::no_former_pool_opens_a_filter": "verification/verus/fork_filter_head/laws.rs"
+  },
+  "controls": {
+    "a_filter_of_an_ended_database_opens": {
+      "defect": "The filter of an ended database is opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/filter_step.rs",
+          "find": "if ended { return FilterHead::Ended; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/filter_step.rs",
+          "function": "filter_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_former_pool_opens_a_filter": {
+      "defect": "A pool that the database has left opens its filter.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/filter_step.rs",
+          "find": "if here { FilterHead::Opens } else { FilterHead::Elsewhere }",
+          "replace": "FilterHead::Opens"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/filter_step.rs",
+          "function": "filter_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
