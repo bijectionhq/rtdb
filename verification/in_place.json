@@ -6928,6 +6928,11 @@
         "rtdb_geometry::float::over": "rust/crates/geometry/src/float.rs",
         "rtdb_geometry::float::raised": "rust/crates/geometry/src/float.rs",
         "rtdb_geometry::float::times": "rust/crates/geometry/src/float.rs",
+        "rtdb_geometry::predicates::answers::asked": "rust/crates/geometry/src/predicates/answers.rs",
+        "rtdb_geometry::predicates::answers::beyond": "rust/crates/geometry/src/predicates/answers.rs",
+        "rtdb_geometry::predicates::answers::may_be_within": "rust/crates/geometry/src/predicates/answers.rs",
+        "rtdb_geometry::predicates::answers::nearest_edges": "rust/crates/geometry/src/predicates/answers.rs",
+        "rtdb_geometry::predicates::answers::widened": "rust/crates/geometry/src/predicates/answers.rs",
         "rtdb_geometry::predicates::box_sides::are_opposite": "rust/crates/geometry/src/predicates/box_sides.rs",
         "rtdb_geometry::predicates::box_sides::clip": "rust/crates/geometry/src/predicates/box_sides.rs",
         "rtdb_geometry::predicates::box_sides::keeps": "rust/crates/geometry/src/predicates/box_sides.rs",
@@ -7104,6 +7109,12 @@
           "file": "rust/crates/geometry/src/cells/curve.rs",
           "find": "raw >= 0x0300_0000_0000_0000 {",
           "replace": "raw >= 0x0380_0000_0000_0000 {"
+        },
+        "an_infinite_accuracy_is_taken": {
+          "function": "rtdb_geometry::predicates::answers::asked",
+          "file": "rust/crates/geometry/src/predicates/answers.rs",
+          "find": "!at_most(a, GREATEST)",
+          "replace": "!at_most(a, a)"
         }
       }
     },

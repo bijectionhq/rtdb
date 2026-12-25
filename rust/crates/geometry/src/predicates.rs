@@ -1,5 +1,7 @@
 //! Bounded reference spatial execution in a declared coordinate space.
 //! Index covers accelerate these answers and never replace their predicates.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod answers;
 #[cfg(test)]
 mod arc_intervals_tests;
 pub mod box_relation;
@@ -15,8 +17,10 @@ mod box_sides;
 pub(crate) mod reach;
 pub use places::Classification;
 pub use reach::{distance_reach, distance_slack, CoverPredicate, MAX_POINT_DISTANCE_METRES};
+use answers::{asked, nearest_edges, Asked, Edges};
 use reach::within_slack;
 pub use crate::topology::relation::Predicate as TopologyPredicate;
+use crate::topology::relation::PreparedTopology;
 
 /// Interior and boundary predicates share the exact arc relation owner.
 pub fn topology(
@@ -166,18 +170,13 @@ pub fn classify_box(
 ) -> Result<Classification, GeometryRefusal> {
     work.charge(1)?;
     work.allocate(512)?;
-    let Some(accuracy) = accuracy_m else {
-        return Ok(Classification::Unknown);
+    let accuracy = match asked(accuracy_m) {
+        Asked::Unknown => return Ok(Classification::Unknown),
+        Asked::Refused => return Err(bad_accuracy()),
+        Asked::Itself => return Ok(places::settled(false, !area.has(point))),
+        Asked::Within(metres) => metres,
     };
-    if !accuracy.is_finite() || accuracy < 0.0 {
-        return Err(crate::invalid(
-            "Accuracy must be finite non-negative metres",
-        ));
-    }
     let inside = area.has(point);
-    if accuracy == 0.0 {
-        return Ok(places::settled(false, !inside));
-    }
     // A box's sides along parallels are coordinate ranges, not arcs: the
     // nearest point of one is on the point's own meridian when the range
     // holds it, and an end otherwise. Its sides along meridians are arcs,
@@ -272,7 +271,7 @@ fn point_relation(
     geometry: &Geometry,
     work: &mut GeometryWork,
 ) -> Result<Rel, GeometryRefusal> {
-    crate::topology::relation::PreparedTopology::new(geometry, work)?.relation(point, work)
+    PreparedTopology::new(geometry, work)?.relation(point, work)
 }
 pub fn intersects(
     a: &Geometry,
@@ -337,13 +336,24 @@ pub fn classify(
     area: &Geometry,
     work: &mut GeometryWork,
 ) -> Result<Classification, GeometryRefusal> {
-    classify_with(point, accuracy_m, area, None, None, work)
+    classified(point, accuracy_m, area, Held::Nothing, work)
 }
 
-fn classify_with(
-    point: Pos, accuracy_m: Option<f64>, area: &Geometry,
-    topology: Option<&crate::topology::relation::PreparedTopology>,
-    edges: Option<&[(Pos, Pos)]>, work: &mut GeometryWork,
+/// The topology that an answer goes by.
+#[derive(Clone, Copy)]
+enum Held<'a> {
+    /// None is held, so one is built.
+    Nothing,
+    /// It is held, and the work of building it is charged again.
+    Charged(&'a PreparedTopology),
+    Ready(&'a PreparedTopology),
+}
+
+/// The one classification in a shape, prepared or not: the same relation, the
+/// same edges and the same steps from them. Only who built the topology
+/// differs.
+fn classified(
+    point: Pos, accuracy_m: Option<f64>, area: &Geometry, held: Held<'_>, work: &mut GeometryWork,
 ) -> Result<Classification, GeometryRefusal> {
     area.space.validate_kernel()?;
     if !area.space.is_ground() {
@@ -351,39 +361,40 @@ fn classify_with(
             "Classification requires explicit ground projection",
         ));
     }
-    let Some(accuracy) = accuracy_m else {
-        return Ok(Classification::Unknown);
+    let within = match asked(accuracy_m) {
+        Asked::Unknown => return Ok(Classification::Unknown),
+        Asked::Refused => return Err(bad_accuracy()),
+        Asked::Itself => None,
+        Asked::Within(metres) => Some(metres),
     };
-    if !accuracy.is_finite() || accuracy < 0.0 {
-        return Err(crate::invalid(
-            "Accuracy must be finite non-negative metres",
-        ));
-    }
-    if accuracy > 0.0
+    if let Some(accuracy) = within
         && is_area(area)
         && let Coords::Collection(members) = &area.coords
     {
         return collection::classify(point, accuracy, area, members, work);
     }
-    let relation = match topology {
-        Some(topology) => topology.replay_relation(area, point, work)?,
-        None => point_relation(point, area, work)?,
-    };
-    if accuracy == 0.0 {
-        return Ok(places::settled(false, relation == Rel::Outside));
-    }
     let fresh;
-    let edges = match edges {
-        Some(edges) => edges,
-        None => { fresh = segments(area); &fresh }
+    let (relation, topology) = match held {
+        Held::Ready(topology) => (topology.relation(point, work)?, topology),
+        Held::Charged(topology) => (topology.replay_relation(area, point, work)?, topology),
+        Held::Nothing => {
+            fresh = PreparedTopology::new(area, work)?;
+            (fresh.relation(point, work)?, &fresh)
+        },
     };
-    by_edges(point, accuracy, relation, area, edges, work)
+    match within {
+        None => Ok(places::settled(false, relation == Rel::Outside)),
+        Some(accuracy) => by_edges(point, accuracy, relation, area, &topology.packed().edges, work),
+    }
 }
 
+fn bad_accuracy() -> GeometryRefusal { crate::invalid("Accuracy must be finite non-negative metres") }
+
 /// The classification of a position at a known accuracy above zero, from its
-/// own relation and its distances to the edges. Every edge of an area bounds
-/// it, but for those along the antimeridian: where the area goes on beyond
-/// 180, they are a cut. Only those are asked for what they bound.
+/// own relation and its distances to the edges of its topology. Every edge of
+/// an area bounds it, but for those along the antimeridian: where another
+/// part goes on beyond 180, they are a cut. Only those are asked for what
+/// they bound.
 fn by_edges(
     point: Pos, accuracy: f64, relation: Rel, area: &Geometry, edges: &[(Pos, Pos)], work: &mut GeometryWork,
 ) -> Result<Classification, GeometryRefusal> {
@@ -395,9 +406,11 @@ fn by_edges(
         let nearest = if on_seam(edge) { &mut seam } else { &mut boundary };
         *nearest = space_segment_distance(&area.space, (point, point), edge, *nearest, work)?;
     }
-    let near = within_slack(boundary, accuracy)
-        || within_slack(seam, accuracy)
-            && collection::reaches_boundary(point, accuracy, area, &[area], &on_seam, work)?;
+    let near = match nearest_edges(boundary, seam, accuracy) {
+        Edges::Near => true,
+        Edges::Apart => false,
+        Edges::NearTheSeam => collection::reaches_boundary(point, accuracy, area, &[area], &on_seam, work)?,
+    };
     Ok(places::settled(near, relation == Rel::Outside))
 }
 
@@ -413,14 +426,12 @@ pub fn classify_circle(
     if !radius_m.is_finite() || radius_m < 0.0 {
         return Err(crate::invalid("Radius must be finite non-negative metres"));
     }
-    let Some(accuracy) = accuracy_m else {
-        return Ok(Classification::Unknown);
+    let accuracy = match asked(accuracy_m) {
+        Asked::Unknown => return Ok(Classification::Unknown),
+        Asked::Refused => return Err(bad_accuracy()),
+        Asked::Itself => 0.0,
+        Asked::Within(metres) => metres,
     };
-    if !accuracy.is_finite() || accuracy < 0.0 {
-        return Err(crate::invalid(
-            "Accuracy must be finite non-negative metres",
-        ));
-    }
     if radius_m >= MAX_POINT_DISTANCE_METRES {
         return Ok(Classification::Inside);
     }

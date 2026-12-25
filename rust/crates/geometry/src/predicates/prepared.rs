@@ -2,6 +2,7 @@
 //! bounds select candidates for metric refinement and conservative covers.
 use std::ops::Deref;
 
+use super::answers::{self, beyond, Beyond};
 use crate::{
     arcs,
     cells::{
@@ -217,15 +218,14 @@ impl PreparedGeometry {
         Ok(CellRelation::Misses)
     }
 
-    /// A lower bound on the auxiliary angle from a cell the geometry misses
-    /// to the geometry, or None when it is past `limit` radians.
-    fn angle_to_cell(
+    /// Whether the geometry can come within `limit` radians of auxiliary
+    /// angle of a cell that it misses.
+    fn may_reach(
         &self,
         cell: &Cell,
         limit: f64,
         work: &mut GeometryWork,
-    ) -> Result<Option<f64>, GeometryRefusal> {
-        let mut best: Option<f64> = None;
+    ) -> Result<bool, GeometryRefusal> {
         let edges = cell.edge_rounding();
         for (p, q) in self.packed().in_box(widened(cell.bounds(), limit), work)? {
             work.charge(8)?;
@@ -233,12 +233,12 @@ impl PreparedGeometry {
             let arc = arcs::angle(a, b);
             // The bound also holds the angles to the edge's ends, which
             // stand no more than the edge's length above the true angle.
-            let angle = cell.angle_to_arc(a, b) - (edges + arcs::nearest_rounding(arc).min(arc));
-            if angle * (1.0 - 1e-12) <= limit && best.is_none_or(|best| angle < best) {
-                best = Some(angle);
+            let rounding = edges + arcs::nearest_rounding(arc).min(arc);
+            if answers::may_be_within(cell.angle_to_arc(a, b), rounding, limit) {
+                return Ok(true);
             }
         }
-        Ok(best)
+        Ok(false)
     }
 
     pub fn topology(
@@ -272,7 +272,7 @@ impl PreparedGeometry {
         self.geometry.position_count().saturating_mul(std::mem::size_of::<(Pos, Pos)>())
     }
 
-    /// Retains the reference traversal order for exact distance and classification.
+    /// Retains the reference traversal order for exact distance.
     pub fn prepare_reference_segments(&mut self) {
         if self.reference_segments.is_none() {
             let segments = super::segments(&self.geometry);
@@ -307,8 +307,8 @@ impl PreparedGeometry {
     pub fn classify_exact(
         &self, point: Pos, accuracy_m: Option<f64>, work: &mut GeometryWork,
     ) -> Result<super::Classification, GeometryRefusal> {
-        super::classify_with(point, accuracy_m, &self.geometry, self.topology.as_ref(),
-            self.reference_segments.as_deref(), work)
+        super::classified(point, accuracy_m, &self.geometry,
+            self.topology.as_ref().map_or(super::Held::Nothing, super::Held::Charged), work)
     }
 
     pub fn intersects(
@@ -384,51 +384,28 @@ impl PreparedGeometry {
         accuracy_m: Option<f64>,
         work: &mut GeometryWork,
     ) -> Result<super::Classification, GeometryRefusal> {
-        if !self.space.is_ground() {
-            return Err(crate::invalid(
-                "Classification requires explicit ground projection",
-            ));
-        }
-        if self.kind == crate::Kind::GeometryCollection {
-            return super::classify(point, accuracy_m, &self.geometry, work);
-        }
-        let Some(accuracy) = accuracy_m else {
-            return Ok(super::Classification::Unknown);
-        };
-        if !accuracy.is_finite() || accuracy < 0.0 {
-            return Err(crate::invalid(
-                "Accuracy must be finite non-negative metres",
-            ));
-        }
-        let relation = self.point(point, work)?;
-        if accuracy > 0.0 {
-            return super::by_edges(point, accuracy, relation, &self.geometry, self.edges(), work);
-        }
-        Ok(super::places::settled(false, relation == Rel::Outside))
+        super::classified(
+            point,
+            accuracy_m,
+            &self.geometry,
+            self.topology.as_ref().map_or(super::Held::Nothing, super::Held::Ready),
+            work,
+        )
     }
 }
 
 /// A longitude/latitude box widened by an auxiliary angle, for candidate
 /// searches only: latitude by the angle with a margin for the step from
 /// reduced to geodetic latitude, longitude by the widest the angle spans at
-/// the box's poleward edge; past a pole every longitude.
+/// the box's poleward edge. That the sine and its inverse are off by less than
+/// these margins is a premise on libm.
 fn widened(bounds: [f64; 4], angle: f64) -> [f64; 4] {
     let pad = angle.to_degrees() * 1.01 + 1e-9;
-    let (south, north) = (bounds[1] - pad, bounds[3] + pad);
-    if south <= -90.0 || north >= 90.0 {
-        return [-180.0, south.max(-90.0), 180.0, north.min(90.0)];
-    }
-    let edge = south.abs().max(north.abs()).to_radians();
+    let edge = (bounds[1] - pad).abs().max((bounds[3] + pad).abs()).to_radians();
     let sine = libm::sin(angle) / libm::cos(edge);
-    let spread = if sine >= 1.0 {
-        180.0
-    } else {
-        libm::asin(sine).to_degrees() * 1.01 + 1e-9
-    };
-    if spread >= 180.0 || bounds[2] - bounds[0] + 2.0 * spread >= 360.0 {
-        return [-180.0, south, 180.0, north];
-    }
-    [bounds[0] - spread, south, bounds[2] + spread, north]
+    // An angle that reaches over the pole has no arc sine.
+    let spread = libm::asin(sine).to_degrees() * 1.01 + 1e-9;
+    answers::widened(bounds, pad, spread)
 }
 
 /// The cells within `reach_m` metres of a prepared geometry. A radian of
@@ -442,17 +419,15 @@ pub struct Near<'a> {
 impl CellTarget for Near<'_> {
     fn relate(&self, cell: &Cell, work: &mut GeometryWork) -> Result<CellRelation, GeometryRefusal> {
         let relation = self.geometry.relate_cell(cell, work)?;
-        if relation != CellRelation::Misses || self.reach_m <= 0.0 {
+        if relation != CellRelation::Misses {
             return Ok(relation);
         }
-        let limit = self.reach_m / SEMI_MINOR_AXIS_METRES;
-        if limit >= std::f64::consts::FRAC_PI_4 {
-            return Ok(CellRelation::Meets);
-        }
-        Ok(match self.geometry.angle_to_cell(cell, limit, work)? {
-            Some(_) => CellRelation::Meets,
-            None => CellRelation::Misses,
-        })
+        let reached = match beyond(self.reach_m, SEMI_MINOR_AXIS_METRES) {
+            Beyond::Nothing => false,
+            Beyond::Everywhere => true,
+            Beyond::Within(limit) => self.geometry.may_reach(cell, limit, work)?,
+        };
+        Ok(if reached { CellRelation::Meets } else { CellRelation::Misses })
     }
 }
 
@@ -699,6 +674,28 @@ mod tests {
                     panic!("distance {left}, {right}: {actual:?} differs from {expected:?}")
                 },
             }
+        }
+        Ok(())
+    }
+
+    /// A ring round the pole has edges out and back along 180 that bound nothing. Neither way takes them for a boundary.
+    #[test]
+    fn a_cut_along_the_antimeridian_is_no_boundary_prepared_or_not() -> Result<(), GeometryRefusal> {
+        use super::super::Classification::{Inside, Outside, Uncertain};
+        let ring = vec![
+            [180., 60.], [180., 90.], [-180., 90.], [-180., 60.], [-90., 60.], [0., 60.], [90., 60.], [180., 60.],
+        ];
+        let cap = Geometry::new(Kind::Polygon, Coords::Lines(vec![ring]), GeometrySpace::wgs84_xy());
+        let mut prepared = PreparedGeometry::new(cap.clone(), super::Preparation::Topology, &mut GeometryWork::default())?;
+        prepared.prepare_reference_segments();
+        for (point, expected) in [
+            ([180., 80.], Inside), ([-180., 80.], Inside), ([179.999, 85.], Inside), ([0., 90.], Inside),
+            ([90., 60.], Uncertain), ([180., 60.], Uncertain), ([45., 10.], Outside),
+        ] {
+            let work = || GeometryWork::default();
+            assert_eq!(crate::predicates::classify(point, Some(100.), &cap, &mut work())?, expected, "{point:?}");
+            assert_eq!(prepared.classify(point, Some(100.), &mut work())?, expected, "{point:?}");
+            assert_eq!(prepared.classify_exact(point, Some(100.), &mut work())?, expected, "{point:?}");
         }
         Ok(())
     }

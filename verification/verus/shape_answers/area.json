@@ -1,0 +1,144 @@
+{
+  "summary": "A prepared shape and the shape itself are asked and answered in one way. An accuracy that is no finite number of metres is refused, a position told as inside or outside is so at its place with no edge off the antimeridian within the accuracy, and a search by cells passes over no edge whose computed angle is within the reach. Premises: the machine compares and rounds as IEEE 754 says (`ieee`), and its product with a number below one doesn't pass a limit. That the pads of a widened box hold the arc, and that the sine and its inverse are off by less than them, is not proved.",
+  "caller_sources": [
+    "rust/crates/geometry/src/predicates.rs",
+    "rust/crates/geometry/src/predicates/prepared.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::answers::asked": "rust/crates/geometry/src/predicates/answers.rs",
+    "proof::answers::nearest_edges": "rust/crates/geometry/src/predicates/answers.rs",
+    "proof::answers::beyond": "rust/crates/geometry/src/predicates/answers.rs",
+    "proof::answers::may_be_within": "rust/crates/geometry/src/predicates/answers.rs",
+    "proof::answers::widened": "rust/crates/geometry/src/predicates/answers.rs",
+    "proof::laws::what_is_certain_is_so_at_the_place": "verification/verus/shape_answers/laws.rs",
+    "proof::laws::an_edge_in_reach_is_found": "verification/verus/shape_answers/laws.rs"
+  },
+  "controls": {
+    "an_infinite_accuracy_is_taken": {
+      "defect": "An infinite accuracy is taken as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/answers.rs",
+          "find": "!at_most(a, GREATEST)",
+          "replace": "!at_most(a, a)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/answers.rs",
+          "function": "asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_seam_is_not_asked": {
+      "defect": "An edge along the antimeridian that is near is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/answers.rs",
+          "find": "} else if within_slack(seam, accuracy) {",
+          "replace": "} else if within_slack(boundary, accuracy) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/answers.rs",
+          "function": "nearest_edges",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_limit_that_is_no_number_is_searched": {
+      "defect": "A limit that is no number is searched, and nothing lies within it.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/answers.rs",
+          "find": " || !is_number(limit) {",
+          "replace": " {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/answers.rs",
+          "function": "beyond",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_edges_past_the_limit_are_kept": {
+      "defect": "Edges past the limit are kept and those within it are not.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/answers.rs",
+          "find": "    at_most(kept, limit)",
+          "replace": "    at_most(limit, kept)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/answers.rs",
+          "function": "may_be_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_box_is_not_widened_eastward": {
+      "defect": "A box keeps its eastern side.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/answers.rs",
+          "find": "raised(area[2], spread), north]",
+          "replace": "area[2], north]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/answers.rs",
+          "function": "widened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_near_boundary_is_no_boundary": {
+      "defect": "A position near an edge is told as certain.",
+      "mutate": [
+        {
+          "file": "verification/verus/shape_answers/laws.rs",
+          "find": "                Edges::Near => true,",
+          "replace": "                Edges::Near => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shape_answers/laws.rs",
+          "function": "what_is_certain_is_so_at_the_place",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_great_reach_finds_nothing": {
+      "defect": "A reach of an eighth of a turn or more finds nothing.",
+      "mutate": [
+        {
+          "file": "verification/verus/shape_answers/laws.rs",
+          "find": "        Beyond::Everywhere => true,",
+          "replace": "        Beyond::Everywhere => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shape_answers/laws.rs",
+          "function": "an_edge_in_reach_is_found",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

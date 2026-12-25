@@ -145,7 +145,7 @@ impl Predicate {
         );
         let segments = matches!(
             self,
-            Self::WithinDistance(_) | Self::Nearest { .. } | Self::Classification(_)
+            Self::WithinDistance(_) | Self::Nearest { .. }
         );
         let mut reference = 0usize;
         if points {
