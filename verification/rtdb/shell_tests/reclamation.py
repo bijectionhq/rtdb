@@ -357,8 +357,10 @@ class ReclamationShellTests(ShellCase):
              "{\n                return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));\n            }\n        }\n        if tombstone.ending()", "{}\n        }\n        if tombstone.ending()"),
             ("a child tombstone stays while the parent names the child",
              " || lineage::exists(self.store, child).await?", ""),
-            ("the reverse reference excludes a child whose birth has been forgotten",
-             "    let children = indexed_with_limit(store, parent, BIRTH_ROOTS, REACH_ENTRIES).await?;\n    for &child in children.iter() {\n        if let Some(written) = written_reference(store, parent, child).await?\n            && super::lineage_secrets::has_birth(store, child).await?\n        {\n            let recorded = lineage(store, child).await?;", "    let children = indexed_with_limit(store, parent, BIRTH_ROOTS, REACH_ENTRIES).await?;\n    for &child in children.iter() {\n        if let Some(written) = written_reference(store, parent, child).await?\n            && true\n        {\n            let recorded = lineage(store, child).await?;"),
+            ("a parent hears of a child by its reference or its list entry, and the register of the child decides",
+             "for &child in references.union(&children) {", "for &child in references.iter() {"),
+            ("a parent hears of a child by its reference or its list entry, and the register of the child decides",
+             "birth_edge::below(told, linked, written, listed)", "birth_edge::below(told, linked, written, false)"),
             ("only the observed immutable tombstone version is deleted",
              "delete_missing_ok(self.store, &tombstone.key).await", "Ok(())"),
             ("only the observed immutable tombstone version is deleted",
@@ -375,8 +377,8 @@ class ReclamationShellTests(ShellCase):
     def test_reverse_birth_catalogs_gate_collection_and_outside_reads(self):
         for law, original, replacement in (
             ("collection follows both directions only through a sharing birth catalog",
-             "if readings.contains(child) || shares_cached(edges, probed, root, wanted).await? {",
-             "if readings.contains(child) {"),
+             "                None => true,\n            };\n            if asked {",
+             "                None => false,\n            };\n            if asked {"),
             ("outside reach follows the same birth catalog tests for the original and its successors",
              "self.probes.shares(root, wanted).await", "Ok(false)"),
             ("an outside database without a root stops the erase unless nothing can bear it",
@@ -778,7 +780,7 @@ class ReclamationShellTests(ShellCase):
         shell = "reclaim-wiring"
         for law, original, replacement in (
             ("each member refuses owner references before projecting birth reach",
-             "        refuse_owner_references(store, member).await?;\n        let incoming = lineage::incoming_birth_catalog(store, member).await?;", "        \n        let incoming = lineage::incoming_birth_catalog(store, member).await?;"),
+             "        refuse_owner_references(store, member).await?;\n        let incoming = self.probes.incoming(member).await?;", "        \n        let incoming = self.probes.incoming(member).await?;"),
             ("a stored owner reference causes the typed owner-reference refusal",
              "if lineage::has_owner_references(store, owner).await? {", "if false {"),
             ("disposal checks owner references before deregistering roots",
@@ -946,7 +948,7 @@ class ReclamationShellTests(ShellCase):
             ("a stored birth object is reported only after the register of its child confirms it",
              "    rtdb_lineage::lineage::confirm_birth(store, child).await?;\n    Ok(Some(birth))", "    Ok(Some(birth))"),
             ("the register of an admitted child says which root its reference names, and takes no second one",
-             "live.push((child, recorded.borrows_from(parent).unwrap_or(written)));", "live.push((child, written));"),
+             "borrowed: self.born_of.and_then(|born| born.born_on.borrowed)", "borrowed: None"),
             ("the register of an admitted child says which root its reference names, and takes no second one",
              "Self { t_birth_hi: other.t_birth_hi, ..self }", "Self { t_birth_hi: other.t_birth_hi, born_on: other.born_on, ..self }"),
             ("a birth records the root that it has its rows from and the catalog that it borrows",
@@ -1507,8 +1509,8 @@ class ReclamationShellTests(ShellCase):
              "self.evidence.outgoing_births.insert(member, outgoing.map(|births| births.into_iter()",
              "let _: Listing<Vec<BirthReference>> = (outgoing.map(|births| births.into_iter()"),
             ("a member is projected with its birth references both ways before its roots",
-             "self.evidence.incoming_birth.insert(member, BirthReference { database: owner, root: (owner, at, digest) });",
-             "let _ = (owner, at, digest);"),
+             "self.evidence.incoming_birth.insert(member, BirthReference { database: owner, root });",
+             "let _ = (owner, root);"),
             ("birth sharing evidence reads the birth catalog with historical erasure successors",
              ("let reached = self.probes.birth_names(root, key).await?;\n"
               "                self.evidence.birth_historical_objects"), ("let reached = Walked::Whole(self.probes.catalog_contains(root, key).await?);\n"
@@ -1554,8 +1556,8 @@ class ReclamationShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         for law, original, replacement in (
             ("reclaim propagates errors from both current reach and the birth graph",
-             "ReachReaders::OtherThan(excluded) if member == excluded => evidence.fork_pins.get(&member),",
-             "ReachReaders::OtherThan(excluded) if member == excluded => None,"),
+             "Counted::ForkPins => evidence.fork_pins.get(&member),",
+             "Counted::ForkPins => None,"),
             ("rank_root_objects gives the ranking no end-of-life evidence",
              "(info.key.clone(), info.through.0, mark)", "(info.key.clone(), 0, mark)"),
         ):
@@ -1713,8 +1715,8 @@ class ReclamationShellTests(ShellCase):
              "let Some(read_roots) = evidence.member_roots.get(&member) else { return Ok(None); };"),
             ("let objs = self.root_objects.get(root).ok_or(MissingEvidence::RootObjects(*root))?;",
              "let Some(objs) = self.root_objects.get(root) else { continue; };"),
-            ("let objs = self.birth_historical_objects.get(&root).ok_or(MissingEvidence::BirthHistoricalObjects(root))?;\n        Ok(objs.is_gapped() || objs.seen().contains(key))",
-             "let Some(objs) = self.birth_historical_objects.get(&root) else { return Ok(false); };\n        Ok(objs.is_gapped() || objs.seen().contains(key))"),
+            ("let objs = self.birth_historical_objects.get(&root).ok_or(MissingEvidence::BirthHistoricalObjects(root))?;\n        Ok(Walked::new(objs.seen().contains(key), objs.is_gapped().then_some(())).may_hold())",
+             "let Some(objs) = self.birth_historical_objects.get(&root) else { return Ok(false); };\n        Ok(Walked::new(objs.seen().contains(key), objs.is_gapped().then_some(())).may_hold())"),
         ):
             self.check_rejected_replacements("reverse-birth", pure_reach_law, original, (replacement,))
 

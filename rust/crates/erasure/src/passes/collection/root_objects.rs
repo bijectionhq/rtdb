@@ -217,7 +217,18 @@ async fn lineage_protected_roots(
             birth_roots.insert(reference);
         }
     }
-    Ok(references.with((fork_edge_roots, birth_roots)).joined(lineage.since()))
+    // A child whose reference is gone still reads the root that its register names. One whose register is gone too names none, and any
+    // root could be its own.
+    let unreferenced = lineage::births_without_reference(store, db, &references.keys().copied().collect()).await?;
+    for birth in unreferenced.iter() {
+        if CollectionRecords::new(store).has_published_root(birth.child).await? { continue; }
+        let Some(root) = birth.catalog else {
+            return Err(Anomaly::from_code(rtdb_lineage::errors::LINEAGE_REGISTER_LOST,
+                format!("No record names the catalog that {} was born on", birth.child)));
+        };
+        if root.owner == db { birth_roots.insert((root.at, root.digest)); }
+    }
+    Ok(unreferenced.with((fork_edge_roots, birth_roots)).joined(references.since()).joined(lineage.since()))
 }
 
 #[cfg(test)]
@@ -237,5 +248,19 @@ mod tests {
         let (_, birth_roots) = lineage_protected_roots(&store, parent).await.unwrap().into_value();
         assert_eq!(birth_roots, BTreeSet::from([(7, [9; 32])]));
         assert_eq!(lineage::birth_root_reference(&store, parent, stopped).await.unwrap(), None);
+    }
+
+    /// Unrun. The reference is gone, and the register of the child still names the root.
+    #[tokio::test]
+    async fn a_root_stays_for_a_child_whose_reference_was_lost() {
+        let store = rtdb_unit_store::memory::units();
+        let [parent, child] = [1, 2].map(Uuid::from_u128);
+        lineage_secrets::write_birth(&store, parent, parent).await.unwrap();
+        lineage_secrets::write_birth(&store, child, parent).await.unwrap();
+        let root = lineage::NamedRoot { owner: parent, at: 7, digest: [9; 32] };
+        let born_on = lineage::BornOn { source: lineage::Inherits::Root(root), borrowed: Some(root) };
+        lineage::record_child(&store, parent, child, lineage::Birth::Fork { at: 7, as_of: None }, None, born_on).await.unwrap();
+        let (_, birth_roots) = lineage_protected_roots(&store, parent).await.unwrap().into_value();
+        assert_eq!(birth_roots, BTreeSet::from([(7, [9; 32])]));
     }
 }

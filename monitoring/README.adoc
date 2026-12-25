@@ -594,6 +594,11 @@ A name under `roots/` is a superseded root of the index of row deadlines. It nam
 The error log names the database and the object. Restore its bytes from a version that the provider keeps, or from the recovery history: the key that opens them is still there.
 |`RtdbErasureLostObjectNeeded`
 
+|`rtdb_erasure_birth_record_lost_total`
+|The store has lost one of the four records of a fork's birth: its lineage register (`Register`), the reference under the owner of its birth catalog (`Reference`), its entry in the parent's list of children (`ListEntry`) or its birth record (`BirthRecord`). Each collection pass that misses it counts it once. The files that the fork shares with its family are still kept.
+The error log names the fork, the database whose pass missed the record, and the record. Restore the record from a version that the provider keeps, and do it soon: after a second loss a collection can delete a file that a database still reads. While a register is lost, the passes over that fork fail with `rtdb/lineage-register-lost` and delete nothing.
+|`RtdbErasureBirthRecordLost`
+
 |`rtdb_erasure_upload_unrooted_total`
 |A file that a writer uploaded still waits for a published root that covers it, a day after its lease ended. It can be the only copy of commits, so it stays. A pass counts it again about once a day.
 The error log names the database, one file and their number. Open the database, so that it publishes a root: the next pass then deletes the file if no root names it. If an erase waits for the file, the erase opens the database itself. If the database cannot open because its log is lost, declare the loss.

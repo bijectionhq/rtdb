@@ -151,7 +151,7 @@
       ],
       "require": {
         "a line goes back to the fork that began it through declared losses only": "while\\s+let\\s+Some\\(Inherited\\s+\\{\\s+birth,\\s+\\.\\.\\s+\\}\\)\\s+=\\s+ancestry\\.parent\\(\\)\\.await\\?\\s+\\{\\s+if\\s+birth\\.birth\\s+!=\\s+Birth::DeclaredLoss\\s+\\{\\s+return\\s+Ok\\(Some\\(birth\\.database\\)\\);\\s+\\}\\s+\\}",
-        "the reverse reference excludes a child whose birth has been forgotten": "let children = indexed_with_limit\\(store, parent, BIRTH_ROOTS, REACH_ENTRIES\\)\\.await\\?;\\s*for &child in children\\.iter\\(\\) \\{\\s*if let Some\\(written\\) = written_reference\\(store, parent, child\\)\\.await\\?\\s*&& super::lineage_secrets::has_birth\\(store, child\\)\\.await\\?\\s*\\{\\s*let\\s*recorded\\s*=\\s*lineage\\(store,\\s*child\\)\\.await\\?;\\s*if\\s*recorded\\.birth_refused\\(\\)\\s*\\{\\s*continue;\\s*\\}"
+        "a parent hears of a child by its reference or its list entry, and the register of the child decides": "match birth_edge::below\\(told, linked, written, listed\\) \\{\\s*Below::Nothing => return Ok\\(None\\),[\\s\\S]*?let references = indexed_with_limit\\(store, parent, BIRTH_ROOTS, REACH_ENTRIES\\)\\.await\\?;\\s*let children = indexed_with_limit\\(store, parent, CHILDREN, REACH_ENTRIES\\)\\.await\\?;[\\s\\S]*?for &child in references\\.union\\(&children\\) \\{[\\s\\S]*?\\.joined\\(references\\.since\\(\\)\\)"
       }
     },
     {

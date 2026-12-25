@@ -42,6 +42,7 @@ use rtdb_catalog::Successors;
 use rtdb_blob::{Dated, Listing, Observed, ReadSince, Walked, key::ObjectKey};
 use rtdb_blob::error::Error as StorageError;
 use rtdb_unit_store::keyrings::{KeptRing, KeyringRegions, Unnamed};
+use rtdb_reclaim::counted_roots::Counted;
 use rtdb_reclaim::{Look, NameEvidence, RingClaims, RingKept};
 use rtdb_unit_store::{recovery_point::{Reached, Recorded, Shipment}, retirement::{RetirementProbe, RetirementState, Retired}, unit_store::UnitStore};
 use {rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectRef, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
@@ -911,6 +912,7 @@ impl<'a> Reachability<'a> {
         self.evidence.ended.clear();
         self.evidence.incoming_birth.clear();
         self.evidence.outgoing_births.clear();
+        self.evidence.births_without_catalog.clear();
         self.clear_memberships();
     }
 
@@ -925,16 +927,19 @@ impl<'a> Reachability<'a> {
     async fn project_member(&mut self, member: Uuid, disposed: bool, roots: Dated<MemberRoots>) -> Result<()> {
         let store = self.reclamation.storage.store().as_ref();
         refuse_owner_references(store, member).await?;
-        let incoming = lineage::incoming_birth_catalog(store, member).await?;
+        let incoming = self.probes.incoming(member).await?;
         let outgoing = lineage::live_birth_catalogs(store, member).await?;
+        self.probes.tell_lost(member, &outgoing);
         // Each inspected root or birth may add one membership to each of the candidate's two probes.
         let entries = 1 + 3 * (roots.cut.live.len() + usize::from(incoming.is_some()) + outgoing.len());
         self.graph_entries = admit_reach_entries(self.graph_entries, entries)?;
-        if let Some((owner, (at, digest))) = incoming {
-            self.evidence.incoming_birth.insert(member, BirthReference { database: owner, root: (owner, at, digest) });
+        if let Some((owner, root)) = incoming {
+            self.evidence.incoming_birth.insert(member, BirthReference { database: owner, root });
         }
+        self.evidence.births_without_catalog.insert(member, outgoing.iter()
+            .filter(|birth| birth.catalog.is_none()).map(|birth| birth.child).collect());
         self.evidence.outgoing_births.insert(member, outgoing.map(|births| births.into_iter()
-            .map(|(child, (at, digest))| BirthReference { database: child, root: (member, at, digest) }).collect()));
+            .filter_map(|birth| Some(BirthReference { database: birth.child, root: catalog_root(birth.catalog?) })).collect()));
         if disposed {
             self.evidence.disposed.insert(member);
         }
@@ -1133,7 +1138,11 @@ pub(crate) struct BranchProbes<'a> {
     /// ended has none.
     newest: std::sync::Mutex<BTreeMap<Uuid, Option<RegisteredRoot>>>,
     names: std::sync::Mutex<RootNames>,
+    /// The lost records that these probes told an operator of.
+    told: std::sync::Mutex<BTreeSet<(Uuid, lineage::LostRecord)>>,
 }
+
+fn catalog_root(root: lineage::NamedRoot) -> CatalogRoot { (root.owner, root.at, root.digest) }
 
 impl<'a> BranchProbes<'a> {
     pub(crate) fn new(storage: &'a ErasureStorage) -> Self {
@@ -1142,6 +1151,20 @@ impl<'a> BranchProbes<'a> {
             cache: crate::storage::page_cache(storage.options()),
             newest: std::sync::Mutex::default(),
             names: std::sync::Mutex::default(),
+            told: std::sync::Mutex::default(),
+        }
+    }
+
+    /// Tells an operator of each record that `births` of `parent` lack. A walk goes on without it.
+    fn tell_lost(&self, parent: Uuid, births: &[lineage::LiveBirth]) {
+        for birth in births {
+            if let Some(record) = birth.lost { self.tell_lost_record(birth.child, Some(parent), record); }
+        }
+    }
+
+    fn tell_lost_record(&self, child: Uuid, owner: Option<Uuid>, record: lineage::LostRecord) {
+        if self.told.lock().unwrap_or_else(PoisonError::into_inner).insert((child, record)) {
+            super::erasure::ErasureIncident::BirthRecordLost { database: child, owner, record }.raise(self.storage.incidents());
         }
     }
 
@@ -1220,14 +1243,21 @@ impl<'a> BranchProbes<'a> {
 
 impl BirthEdges for BranchProbes<'_> {
     async fn incoming(&self, child: Uuid) -> Result<Option<(Uuid, CatalogRoot)>> {
-        let store = self.storage.store().as_ref();
-        Ok(lineage::incoming_birth_catalog(store, child).await?
-            .map(|(owner, (at, digest))| (owner, (owner, at, digest))))
+        let incoming = lineage::incoming_birth(self.storage.store().as_ref(), child).await.inspect_err(|error| {
+            if error.code == rtdb_lineage::errors::LINEAGE_REGISTER_LOST {
+                self.tell_lost_record(child, None, lineage::LostRecord::Register);
+            }
+        })?;
+        Ok(incoming.map(|birth| {
+            if birth.lost { self.tell_lost_record(child, Some(birth.catalog.owner), lineage::LostRecord::Reference); }
+            (birth.catalog.owner, catalog_root(birth.catalog))
+        }))
     }
 
-    async fn outgoing_page(&self, parent: Uuid, walk: &mut rtdb_blob::ListingWalk) -> Result<Option<Vec<(Uuid, CatalogRoot)>>> {
-        let page = lineage::live_birth_catalogs_page(self.storage.store().as_ref(), parent, walk).await?;
-        Ok(page.map(|births| births.into_iter().map(|(child, (at, digest))| (child, (parent, at, digest))).collect()))
+    async fn outgoing_page(&self, parent: Uuid, walk: &mut lineage::BirthWalk) -> Result<Option<Vec<(Uuid, Option<CatalogRoot>)>>> {
+        let Some(births) = lineage::live_birth_catalogs_page(self.storage.store().as_ref(), parent, walk).await? else { return Ok(None) };
+        self.tell_lost(parent, &births);
+        Ok(Some(births.into_iter().map(|birth| (birth.child, birth.catalog.map(catalog_root))).collect()))
     }
 
     async fn shares(&mut self, root: CatalogRoot, wanted: &BTreeSet<ObjectKey>) -> Result<bool> {
@@ -1245,7 +1275,7 @@ struct PagedReads<'a, 'b> {
 impl BirthEdges for PagedReads<'_, '_> {
     async fn incoming(&self, child: Uuid) -> Result<Option<(Uuid, CatalogRoot)>> { self.probes.incoming(child).await }
 
-    async fn outgoing_page(&self, parent: Uuid, walk: &mut rtdb_blob::ListingWalk) -> Result<Option<Vec<(Uuid, CatalogRoot)>>> {
+    async fn outgoing_page(&self, parent: Uuid, walk: &mut lineage::BirthWalk) -> Result<Option<Vec<(Uuid, Option<CatalogRoot>)>>> {
         self.probes.outgoing_page(parent, walk).await
     }
 
@@ -1263,10 +1293,10 @@ impl ReaderReads for PagedReads<'_, '_> {
         let roots = current_roots_unbounded(store, database, disposed).await?;
         self.probes.decides_over(database, disposed, &roots);
         let word = roots.word();
-        let counted = match self.readers {
-            ReachReaders::OtherThan(excluded) if database == excluded => Some(&roots.fork_pins),
-            ReachReaders::Live if disposed => None,
-            _ => Some(&roots.cut.live),
+        let counted = match self.readers.counted(database, disposed) {
+            Counted::ForkPins => Some(&roots.fork_pins),
+            Counted::Nothing => None,
+            Counted::All => Some(&roots.cut.live),
         };
         for &root in counted.into_iter().flatten() {
             if self.probes.catalog_contains(root, self.object).await? { return Ok((word, true)); }
@@ -4214,10 +4244,15 @@ impl Reclamation<'_> {
                 }
                 roots.extend(current_roots_unbounded(store, db, collection.is_disposed(db).await?).await?.cut.live);
                 let probes = BranchProbes::new(self.storage);
-                let mut walk = rtdb_blob::ListingWalk::begin();
+                let mut walk = lineage::BirthWalk::begin();
                 let mut probed_roots = BTreeSet::new();
                 while let Some(page) = probes.outgoing_page(db, &mut walk).await? {
-                    for (_, root) in page {
+                    for (child, root) in page {
+                        // What a child reads that lost its register is not known, so nothing here is called unaccounted for.
+                        let Some(root) = root else {
+                            return Err(Anomaly::from_code(rtdb_lineage::errors::LINEAGE_REGISTER_LOST,
+                                format!("No record names the catalog that {child} was born on")));
+                        };
                         if !probed_roots.insert(root) { continue; }
                         let pages = probes.pages(root).await?;
                         futures::pin_mut!(pages);

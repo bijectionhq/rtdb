@@ -12,6 +12,10 @@ pub use gathering::{Observed, ReadSince};
 mod reading_order;
 #[path = "../../../rust/crates/lineage/src/lineage/membership.rs"]
 mod membership;
+#[path = "../../../rust/crates/lineage/src/lineage/birth_edge.rs"]
+mod birth_edge;
+#[path = "../../../rust/crates/reclaim/src/counted_roots.rs"]
+mod counted_roots;
 
 mod laws;
 

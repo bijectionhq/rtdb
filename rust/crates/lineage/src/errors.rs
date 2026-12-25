@@ -11,6 +11,7 @@ pub const LINEAGE_CYCLE: Code = Code::new("rtdb/lineage-cycle", Kind::Fault(Faul
 pub const LINEAGE_DESTROYED: Code = Code::new("rtdb/lineage-destroyed", Kind::NotFound(NotFoundKind::Database));
 pub const LINEAGE_MANIFEST: Code = Code::new("rtdb/lineage-manifest", Kind::Fault(FaultKind::Internal));
 pub const LINEAGE_MANIFEST_FORMAT: Code = Code::new("rtdb/lineage-manifest-format", Kind::Unsupported(UnsupportedKind::Unsupported));
+pub const LINEAGE_REGISTER_LOST: Code = Code::new("rtdb/lineage-register-lost", Kind::Fault(FaultKind::Internal));
 pub const LINEAGE_UNLINKED: Code = Code::new("rtdb/lineage-unlinked", Kind::Fault(FaultKind::Internal));
 pub const LINEAGE_UNRESOLVED: Code = Code::new("rtdb/lineage-unresolved", Kind::Incorrect(IncorrectKind::Invalid));
 pub const LOST_HOLDS_FULL: Code = Code::new("rtdb/lost-holds-full", Kind::Fault(FaultKind::Internal));

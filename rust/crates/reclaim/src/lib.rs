@@ -10,6 +10,7 @@ mod admission;
 mod birth_release;
 pub mod cold_erasure;
 mod condemned;
+pub mod counted_roots;
 pub mod disposal;
 pub mod due;
 pub mod evidence;

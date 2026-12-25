@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod beside_loss;
+mod birth_edge;
 mod body;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod chain;
@@ -37,6 +38,7 @@ pub mod split_history;
 pub mod owed_erase;
 pub mod unread;
 
+use birth_edge::{Above, Below};
 use chain::Loss;
 use child_edit_run::Finished;
 use super::lineage_secrets::Origin;
@@ -271,6 +273,13 @@ impl Lineage {
     /// or when its fork edge ended ([`settle_birth`]), its certified disposal unlinked it from its parent, or its disposal
     /// finished ([`remove`]). Nothing reads through its birth reference in any of these states.
     pub fn birth_refused(&self) -> bool { self.membership().refused_for_good() }
+
+    /// What this register says of the birth to a walk over the family.
+    fn birth_told(&self) -> birth_edge::Recorded<NamedRoot> {
+        birth_edge::Recorded {
+            over: self.birth_refused(), born: self.born_of.is_some(), borrowed: self.born_of.and_then(|born| born.born_on.borrowed),
+        }
+    }
 
     /// Some attempt may have borne this database or may still bear it, so its birth reference must stay.
     pub fn birth_admitted(&self) -> bool { self.membership().bears() && !self.birth_refused() }
@@ -973,22 +982,54 @@ pub async fn continues(store: &UnitStore, database: Uuid, listed: Uuid) -> Resul
     Ok(false)
 }
 
-/// Finds the catalog a sharing child was born on. An unflushed loss may inherit the same catalog as its predecessor.
-pub async fn incoming_birth_catalog(store: &UnitStore, child: Uuid) -> Result<Option<(Uuid, (u64, [u8; 32]))>> {
-    let mut ancestry = Ancestry::of(store, child);
-    while let Some(Inherited { birth, .. }) = ancestry.parent().await? {
-        if let Some(root) = birth_root_reference(store, birth.database, child).await? {
-            return Ok(Some((birth.database, root)));
-        }
-        if birth.birth != Birth::DeclaredLoss { break; }
-    }
-    Ok(None)
+/// The catalog that a sharing child was born on, as its own side tells it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IncomingBirth {
+    pub catalog: NamedRoot,
+    /// The register names the catalog, and the reference under its owner is gone.
+    pub lost: bool,
 }
 
-/// Whether `owner` is a catalog owner of `child`'s admitted birth, or may be one ([`leads_to`]).
-/// Returns `false` when `child` is unlinked/refused, unadmitted, or admitted under a disjoint parent lineage.
-pub async fn admits_birth_owner(store: &UnitStore, owner: Uuid, child: Uuid) -> Result<bool> {
-    Ok(lineage(store, child).await?.birth_admitted() && leads_to(store, owner, child).await?)
+/// Finds the catalog a sharing child was born on. The register of the child is asked first. An unflushed loss may inherit the same
+/// catalog as its predecessor. A child whose register was lost is refused ([`crate::errors::LINEAGE_REGISTER_LOST`]), because
+/// nobody can tell whose files it shares.
+pub async fn incoming_birth(store: &UnitStore, child: Uuid) -> Result<Option<IncomingBirth>> {
+    let recorded = lineage(store, child).await?;
+    let told = recorded.birth_told();
+    // The first root object follows the register, so a register that is read after the object and names no birth was lost.
+    let unrecorded = !told.over && !told.born;
+    let member = unrecorded && super::lineage_secrets::origin(store, child).await? == Some(Origin::Member);
+    let rooted = member && has_root(store, child).await? && stands_without_a_birth(store, child).await?;
+    match birth_edge::above(told, member, rooted) {
+        Above::Nobody => Ok(None),
+        Above::Lost => Err(Anomaly::from_code(crate::errors::LINEAGE_REGISTER_LOST, format!(
+            "{child} was born of another database and has a root, but its lineage register is gone, so nobody can tell whose files it shares"))),
+        Above::On(catalog) => {
+            let lost = written_reference(store, catalog.owner, child).await?.is_none() && !lineage(store, child).await?.birth_refused();
+            Ok(Some(IncomingBirth { catalog, lost }))
+        }
+        Above::AskReferences => {
+            let mut ancestry = Ancestry::of(store, child);
+            while let Some(Inherited { birth, .. }) = ancestry.parent().await? {
+                if let Some((at, digest)) = birth_root_reference(store, birth.database, child).await? {
+                    return Ok(Some(IncomingBirth { catalog: NamedRoot { owner: birth.database, at, digest }, lost: false }));
+                }
+                if birth.birth != Birth::DeclaredLoss { break; }
+            }
+            Ok(None)
+        }
+    }
+}
+
+/// The catalog of [`incoming_birth`] by its owner.
+pub async fn incoming_birth_catalog(store: &UnitStore, child: Uuid) -> Result<Option<(Uuid, (u64, [u8; 32]))>> {
+    Ok(incoming_birth(store, child).await?.map(|birth| (birth.catalog.owner, (birth.catalog.at, birth.catalog.digest))))
+}
+
+/// Whether the register of `child`, read now, names no birth and no end.
+async fn stands_without_a_birth(store: &UnitStore, child: Uuid) -> Result<bool> {
+    let told = lineage(store, child).await?.birth_told();
+    Ok(!told.over && !told.born)
 }
 
 /// Whether `owner` is `child`'s direct parent or is reached from `child` through a chain of [`Birth::DeclaredLoss`] hops
@@ -1005,45 +1046,126 @@ async fn leads_to(store: &UnitStore, owner: Uuid, child: Uuid) -> Result<bool> {
     Ok(!is_founder(store, last).await?)
 }
 
-/// The next bounded page of live birth-catalog references under `parent` (`CHILD_PAGE_SIZE`), `None` once `walk` has taken
-/// the last one. Wide lineages can so probe and prune sharing edges in O(page) memory without hitting [`REACH_ENTRIES`].
-pub async fn live_birth_catalogs_page(
-    store: &UnitStore, parent: Uuid, walk: &mut ListingWalk,
-) -> Result<Option<Vec<(Uuid, (u64, [u8; 32]))>>> {
+/// A record of a birth that was not found although the others say that it has to stand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum LostRecord {
+    /// The lineage register of the child.
+    Register,
+    /// The reference under the owner of the catalog.
+    Reference,
+    /// The entry in the parent's list of children.
+    ListEntry,
+    BirthRecord,
+}
+
+/// One child that may read the files of a database, as the database's side tells it ([`birth_edge::below`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LiveBirth {
+    pub child: Uuid,
+    /// The catalog that the child was born on. `None` if no record says which: the child is then asked whatever the file.
+    pub catalog: Option<NamedRoot>,
+    /// It never decides anything here. An operator has to restore the record before another one goes.
+    pub lost: Option<LostRecord>,
+}
+
+/// Reads what `parent` is told of `child`, `None` if the child reads none of its catalogs. `found` says whether the child stands
+/// in the list of children, where the caller can tell.
+async fn live_birth(store: &UnitStore, parent: Uuid, child: Uuid, found: Option<bool>) -> Result<Option<LiveBirth>> {
+    let written = written_reference(store, parent, child).await?.map(|(at, digest)| NamedRoot { owner: parent, at, digest });
+    let listed = found == Some(true);
+    if written.is_none() && !listed { return Ok(None); }
+    let recorded = lineage(store, child).await?;
+    let told = recorded.birth_told();
+    let linked = recorded.parent() == Some(parent)
+        || told.borrowed.is_some_and(|root| root.owner == parent)
+        || (told.born && !told.over && leads_to(store, parent, child).await?);
+    let catalog = match birth_edge::below(told, linked, written, listed) {
+        Below::Nothing => return Ok(None),
+        Below::On(root) => Some(root),
+        Below::Unknown => None,
+    };
+    let lost = lost_record(store, parent, child, &recorded, written, found, catalog).await?;
+    Ok(Some(LiveBirth { child, catalog, lost }))
+}
+
+/// The first record of a birth that is gone. A birth writes its birth record, its reference, its register, the list entry and its
+/// first root object in this order, and the end of the child spends the register before it takes one of the others. So each
+/// answer here reads the missing record again and then the register.
+async fn lost_record(
+    store: &UnitStore, parent: Uuid, child: Uuid, recorded: &Lineage, written: Option<NamedRoot>, found: Option<bool>, catalog: Option<NamedRoot>,
+) -> Result<Option<LostRecord>> {
+    if recorded.born_of.is_none() {
+        let begun = found == Some(true) || has_root(store, child).await?;
+        if begun && stands_without_a_birth(store, child).await? { return Ok(Some(LostRecord::Register)); }
+    }
+    let missing = if written.is_none() && catalog.is_some_and(|root| root.owner == parent)
+        && written_reference(store, parent, child).await?.is_none()
+    {
+        LostRecord::Reference
+    } else if found == Some(false) && recorded.parent() == Some(parent) && matches!(recorded.birth, Fate::Borne)
+        && !contains(store, &child_entry(parent, CHILDREN, child)?).await?
+    {
+        LostRecord::ListEntry
+    } else if written.is_some() && !super::lineage_secrets::has_birth(store, child).await? {
+        LostRecord::BirthRecord
+    } else {
+        return Ok(None);
+    };
+    Ok((!lineage(store, child).await?.birth_refused()).then_some(missing))
+}
+
+/// A walk over the births of one parent: first the references under it, then its list of children.
+pub struct BirthWalk {
+    pub references: ListingWalk,
+    pub children: ListingWalk,
+}
+
+impl BirthWalk {
+    pub fn begin() -> Self { Self { references: ListingWalk::begin(), children: ListingWalk::begin() } }
+}
+
+/// The next bounded page of the births of `parent` (`CHILD_PAGE_SIZE`), `None` once `walk` has taken the last one. Wide lineages
+/// can so probe and prune sharing edges in O(page) memory without hitting [`REACH_ENTRIES`]. A child with a reference and a list
+/// entry comes twice.
+pub async fn live_birth_catalogs_page(store: &UnitStore, parent: Uuid, walk: &mut BirthWalk) -> Result<Option<Vec<LiveBirth>>> {
+    let (index, listed, walk) = if walk.references.asks().is_some() {
+        (BIRTH_ROOTS, None, &mut walk.references)
+    } else {
+        (CHILDREN, Some(true), &mut walk.children)
+    };
     let Some(after) = walk.asks() else { return Ok(None) };
-    let directory = ObjectKey::new(format!("{}/{}/{BIRTH_ROOTS}", Register::Lineage.root(), parent.simple()))?;
+    let directory = ObjectKey::new(format!("{}/{}/{index}", Register::Lineage.root(), parent.simple()))?;
     let page = store.list_page(&directory, after, CHILD_PAGE_SIZE).await?;
     walk.advance(page.next, Some(&directory))?;
-    let mut entries = Vec::new();
+    let mut births = Vec::new();
     for object in &page.entries {
         let name = object.key.as_str().rsplit('/').next().ok_or_else(malformed)?;
         let child = Uuid::try_parse(name).map_err(|_| malformed())?;
-        if let Some(written) = written_reference(store, parent, child).await?
-            && super::lineage_secrets::has_birth(store, child).await?
-        {
-            let recorded = lineage(store, child).await?;
-            if recorded.birth_refused() { continue; }
-            if recorded.birth_admitted() && !admits_birth_owner(store, parent, child).await? { continue; }
-            entries.push((child, recorded.borrows_from(parent).unwrap_or(written)));
-        }
+        births.extend(live_birth(store, parent, child, listed).await?);
     }
-    Ok(Some(entries))
+    Ok(Some(births))
 }
 
-/// Birth catalogs with a child whose birth record still exists and whose manifest has neither refused the birth nor
-/// admitted `child` under a disjoint catalog owner.
-pub async fn live_birth_catalogs(store: &UnitStore, parent: Uuid) -> Result<Listing<Vec<(Uuid, (u64, [u8; 32]))>>> {
+/// Every child that may read a catalog of `parent`, or one that it inherited through `parent`. The references are listed before the
+/// children, and each child once.
+pub async fn live_birth_catalogs(store: &UnitStore, parent: Uuid) -> Result<Listing<Vec<LiveBirth>>> {
+    let references = indexed_with_limit(store, parent, BIRTH_ROOTS, REACH_ENTRIES).await?;
+    let children = indexed_with_limit(store, parent, CHILDREN, REACH_ENTRIES).await?;
     let mut live = Vec::new();
-    let children = indexed_with_limit(store, parent, BIRTH_ROOTS, REACH_ENTRIES).await?;
-    for &child in children.iter() {
-        if let Some(written) = written_reference(store, parent, child).await?
-            && super::lineage_secrets::has_birth(store, child).await?
-        {
-            let recorded = lineage(store, child).await?;
-            if recorded.birth_refused() { continue; }
-            if recorded.birth_admitted() && !admits_birth_owner(store, parent, child).await? { continue; }
-            live.push((child, recorded.borrows_from(parent).unwrap_or(written)));
-        }
+    for &child in references.union(&children) {
+        live.extend(live_birth(store, parent, child, Some(children.contains(&child))).await?);
+    }
+    Ok(children.with(live).joined(references.since()))
+}
+
+/// The births of `parent` that no reference under it tells of. `referenced` names the children that have one.
+pub async fn births_without_reference(
+    store: &UnitStore, parent: Uuid, referenced: &BTreeSet<Uuid>,
+) -> Result<Listing<Vec<LiveBirth>>> {
+    let children = indexed_with_limit(store, parent, CHILDREN, usize::MAX).await?;
+    let mut live = Vec::new();
+    for &child in children.difference(referenced) {
+        live.extend(live_birth(store, parent, child, Some(true)).await?);
     }
     Ok(children.with(live))
 }
@@ -1052,7 +1174,7 @@ pub async fn live_birth_catalogs(store: &UnitStore, parent: Uuid) -> Result<List
 /// is refused.
 /// The child's manifest decides, whatever its attempts saw. An attempt writes its birth object only after the manifest
 /// records the parent ([`record_child`], [`record_loss`]). When it already does, some attempt may have borne the child
-/// or may still bear it: if `owner` is the admitted birth's catalog owner ([`admits_birth_owner`]), its reference stays;
+/// or may still bear it: if `owner` is the admitted birth's catalog owner ([`leads_to`]), its reference stays;
 /// if `child` was admitted under a disjoint lineage (or is a founder with children), only the losing `owner`'s stale reference
 /// is released while leaving `child`'s manifest and birth secret untouched. Otherwise the refusal is written in the same
 /// register first, and no attempt can record a parent after it, so the reference and the family record can go.
@@ -1821,6 +1943,12 @@ mod tests {
 
     const FORK: Birth = Birth::Fork { at: 7, as_of: None };
 
+    /// The children that a walk from `parent` hears of, with the position and the digest of the catalog.
+    async fn told(store: &UnitStore, parent: Uuid) -> Vec<(Uuid, Option<(u64, [u8; 32])>)> {
+        let births = live_birth_catalogs(store, parent).await.unwrap().into_value();
+        births.into_iter().map(|birth| (birth.child, birth.catalog.map(|root| (root.at, root.digest)))).collect()
+    }
+
     #[tokio::test]
     async fn never_placed_n1_lineage_bytes_match_the_golden_manifest() {
         let store = rtdb_unit_store::memory::units();
@@ -2046,10 +2174,10 @@ mod tests {
         reference_birth_root(&store, parent_b, child, 8, [2; 32]).await.unwrap();
         record_child(&store, parent_b, child, FORK, None, BornOn::default()).await.unwrap();
 
-        assert!(!admits_birth_owner(&store, parent_a, child).await.unwrap());
-        assert!(admits_birth_owner(&store, parent_b, child).await.unwrap());
-        assert!(live_birth_catalogs(&store, parent_a).await.unwrap().is_empty());
-        assert_eq!(live_birth_catalogs(&store, parent_b).await.unwrap().into_value(), vec![(child, (8, [2; 32]))]);
+        assert!(!leads_to(&store, parent_a, child).await.unwrap());
+        assert!(leads_to(&store, parent_b, child).await.unwrap());
+        assert!(told(&store, parent_a).await.is_empty());
+        assert_eq!(told(&store, parent_b).await, [(child, Some((8, [2; 32])))]);
 
         assert!(!refuse_birth(&store, parent_a, child).await.unwrap());
         assert_eq!(birth_root_reference(&store, parent_a, child).await.unwrap(), None);
@@ -2061,7 +2189,7 @@ mod tests {
         record_child(&store, parent_b, lost, FORK, None, BornOn::default()).await.unwrap();
         record_loss(&store, lost, successor, 7, None, BornOn::default()).await.unwrap();
         reference_birth_root(&store, parent_b, successor, 7, [4; 32]).await.unwrap();
-        assert!(admits_birth_owner(&store, parent_b, successor).await.unwrap());
+        assert!(leads_to(&store, parent_b, successor).await.unwrap());
         assert!(!refuse_birth(&store, parent_b, successor).await.unwrap());
         assert_eq!(birth_root_reference(&store, parent_b, successor).await.unwrap(), Some((7, [4; 32])));
     }
@@ -2089,7 +2217,7 @@ mod tests {
 
             assert!(!release_birth_root(&store, parent, fork).await.unwrap());
             assert!(!refuse_birth(&store, parent, fork).await.unwrap());
-            assert_eq!(live_birth_catalogs(&store, parent).await.unwrap().into_value(), [(fork, (7, [9; 32]))]);
+            assert_eq!(told(&store, parent).await, [(fork, Some((7, [9; 32])))]);
 
             let record = Passthrough::birth_record(fork).unwrap();
             rtdb_unit_store::passthrough::delete_missing_ok(&store, record.key()).await.unwrap();
@@ -2120,9 +2248,9 @@ mod tests {
         lose_register(&store, lost).await;
         record_child(&store, lost, later, FORK, None, BornOn::default()).await.unwrap();
 
-        assert!(admits_birth_owner(&store, parent, successor).await.unwrap());
+        assert!(leads_to(&store, parent, successor).await.unwrap());
         assert!(!release_birth_root(&store, parent, successor).await.unwrap());
-        assert_eq!(live_birth_catalogs(&store, parent).await.unwrap().into_value(), [(successor, (7, [9; 32]))]);
+        assert_eq!(told(&store, parent).await, [(lost, None), (successor, Some((7, [9; 32])))]);
 
         // Control: the chain ends at a founder, so nothing lies beyond it.
         record_loss(&store, empty, heir, 0, None, BornOn::default()).await.unwrap();
@@ -2591,10 +2719,51 @@ mod tests {
         assert_eq!(unfinished(lineage(&store, parent).await.unwrap()), None);
         assert_eq!(birth_root_reference(&store, parent, child).await.unwrap(), Some(stands));
         assert_eq!(birth_root_references(&store, parent).await.unwrap().into_value(), BTreeMap::from([(child, stands)]));
-        assert_eq!(live_birth_catalogs(&store, parent).await.unwrap().into_value(), [(child, stands)]);
+        assert_eq!(told(&store, parent).await, [(child, Some(stands))]);
         assert_eq!(incoming_birth_catalog(&store, child).await.unwrap(), Some((parent, stands)));
         record_child(&store, parent, child, FORK, Some(Timestamp(9)), on(7, [2; 32])).await.unwrap();
         assert_eq!(lineage(&store, child).await.unwrap().born_of.unwrap().t_birth_hi, None, "a retry is the same birth");
+    }
+
+    /// Unrun. Each record of a birth is lost in turn. The parent still hears of the child, by the catalog that the register names, and
+    /// the child of its owner. A child without its register is refused instead of passing for a founder.
+    #[tokio::test]
+    async fn a_birth_that_lost_one_record_is_still_told_from_both_ends() {
+        let [parent, child] = [1, 2].map(Uuid::from_u128);
+        let root = NamedRoot { owner: parent, at: 7, digest: [9; 32] };
+        for lost in [None, Some(LostRecord::Reference), Some(LostRecord::ListEntry), Some(LostRecord::BirthRecord), Some(LostRecord::Register)] {
+            let store = rtdb_unit_store::memory::units();
+            lineage_secrets::write_birth(&store, parent, parent).await.unwrap();
+            lineage_secrets::write_birth(&store, child, parent).await.unwrap();
+            reference_birth_root(&store, parent, child, 7, [9; 32]).await.unwrap();
+            let born_on = BornOn { source: Inherits::Root(root), borrowed: Some(root) };
+            record_child(&store, parent, child, FORK, None, born_on).await.unwrap();
+            Passthrough::birth_root(child).unwrap().write(&store, Bytes::from_static(b"birth")).await.unwrap();
+            settle_birth(&store, parent, child, false).await.unwrap().unwrap();
+            match lost {
+                None => {}
+                Some(LostRecord::Register) => lose_register(&store, child).await,
+                Some(LostRecord::Reference) => withdraw_birth_root(&store, parent, child).await.unwrap(),
+                Some(LostRecord::ListEntry) => delete_child_entries(&store, parent, child).await.unwrap(),
+                Some(LostRecord::BirthRecord) => lineage_secrets::forget_birth(&store, child).await.unwrap(),
+            }
+            let births = live_birth_catalogs(&store, parent).await.unwrap().into_value();
+            assert_eq!(births, [LiveBirth { child, catalog: Some(root), lost }]);
+            let mut walk = BirthWalk::begin();
+            let mut paged = BTreeSet::new();
+            while let Some(page) = live_birth_catalogs_page(&store, parent, &mut walk).await.unwrap() {
+                paged.extend(page.into_iter().map(|birth| (birth.child, birth.catalog.map(|root| root.at))));
+            }
+            if lost == Some(LostRecord::Register) {
+                assert!(paged.contains(&(child, Some(7))), "{paged:?}");
+                assert_eq!(incoming_birth(&store, child).await.unwrap_err().code, crate::errors::LINEAGE_REGISTER_LOST);
+                withdraw_birth_root(&store, parent, child).await.unwrap();
+                assert_eq!(told(&store, parent).await, [(child, None)], "nobody knows the catalog");
+            } else {
+                assert_eq!(paged, BTreeSet::from([(child, Some(7))]));
+                assert_eq!(incoming_birth(&store, child).await.unwrap(), Some(IncomingBirth { catalog: root, lost: lost == Some(LostRecord::Reference) }));
+            }
+        }
     }
 
     #[tokio::test]

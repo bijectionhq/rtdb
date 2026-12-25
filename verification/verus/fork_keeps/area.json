@@ -1,5 +1,5 @@
 {
-  "summary": "A deletion never takes what a root of a living fork names. A walk that settles by reading_order::onward read every database that ever knew the object, by the births above its start and below the origin, and removal_step deletes only then. The owner of a linked fork is not spent, and a fork edge goes only after the birth is decided. Premises, each with the check that gives it, stand at the head of laws.rs. The areas reclaim_kernel_step and lineage_membership prove the mounted functions.",
+  "summary": "A deletion never takes what a root of a living fork names. A walk that settles by reading_order::onward read every database that ever knew the object, by the births above its start and below the origin, and removal_step deletes only then. The walk names every birth, because below and above answer for a birth that lost any one of its records, or refuse. The owner of a linked fork is not spent, and a fork edge goes only after the birth is decided. Premises: a birth did not lose both its reference and its list entry, nor both its register and its birth record, and the loops ask below and above and follow them. The other premises, each with the check that gives it, stand at the head of laws.rs. The areas reclaim_kernel_step and lineage_membership prove the other mounted functions.",
   "flags": [
     "--edition",
     "2024",
@@ -7,17 +7,29 @@
     "--triggers-mode",
     "silent",
     "--verify-module",
-    "laws"
+    "laws",
+    "--verify-module",
+    "birth_edge",
+    "--verify-module",
+    "counted_roots"
   ],
   "caller_sources": [
-    "rust/crates/reclaim/src/readings.rs"
+    "rust/crates/reclaim/src/readings.rs",
+    "rust/crates/lineage/src/lineage.rs",
+    "rust/crates/reclaim/src/reach.rs",
+    "rust/crates/erasure/src/passes/collection.rs"
   ],
   "required_functions": {
     "proof::laws::a_deletion_takes_nothing_that_a_fork_names": "verification/verus/fork_keeps/laws.rs",
     "proof::laws::a_linked_fork_keeps_its_owner": "verification/verus/fork_keeps/laws.rs",
     "proof::laws::an_edge_goes_only_after_the_birth_is_decided": "verification/verus/fork_keeps/laws.rs",
     "proof::laws::up": "verification/verus/fork_keeps/laws.rs",
-    "proof::laws::down": "verification/verus/fork_keeps/laws.rs"
+    "proof::laws::down": "verification/verus/fork_keeps/laws.rs",
+    "proof::birth_edge::below": "rust/crates/lineage/src/lineage/birth_edge.rs",
+    "proof::birth_edge::above": "rust/crates/lineage/src/lineage/birth_edge.rs",
+    "proof::counted_roots::counted": "rust/crates/reclaim/src/counted_roots.rs",
+    "proof::laws::a_walk_that_follows_the_records_names_every_birth": "verification/verus/fork_keeps/laws.rs",
+    "proof::laws::a_birth_that_lost_one_record_is_told_from_both_ends": "verification/verus/fork_keeps/laws.rs"
   },
   "controls": {
     "a_walk_that_left_someone_out_counts": {
@@ -119,6 +131,176 @@
           "file": "verification/verus/fork_keeps/laws.rs",
           "function": "up",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_listed_child_without_a_register_is_left_out": {
+      "defect": "A child that only the list of the owner still names is told as one that reads nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/birth_edge.rs",
+          "find": "None => if listed { Below::Unknown } else { Below::Nothing },",
+          "replace": "None => Below::Nothing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/birth_edge.rs",
+          "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_that_is_over_is_followed": {
+      "defect": "A child whose birth is over is still asked by its reference.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/birth_edge.rs",
+          "find": "    if recorded.over { return Below::Nothing; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/birth_edge.rs",
+          "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reference_overrules_the_register": {
+      "defect": "The root in the reference counts before the one that the register names.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/birth_edge.rs",
+          "find": "            (Some(root), _) | (None, Some(root)) => Below::On(root),",
+          "replace": "            (_, Some(root)) | (Some(root), None) => Below::On(root),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/birth_edge.rs",
+          "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_child_without_its_register_passes_for_a_founder": {
+      "defect": "A child whose register is lost is told as a founder.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/birth_edge.rs",
+          "find": "if member && rooted { Above::Lost } else { Above::Nobody }",
+          "replace": "Above::Nobody"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/birth_edge.rs",
+          "function": "above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_founder_is_refused": {
+      "defect": "A database without a birth record of another one is told as lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/birth_edge.rs",
+          "find": "if member && rooted { Above::Lost }",
+          "replace": "if rooted { Above::Lost }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/birth_edge.rs",
+          "function": "above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_disposed_database_is_left_out_of_a_full_walk": {
+      "defect": "The roots of a disposed database count for nobody, also where the walk asks for every reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/counted_roots.rs",
+          "find": "} else if only_living && disposed {",
+          "replace": "} else if disposed {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/counted_roots.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_fork_pins_of_an_excluded_database_are_left_out": {
+      "defect": "A walk that leaves a database aside forgets the roots that its forks pin.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/counted_roots.rs",
+          "find": "        Counted::ForkPins\n",
+          "replace": "        Counted::Nothing\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/counted_roots.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_records_of_a_birth_are_lost": {
+      "defect": "The reference and the list entry of a birth may both be lost.",
+      "mutate": [
+        {
+          "file": "verification/verus/fork_keeps/laws.rs",
+          "find": "    &&& records.written is Some || records.listed\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fork_keeps/laws.rs",
+          "function": "a_walk_that_follows_the_records_names_every_birth",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_register_and_the_birth_record_are_lost": {
+      "defect": "The register and the birth record of a birth may both be lost.",
+      "mutate": [
+        {
+          "file": "verification/verus/fork_keeps/laws.rs",
+          "find": "    &&& records.recorded.born || (records.member && records.rooted)\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fork_keeps/laws.rs",
+          "function": "a_walk_that_follows_the_records_names_every_birth",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_register_leads_elsewhere": {
+      "defect": "The register of the child is not taken to lead to the owner.",
+      "mutate": [
+        {
+          "file": "verification/verus/fork_keeps/laws.rs",
+          "find": "(below(recorded, !register || linked,",
+          "replace": "(below(recorded, linked,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fork_keeps/laws.rs",
+          "function": "a_birth_that_lost_one_record_is_told_from_both_ends",
+          "category": "postcondition not satisfied"
         }
       ]
     }

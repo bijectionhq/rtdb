@@ -2091,6 +2091,7 @@
    "rtdb/lineage-destroyed",
    "rtdb/lineage-manifest",
    "rtdb/lineage-manifest-format",
+   "rtdb/lineage-register-lost",
    "rtdb/lineage-unlinked",
    "rtdb/lineage-unresolved",
    "rtdb/list-offset-overflow",

@@ -602,6 +602,8 @@ A log that cannot be opened is told from 7 days before the deadline (`rtdb_erasu
 
 A day after the lease ended, each pass that still meets such an upload counts in `rtdb_erasure_upload_unrooted_total` and names the database and one file. It asks for another pass a day later.
 
+A pass finds the other databases of a family by the records of each birth. The lineage register of the child is the last word. The reference under the owner of the birth catalog and the entry in the parent's list of children only lead to the child, and one of them is enough. The pass reads both lists to their end before it judges anything, and a page or a register that cannot be read stops it. A child whose register is gone is asked about every file, and a pass over that child itself fails with `rtdb/lineage-register-lost`, because nobody can tell whose files it shares. Each lost record counts in `rtdb_erasure_birth_record_lost_total`. After two losses for one birth a file can go that a database still reads. The head of the crate `rtdb-lineage` lists those pairs.
+
 An object that a pass has to delete can be damaged, or gone without a removal. Its header names the keyring entry to puncture, and that keyring names its replacements, so neither can be done for it. The pass sets the object aside with everything that leads to it, does its other work, keeps the record or the claim open, and raises `rtdb_erasure_object_unsettled_total`. A damaged file that a live root reaches still stops every deletion that depends on the walk, because its replacements are live and nothing else names them.
 
 A pending leaf retry keeps the original ordinary and final records while it settles independent work.

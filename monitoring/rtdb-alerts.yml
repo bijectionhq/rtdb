@@ -334,6 +334,11 @@ groups:
         expr: increase(rtdb_erasure_lost_object_needed_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: The store has lost an object that a root, a fork or a recovery point still needs. Its key is kept, so a restored copy opens. The log line names the database and the object
+      - alert: RtdbErasureBirthRecordLost
+        # A family can go a day without a collection pass, so the window covers two.
+        expr: increase(rtdb_erasure_birth_record_lost_total{job="rtdb"}[2d]) > 0
+        annotations:
+          summary: The store has lost a record of a fork's birth. The files that the fork shares are kept for now. Restore the record before another record of the same birth is lost. The log line names the fork and the record
       - alert: RtdbErasureUploadUnrooted
         # A pass looks at such a file once a day, so the window covers two passes.
         expr: increase(rtdb_erasure_upload_unrooted_total{job="rtdb"}[2d]) > 0

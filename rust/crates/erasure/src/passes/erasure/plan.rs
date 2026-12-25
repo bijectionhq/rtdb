@@ -1063,7 +1063,7 @@ impl Outside<'_> {
 impl BirthEdges for Outside<'_> {
     async fn incoming(&self, child: Uuid) -> Result<Option<(Uuid, CatalogRoot)>> { self.probes.incoming(child).await }
 
-    async fn outgoing_page(&self, parent: Uuid, walk: &mut rtdb_blob::ListingWalk) -> Result<Option<Vec<(Uuid, CatalogRoot)>>> {
+    async fn outgoing_page(&self, parent: Uuid, walk: &mut lineage::BirthWalk) -> Result<Option<Vec<(Uuid, Option<CatalogRoot>)>>> {
         self.probes.outgoing_page(parent, walk).await
     }
 

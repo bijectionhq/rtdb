@@ -14473,17 +14473,17 @@ verification/verus/create_doubt/proof.rs	-	verus	keep	r-w1-core	CREATE-DOUBT-1/2
 verification/verus/create_doubt/proof.rs	create_doubt	verus	keep	r-w1-core	CREATE-DOUBT-1/2: an edit of a register whose creates go unanswered ends as unknown after a stated number, and never forgets one that can still land	design	active
 rust/crates/reclaim-ledger/src/collection/create_doubt.rs	create_doubt	verus	keep	r-w1-core	CREATE-DOUBT-1/2: an edit of a register whose creates go unanswered ends as unknown after a stated number, and never forgets one that can still land	design	active
 rust/crates/reclaim-ledger/src/collection.rs	create_doubt	verus	keep	r-w1-core	CREATE-DOUBT-1/2: an edit of a register whose creates go unanswered ends as unknown after a stated number, and never forgets one that can still land	design	active
-rust/crates/reclaim/src/reading_order.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..3: a deletion takes nothing that a root of a living fork names	design	active
-rust/crates/reclaim/src/kernel_step.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..3: a deletion takes nothing that a root of a living fork names	design	active
-rust/crates/lineage/src/lineage/membership.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..3: a deletion takes nothing that a root of a living fork names	design	active
-rust/crates/blob/src/object/gathering.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..3: a deletion takes nothing that a root of a living fork names	design	active
-rust/crates/reclaim/src/readings.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..3: a deletion takes nothing that a root of a living fork names	design	active
-verification/verus/fork_keeps/area.json	-	verus	keep	r-w1-core	FORK-KEEPS-1..3: a deletion takes nothing that a root of a living fork names	design	active
-verification/verus/fork_keeps/area.json	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..3: a deletion takes nothing that a root of a living fork names	design	active
-verification/verus/fork_keeps/laws.rs	-	verus	keep	r-w1-core	FORK-KEEPS-1..3: a deletion takes nothing that a root of a living fork names	design	active
-verification/verus/fork_keeps/laws.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..3: a deletion takes nothing that a root of a living fork names	design	active
-verification/verus/fork_keeps/proof.rs	-	verus	keep	r-w1-core	FORK-KEEPS-1..3: a deletion takes nothing that a root of a living fork names	design	active
-verification/verus/fork_keeps/proof.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..3: a deletion takes nothing that a root of a living fork names	design	active
+rust/crates/reclaim/src/reading_order.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..5: a deletion takes nothing that a root of a living fork names	design	active
+rust/crates/reclaim/src/kernel_step.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..5: a deletion takes nothing that a root of a living fork names	design	active
+rust/crates/lineage/src/lineage/membership.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..5: a deletion takes nothing that a root of a living fork names	design	active
+rust/crates/blob/src/object/gathering.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..5: a deletion takes nothing that a root of a living fork names	design	active
+rust/crates/reclaim/src/readings.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..5: a deletion takes nothing that a root of a living fork names	design	active
+verification/verus/fork_keeps/area.json	-	verus	keep	r-w1-core	FORK-KEEPS-1..5: a deletion takes nothing that a root of a living fork names	design	active
+verification/verus/fork_keeps/area.json	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..5: a deletion takes nothing that a root of a living fork names	design	active
+verification/verus/fork_keeps/laws.rs	-	verus	keep	r-w1-core	FORK-KEEPS-1..5: a deletion takes nothing that a root of a living fork names	design	active
+verification/verus/fork_keeps/laws.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..5: a deletion takes nothing that a root of a living fork names	design	active
+verification/verus/fork_keeps/proof.rs	-	verus	keep	r-w1-core	FORK-KEEPS-1..5: a deletion takes nothing that a root of a living fork names	design	active
+verification/verus/fork_keeps/proof.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..5: a deletion takes nothing that a root of a living fork names	design	active
 rust/crates/erasure/src/passes/erasure/asked_step.rs	cold_line	verus	keep	r-w1-core	when an erase counts as asked about every file of its database	design	active
 rust/crates/erasure/src/settlement.rs	cold_line	verus	keep	r-w1-core	when an erase counts as asked about every file of its database	design	active
 verification/verus/cold_line/area.json	-	verus	keep	r-w1-core	when an erase counts as asked about every file of its database	design	active
@@ -15441,3 +15441,8 @@ verification/verus/erase_search/laws.rs	-	verus	keep	r-w1-core	ERASE-SEARCH-1..3
 verification/verus/erase_search/laws.rs	erase_search	verus	keep	r-w1-core	ERASE-SEARCH-1..3: an erase searches each version that its decision could not name, and orders each line of history so that no older row counts as newer (erase_search)	design	active
 verification/verus/erase_search/proof.rs	-	verus	keep	r-w1-core	ERASE-SEARCH-1..3: an erase searches each version that its decision could not name, and orders each line of history so that no older row counts as newer (erase_search)	design	active
 verification/verus/erase_search/proof.rs	erase_search	verus	keep	r-w1-core	ERASE-SEARCH-1..3: an erase searches each version that its decision could not name, and orders each line of history so that no older row counts as newer (erase_search)	design	active
+rust/crates/lineage/src/lineage.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..5: a deletion takes nothing that a root of a living fork names	design	active
+rust/crates/reclaim/src/reach.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..5: a deletion takes nothing that a root of a living fork names	design	active
+rust/crates/erasure/src/passes/collection.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..5: a deletion takes nothing that a root of a living fork names	design	active
+rust/crates/lineage/src/lineage/birth_edge.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..5: a deletion takes nothing that a root of a living fork names	design	active
+rust/crates/reclaim/src/counted_roots.rs	fork_keeps	verus	keep	r-w1-core	FORK-KEEPS-1..5: a deletion takes nothing that a root of a living fork names	design	active

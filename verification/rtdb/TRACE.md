@@ -1186,7 +1186,7 @@ The table says what is registered. A run record says what passed.
 | [`fork_catalog`](../verus/fork_catalog/area.json) | 5 | 7 | `rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs` |
 | [`fork_filter_head`](../verus/fork_filter_head/area.json) | 2 | 2 | `rust/crates/cell/src/head_access/filter_step.rs` |
 | [`fork_genesis`](../verus/fork_genesis/area.json) | 10 | 11 | `rust/crates/history/src/lineage/fork_genesis.rs` |
-| [`fork_keeps`](../verus/fork_keeps/area.json) | 5 | 6 | - |
+| [`fork_keeps`](../verus/fork_keeps/area.json) | 10 | 16 | - |
 | [`fork_list_step`](../verus/fork_list_step/area.json) | 1 | 2 | `rust/crates/cell/src/lifecycle/fork_list_step.rs` |
 | [`fork_staging`](../verus/fork_staging/area.json) | 16 | 13 | `rust/crates/store/src/fork_upload/staging_step.rs` |
 | [`fork_step`](../verus/fork_step/area.json) | 18 | 18 | `rust/crates/cell-records/src/records/fork_step.rs` |

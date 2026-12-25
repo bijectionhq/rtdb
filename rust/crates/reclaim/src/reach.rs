@@ -8,6 +8,7 @@ use rtdb_blob::{Dated, Listing, ReadSince, Walked, key::ObjectKey};
 use uuid::Uuid;
 
 use crate::{
+    counted_roots::{Counted, counted},
     evidence::{BirthReference, CatalogRoot},
     kernel_step,
     reading_order::{Again, Reading, Word},
@@ -34,6 +35,13 @@ pub enum ReachReaders {
     Live,
 }
 
+impl ReachReaders {
+    /// Which roots of `member` count for these readers.
+    pub fn counted(self, member: Uuid, disposed: bool) -> Counted {
+        counted(matches!(self, Self::OtherThan(excluded) if excluded == member), matches!(self, Self::Live), disposed)
+    }
+}
+
 /// Projected reachability evidence for one database and every lineage member its birth graph may touch.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ReachEvidence {
@@ -54,6 +62,9 @@ pub struct ReachEvidence {
     pub incoming_birth: BTreeMap<Uuid, BirthReference>,
     /// Each member's births. A member without a whole list is missing evidence, never one without children.
     pub outgoing_births: BTreeMap<Uuid, Listing<Vec<BirthReference>>>,
+    /// Those of each member's children that read a catalog which no record names, by the same listing. Each is asked about every
+    /// object.
+    pub births_without_catalog: BTreeMap<Uuid, BTreeSet<Uuid>>,
 }
 
 impl ReachEvidence {
@@ -107,7 +118,7 @@ impl ReachEvidence {
     /// root of that member keeps the object, so a gap costs reads and never an answer.
     fn birth_may_share(&self, root: CatalogRoot, key: &ObjectKey) -> Result<bool, MissingEvidence> {
         let objs = self.birth_historical_objects.get(&root).ok_or(MissingEvidence::BirthHistoricalObjects(root))?;
-        Ok(objs.is_gapped() || objs.seen().contains(key))
+        Ok(Walked::new(objs.seen().contains(key), objs.is_gapped().then_some(())).may_hold())
     }
 }
 
@@ -146,10 +157,10 @@ pub fn reach(
         let read_roots = evidence.member_roots.get(&member).ok_or(MissingEvidence::MemberRoots(member))?;
         let outgoing = evidence.outgoing_births.get(&member).ok_or(MissingEvidence::MemberRoots(member))?;
         let all_roots: &BTreeSet<CatalogRoot> = read_roots;
-        let roots = match readers {
-            ReachReaders::OtherThan(excluded) if member == excluded => evidence.fork_pins.get(&member),
-            ReachReaders::Live if evidence.disposed.contains(&member) => None,
-            _ => Some(all_roots),
+        let roots = match readers.counted(member, evidence.disposed.contains(&member)) {
+            Counted::ForkPins => evidence.fork_pins.get(&member),
+            Counted::Nothing => None,
+            Counted::All => Some(all_roots),
         };
         if let Some(roots) = roots && evidence.roots_reach(roots, key)? {
             return Ok(Some(member));
@@ -169,6 +180,10 @@ pub fn reach(
                 relatives.children.push(child.database);
                 successors.push(id);
             }
+        }
+        for &child in evidence.births_without_catalog.get(&member).into_iter().flatten() {
+            relatives.children.push(child);
+            successors.push(member_id(&mut members, &mut ids, child));
         }
         readings.record(member, Reading::of(evidence.word(member), read_roots, outgoing), relatives);
     }
@@ -333,6 +348,21 @@ mod tests {
         // Read last and still without a root, it is never born with what the others have let go.
         member(&mut evidence, CHILD, BTreeSet::new());
         assert_eq!(reach(&evidence, OWNER, &second, ReachReaders::Any), Ok(None));
+    }
+
+    /// The register and the reference of a fork were lost, and the list of children still names it. It is asked about every object, so a
+    /// deletion waits until its roots are read.
+    #[test]
+    fn a_child_without_a_known_catalog_is_asked_before_anything_goes() {
+        let shared = key("shared");
+        let mut evidence = ReachEvidence::default();
+        member(&mut evidence, PARENT, BTreeSet::from([PARENT_ROOT]));
+        evidence.root_objects.insert(PARENT_ROOT, BTreeSet::new());
+        evidence.births_without_catalog.insert(PARENT, BTreeSet::from([CHILD]));
+        assert_eq!(reach(&evidence, PARENT, &shared, ReachReaders::Any), Err(MissingEvidence::MemberRoots(CHILD)));
+        member(&mut evidence, CHILD, BTreeSet::from([BIRTH]));
+        evidence.root_objects.insert(BIRTH, BTreeSet::from([shared.clone()]));
+        assert_eq!(reach(&evidence, PARENT, &shared, ReachReaders::Any), Ok(Some(CHILD)));
     }
 
     /// A lost database that never flushed and its successor borrow from the same owner. The owner's births were listed before

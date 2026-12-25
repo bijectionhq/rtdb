@@ -723,6 +723,9 @@ pub enum ErasureIncident {
     /// The store has lost `object`, and a root, a fork or a recovery point of the family of `database` needs it. Its keyring
     /// stays, so that a copy that is put back opens. Every other object under the keyring still goes.
     LostObjectNeeded { database: Uuid, object: ObjectKey },
+    /// A record of the birth of `database` is gone although the others say that it has to stand. `owner` is the database whose walk
+    /// or catalog missed it. Nothing goes for want of it alone.
+    BirthRecordLost { database: Uuid, owner: Option<Uuid>, record: rtdb_lineage::lineage::LostRecord },
     /// `uploads` files that writers of `database` stored, `object` among them, still wait for a published root a day after
     /// their lease ended. They can be the only copy of commits, so they stay until such a root stands or the database ends.
     UploadUnrooted { database: Uuid, object: ObjectKey, uploads: usize },
@@ -879,6 +882,11 @@ impl ErasureIncident {
                 tracing::error!(metric = IncidentKind::LostObjectNeeded.metric(), %database, %object,
                     "The store has lost an object that a root, a fork or a recovery point still needs, so reads of it fail. Its key is kept. Restore its bytes from a version that the provider keeps, or from the recovery history");
                 (IncidentKind::LostObjectNeeded, Some(*database))
+            }
+            Self::BirthRecordLost { database, owner, record } => {
+                tracing::error!(metric = IncidentKind::BirthRecordLost.metric(), %database, ?owner, ?record,
+                    "The store has lost a record of this database's birth. The files that it shares are still kept. Restore the record from a version that the provider keeps, before another record of the same birth is lost: after two, a collection can delete a file that this database reads");
+                (IncidentKind::BirthRecordLost, Some(*database))
             }
             Self::UploadUnrooted { database, object, uploads } => {
                 tracing::error!(metric = IncidentKind::UploadUnrooted.metric(), %database, %object, uploads,

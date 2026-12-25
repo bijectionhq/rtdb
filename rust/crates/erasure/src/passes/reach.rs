@@ -8,8 +8,8 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 
-use rtdb_blob::{Dated, ListingWalk, key::ObjectKey};
-use rtdb_lineage::lineage::{MAX_CLOSURE_MEMBERS, REACH_ENTRIES, reach_limit};
+use rtdb_blob::{Dated, key::ObjectKey};
+use rtdb_lineage::lineage::{BirthWalk, MAX_CLOSURE_MEMBERS, REACH_ENTRIES, reach_limit};
 pub use rtdb_reclaim::CatalogRoot;
 use rtdb_reclaim::{
     Again, BirthUnderWay, OutsideMember, OutsideStep, OutsideWalk, PunctureScope, Reading, Readings, Relatives, StillChanging, Word,
@@ -19,12 +19,13 @@ use uuid::Uuid;
 
 pub(crate) trait BirthEdges: Send {
     fn incoming(&self, child: Uuid) -> impl Future<Output = Result<Option<(Uuid, CatalogRoot)>>> + Send;
-    /// The next page of the births of `parent`, `None` once `walk` has taken the last one.
+    /// The next page of the births of `parent`, `None` once `walk` has taken the last one. A child without a catalog reads one that
+    /// no record names, so it is asked in any case.
     fn outgoing_page(
         &self,
         parent: Uuid,
-        walk: &mut ListingWalk,
-    ) -> impl Future<Output = Result<Option<Vec<(Uuid, CatalogRoot)>>>> + Send;
+        walk: &mut BirthWalk,
+    ) -> impl Future<Output = Result<Option<Vec<(Uuid, Option<CatalogRoot>)>>>> + Send;
     fn shares(&mut self, root: CatalogRoot, wanted: &BTreeSet<ObjectKey>) -> impl Future<Output = Result<bool>> + Send;
 }
 
@@ -126,10 +127,14 @@ async fn relatives(
     {
         relatives.parent = Some(parent);
     }
-    let mut walk = ListingWalk::begin();
+    let mut walk = BirthWalk::begin();
     while let Some(page) = edges.outgoing_page(database, &mut walk).await? {
         for (child, root) in page {
-            if readings.contains(child) || shares_cached(edges, probed, root, wanted).await? {
+            let asked = readings.contains(child) || match root {
+                Some(root) => shares_cached(edges, probed, root, wanted).await?,
+                None => true,
+            };
+            if asked {
                 relatives.children.push(child);
             }
         }
@@ -178,12 +183,12 @@ mod tests {
             Ok((child != PARENT).then_some((PARENT, (PARENT, 1, [1; 32]))))
         }
 
-        async fn outgoing_page(&self, parent: Uuid, walk: &mut ListingWalk) -> Result<Option<Vec<(Uuid, CatalogRoot)>>> {
-            if walk.asks().is_none() { return Ok(None); }
-            walk.advance(None, None)?;
+        async fn outgoing_page(&self, parent: Uuid, walk: &mut BirthWalk) -> Result<Option<Vec<(Uuid, Option<CatalogRoot>)>>> {
+            if walk.references.asks().is_none() { return Ok(None); }
+            walk.references.advance(None, None)?;
             let forks = [Some(ISSUER), self.referenced.then_some(FORK)];
             let born = forks.into_iter().flatten().filter(|_| parent == PARENT);
-            Ok(Some(born.map(|child| (child, (PARENT, 1, [1; 32]))).collect()))
+            Ok(Some(born.map(|child| (child, Some((PARENT, 1, [1; 32])))).collect()))
         }
 
         async fn shares(&mut self, _: CatalogRoot, wanted: &BTreeSet<ObjectKey>) -> Result<bool> { Ok(wanted.contains(&file())) }
@@ -232,11 +237,11 @@ mod tests {
             Ok((child != OWNER).then_some((OWNER, (OWNER, 1, [1; 32]))))
         }
 
-        async fn outgoing_page(&self, parent: Uuid, walk: &mut ListingWalk) -> Result<Option<Vec<(Uuid, CatalogRoot)>>> {
-            if walk.asks().is_none() { return Ok(None); }
-            walk.advance(None, None)?;
+        async fn outgoing_page(&self, parent: Uuid, walk: &mut BirthWalk) -> Result<Option<Vec<(Uuid, Option<CatalogRoot>)>>> {
+            if walk.references.asks().is_none() { return Ok(None); }
+            walk.references.advance(None, None)?;
             let born = [PARENT, FORK].into_iter().filter(|_| parent == OWNER);
-            Ok(Some(born.map(|child| (child, (OWNER, 1, [1; 32]))).collect()))
+            Ok(Some(born.map(|child| (child, Some((OWNER, 1, [1; 32])))).collect()))
         }
 
         async fn shares(&mut self, _: CatalogRoot, wanted: &BTreeSet<ObjectKey>) -> Result<bool> { Ok(wanted.contains(&file())) }
