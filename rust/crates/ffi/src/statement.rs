@@ -74,7 +74,7 @@ enum Source {
     Sql { text: String, prepared: Option<PreparedSql>, _text_reservation: Arc<MemoryReservation> },
     Set(AdmittedSqlControl),
     Show { statement: AdmittedSqlControl, prepared: bool },
-    Bulk { table: TableRef, _name_reservation: Arc<MemoryReservation> },
+    Bulk { schema: Option<String>, table: String, _name_reservation: Arc<MemoryReservation> },
 }
 struct StatementState { source: Source, bound: Option<BoundArguments> }
 pub(crate) struct StatementHandle {
@@ -106,12 +106,12 @@ impl StatementHandle {
         let source = if bulk {
             let mut parts = text.rsplit('.');
             let table = parts.next().unwrap_or("");
-            let schema = parts.next().unwrap_or("public");
-            if table.is_empty() || schema.is_empty() { return Err(super::invalid("Bulk ingest requires a table name")); }
-            let bytes = super::add(super::add(schema.len(), table.len())?, SOURCE_ALLOCATION_OVERHEAD)?;
+            let schema = parts.next();
+            if table.is_empty() || schema.is_some_and(str::is_empty) { return Err(super::invalid("Bulk ingest requires a table name")); }
+            let bytes = super::add(super::add(schema.map_or(0, str::len), table.len())?, SOURCE_ALLOCATION_OVERHEAD)?;
             let reservation = memory.reserve(bytes)?;
-            Source::Bulk { table: TableRef { schema: schema.into(), table: table.into() }, _name_reservation: reservation }
-        } else if let Some(control) = StatementOptions::default().parse_control(text, memory)? {
+            Source::Bulk { schema: schema.map(str::to_owned), table: table.into(), _name_reservation: reservation }
+        } else if let Some(control) = StatementOptions::in_public().parse_control(text, memory)? {
             let statement = control.statement();
             match statement.kind() {
                 ControlKind::Begin | ControlKind::Commit | ControlKind::Rollback => {
@@ -147,7 +147,7 @@ impl StatementHandle {
                 Source::Sql { text, prepared, .. } => {
                     if text.is_empty() { return Err(Anomaly::from_code(crate::errors::NO_SQL, "SQL query not set")); }
                     let read = session.prepare_statement_read_for(&statement.creation_database, &token).await?;
-                    *prepared = Some(read.binding().prepare(StatementOptions::default(), text, session.shared_plans())?);
+                    *prepared = Some(read.binding().prepare(session_options(&session), text, session.shared_plans())?);
                 }
                 Source::Show { prepared, .. } => { session.state().revalidate().await?; *prepared = true; }
                 Source::Set(_) => { session.state().revalidate().await?; }
@@ -217,7 +217,7 @@ impl StatementHandle {
                     }
                     let read = session.admit_statement_read_for(&statement.creation_database, &token).await?;
                     if prepared.is_none() {
-                        *prepared = Some(read.binding().prepare(StatementOptions::default(), text, session.shared_plans())?);
+                        *prepared = Some(read.binding().prepare(session_options(&session), text, session.shared_plans())?);
                     }
                     let prepared = prepared.as_ref().ok_or_else(not_prepared)?;
                     let row = args.map(|arguments| arguments.single_row().ok_or_else(incorrect_arg_count)).transpose()?;
@@ -250,7 +250,7 @@ impl StatementHandle {
                     if text.is_empty() { return Err(Anomaly::from_code(crate::errors::NO_SQL, "SQL query not set")); }
                     if prepared.is_none() {
                         let read = session.prepare_statement_read_for(&statement.creation_database, &token).await?;
-                        *prepared = Some(read.binding().prepare(StatementOptions::default(), text, session.shared_plans())?);
+                        *prepared = Some(read.binding().prepare(session_options(&session), text, session.shared_plans())?);
                     }
                     let prepared = prepared.as_ref().ok_or_else(not_prepared)?;
                     let arguments = state.bound.as_ref().map(|bound| bound.arguments.clone());
@@ -272,13 +272,15 @@ impl StatementHandle {
                     }
                 }
                 Source::Show { .. } => Err(Anomaly::from_code(crate::errors::NOT_AN_UPDATE, "Statement is not an update")),
-                Source::Bulk { table, .. } => {
+                Source::Bulk { schema, table, .. } => {
                     let Some(bound) = state.bound.take() else { return Ok(0); };
                     let count = i64::try_from(bound.arguments.row_count()).map_err(|_| super::invalid("Bulk row count exceeds i64"))?;
                     let page = bound.arguments.single_page()
                         .ok_or_else(|| super::invalid("A bulk ingest requires one Arrow page"))?;
+                    let settings = session.state().settings();
+                    let target = TableRef::new(schema.as_deref().unwrap_or_else(|| rtdb_session::written_schema(settings.search_path())), table.as_str());
                     let documents = IngestDocuments::from_arrow(page, statement.session.region.memory())?;
-                    let write = PutDocuments::arrow(table.clone(), documents);
+                    let write = PutDocuments::arrow(target, documents);
                     token.run_until_cancelled(session.state_mut().put_documents(write)).await.ok_or_else(|| super::cancelled_at(WriteState::MaybeHeld))??;
                     Ok(count)
                 }
@@ -288,6 +290,10 @@ impl StatementHandle {
 }
 fn incorrect_arg_count() -> Anomaly {
     Anomaly::from_code(crate::errors::INCORRECT_ARG_COUNT, "A query or SET requires one argument row")
+}
+/// A statement is bound by the settings that the session has when it is prepared.
+fn session_options(session: &Session) -> StatementOptions {
+    StatementOptions::with_search_path(session.state().settings().search_path().to_vec())
 }
 fn not_prepared() -> Anomaly { Anomaly::from_code(crate::errors::NOT_PREPARED, "Call prepare first") }
 

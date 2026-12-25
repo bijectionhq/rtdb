@@ -32,6 +32,8 @@ tokio-util.workspace = true
 
 [dev-dependencies]
 rtdb-query = { workspace = true, features = ["test-support"] }
+rtdb-sql = { workspace = true, features = ["test-support"] }
+rtdb-tx = { workspace = true, features = ["test-support"] }
 tokio.workspace = true
 
 [lints]

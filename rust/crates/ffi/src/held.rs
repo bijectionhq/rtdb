@@ -92,7 +92,7 @@ mod tests {
     async fn write(session: &mut Session, sql: &str) {
         let (database, token) = (session.state().database().to_owned(), CancellationToken::new());
         let read = session.prepare_statement_read_for(&database, &token).await.unwrap();
-        let prepared = read.binding().prepare(StatementOptions::default(), sql, session.shared_plans()).unwrap();
+        let prepared = read.binding().prepare(StatementOptions::in_public(), sql, session.shared_plans()).unwrap();
         session.state_mut().schedule_uploaded_dml(&prepared, None, false).unwrap().await.unwrap();
     }
 

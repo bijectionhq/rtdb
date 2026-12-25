@@ -449,9 +449,36 @@ fn schema_bytes(types: &[LogicalType]) -> Result<usize> {
 #[derive(Clone, Copy, Debug)]
 pub enum ArrowDocumentWrite { Put, Insert, Patch }
 
+/// What decides the meaning of a SQL statement beside its text and its arguments, which carry their own types. The session
+/// makes it once, when it takes the statement, and the transaction binds the statement by it alone. It has no default, so a
+/// new part of it cannot be forgotten.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SqlBinding {
+    /// The schemas in which a name without one is looked up.
+    pub search_path: Vec<String>,
+    /// The zone of the session when the statement began.
+    pub timezone: String,
+    /// The tables that the names of the statement reached when it was prepared, and those before them on the search path
+    /// that were not there. Empty where nothing prepared it.
+    pub tables: Vec<(TableRef, bool)>,
+}
+
+impl SqlBinding {
+    /// The binding of a statement that no session sent.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn in_public() -> Self { Self { search_path: vec!["public".into()], timezone: "UTC".into(), tables: Vec::new() } }
+
+    fn retained_bytes(&self) -> Option<usize> {
+        let text = |bytes: usize, text: &String| bytes.checked_add(text.capacity())?.checked_add(64);
+        let bytes = self.search_path.iter().try_fold(text(256, &self.timezone)?, text)?;
+        self.tables.iter().try_fold(bytes, |bytes, (table, _)| text(text(bytes, &table.schema)?, &table.table))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum TxOp {
-    Sql { sql: String, args: Option<SqlArguments> },
+    /// `binding` is absent until a session has taken the statement ([`TxOp::bind_sql`]). No transaction runs one without it.
+    Sql { sql: String, args: Option<SqlArguments>, binding: Option<Arc<SqlBinding>> },
     InsertDocs { table: TableRef, documents: Documents, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
     PutDocs { table: TableRef, documents: Documents, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
     PutArrowDocs { table: TableRef, documents: ArrowDocuments },
@@ -463,7 +490,17 @@ pub enum TxOp {
 
 impl TxOp {
     pub fn sql(sql: String, parameters: Option<SqlArguments>) -> Self {
-        Self::Sql { sql, args: parameters }
+        Self::Sql { sql, args: parameters, binding: None }
+    }
+
+    /// A statement that its session prepared.
+    pub fn bound_sql(sql: String, parameters: Option<SqlArguments>, binding: Arc<SqlBinding>) -> Self {
+        Self::Sql { sql, args: parameters, binding: Some(binding) }
+    }
+
+    /// Gives a SQL statement that has no binding yet the one of the session that takes it.
+    pub fn bind_sql(&mut self, session: &Arc<SqlBinding>) {
+        if let Self::Sql { binding, .. } = self { binding.get_or_insert_with(|| Arc::clone(session)); }
     }
 
     pub fn put_arrow(table: TableRef, documents: ArrowDocuments) -> Self {
@@ -485,7 +522,8 @@ impl TxOp {
 
     pub fn retained_bytes(&self, overflow: fn() -> Anomaly) -> Result<usize> {
         Ok(match self {
-            Self::Sql { sql, .. } => sql.capacity(),
+            Self::Sql { sql, binding, .. } => binding.as_ref().map_or(Some(0), |binding| binding.retained_bytes())
+                .and_then(|bytes| bytes.checked_add(sql.capacity())).ok_or_else(overflow)?,
             Self::InsertDocs { table, .. }
             | Self::PutDocs { table, .. }
             | Self::PutArrowDocs { table, .. }

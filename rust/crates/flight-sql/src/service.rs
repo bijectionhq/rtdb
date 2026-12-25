@@ -433,7 +433,7 @@ impl Service {
                 None
             };
             let placement = if let Some(stateless) = stateless_placement {
-                Some(stateless)
+                stateless
             } else {
                 let placement = {
                     let name = placed_name()?;
@@ -443,11 +443,11 @@ impl Service {
                     if verified_attachment.is_some_and(|verified| !Arc::ptr_eq(&verified, &attachment)) {
                         return Err(login::unauthenticated("Invalid forwarded peer proof"));
                     }
-                    Some(SessionPlacement::catalog(attachment.name().into(), &attachment))
+                    SessionPlacement::catalog(attachment.name().into(), &attachment)
                 };
                 placement
             };
-            let capacity = 1024 + placement.as_ref().map_or(0, |placement| placement.name().len());
+            let capacity = 1024 + placement.name().len();
             let session_id = Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).to_string();
             let session = Arc::new(FlightClientSession::new(session_id, Arc::clone(&caller),
                 placement, self.lease_place(&caller.principal)?,
@@ -511,15 +511,6 @@ impl Service {
             principal,
             mac: credentials.raw().map(|raw| self.0.auth.keyring.credential_mac(raw)),
         }))
-    }
-    pub fn admits_catalog(&self, call: &Call, database: &str) -> Result<bool, Status> {
-        match ServiceAdmission::new(self.0.node.clone()).resolve_and_check(
-            &call.session.caller.principal, database, Right::Read, &call.cancellation,
-        ) {
-            Ok(_) => Ok(true),
-            Err(error) if error.code == rtdb_auth::errors::DATABASE_NOT_GRANTED => Ok(false),
-            Err(error) => Err(status(error)),
-        }
     }
     pub async fn connection(&self, call: &Call, database: &str) -> Result<Arc<ConnectionResource>, Status> {
         call.session.connection(database, &self.0.node)

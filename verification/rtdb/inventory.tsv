@@ -14177,3 +14177,12 @@ verification/verus/tree_tiles/proof.rs	tree_tiles	verus	keep	r-w1-core	A withdra
 rust/crates/keys/src/keyrings/ggm/tiles.rs	tree_tiles	verus	keep	r-w1-core	A withdrawal punctures every ordinal without a name and no other (tree_tiles)	design	active
 rust/crates/keys/src/keyrings/ggm/apart.rs	tree_tiles	verus	keep	r-w1-core	A withdrawal punctures every ordinal without a name and no other (tree_tiles)	design	active
 rust/crates/keys/src/keyrings/ggm.rs	tree_tiles	verus	keep	r-w1-core	A withdrawal punctures every ordinal without a name and no other (tree_tiles)	design	active
+rust/crates/session/src/settings/carried_step.rs	carried_settings	verus	keep	r-w4-query	What a session keeps of the settings of a committed transaction (carried_settings)	design	active
+rust/crates/session/src/settings.rs	carried_settings	verus	keep	r-w4-query	What a session keeps of the settings of a committed transaction (carried_settings)	design	active
+rust/crates/flight-sql/src/actions.rs	carried_settings	verus	keep	r-w4-query	What a session keeps of the settings of a committed transaction (carried_settings)	design	active
+verification/verus/carried_settings/area.json	-	verus	keep	r-w4-query	What a session keeps of the settings of a committed transaction (carried_settings)	design	active
+verification/verus/carried_settings/area.json	carried_settings	verus	keep	r-w4-query	What a session keeps of the settings of a committed transaction (carried_settings)	design	active
+verification/verus/carried_settings/laws.rs	-	verus	keep	r-w4-query	What a session keeps of the settings of a committed transaction (carried_settings)	design	active
+verification/verus/carried_settings/laws.rs	carried_settings	verus	keep	r-w4-query	What a session keeps of the settings of a committed transaction (carried_settings)	design	active
+verification/verus/carried_settings/proof.rs	-	verus	keep	r-w4-query	What a session keeps of the settings of a committed transaction (carried_settings)	design	active
+verification/verus/carried_settings/proof.rs	carried_settings	verus	keep	r-w4-query	What a session keeps of the settings of a committed transaction (carried_settings)	design	active

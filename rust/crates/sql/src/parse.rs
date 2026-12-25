@@ -349,6 +349,11 @@ impl<'input> ParsedStatement<'input> {
         self.source.text()
     }
 
+    /// [`crate::bind::target_tables`] of this statement.
+    pub fn target_tables(&self, catalog: &dyn rtdb_plan::Catalog, options: &crate::PrepareOptions) -> Vec<(rtdb_value::id::TableRef, bool)> {
+        crate::bind::target_tables(&self.tree.statement, catalog, options)
+    }
+
     pub fn cacheable_read_bytes(&self) -> Option<usize> {
         if self.kind() != StatementKind::Query
             || self.is_explain()

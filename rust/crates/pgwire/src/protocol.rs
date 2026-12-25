@@ -1100,7 +1100,7 @@ impl ProtocolSession {
                         self.session.authorize_write()?;
                         self.session.state().require_write()?;
                         let autocommit = self.session.state().status() == TransactionStatus::Idle;
-                        let (table, format) = target.resolve(format)?;
+                        let (table, format) = target.resolve(format, self.session.state().settings().search_path())?;
                         let copy = crate::copy::CopyInput::new(
                             table, format, self.host.memory(), self.config.maximum_copy_bytes, autocommit,
                         )?;

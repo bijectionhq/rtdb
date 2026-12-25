@@ -5502,6 +5502,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
+ "rtdb-sql",
  "rtdb-sql-syntax",
  "rtdb-text",
  "rtdb-unit-store",

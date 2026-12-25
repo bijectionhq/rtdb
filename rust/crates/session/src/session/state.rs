@@ -6,12 +6,12 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::AccessMode;
 use rtdb_value::{coord::Cut, cut_selection::FloorHeld};
 use rtdb_value::instant_text::Instant;
-use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, TxOp}};
+use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, SqlBinding, TxOp}};
 use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, position::{TimeBasis, TransactionKey}, timestamp::Timestamp, value::Value};
 use crate::statement::SessionWrites;
-use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, Lone, access_step::{Opens, lone_opens, opens, takes_writes}, basis::{Asks, Confirm, Declares, Heard, ReadAt, Rows, Shape, Stage, Stands, Zone, confirm, hears, moves_zone, opens_confirmed, read_at, rows, shape, stage}};
+use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, Lone, access_step::{Opens, has_access, lone_opens, read_begins, opens, takes_writes}, basis::{Asks, Confirm, Declares, Heard, ReadAt, Rows, Shape, Stage, Stands, Zone, confirm, hears, moves_zone, opens_confirmed, read_at, rows, shape, stage}};
 use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{is_identity, HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle, ToldSettings};
 use crate::statement_time::StatementTime;
@@ -288,10 +288,12 @@ impl SessionState {
     }
     /// What the open transaction holds of the settings and its access, or what one that begins now takes.
     fn scope(&self) -> Scope {
-        self.txn.scope().cloned().unwrap_or_else(|| Scope {
-            before: Arc::clone(self.unit.as_ref().unwrap_or(&self.settings)), timezone: None,
-            access: opens(self.clock().is_fixed(), self.set_read_only()),
-        })
+        let open = self.txn.scope();
+        let access = has_access(open.map(|scope| scope.access), self.clock().is_fixed(), self.set_read_only());
+        match open {
+            Some(scope) => Scope { access, ..scope.clone() },
+            None => Scope { before: Arc::clone(self.unit.as_ref().unwrap_or(&self.settings)), timezone: None, access },
+        }
     }
     /// Starts an implicit transaction with the statement that runs next, unless one or an explicit one is under way. Until
     /// [`Self::end_unit`] or a commit, a failure and a rollback also put back what its statements set before the
@@ -312,6 +314,12 @@ impl SessionState {
     }
     /// The settings of now, as a front end tells them to its client.
     pub fn told(&self) -> ToldSettings { ToldSettings(Arc::clone(&self.settings)) }
+    /// Sets what a transaction of the same client set, which ran in another native session, from `since` to `now`, and has
+    /// committed.
+    pub fn take_changes(&mut self, since: &ToldSettings, now: &ToldSettings) -> Result<()> {
+        let next = self.settings().clone().with_changes(&since.0.settings, &now.0.settings);
+        self.replace_settings(next)
+    }
     /// The settings that differ from those the client was `told`.
     pub fn untold(&self, told: &ToldSettings) -> Vec<(String, String)> {
         if Arc::ptr_eq(&told.0, &self.settings) { return Vec::new(); }
@@ -799,6 +807,7 @@ impl SessionState {
     async fn opened_read_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.revalidate().await?;
         self.require_usable_transaction()?;
+        if read_begins(self.txn.is_open(), self.auto_commit, self.scope().access) { self.txn = TxnState::opened(self.scope()); }
         let at = read_at(self.txn.stands(), self.auto_commit);
         if at == ReadAt::Staged { return self.read_in_transaction().await; }
         if let TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { basis, .. }, .. }) = &self.txn {
@@ -889,7 +898,7 @@ impl SessionState {
     fn schedule_sql_dml<'state>(
         &'state mut self, statement: &crate::PreparedSql, arguments: Option<SqlArguments>, _reuse_plan: bool,
     ) -> Result<impl Future<Output = Result<Option<TransactionResult>>> + use<'state>> {
-        let operation = statement.scheduled_dml(arguments)?;
+        let operation = statement.scheduled_dml(arguments, self.effective_timezone())?;
         Ok(self.execute_session_operation(operation))
     }
 
@@ -901,7 +910,13 @@ impl SessionState {
         self.execute_scheduled_operation(operation).await
     }
     pub async fn execute_scheduled_operation(&mut self, operation: TxOp) -> Result<Option<TransactionResult>> {
-        self.execute_session_operation(operation.into()).await
+        let binding = self.sql_binding(self.effective_timezone());
+        self.execute_session_operation(SessionWrites::from(operation).bound_by(&binding)).await
+    }
+
+    /// What a SQL statement that no preparation bound means in this session.
+    fn sql_binding(&self, timezone: &str) -> Arc<SqlBinding> {
+        Arc::new(SqlBinding { search_path: self.settings().search_path().to_vec(), timezone: timezone.to_owned(), tables: Vec::new() })
     }
 
     async fn execute_session_operation(&mut self, operation: SessionWrites<TxOp>) -> Result<Option<TransactionResult>> {
@@ -925,7 +940,7 @@ impl SessionState {
         if statement.prepared_schema().is_none() {
             return Err(Anomaly::from_code(crate::errors::STATEMENT_KIND, "Prepared statement has no RETURNING result"));
         }
-        let operation = statement.scheduled_dml(arguments.map(crate::BoundSqlArguments::into_arguments))?;
+        let operation = statement.scheduled_dml(arguments.map(crate::BoundSqlArguments::into_arguments), self.effective_timezone())?;
         self.revalidate().await?;
         self.service.require_writable()?;
         self.require_usable_transaction()?;
@@ -1108,11 +1123,13 @@ impl SessionState {
             CommitMode::Sync => CommitResult::Executed(submitted.result),
         })
     }
-    async fn autonomous(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions, mode: CommitMode) -> Result<CommitResult> {
+    async fn autonomous(&mut self, mut operations: Vec<TxOp>, options: AutonomousTxOptions, mode: CommitMode) -> Result<CommitResult> {
         self.ensure_open()?;
         if self.txn.is_open() { return Err(Anomaly::from_code(crate::errors::TX_ALREADY_IN_PROGRESS, "Cannot submit a transaction while another is in progress on this connection - commit or roll back first")); }
         self.require_write()?;
         let timezone = rtdb_lang::normalize_timezone(options.default_timezone.as_deref().unwrap_or(self.settings().timezone()))?;
+        let binding = self.sql_binding(&timezone);
+        operations.iter_mut().for_each(|operation| operation.bind_sql(&binding));
         let database = options.database.unwrap_or_else(|| self.database().to_owned());
         let commit = self.commit_key(None);
         rtdb_budget::future::boxed_with(self, |this| this.submit_to(database, operations.into(),

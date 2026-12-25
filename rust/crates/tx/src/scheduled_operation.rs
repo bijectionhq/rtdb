@@ -6,7 +6,7 @@ use crate::values::TxOp;
 pub trait ScheduledWrite: From<TxOp> + Send + Sync + 'static {
     fn operation(&self) -> &TxOp;
     fn into_operation(self) -> TxOp;
-    /// Coalesces consecutive equal SQL texts while preserving positional argument order.
+    /// Coalesces consecutive equal SQL texts of one binding while preserving positional argument order.
     fn append_sql(&mut self, next: Self) -> Result<Option<Self>>;
 }
 
@@ -16,7 +16,9 @@ impl ScheduledWrite for TxOp {
 
     fn append_sql(&mut self, next: Self) -> Result<Option<Self>> {
         match (self, next) {
-            (TxOp::Sql { sql, args: Some(target) }, TxOp::Sql { sql: next_sql, args: Some(args) }) if *sql == next_sql => {
+            (TxOp::Sql { sql, args: Some(target), binding }, TxOp::Sql { sql: next_sql, args: Some(args), binding: next_binding })
+                if *sql == next_sql && *binding == next_binding =>
+            {
                 target.append(args)?;
                 Ok(None)
             }
@@ -35,6 +37,12 @@ fn coalescing_appends_matching_sql_arguments_in_order() {
     let mut buffer = TxOp::sql("INSERT ?".into(), Some(args(3)));
     let next = TxOp::sql("INSERT ?".into(), Some(args(7)));
     assert!(buffer.append_sql(next).unwrap().is_none());
+    let in_schema = |schema: &str| {
+        let binding = crate::values::SqlBinding { search_path: vec![schema.into()], ..crate::values::SqlBinding::in_public() };
+        TxOp::bound_sql("INSERT ?".into(), Some(args(9)), std::sync::Arc::new(binding))
+    };
+    assert!(in_schema("app").append_sql(in_schema("app")).unwrap().is_none());
+    assert!(in_schema("app").append_sql(in_schema("other")).unwrap().is_some(), "one text names two tables");
     let TxOp::Sql { args: Some(args), .. } = buffer else { panic!("expected a parameterized SQL operation") };
     assert_eq!(args.row_count(), 2);
     let values = args.rows().map(|row| row.unwrap()[0].clone()).collect::<Vec<_>>();

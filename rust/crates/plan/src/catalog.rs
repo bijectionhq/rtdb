@@ -659,6 +659,21 @@ impl CatalogLookups {
         Ok(bytes)
     }
 
+    /// Each table that a name of the statement reached, with the ones before it on the search path that were not there.
+    /// A name that reached nothing is left out: an `INSERT` makes its table, and XTQL reads a missing one as empty.
+    pub fn reached_tables(&self) -> Vec<(TableRef, bool)> {
+        let mut reached = BTreeMap::new();
+        let mut passed: Vec<&QualifiedTable> = Vec::new();
+        for lookup in &self.0 {
+            let Lookup::Table(name, binding) = lookup else { continue };
+            passed.retain(|earlier| earlier.table.table == name.table.table && earlier.database == name.database);
+            if binding.is_none() { passed.push(name); continue; }
+            reached.insert(name.table.clone(), true);
+            for earlier in passed.drain(..) { reached.insert(earlier.table.clone(), false); }
+        }
+        reached.into_iter().collect()
+    }
+
     pub fn replay(&self, catalog: &dyn Catalog) -> Result<bool> {
         crate::lookup_replay::replays_every(&self.0, |lookup| Ok(match lookup {
             Lookup::DefaultDatabase(database) => catalog.default_database() == database,
@@ -668,6 +683,14 @@ impl CatalogLookups {
             Lookup::TransactionScoped(scoped) => catalog.transaction_scoped() == *scoped,
         }))
     }
+}
+
+/// Whether the names of a statement reach in `catalog` the tables that they reached before ([`CatalogLookups::reached_tables`]).
+pub fn reaches_the_same(tables: &[(TableRef, bool)], catalog: &dyn Catalog) -> Result<bool> {
+    crate::lookup_replay::replays_every(tables, |(table, stood)| {
+        let name = QualifiedTable { database: catalog.default_database().to_owned(), table: table.clone() };
+        Ok(catalog.table(&name)?.is_some() == *stood)
+    })
 }
 
 /// A catalog that records each answer it gives; a lookup that fails leaves nothing to replay, so `finish` returns none.

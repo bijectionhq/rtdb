@@ -735,9 +735,7 @@ impl Service {
     }
 
     async fn redeem_stateless(&self, call: &Call, run: &QueryRun, partition: Option<PartitionSlice>) -> Result<(ResultCursor, Redemption), Status> {
-        if let Some(placed) = call.session.placed_database()
-            && run.database != placed
-        {
+        if run.database != call.session.placed_database() {
             return Err(Status::permission_denied(
                 "This Flight SQL session belongs to another deployment",
             ));

@@ -1,7 +1,6 @@
 //! Flight SQL client sessions and the pool-scoped `SessionStateKeyring` that seals their tickets
 //! (`FlightSessionKeyring`).
 
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use hmac::{Hmac, Mac};
@@ -98,24 +97,19 @@ impl<D> SessionPlacement<D> {
     }
 }
 
-struct CatalogSelection {
-    name: String,
-    _reservation: Arc<MemoryReservation>,
-}
-
 enum FlightSessionState {
-    Open {
-        connections: BTreeMap<String, (Arc<ConnectionResource>, Arc<MemoryReservation>)>,
-        catalog: Option<CatalogSelection>,
-    },
+    Open(Option<(Arc<ConnectionResource>, Arc<MemoryReservation>)>),
     Closed,
 }
 
 /// Concrete Flight SQL client session (no `ClientSessionBackend` trait indirection).
+///
+/// It is bound to one database for its whole life and works in one native session, so its client has one set of settings. A
+/// transaction has a native session of its own, which starts from those settings and gives back what it set when it commits.
 pub(crate) struct FlightClientSession {
     pub id: String,
     pub caller: Arc<Caller<Principal>>,
-    placement: Option<SessionPlacement<Database>>,
+    placement: SessionPlacement<Database>,
     state: Mutex<FlightSessionState>,
     _place: LeasePlace,
     _reservation: Arc<MemoryReservation>,
@@ -125,7 +119,7 @@ impl FlightClientSession {
     pub fn new(
         id: String,
         caller: Arc<Caller<Principal>>,
-        placement: Option<SessionPlacement<Database>>,
+        placement: SessionPlacement<Database>,
         place: LeasePlace,
         reservation: Arc<MemoryReservation>,
     ) -> Self {
@@ -133,10 +127,7 @@ impl FlightClientSession {
             id,
             caller,
             placement,
-            state: Mutex::new(FlightSessionState::Open {
-                connections: BTreeMap::new(),
-                catalog: None,
-            }),
+            state: Mutex::new(FlightSessionState::Open(None)),
             _place: place,
             _reservation: reservation,
         }
@@ -163,8 +154,8 @@ impl FlightClientSession {
         matches!(*self.state(), FlightSessionState::Closed)
     }
 
-    pub fn placed_database(&self) -> Option<&str> {
-        self.placement.as_ref().map(SessionPlacement::name)
+    pub fn placed_database(&self) -> &str {
+        self.placement.name()
     }
 
     pub fn is_stateless_placement(&self) -> bool {
@@ -172,51 +163,40 @@ impl FlightClientSession {
     }
 
     pub fn stateless_database_id(&self) -> Option<rtdb_value::coord::DatabaseId> {
-        self.placement.as_ref().and_then(SessionPlacement::stateless_database_id)
+        self.placement.stateless_database_id()
     }
 
     pub fn holds_attachment(&self, database: &Database) -> bool {
         self.placement
-            .as_ref()
-            .and_then(SessionPlacement::attachment)
+            .attachment()
             .is_some_and(|attachment| std::ptr::eq(attachment.as_ptr(), database))
     }
 
     pub fn owner(&self) -> ResourceOwner<Database> {
         ResourceOwner::new(
             self.caller.owner,
-            self.placement.as_ref().map_or(PlacementOwner::None, SessionPlacement::owner_placement),
+            self.placement.owner_placement(),
         )
     }
 
     pub fn owns(&self, owner: &ResourceOwner<Database>) -> bool {
-        let current = self.placement.as_ref().map_or(PlacementOwner::None, SessionPlacement::owner_placement);
+        let current = self.placement.owner_placement();
         owner.matches(self.caller.owner, &current)
     }
 
     fn require_database(&self, database: &str, node: &Node) -> Result<Option<Arc<Database>>, Status> {
+        if database != self.placed_database() {
+            return Err(Status::permission_denied("This Flight SQL session belongs to another deployment"));
+        }
         match &self.placement {
-            Some(SessionPlacement::Catalog { name, .. }) => {
-                if database != name {
-                    return Err(Status::permission_denied(
-                        "This Flight SQL session belongs to another deployment",
-                    ));
-                }
+            SessionPlacement::Catalog { .. } => {
                 let current = node.catalog().database(database).map_err(|_| placement_changed())?;
                 if !self.holds_attachment(&current) {
                     return Err(placement_changed());
                 }
                 Ok(Some(current))
             }
-            Some(SessionPlacement::Stateless { name, .. }) => {
-                if database != name {
-                    return Err(Status::permission_denied(
-                        "This Flight SQL session belongs to another deployment",
-                    ));
-                }
-                Ok(None)
-            }
-            None => Ok(None),
+            SessionPlacement::Stateless { .. } => Ok(None),
         }
     }
 
@@ -242,35 +222,12 @@ impl FlightClientSession {
         node: &Node,
         close: bool,
     ) -> Result<(String, Option<Arc<Database>>), Status> {
-        let state = self.state();
-        let catalog = match &*state {
-            FlightSessionState::Open { catalog, .. } => {
-                catalog.as_ref().map(|selection| selection.name.as_str())
-            }
-            FlightSessionState::Closed if close => None,
-            FlightSessionState::Closed => return Err(Status::not_found("session closed")),
-        };
-        let database = header.or_else(|| self.placed_database()).or(catalog).unwrap_or(rtdb_domain::names::DEFAULT_DATABASE);
+        if !close && self.closed() {
+            return Err(Status::not_found("session closed"));
+        }
+        let database = header.unwrap_or_else(|| self.placed_database());
         let attachment = self.require_database(database, node)?;
         Ok((database.into(), attachment))
-    }
-
-    pub fn select_catalog(&self, name: Option<String>) -> Result<(), Status> {
-        let selection = name
-            .map(|name| {
-                Ok::<_, Status>(CatalogSelection {
-                    _reservation: self.memory().reserve(name.capacity() + 128).map_err(status)?,
-                    name,
-                })
-            })
-            .transpose()?;
-        match &mut *self.state() {
-            FlightSessionState::Open { catalog, .. } => {
-                *catalog = selection;
-                Ok(())
-            }
-            FlightSessionState::Closed => Err(Status::not_found("session closed")),
-        }
     }
 
     pub fn open_native(
@@ -293,24 +250,22 @@ impl FlightClientSession {
     pub fn connection(&self, database: &str, node: &Node) -> Result<Arc<ConnectionResource>, Status> {
         self.require_database(database, node)?;
         let mut state = self.state();
-        let FlightSessionState::Open { connections, .. } = &mut *state else {
+        let FlightSessionState::Open(connection) = &mut *state else {
             return Err(Status::not_found("session closed"));
         };
-        if let Some((connection, _)) = connections.get(database) {
+        if let Some((connection, _)) = connection {
             return Ok(Arc::clone(connection));
         }
         let charge = self.memory().reserve(database.len() + 512).map_err(status)?;
-        let connection = ConnectionResource::new(self.open_native(database, node)?);
-        connections.insert(database.into(), (Arc::clone(&connection), charge));
-        Ok(connection)
+        let opened = ConnectionResource::new(self.open_native(database, node)?);
+        *connection = Some((Arc::clone(&opened), charge));
+        Ok(opened)
     }
 
     fn close_resources(&self) {
         let state = std::mem::replace(&mut *self.state(), FlightSessionState::Closed);
-        if let FlightSessionState::Open { connections, .. } = state {
-            for (connection, _) in connections.into_values() {
-                connection.close();
-            }
+        if let FlightSessionState::Open(Some((connection, _))) = state {
+            connection.close();
         }
     }
 }

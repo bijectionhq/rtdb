@@ -17,7 +17,7 @@ use crate::{
     ArrowDocumentWrite,
     model::{CatalogEffect, RowEffect},
     transaction_api::submission::{SubmitOptions, UserMetadata},
-    values::{SqlArguments, TxOp},
+    values::{SqlArguments, SqlBinding, TxOp},
 };
 
 
@@ -34,7 +34,7 @@ impl WriteIntent {
         Self { operations, options }
     }
 
-    /// SHA-256 of the intent's canonical value, under the `rtdb.write-intent.v2` domain tag, so every re-resolution
+    /// SHA-256 of the intent's canonical value, under the `rtdb.write-intent.v3` domain tag, so every re-resolution
     /// of the same intent, and every resend of the same request, has the same fingerprint.
     ///
     /// The canonical value is the request as values, not as any transport layout: each operation is its verb, its
@@ -59,7 +59,7 @@ pub fn intent_fingerprint(operations: &[TxOp], options: &SubmitOptions, memory: 
     Ok(digest.0.finalize().into())
 }
 
-const WRITE_INTENT_DOMAIN: &[u8] = b"rtdb.write-intent.v2\0";
+const WRITE_INTENT_DOMAIN: &[u8] = b"rtdb.write-intent.v3\0";
 
 /// The fingerprint's hash, fed the canonical value one bincode-encoded field at a time.
 struct IntentDigest(Sha256);
@@ -81,8 +81,10 @@ impl IntentDigest {
 
     fn operation(&mut self, operation: &TxOp, memory: &Arc<MemoryBudget>) -> Result<()> {
         match operation {
-            TxOp::Sql { sql, args } => {
-                self.put(&(IntentVerb::Sql, sql))?;
+            TxOp::Sql { sql, args, binding } => {
+                // The tables that the names reached are no part of what the client asked for: a resend can find others.
+                let meant = binding.as_ref().map(|binding| (&binding.search_path, &binding.timezone));
+                self.put(&(IntentVerb::Sql, sql, meant))?;
                 match args {
                     None => self.put(&false),
                     Some(args) => {
@@ -159,7 +161,7 @@ impl ReturnedRows {
 #[async_trait::async_trait]
 pub trait ResolutionBatch: Send + Sync {
     async fn apply(&mut self, operation: TxOp) -> Result<()>;
-    async fn apply_returning(&mut self, sql: &str, arguments: Option<&SqlArguments>) -> Result<ReturnedRows>;
+    async fn apply_returning(&mut self, sql: &str, binding: &SqlBinding, arguments: Option<&SqlArguments>) -> Result<ReturnedRows>;
     /// The base fold and masks with the transaction key and private segments installed.
     fn read(&self) -> Result<Read>;
     fn claim_reads(&self) -> &Arc<ClaimReads>;
@@ -220,6 +222,12 @@ mod tests {
         assert_eq!(digest, same.fingerprint(&memory).unwrap());
         assert_ne!(digest, other_op.fingerprint(&memory).unwrap());
         assert_ne!(digest, other_tz.fingerprint(&memory).unwrap());
+
+        let bound = |schema: &str, tables| WriteIntent::new(vec![TxOp::bound_sql("INSERT INTO docs (_id) VALUES (1)".into(), None, Arc::new(
+            SqlBinding { search_path: vec![schema.into()], tables, ..SqlBinding::in_public() },
+        ))], SubmitOptions::default()).fingerprint(&memory).unwrap();
+        assert_ne!(bound("app", Vec::new()), bound("public", Vec::new()), "the text names another table");
+        assert_eq!(bound("app", Vec::new()), bound("app", vec![(TableRef::new("app", "docs"), true)]), "a resend finds what the first send made");
     }
 
     #[test]

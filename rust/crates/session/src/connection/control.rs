@@ -118,10 +118,11 @@ pub enum ControlResult {
 pub struct CopyTarget(Vec<Identifier>);
 
 impl CopyTarget {
-    pub fn resolve(self, format: Option<CopyFormat>) -> Result<(TableRef, CopyFormat)> {
+    /// The table to write. One without a schema is in the first of the search path, like the target of an `INSERT`.
+    pub fn resolve(self, format: Option<CopyFormat>, search_path: &[String]) -> Result<(TableRef, CopyFormat)> {
         let format = format.ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_COPY_FORMAT, "COPY IN requires a valid format: 'arrow-file', 'arrow-stream', 'transit-json', 'transit-msgpack'").with_context("format", serde_json::Value::Null))?;
         let table = match self.0.as_slice() {
-            [table] => TableRef::new("public", table.normalized()),
+            [table] => TableRef::new(rtdb_sql::written_schema(search_path), table.normalized()),
             [schema, table] => TableRef::new(schema.normalized(), table.normalized()),
             _ => return Err(crate::statement_read::protocol_violation("COPY table requires a table or schema.table")),
         };
@@ -1321,7 +1322,7 @@ mod copy_target_tests {
             let Some(ControlStatement::CopyIn { format, .. }) = rtdb_sql::parse_control_in(&source, &Default::default(), &memory).unwrap() else {
                 panic!("COPY FROM STDIN");
             };
-            let error = CopyTarget(Vec::new()).resolve(format).unwrap_err();
+            let error = CopyTarget(Vec::new()).resolve(format, &["public".into()]).unwrap_err();
             assert_eq!(error.category(), AnomalyCategory::Incorrect);
             assert_eq!(error.code.name, "rtdb.session/invalid-copy-format");
             assert_eq!(error.context.get("format"), Some(&serde_json::Value::Null));

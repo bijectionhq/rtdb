@@ -54,6 +54,16 @@ pub const MISSING_SQL_ARGS: Code = Code::new(
     "rtdb.resolve/missing-sql-args",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+/// A name of a prepared write reaches another table than when it was prepared.
+pub const NAMES_MOVED: Code = Code::new(
+    "rtdb.resolve/names-moved",
+    Kind::Conflict(ConflictKind::Conflict),
+);
+/// A SQL statement reached a transaction without the binding that its session gives it.
+pub const UNBOUND_SQL: Code = Code::new(
+    "rtdb.resolve/unbound-sql",
+    Kind::Fault(FaultKind::Internal),
+);
 pub const TRANSACTION_CANCELLED: Code = Code::new(
     "rtdb.resolve/transaction-cancelled",
     Kind::Interrupted(InterruptedKind::Cancelled),

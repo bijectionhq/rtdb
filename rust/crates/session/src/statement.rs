@@ -9,7 +9,7 @@ use rtdb_query_operators::RuntimeSchema;
 use rtdb_query::{PreparedQuery, QueryAdmission, QueryBinding, QueryContext, QueryCursor, StatementSettings};
 use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, RowUse, StatementKind, StatementSyntaxBatch};
-use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, TxOp}};
+use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, SqlBinding, TxOp}};
 use {rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, value::Value}, rtdb_budget::memory::MemoryBudget};
 use prepared_result::PreparedResult;
 use rebind_step::{Rebinds, plans_in_the_query, rebinds};
@@ -18,34 +18,55 @@ mod prepared_result;
 mod rebind_step;
 
 /// The search path and parameter types a protocol binds for a request.
-#[derive(Clone, Default)]
-pub struct StatementOptions(pub(crate) PrepareOptions);
+#[derive(Clone)]
+pub struct StatementOptions {
+    search_path: Vec<String>,
+    parameter_types: std::collections::BTreeMap<usize, LogicalType>,
+}
 
 impl StatementOptions {
     pub fn with_search_path(search_path: Vec<String>) -> Self {
-        Self(PrepareOptions { search_path, ..Default::default() })
+        Self { search_path, parameter_types: Default::default() }
     }
 
-    pub fn with_parameter_types(types: &[LogicalType]) -> Self {
-        Self(PrepareOptions { parameter_types: types.iter().cloned().enumerate().collect(), ..Default::default() })
+    /// For a request that belongs to no session, and so has no search path of its own.
+    pub fn in_public() -> Self { Self::with_search_path(vec!["public".into()]) }
+
+    pub fn typed(mut self, types: &[LogicalType]) -> Self {
+        self.parameter_types = types.iter().cloned().enumerate().collect();
+        self
     }
+
+    pub(crate) fn declare_parameter(&mut self, index: usize, ty: LogicalType) { self.parameter_types.insert(index, ty); }
 
     pub fn search_path(&self) -> &[String] {
-        &self.0.search_path
+        &self.search_path
     }
 
     pub fn into_search_path(self) -> Vec<String> {
-        self.0.search_path
+        self.search_path
+    }
+
+    /// A control reads no table and refuses a cast that needs a zone, so neither the zone nor the series rule has a bearing.
+    pub(crate) fn for_control(&self) -> PrepareOptions {
+        PrepareOptions {
+            search_path: self.search_path.clone(), parameter_types: self.parameter_types.clone(),
+            default_timezone: "UTC".into(), generate_series_end_exclusive: false,
+        }
     }
 
     pub fn parse_control(&self, source: &str, memory: &Arc<MemoryBudget>) -> Result<Option<AdmittedSqlControl>> {
-        rtdb_sql::parse_admitted_control_in(source, &self.0, memory).map(|control| control.map(AdmittedSqlControl))
+        rtdb_sql::parse_admitted_control_in(source, &self.for_control(), memory).map(|control| control.map(AdmittedSqlControl))
     }
 
     pub(crate) fn prepare(
         self, source: &str, binding: QueryBinding<'_>, plans: Option<&Arc<SharedPlans>>,
     ) -> Result<PreparedSql> {
-        PreparedSql::prepare_bound(source, binding, self.0, plans)
+        let options = PrepareOptions {
+            search_path: self.search_path, parameter_types: self.parameter_types,
+            default_timezone: binding.timezone.to_owned(), generate_series_end_exclusive: binding.generate_series_end_exclusive,
+        };
+        PreparedSql::prepare_bound(source, binding, options, plans)
     }
 }
 
@@ -66,6 +87,8 @@ struct PreparedData {
     ordered_index_command_tag: Option<&'static str>,
     snapshot_selector: rtdb_plan::QuerySettings,
     result: PreparedResult,
+    /// The tables that the names of a write reached ([`SqlBinding::tables`]).
+    tables: Vec<(rtdb_value::id::TableRef, bool)>,
     shareable: bool,
     _reservation: Arc<MemoryReservation>,
     plan: parking_lot::Mutex<Option<CachedPlan>>,
@@ -112,6 +135,9 @@ impl ScheduledWrite for SessionWrites<TxOp> {
 }
 
 impl SessionWrites<TxOp> {
+    /// [`TxOp::bind_sql`] of the operation.
+    pub(crate) fn bound_by(mut self, session: &Arc<SqlBinding>) -> Self { self.writes.bind_sql(session); self }
+
     pub(crate) fn single(self) -> SessionWrites<Vec<TxOp>> {
         SessionWrites { writes: vec![self.writes], used: self.used }
     }
@@ -317,13 +343,19 @@ impl PreparedSql {
     ) -> Result<Self> {
         let source = parsed.source();
         if parsed.kind() == StatementKind::Dml && !parsed.has_returning() {
-            let mut options = PrepareOptions { search_path, ..Default::default() };
+            let mut options = PrepareOptions {
+                search_path, parameter_types: Default::default(),
+                default_timezone: context.timezone.to_owned(), generate_series_end_exclusive: context.generate_series_end_exclusive,
+            };
             let source_reservation = admit_source(source, context, &mut options)?;
             return Self::prepare_parsed(parsed, context, options, &[], false, parameter_hints.is_empty(), source_reservation, plans);
         }
         let count = parsed.parameter_count();
         let _parameters = context.memory.reserve(count.checked_mul(1024).and_then(|n| n.checked_add(1024)).ok_or_else(size_error)?)?;
-        let mut options = PrepareOptions { search_path, ..Default::default() };
+        let mut options = PrepareOptions {
+            search_path, parameter_types: Default::default(),
+            default_timezone: context.timezone.to_owned(), generate_series_end_exclusive: context.generate_series_end_exclusive,
+        };
         let mut untyped = Vec::new();
         for index in 0..count {
             match parameter_hints.get(index).and_then(|hint| hint.as_ref()) {
@@ -357,11 +389,14 @@ impl PreparedSql {
         let mut parameters = (0..count).map(|index| options.parameter_types.get(&index).cloned().unwrap_or(LogicalType::Null)).collect::<Vec<_>>();
         let mut notices = Vec::new();
         let mut cached = None;
+        let mut tables = Vec::new();
         let result = match parsed.kind() {
             StatementKind::Dml => {
                 let used = parsed.row_use();
                 let returning = if dml_notices || parsed.has_returning() {
-                    let prepared = parsed.bind(context.catalog, &options)?;
+                    let recording = RecordingCatalog::new(context.catalog);
+                    let prepared = parsed.bind(&recording, &options)?;
+                    tables = recording.finish().map_or_else(Vec::new, |lookups| lookups.reached_tables());
                     notices = prepared.notices;
                     for (index, ty) in prepared.parameter_types {
                         if !options.parameter_types.contains_key(&index) && let Some(parameter) = parameters.get_mut(index) { *parameter = ty; }
@@ -371,6 +406,7 @@ impl PreparedSql {
                         _ => None,
                     }
                 } else {
+                    tables = parsed.target_tables(context.catalog, &options);
                     None
                 };
                 PreparedResult::Dml { returning, used }
@@ -420,10 +456,13 @@ impl PreparedSql {
         let source = source.to_owned();
         let bytes = retained_bytes(&source, &options, &parameters, &notices, &result)?;
         let bytes = bytes.checked_add(snapshot_selector.retained_bytes()?).ok_or_else(size_error)?;
+        let bytes = tables.iter().try_fold(bytes, |bytes, (table, _)| {
+            bytes.checked_add(table.schema.capacity())?.checked_add(table.table.capacity())?.checked_add(128)
+        }).ok_or_else(size_error)?;
         let reservation = context.memory.reserve(bytes)?;
         drop(source_reservation);
         Ok(Self {
-            data: Arc::new(PreparedData { source, options, parameters, notices, ordered_index_command_tag, snapshot_selector, result, shareable, _reservation: reservation, plan: parking_lot::Mutex::new(cached) }),
+            data: Arc::new(PreparedData { source, options, parameters, notices, ordered_index_command_tag, snapshot_selector, result, tables, shareable, _reservation: reservation, plan: parking_lot::Mutex::new(cached) }),
             shared_plans: plans.map_or_else(Weak::new, Arc::downgrade),
             decimal_parameter_layout: DecimalParameterLayout::Declared,
         })
@@ -760,15 +799,18 @@ impl PreparedSql {
 
     /// Preserves absent arguments and an explicitly empty argument batch as distinct source operations.
     /// SQL argument-width validation belongs to submission and transaction resolution.
-    /// Table lookup occurs during transaction resolution.
-    pub fn dml_operation(&self, arguments: Option<SqlArguments>) -> Result<TxOp> {
-        self.scheduled_dml(arguments).map(SessionWrites::into_inner)
+    /// The transaction binds it again, by the search path and to the tables of this preparation, in `timezone`, the zone of the
+    /// session when it runs.
+    pub fn dml_operation(&self, arguments: Option<SqlArguments>, timezone: &str) -> Result<TxOp> {
+        self.scheduled_dml(arguments, timezone).map(SessionWrites::into_inner)
     }
 
-    pub(crate) fn scheduled_dml(&self, arguments: Option<SqlArguments>) -> Result<SessionWrites<TxOp>> {
+    pub(crate) fn scheduled_dml(&self, arguments: Option<SqlArguments>, timezone: &str) -> Result<SessionWrites<TxOp>> {
         let Some(used) = self.data.result.row_use() else { return Err(kind_error()); };
         Ok(SessionWrites {
-            writes: TxOp::sql(self.data.source.clone(), arguments),
+            writes: TxOp::bound_sql(self.data.source.clone(), arguments, Arc::new(SqlBinding {
+                search_path: self.data.options.search_path.clone(), timezone: timezone.to_owned(), tables: self.data.tables.clone(),
+            })),
             used: UseCheck::Parsed(*used),
         })
     }
@@ -1656,16 +1698,16 @@ mod shared_plan_tests {
         let sql = "INSERT INTO docs (_id, v) VALUES (1, 'ERASE FROM docs')";
         let mut batch = StatementBatch::parse(sql, &context.memory).unwrap();
         let Some(BatchExecution::Command(command)) = batch.next_for_execution() else { panic!() };
-        let (BatchStatement::Sql(syntax), _charge) = command.bind(&StatementOptions::default()).unwrap() else { panic!() };
+        let (BatchStatement::Sql(syntax), _charge) = command.bind(&StatementOptions::in_public()).unwrap() else { panic!() };
         let read = crate::StatementRead::new(Arc::clone(&context));
         let prepared = syntax.prepare(read.binding(), StatementOptions::with_search_path(vec!["public".into()]), None).unwrap();
-        let operation = prepared.scheduled_dml(None).unwrap();
+        let operation = prepared.scheduled_dml(None, "UTC").unwrap();
         let given = RowUse { writes: true, ..RowUse::default() };
         assert_eq!(operation.row_use(|_| panic!("reparsed at staging")).unwrap(), given);
         let mut submitted = SessionWrites::default();
         submitted.extend([operation]);
         assert_eq!(submitted.row_use(|_| panic!("reparsed at commit")).unwrap(), given);
-        assert!(matches!(submitted.into_inner().as_slice(), [TxOp::Sql { sql: text, args: None }] if text.as_str() == sql));
+        assert!(matches!(submitted.into_inner().as_slice(), [TxOp::Sql { sql: text, args: None, .. }] if text.as_str() == sql));
     }
 
     #[test]
@@ -1699,7 +1741,7 @@ mod shared_plan_tests {
     fn prepared_erasure_survives_batching_and_raw_operations_require_inspection() {
         let state = MemoryDatabase::default();
         let context = session(&[("xtdb", &state)], "xtdb", "UTC");
-        let prepare = |sql| PreparedSql::prepare(sql, &context, Default::default()).unwrap().scheduled_dml(None).unwrap();
+        let prepare = |sql| PreparedSql::prepare(sql, &context, Default::default()).unwrap().scheduled_dml(None, "UTC").unwrap();
         let insert = "INSERT INTO docs (_id) VALUES (1)";
         let erase = "ERASE FROM docs WHERE _id = 1";
         let mut batch = prepare(insert).single();

@@ -3896,7 +3896,7 @@ fn canonical_pgwire_arguments_fingerprint_as_their_rows() {
     assert_eq!(bound.types(), typed.types());
     let rows = SqlArguments::from_rows(vec![values], &memory).unwrap();
     let fingerprint = |sql: &str, args| {
-        WriteIntent::new(vec![TxOp::Sql { sql: sql.into(), args: Some(args) }], SubmitOptions::default())
+        WriteIntent::new(vec![TxOp::sql(sql.into(), Some(args))], SubmitOptions::default())
             .fingerprint(&memory).unwrap()
     };
     let sql = "UPDATE docs SET v = $2 WHERE _id = $1";

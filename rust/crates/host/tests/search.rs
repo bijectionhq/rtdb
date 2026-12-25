@@ -69,7 +69,7 @@ async fn rows(mut cursor: QueryCursor) -> Vec<Vec<Value>> {
     }
     rows
 }
-fn sql(statement: &str) -> TxOp { TxOp::Sql { sql: statement.into(), args: None } }
+fn sql(statement: &str) -> TxOp { TxOp::sql(statement.into(), None) }
 fn ids(rows: Vec<Vec<Value>>) -> Vec<i64> {
     let mut ids: Vec<i64> = rows.into_iter().map(|row| match row[0] { Value::I64(id) => id, ref other => panic!("unexpected id {other:?}") }).collect();
     ids.sort_unstable();

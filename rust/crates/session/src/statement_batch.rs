@@ -70,7 +70,7 @@ impl<'sql> BatchCommand<'sql> {
         let Self { syntax, _allocation } = self;
         let statement = match syntax {
             ExecutableSyntax::Control(syntax) => BatchStatement::Control(BatchControl {
-                statement: syntax.bind(&options.0)?,
+                statement: syntax.bind(&options.for_control())?,
                 _allocation: Arc::clone(&_allocation),
             }),
             ExecutableSyntax::Sql(syntax) => BatchStatement::Sql(StatementSyntax(syntax)),

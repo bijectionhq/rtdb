@@ -768,11 +768,11 @@ fn prepared_dml_defers_table_binding_and_preserves_empty_batch() {
     let context = context(None, &memory);
     let statement = PreparedSql::prepare("UPDATE not_yet_created SET value = $1", &context, PrepareOptions::default()).unwrap();
     let args = SqlArguments::new(vec![LogicalType::Scalar(ScalarType::I64)], vec![], &memory).unwrap();
-    let TxOp::Sql { args: Some(args), .. } = TxOp::from(statement.dml_operation(Some(args.into())).unwrap()) else { panic!("empty batch was lost") };
+    let TxOp::Sql { args: Some(args), .. } = TxOp::from(statement.dml_operation(Some(args.into()), "UTC").unwrap()) else { panic!("empty batch was lost") };
     assert_eq!(args.row_count(), 0);
-    assert!(matches!(TxOp::from(statement.dml_operation(None).unwrap()), TxOp::Sql { args: None, .. }));
+    assert!(matches!(TxOp::from(statement.dml_operation(None, "UTC").unwrap()), TxOp::Sql { args: None, .. }));
     let extra = SqlArguments::from_rows(vec![vec![Value::I64(1), Value::I64(2)]], &memory).unwrap();
-    let TxOp::Sql { args: Some(extra), .. } = TxOp::from(statement.dml_operation(Some(extra.into())).unwrap()) else { panic!("extra argument was lost") };
+    let TxOp::Sql { args: Some(extra), .. } = TxOp::from(statement.dml_operation(Some(extra.into()), "UTC").unwrap()) else { panic!("extra argument was lost") };
     assert_eq!(extra.types().len(), 2);
 }
 
@@ -839,7 +839,7 @@ fn typed_preparation_ignores_excess_query_hints_and_defers_dml_argument_width() 
     assert_eq!(PgType::from_logical(&query.prepared_schema().unwrap().fields()[0].data_type).unwrap(), PgType::Int4);
     let dml = PreparedSql::prepare_typed("DELETE FROM absent", &context, vec!["public".into()], &hints, true).unwrap();
     let args = SqlArguments::from_rows(vec![vec![Value::I32(1), Value::Null]], &memory).unwrap();
-    let TxOp::Sql { args: Some(args), .. } = TxOp::from(dml.dml_operation(Some(args.into())).unwrap()) else { panic!("expected SQL arguments") };
+    let TxOp::Sql { args: Some(args), .. } = TxOp::from(dml.dml_operation(Some(args.into()), "UTC").unwrap()) else { panic!("expected SQL arguments") };
     assert_eq!(args.types().len(), 2);
 }
 
@@ -1076,7 +1076,7 @@ fn postgres_dml_reuses_the_admitted_syntax_and_retains_the_exact_source() {
     let prepared = prepare(&memory).unwrap();
     assert_eq!(prepared.source(), source);
     assert_eq!(prepared.parameter_count(), parameter_count);
-    let TxOp::Sql { sql, args: None } = TxOp::from(prepared.dml_operation(None).unwrap()) else { panic!("durable SQL operation"); };
+    let TxOp::Sql { sql, args: None, .. } = TxOp::from(prepared.dml_operation(None, "UTC").unwrap()) else { panic!("durable SQL operation"); };
     assert_eq!(sql, source);
     assert_eq!(memory.used_bytes(), retained);
     assert_eq!(memory.peak_bytes(), exact_limit);
@@ -1165,7 +1165,7 @@ fn postgres_validates_the_complete_syntax_input_before_retaining_dml_source() {
     let syntax = rtdb_sql::parse_syntax_in(source, &memory).unwrap();
     let prepared = PreparedSql::prepare_typed_syntax(syntax, &context, Vec::new(), &[Some(LogicalType::Scalar(ScalarType::I32))], true).unwrap();
     assert_eq!(prepared.parameter_count(), 1);
-    let TxOp::Sql { sql, args: None } = TxOp::from(prepared.dml_operation(None).unwrap()) else { panic!("expected SQL operation"); };
+    let TxOp::Sql { sql, args: None, .. } = TxOp::from(prepared.dml_operation(None, "UTC").unwrap()) else { panic!("expected SQL operation"); };
     assert_eq!(sql, source);
     drop(prepared);
     assert_eq!(memory.used_bytes(), 0);

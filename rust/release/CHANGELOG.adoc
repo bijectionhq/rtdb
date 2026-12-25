@@ -962,6 +962,22 @@ It is now refused with `rtdb.session/read-only-tx`, as inside a `BEGIN`. A trans
 `SHOW transaction_read_only` answers `on` or `off`.
 A Flight SQL transaction now starts from every setting of the session that began it, and from its `SQL PREPARE` definitions. It used to take the time zone alone, so it wrote for a session that is set to read only and it forgot the search path, the statement timeout and a pinned clock.
 
+What such a transaction sets with `SET` is now the session's once it commits. It used to be lost.
+A session without auto-commit that is set to `READ WRITE` may now write after its first statement was a read, as after a `BEGIN`.
+
+=== A write goes to the table that the search path names
+
+A SQL write ignored the search path of its session.
+After `SET search_path = 'app'`, an `INSERT`, `UPDATE`, `DELETE`, `PATCH` or `ERASE` of `docs` changed `public.docs`, or was refused where that table did not exist, while a `SELECT` of the same session read `app.docs`. Nothing told the client.
+It held for every front end: PostgreSQL, Flight SQL, the C ABI and the native API, and for `COPY` and a bulk ingest that name no schema. The C ABI and native reads ignored the search path too.
+Look through the writes of every client that sets a search path other than `public`: rows may have been written to or deleted from the wrong schema.
+No right was gained by it. Rights are on whole databases, so whoever could change `public.docs` could name it as well.
+
+A write now carries its search path, its time zone and the tables that its names reached when it was prepared.
+If a name reaches another table when the write runs, because a table appeared earlier on the path, it is refused with `rtdb.resolve/names-moved` and writes nothing. Prepare it again.
+This is stricter than PostgreSQL, also within one pipeline. PostgreSQL also analyses a prepared statement again after the search path has changed, while here it keeps the path that it was prepared with.
+The digest of a write that carries a retry key covers the search path and the time zone, so a resend of a write that the earlier build took does not match its receipt.
+
 === A setting that would change nothing is refused
 
 Settings of PostgreSQL that change what is allowed or what an answer means used to be accepted with any value and had no effect.

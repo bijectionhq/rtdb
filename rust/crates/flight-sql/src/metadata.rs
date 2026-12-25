@@ -305,20 +305,8 @@ impl Service {
                     build_table_types_batch(memory)?
                 }
                 Command::CommandGetCatalogs(_) => {
-                    let names = if let Some(database) = call.session.placed_database() {
-                        self.connection(&call, &call.database).await?;
-                        vec![database.to_owned()]
-                    } else {
-                        let databases = self.0.node.catalog().open_database_map();
-                        let mut names = Vec::new();
-                        for database in databases.keys() {
-                            if self.admits_catalog(&call, database)? {
-                                names.push(database.to_owned());
-                            }
-                        }
-                        names
-                    };
-                    build_catalogs_batch(names, memory)?
+                    self.connection(&call, &call.database).await?;
+                    build_catalogs_batch(vec![call.session.placed_database().to_owned()], memory)?
                 }
                 command => {
                     let connection = self.connection(&call, &call.database).await?;

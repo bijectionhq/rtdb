@@ -226,7 +226,7 @@ impl<'a> StatementBinding<'a> {
     ) -> Result<PreparedSql> {
         for (index, hint) in parameter_hints.iter().enumerate() {
             if let Some(ty) = hint {
-                options.0.parameter_types.insert(index, ty.clone().maybe());
+                options.declare_parameter(index, ty.clone().maybe());
             }
         }
         let query = options.prepare(source, self.0, plans)?;

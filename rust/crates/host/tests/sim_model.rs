@@ -257,7 +257,7 @@ impl Op {
         let str_ty = || LogicalType::Scalar(ScalarType::Utf8);
         let op = |sql: &'static str, types: Vec<LogicalType>, row: Vec<Value>| -> TxOp {
             let args = SqlArguments::new(types, vec![row], memory).expect("in-memory SQL args fit budget");
-            TxOp::Sql { sql: sql.to_owned(), args: Some(args) }
+            TxOp::sql(sql.to_owned(), Some(args))
         };
         match self {
             Self::Insert { key, tag } => vec![op(
@@ -645,7 +645,7 @@ impl World {
                         match cached {
                             Some(stmt) => Ok(stmt),
                             None => {
-                                let opts = rtdb_session::StatementOptions::with_parameter_types(&[
+                                let opts = rtdb_session::StatementOptions::in_public().typed(&[
                                     rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::I64),
                                 ]);
                                 let res = admission.binding().prepare(opts, IXFER_READ, session.shared_plans());
@@ -1446,7 +1446,7 @@ async fn setup(world: &World, journal: &Mutex<Journal>) {
         world.sync_keeper_clock();
         let result = session
             .state_mut()
-            .execute_tx(vec![TxOp::Sql { sql: sql.to_owned(), args: None }], AutonomousTxOptions::default())
+            .execute_tx(vec![TxOp::sql(sql.to_owned(), None)], AutonomousTxOptions::default())
             .await
             .unwrap_or_else(|error| panic!("seed {}: setup `{sql}` failed: {error:?}", world.seed));
         assert!(result.committed(), "seed {}: setup `{sql}` aborted: {:?}", world.seed, result.error());
@@ -2311,7 +2311,7 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask, swarm: SwarmProf
                     let mut session = world.placed.node.session(&db_name, Arc::clone(&world.principal)).unwrap();
                     let res = session
                         .state_mut()
-                        .execute_tx(vec![TxOp::Sql { sql, args: None }], AutonomousTxOptions::default())
+                        .execute_tx(vec![TxOp::sql(sql, None)], AutonomousTxOptions::default())
                         .await
                         .unwrap();
                     assert!(res.committed(), "seed {seed}: fork probe exec on {db_name} failed: {:?}", res.error());
@@ -2391,7 +2391,7 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask, swarm: SwarmProf
                 );
                 let res = session
                     .state_mut()
-                    .execute_tx(vec![TxOp::Sql { sql, args: None }], AutonomousTxOptions::default())
+                    .execute_tx(vec![TxOp::sql(sql, None)], AutonomousTxOptions::default())
                     .await
                     .unwrap();
                 assert!(res.committed(), "seed {seed}: cold_probe insert failed: {:?}", res.error());
@@ -3592,7 +3592,7 @@ fn bitemporal_fork_branch_isolation_erasure_and_reclaim_dst() {
                     let mut session = node.session(&db_name, principal).unwrap();
                     let res = session
                         .state_mut()
-                        .execute_tx(vec![TxOp::Sql { sql, args: None }], AutonomousTxOptions::default())
+                        .execute_tx(vec![TxOp::sql(sql, None)], AutonomousTxOptions::default())
                         .await
                         .unwrap();
                     assert!(res.committed(), "exec on {db_name} failed: {:?}", res.error());
@@ -3763,7 +3763,7 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
                     let mut session = node.session(DB, principal).unwrap();
                     let res = session
                         .state_mut()
-                        .execute_tx(vec![TxOp::Sql { sql, args: None }], AutonomousTxOptions::default())
+                        .execute_tx(vec![TxOp::sql(sql, None)], AutonomousTxOptions::default())
                         .await
                         .unwrap();
                     assert!(res.committed(), "cold sql failed: {:?}", res.error());

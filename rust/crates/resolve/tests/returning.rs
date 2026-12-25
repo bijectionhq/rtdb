@@ -42,13 +42,13 @@ async fn returning_projects_the_same_rows_that_the_transaction_changes() {
              vec![]),
         ];
         for (sql, expected) in cases {
-            assert_eq!(returned_values(&batch.apply_returning(sql, None).await.unwrap()), expected, "{sql}");
+            assert_eq!(returned_values(&batch.apply_returning(sql, &rtdb_tx::SqlBinding::in_public(), None).await.unwrap()), expected, "{sql}");
         }
         let arguments = SqlArguments::from_rows(
             vec![vec![text("parameter"), Value::I64(4), text("returned")]], &memory,
         ).unwrap();
         let result = batch.apply_returning(
-            "UPDATE docs SET foo=? WHERE _id=? RETURNING foo, ?", Some(&arguments),
+            "UPDATE docs SET foo=? WHERE _id=? RETURNING foo, ?", &rtdb_tx::SqlBinding::in_public(), Some(&arguments),
         ).await.unwrap();
         assert_eq!(returned_values(&result), [vec![text("parameter"), text("returned")]]);
         let read = batch.read().unwrap();
@@ -107,7 +107,7 @@ async fn a_statement_acts_on_no_expired_row_before_its_sweep() {
         ("INSERT INTO docs (_id, foo) VALUES (1, 'again') RETURNING foo", vec![vec![text("again")]]),
     ] {
         let mut batch = Arc::clone(&resolver).open(base.clone(), Timestamp(200), SubmitOptions::default(), rtdb_value::labels::DecisionVisibility::unrestricted()).unwrap();
-        assert_eq!(returned_values(&batch.apply_returning(sql, None).await.unwrap()), expected, "{sql}");
+        assert_eq!(returned_values(&batch.apply_returning(sql, &rtdb_tx::SqlBinding::in_public(), None).await.unwrap()), expected, "{sql}");
     }
 }
 
@@ -142,7 +142,7 @@ async fn a_placed_row_removed_and_put_again_is_removed_at_its_place() {
     for removal in ["DELETE FROM orders WHERE _id = 1", "ERASE FROM orders WHERE _id = 1"] {
         let mut batch = Arc::clone(&resolver).open(base.clone(), Timestamp(200), SubmitOptions::default(), rtdb_value::labels::DecisionVisibility::unrestricted()).unwrap();
         for sql in [removal, "INSERT INTO orders (_id, customer) VALUES (1, 'acme')"] {
-            batch.apply(TxOp::sql(sql.into(), None)).await.unwrap();
+            batch.apply(TxOp::bound_sql(sql.into(), None, Arc::new(rtdb_tx::SqlBinding::in_public()))).await.unwrap();
         }
         let resolved = batch.finish().await.unwrap();
         let [first, RowEffect::Put { .. }] = resolved.row_effects() else { panic!("{removal}: {:?}", resolved.row_effects()) };

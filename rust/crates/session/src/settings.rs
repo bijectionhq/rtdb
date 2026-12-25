@@ -14,8 +14,10 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::AccessMode;
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
 use rtdb_value::timestamp::Timestamp;
+use carried_step::carried;
 use serde::{Deserialize, Serialize};
 
+mod carried_step;
 mod clock;
 mod known;
 
@@ -140,6 +142,30 @@ impl SessionSettings {
             .collect()
     }
 
+    /// These settings with each one that differs between `since` and `now` as it is in `now`. The database is the session's own.
+    pub(crate) fn with_changes(self, since: &Self, now: &Self) -> Self {
+        fn field<T: PartialEq + Clone>(stands: T, since: &T, now: &T) -> T { carried(stands, now.clone(), since != now) }
+        // Every field is named, so that a new setting cannot be forgotten.
+        let Self { database, timezone, search_path, default_access, statement_timeout, clock, application_name, mut user_gucs } = self;
+        for name in since.user_gucs.keys().chain(now.user_gucs.keys()) {
+            let (before, after) = (since.user_gucs.get(name), now.user_gucs.get(name));
+            match carried(user_gucs.get(name).cloned(), after.cloned(), before != after) {
+                Some(value) => { user_gucs.insert(name.clone(), value); }
+                None => { user_gucs.remove(name); }
+            }
+        }
+        Self {
+            database,
+            timezone: field(timezone, &since.timezone, &now.timezone),
+            search_path: field(search_path, &since.search_path, &now.search_path),
+            default_access: field(default_access, &since.default_access, &now.default_access),
+            statement_timeout: field(statement_timeout, &since.statement_timeout, &now.statement_timeout),
+            clock: field(clock, &since.clock, &now.clock),
+            application_name: field(application_name, &since.application_name, &now.application_name),
+            user_gucs,
+        }
+    }
+
     /// `DISCARD ALL`: every setting returns to `initial` except the database and the application name.
     pub fn discarded(&self, initial: &Self) -> Self {
         Self { database: self.database.clone(), application_name: self.application_name.clone(), ..initial.clone() }
@@ -221,7 +247,13 @@ impl HeldSettings {
 }
 
 /// The settings a front end last told its client ([`crate::session::SessionState::told`]), with the memory they retain.
+#[derive(Clone)]
 pub struct ToldSettings(pub(crate) Arc<HeldSettings>);
+
+impl ToldSettings {
+    /// Whether no setting was replaced between the two.
+    pub fn is(&self, other: &Self) -> bool { Arc::ptr_eq(&self.0, &other.0) }
+}
 
 /// Weak identity of a session's settings; stops matching as soon as any setting is replaced.
 #[derive(Clone)]
@@ -372,6 +404,17 @@ mod tests {
         let now = earlier.clone().set("statement_timeout", Some("5s"), &initial()).unwrap()
             .set("datestyle", Some("ISO, DMY"), &initial()).unwrap().set("gone", None, &initial()).unwrap();
         assert_eq!(now.changed_from(&earlier), [("statement_timeout".into(), "5s".into()), ("datestyle".into(), "ISO, DMY".into())]);
+    }
+
+    #[test]
+    fn a_committed_transaction_changes_only_the_settings_that_it_set() {
+        let began = initial().set("datestyle", Some("ISO"), &initial()).unwrap();
+        let ended = began.clone().set("search_path", Some("app"), &began).unwrap().set("datestyle", None, &began).unwrap();
+        let meanwhile = began.clone().with_default_access(Some(AccessMode::ReadOnly)).set("extra_float_digits", Some("3"), &began).unwrap();
+        let after = meanwhile.clone().with_changes(&began, &ended);
+        assert_eq!((after.default_access(), after.user_guc("extra_float_digits")), (Some(AccessMode::ReadOnly), Some("3")), "set by the session meanwhile");
+        assert_eq!((after.search_path(), after.user_guc("datestyle")), (&["app".to_owned()][..], None));
+        assert_eq!(meanwhile.clone().with_changes(&began, &began), meanwhile);
     }
 
     #[test]

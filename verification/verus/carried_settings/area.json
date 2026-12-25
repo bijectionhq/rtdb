@@ -1,0 +1,50 @@
+{
+  "summary": "What a committed transaction set stays set, and what the session set meanwhile stays too. That every setting is asked, and that only a commit asks, is read.",
+  "caller_sources": [
+    "rust/crates/session/src/settings.rs",
+    "rust/crates/flight-sql/src/actions.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::carried_step::carried": "rust/crates/session/src/settings/carried_step.rs",
+    "proof::laws::two_changes_both_stand": "verification/verus/carried_settings/laws.rs"
+  },
+  "controls": {
+    "a_transaction_puts_back_what_the_session_set": {
+      "defect": "A transaction that did not touch a setting gives the session its old value, so READ ONLY is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/carried_step.rs",
+          "find": "{ if changed { now } else { stands } }",
+          "replace": "{ now }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/carried_step.rs",
+          "function": "carried",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_transaction_is_taken_to_have_set_both": {
+      "defect": "The law holds where the transaction also counts as having set what the session set.",
+      "mutate": [
+        {
+          "file": "verification/verus/carried_settings/laws.rs",
+          "find": "carried(session_set, began, false)",
+          "replace": "carried(session_set, began, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/carried_settings/laws.rs",
+          "function": "two_changes_both_stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

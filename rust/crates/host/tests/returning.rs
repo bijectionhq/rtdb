@@ -33,7 +33,7 @@ fn prepared_dml_exposes_returning_schema_and_arguments_and_retains_full_sql() {
         assert!(prepared.prepared_schema().is_some());
         assert_eq!(prepared.parameter_count(), values.len());
         let arguments = if values.is_empty() { None } else { Some(SqlArguments::from_rows(vec![values], &memory).unwrap()) };
-        let TxOp::Sql { sql: retained, .. } = TxOp::from(prepared.dml_operation(arguments.map(Into::into)).unwrap()) else { panic!("Expected SQL operation") };
+        let TxOp::Sql { sql: retained, .. } = TxOp::from(prepared.dml_operation(arguments.map(Into::into), "UTC").unwrap()) else { panic!("Expected SQL operation") };
         assert_eq!(retained, sql);
     }
     assert_eq!(memory.used_bytes(), 0);

@@ -86,7 +86,7 @@ impl ResolutionBatch for WriterBatch {
         Ok(())
     }
 
-    async fn apply_returning(&mut self, sql: &str, arguments: Option<&rtdb_tx::SqlArguments>) -> Result<ReturnedRows> {
+    async fn apply_returning(&mut self, sql: &str, binding: &rtdb_tx::SqlBinding, arguments: Option<&rtdb_tx::SqlArguments>) -> Result<ReturnedRows> {
         let Staged { buffer, room } = self.staged.take().ok_or_else(failed)?;
         let mut tx = OpenTransaction::with_buffer(self.base.clone(), buffer, room, &self.options, &self.resolve.context, self.visibility.clone());
         tx.plans = Some(Arc::clone(&self.resolve.plans));
@@ -94,7 +94,7 @@ impl ResolutionBatch for WriterBatch {
         if rtdb_effects::buggify!("resolve::delay_returning") {
             rtdb_effects::yield_now().await;
         }
-        let rows = tx.sql().execute_returning(sql, arguments).await?;
+        let rows = tx.sql().execute_returning(super::transaction_sql::BoundSql { text: sql, binding }, arguments).await?;
         self.staged = Some(Staged { buffer: tx.writes.buffer, room: tx.writes.room });
         Ok(rows)
     }

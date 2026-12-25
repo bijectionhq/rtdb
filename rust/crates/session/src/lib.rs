@@ -53,6 +53,7 @@ pub use statement_read::{MaterializedDelivery, ReadCpuAllowance, ResultCursor, S
 pub use rtdb_tx::resolution::ReturnedRows;
 pub use rtdb_query::HeldJudgement;
 pub use shared_plans::{CachedSqlRead, SharedPlans};
+pub use rtdb_sql::written_schema;
 pub use statement::{AdmittedSqlControl, PreparedSql, StatementOptions, prepare_query};
 
 mod capture_context;

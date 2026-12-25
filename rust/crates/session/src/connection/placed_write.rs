@@ -76,10 +76,10 @@ impl PlacedWrite {
     }
 
     pub(crate) async fn apply_returning(&mut self, operation: &TxOp) -> Result<ReturnedRows> {
-        let TxOp::Sql { sql, args } = operation else {
+        let TxOp::Sql { sql, args, binding: Some(binding) } = operation else {
             return Err(Anomaly::from_code(crate::errors::STATEMENT_KIND, "RETURNING requires a SQL mutation"));
         };
-        self.staged.batch.apply_returning(sql, args.as_ref()).await
+        self.staged.batch.apply_returning(sql, binding, args.as_ref()).await
     }
 
     pub(crate) fn capture(&self, timezone: String, floor: Option<&crate::portable::ReadFloor>) -> Result<QueryBasis<QueryCapture<Database>>> {

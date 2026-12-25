@@ -77,6 +77,18 @@ impl Client {
         let request = self.request(futures::stream::iter(vec![data])); let output: Vec<_> = self.client.do_put(request).await.unwrap().into_inner().try_collect().await.unwrap();
         assert_eq!(arrow_flight::sql::DoPutUpdateResult::decode(output[0].app_metadata.as_ref()).unwrap().record_count, -1);
     }
+    async fn refused(&mut self, sql: &str, transaction_id: Option<Bytes>) -> Status {
+        let command = CommandStatementUpdate { query: sql.into(), transaction_id };
+        let data = arrow_flight::FlightData { flight_descriptor: Some(FlightDescriptor::new_cmd(command.as_any().encode_to_vec())), ..Default::default() };
+        let request = self.request(futures::stream::iter(vec![data]));
+        match self.client.do_put(request).await {
+            Ok(response) => response.into_inner().try_collect::<Vec<_>>().await.unwrap_err(),
+            Err(error) => error,
+        }
+    }
+    async fn shown(&mut self, name: &str) -> String {
+        self.query(&format!("SHOW {name}")).await[0].column(0).as_any().downcast_ref::<StringArray>().unwrap().value(0).to_owned()
+    }
     async fn prepare(&mut self, sql: &str, transaction_id: Option<Bytes>) -> ActionCreatePreparedStatementResult {
         let response = self.action("CreatePreparedStatement", ActionCreatePreparedStatementRequest { query: sql.into(), transaction_id }.as_any().encode_to_vec().into()).await.unwrap();
         Any::decode(response[0].body.as_ref()).unwrap().unpack().unwrap().unwrap()
@@ -753,15 +765,71 @@ async fn a_transaction_has_the_settings_of_the_session_that_began_it() {
         let shown = client.redeem(&info).await;
         assert_eq!(shown[0].column(0).as_any().downcast_ref::<StringArray>().unwrap().value(0), value, "{name}");
     }
-    let command = CommandStatementUpdate { query: "INSERT INTO docs (_id) VALUES (1)".into(), transaction_id: Some(transaction.clone()) };
-    let data = arrow_flight::FlightData { flight_descriptor: Some(FlightDescriptor::new_cmd(command.as_any().encode_to_vec())), ..Default::default() };
-    let request = client.request(futures::stream::iter(vec![data]));
-    let error = match client.client.do_put(request).await {
-        Ok(response) => response.into_inner().try_collect::<Vec<_>>().await.unwrap_err(),
-        Err(error) => error,
-    };
+    let error = client.refused("INSERT INTO docs (_id) VALUES (1)", Some(transaction.clone())).await;
     assert!(error.message().contains("read-only"), "{}", error.message());
     client.end(transaction, false).await.unwrap();
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_session_keeps_what_its_committed_transaction_set_and_nothing_of_one_that_was_rolled_back() {
+    let running = Running::start(None, FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, None).await;
+    for (commit, path) in [(false, "public"), (true, "app")] {
+        let transaction = client.begin().await;
+        client.update("SET search_path = 'app'", Some(transaction.clone())).await;
+        client.update("SET default_transaction_read_only = on", None).await;
+        client.end(transaction, commit).await.unwrap();
+        assert_eq!(client.shown("search_path").await, path);
+        assert_eq!(client.shown("default_transaction_read_only").await, "on", "set by the session meanwhile");
+    }
+    running.stop().await;
+}
+
+/// A write reaches the table that its session's search path names, as a read of the same session does.
+#[tokio::test]
+async fn a_write_reaches_the_table_that_the_search_path_names() {
+    let running = Running::start(None, FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, None).await;
+    client.update("INSERT INTO app.docs (_id, v) VALUES (1, 1), (2, 1)", None).await;
+    client.update("INSERT INTO public.docs (_id, v) VALUES (1, 1), (2, 1)", None).await;
+    client.update("SET search_path = 'app'", None).await;
+    client.update("UPDATE docs SET v = 2 WHERE _id = 1", None).await;
+    client.update("DELETE FROM docs WHERE _id = 2", None).await;
+    client.update("INSERT INTO docs (_id, v) VALUES (3, 3)", None).await;
+    let transaction = client.begin().await;
+    client.update("INSERT INTO docs (_id, v) VALUES (4, 4)", Some(transaction.clone())).await;
+    client.update("UPDATE docs SET v = v + 1 WHERE _id = 4", Some(transaction.clone())).await;
+    client.end(transaction, true).await.unwrap();
+    let prepared = client.prepare("UPDATE docs SET v = v + 10 WHERE _id = ?", None).await;
+    client.upload(CommandPreparedStatementUpdate { prepared_statement_handle: prepared.prepared_statement_handle }, vec![arguments(vec![3])]).await;
+    let ingest = CommandStatementIngest { table: "docs".into(), ..Default::default() };
+    let row = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("_id", DataType::Int64, false), Field::new("v", DataType::Int64, false)])),
+        vec![Arc::new(Int64Array::from(vec![5])), Arc::new(Int64Array::from(vec![5]))]).unwrap();
+    client.upload(ingest, vec![row]).await;
+    let rows = |batches: Vec<RecordBatch>| batches.iter()
+        .flat_map(|batch| (0..batch.num_rows()).map(|row| (integer(batch, 0, row), integer(batch, 1, row))).collect::<Vec<_>>()).collect::<Vec<_>>();
+    let written = [(1, 2), (3, 13), (4, 5), (5, 5)];
+    assert_eq!(rows(client.query("SELECT _id, v FROM app.docs ORDER BY _id").await), written);
+    assert_eq!(rows(client.query("SELECT _id, v FROM docs ORDER BY _id").await), written);
+    assert_eq!(rows(client.query("SELECT _id, v FROM public.docs ORDER BY _id").await), [(1, 1), (2, 1)], "the other schema is untouched");
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_prepared_write_is_refused_once_its_name_reaches_another_table() {
+    let running = Running::start(None, FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, None).await;
+    client.update("INSERT INTO public.docs (_id, v) VALUES (1, 1)", None).await;
+    client.update("SET search_path = 'app, public'", None).await;
+    let prepared = client.prepare("DELETE FROM docs WHERE _id = ?", None).await;
+    client.update("INSERT INTO docs (_id, v) VALUES (1, 1)", None).await;
+    let command = CommandPreparedStatementUpdate { prepared_statement_handle: prepared.prepared_statement_handle };
+    let refused = client.try_upload(command, vec![arguments(vec![1])]).await.unwrap_err();
+    assert!(refused.message().contains("prepare it again"), "{}", refused.message());
+    for table in ["app.docs", "public.docs"] {
+        assert_eq!(integer(&client.query(&format!("SELECT count(*) AS n FROM {table}")).await[0], 0, 0), 1, "{table}");
+    }
     running.stop().await;
 }
 

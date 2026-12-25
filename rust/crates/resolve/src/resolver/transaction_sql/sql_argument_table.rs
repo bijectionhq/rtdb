@@ -10,7 +10,7 @@ use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, id::TableRef};
 use rtdb_columnar::documents::plain_scalar_field;
 use rtdb_tx::{SqlArguments, values::BoundArgumentRow};
 
-use super::{TransactionSql, execute};
+use super::{BoundSql, TransactionSql, execute};
 use crate::lower::dml::{Lowered, RowKind, RowWrite};
 use crate::resolver::{
     check_table, mutation_encoding::{encode_argument_put, scalar_mutation_put_field}, overflow,
@@ -27,7 +27,7 @@ enum ArgumentTable {
 }
 
 impl TransactionSql<'_, '_> {
-    pub(in crate::resolver) async fn execute_sql_arguments(&mut self, sql: &str, arguments: &SqlArguments) -> Result<()> {
+    pub(in crate::resolver) async fn execute_sql_arguments(&mut self, sql: BoundSql<'_>, arguments: &SqlArguments) -> Result<()> {
         let mut rows = arguments.indexed_bound_rows();
         let mut planned = None;
         if let Some(page) = arguments.single_arrow_page()
@@ -69,12 +69,12 @@ impl TransactionSql<'_, '_> {
                     // The batch cannot tell which argument row failed; the row-by-row path raises the same error
                     // with that row's `arg-idx`, as XTDB reports it.
                     Err(error) if raised_by_a_row(&error) => {}
-                    Err(error) => return Err(error.with_context("sql", sql.into())),
+                    Err(error) => return Err(error.with_context("sql", sql.text.into())),
                 }
             }
             self.execute_lowered(lowered, query, context, Some(first), None, None)
                 .await
-                .map_err(|error| at_argument(error.with_context("sql", sql.into())))?;
+                .map_err(|error| at_argument(error.with_context("sql", sql.text.into())))?;
         }
         for row in rows {
             let (index, row) = row?;

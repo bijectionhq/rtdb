@@ -762,7 +762,7 @@ fn adbc_session_show_survives_failed_transaction_while_queries_and_pgwire_show_r
         let session_handle = Arc::clone(&session);
         let token = token.clone();
         session.region.run(move || async move {
-            let control = rtdb_session::StatementOptions::default()
+            let control = rtdb_session::StatementOptions::in_public()
                 .parse_control("SHOW application_name", session_handle.region.memory())?.unwrap();
             session_handle.session().await?.execute_session_control(
                 control.statement(), None, &token,
@@ -1667,7 +1667,7 @@ fn adbc_statement_replacement_keeps_the_previous_lease_during_admission() {
     let memory = Arc::clone(handles::database(native.database).unwrap().0.memory());
 
     let calibration = MemoryBudget::new(1 << 20);
-    let options = rtdb_session::StatementOptions::default();
+    let options = rtdb_session::StatementOptions::in_public();
     assert!(options.parse_control(replacement_sql, &calibration).unwrap().is_none());
     let lexical_peak = calibration.peak_bytes();
     assert_eq!(calibration.used_bytes(), 0);

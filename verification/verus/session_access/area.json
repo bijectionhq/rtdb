@@ -15,7 +15,8 @@
     "proof::laws::a_write_alone_has_the_access_of_a_new_transaction": "verification/verus/session_access/laws.rs",
     "proof::laws::a_reader_writes_nothing_alone": "verification/verus/session_access/laws.rs",
     "proof::access_step::takes_writes": "rust/crates/session/src/txn/access_step.rs",
-    "proof::laws::a_transaction_of_a_reader_takes_no_write": "verification/verus/session_access/laws.rs"
+    "proof::access_step::has_access": "rust/crates/session/src/txn/access_step.rs",
+    "proof::access_step::read_begins": "rust/crates/session/src/txn/access_step.rs"
   },
   "controls": {
     "a_pinned_clock_writes": {
@@ -124,15 +125,49 @@
       "defect": "The transaction is opened without the access that its session set.",
       "mutate": [
         {
-          "file": "verification/verus/session_access/laws.rs",
-          "find": "opens(clock_pinned, Some(true)))",
-          "replace": "opens(clock_pinned, None))"
+          "file": "rust/crates/session/src/txn/access_step.rs",
+          "find": "None => opens(clock_pinned, read_only),",
+          "replace": "None => Opens::Undeclared,"
         }
       ],
       "expect": [
         {
-          "file": "verification/verus/session_access/laws.rs",
-          "function": "a_transaction_of_a_reader_takes_no_write",
+          "file": "rust/crates/session/src/txn/access_step.rs",
+          "function": "has_access",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_transaction_follows_the_session": {
+      "defect": "A SET in an open transaction changes the access that it opened with.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/access_step.rs",
+          "find": "Some(access) => access,",
+          "replace": "Some(_) => opens(clock_pinned, read_only),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/access_step.rs",
+          "function": "has_access",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_makes_a_read_write_session_read_only": {
+      "defect": "The first read of a session without auto-commit that is set to READ WRITE pins a read-only transaction, so its next write is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/access_step.rs",
+          "find": "!open && !auto_commit && matches!(access, Opens::ReadWrite)",
+          "replace": "!open && auto_commit && matches!(access, Opens::ReadWrite)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/access_step.rs",
+          "function": "read_begins",
           "category": "postcondition not satisfied"
         }
       ]

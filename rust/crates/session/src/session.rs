@@ -98,7 +98,7 @@ impl Session {
         let claim_reads = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();
         let admission = self.state.query_admission(None, &basis, None, &cancellation).await?;
         let binding = admission.binding();
-        let options = rtdb_sql::PrepareOptions { parameter_types: arguments.iter().enumerate().map(|(index, value)| (index, rtdb_columnar::execution_type(&value.logical_type()))).collect(), default_timezone: binding.timezone.to_owned(), generate_series_end_exclusive: binding.generate_series_end_exclusive, ..Default::default() };
+        let options = rtdb_sql::PrepareOptions { parameter_types: arguments.iter().enumerate().map(|(index, value)| (index, rtdb_columnar::execution_type(&value.logical_type()))).collect(), search_path: self.state.settings().search_path().to_vec(), default_timezone: binding.timezone.to_owned(), generate_series_end_exclusive: binding.generate_series_end_exclusive };
         let (prepared, context) = crate::statement::prepare_query_at_snapshot(parsed, admission, &options, &arguments, basis.resume_token.as_deref())?;
         if let Some(reads) = &claim_reads {
             reads.record(prepared.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(&arguments)));
@@ -113,7 +113,7 @@ impl Session {
         let admission = self.state.query_admission(None, &basis, None, &cancellation).await?;
         let binding = admission.binding();
         binding.check_cancelled()?;
-        let options = rtdb_xtql::CompileOptions { parameter_types: arguments.iter().map(|value| rtdb_columnar::execution_type(&value.logical_type())).collect(), default_timezone: binding.timezone.to_owned(), ..Default::default() };
+        let options = rtdb_xtql::CompileOptions { parameter_types: arguments.iter().map(|value| rtdb_columnar::execution_type(&value.logical_type())).collect(), parameter_indices: None, named_parameters: Default::default(), default_timezone: binding.timezone.to_owned() };
         let prepared = rtdb_xtql::compile_in(source, binding.catalog, &options, binding.memory)?;
         let query = PreparedQuery::from_prepared(prepared, binding.memory)?;
         let context = admission.open(Default::default())?;

@@ -59,6 +59,26 @@ pub(crate) fn lone_opens(work: Lone, clock_pinned: bool, read_only: Option<bool>
     }
 }
 
+/// The access of the transaction that is `open`, or else of one that begins now.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    open matches Some(access) ==> out == access,
+    open is None ==> (out is ReadOnly <==> clock_pinned || read_only == Some(true)),
+    open is None ==> (out is ReadWrite <==> !clock_pinned && read_only == Some(false)),
+))]
+pub(crate) fn has_access(open: Option<Opens>, clock_pinned: bool, read_only: Option<bool>) -> Opens {
+    match open {
+        Some(access) => access,
+        None => opens(clock_pinned, read_only),
+    }
+}
+
+/// Whether a read opens the transaction of a session without auto-commit as BEGIN would, so that a write may follow it. A
+/// session that set no access has its first statement fix it, and a read makes it read-only.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!open && !auto_commit && access is ReadWrite)))]
+pub(crate) fn read_begins(open: bool, auto_commit: bool, access: Opens) -> bool {
+    !open && !auto_commit && matches!(access, Opens::ReadWrite)
+}
+
 /// Whether a transaction of this access takes a write, and commits one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(access is ReadOnly)))]
 pub(crate) fn takes_writes(access: Opens) -> bool { !matches!(access, Opens::ReadOnly) }
@@ -79,4 +99,8 @@ fn a_session_that_only_reads_opens_no_transaction_for_a_write() {
         assert_eq!(lone_opens(Lone::Reads, false, read_only), Some(Opens::ReadOnly));
     }
     assert_eq!(lone_opens(Lone::Unknown, false, None), Some(Opens::Undeclared));
+    assert_eq!(has_access(None, false, Some(true)), Opens::ReadOnly);
+    assert_eq!(has_access(Some(Opens::ReadWrite), false, Some(true)), Opens::ReadWrite, "an open transaction keeps its access");
+    assert!(read_begins(false, false, Opens::ReadWrite));
+    assert!(!read_begins(false, false, Opens::Undeclared) && !read_begins(true, false, Opens::ReadWrite) && !read_begins(false, true, Opens::ReadWrite));
 }

@@ -117,7 +117,7 @@ async fn prepared_read_cache_metrics_count_repeat_preparations_and_charge_bytes(
         let mut session = node.session("rtdb", placed::principal().await).unwrap();
         let cancellation = session.state().cancellation().child_token();
         let context = session.prepare_statement_read(None, &cancellation).await.unwrap();
-        context.binding().prepare(rtdb_session::StatementOptions::default(), source, session.shared_plans()).unwrap();
+        context.binding().prepare(rtdb_session::StatementOptions::in_public(), source, session.shared_plans()).unwrap();
     }
     let snapshot = provider.metrics().unwrap();
     let counter = |expected| snapshot.rows().iter().find_map(|metric| match metric {
@@ -215,10 +215,7 @@ async fn typed_table_declarations_survive_a_block_without_application_rows() {
     let placed = placed().await;
     let node = &placed.node;
     let mut session = node.session("rtdb", placed::principal().await).unwrap();
-    let declare = TxOp::Sql {
-        sql: "CREATE TABLE invoices (_id TEXT, body TEXT, effective TIMESTAMPTZ, amount BIGINT, extra)".into(),
-        args: None,
-    };
+    let declare = TxOp::sql("CREATE TABLE invoices (_id TEXT, body TEXT, effective TIMESTAMPTZ, amount BIGINT, extra)".into(), None);
     let committed = session.state_mut().execute_tx(vec![declare.into()], AutonomousTxOptions::default()).await.unwrap();
     assert!(committed.committed(), "{:?}", committed.error());
 
@@ -499,7 +496,7 @@ async fn native_sessions_execute_data_dependent_writes_and_keep_historical_reads
         let first = session.state_mut().execute_tx(vec![put(node, 1, 10).into()], AutonomousTxOptions::default()).await.unwrap();
         assert!(first.committed());
         assert_eq!(rows(session.query_sql("SELECT value FROM docs WHERE _id = 1", vec![]).await.unwrap()).await, vec![vec![Value::I64(10)]]);
-        let update = TxOp::Sql { sql: "UPDATE docs SET value = value + ? WHERE _id = 1".into(), args: Some(SqlArguments::from_rows(vec![vec![Value::I64(5)]], node.memory()).unwrap()) };
+        let update = TxOp::sql("UPDATE docs SET value = value + ? WHERE _id = 1".into(), Some(SqlArguments::from_rows(vec![vec![Value::I64(5)]], node.memory()).unwrap()));
         let updated = session.state_mut().execute_tx(vec![update.into()], AutonomousTxOptions::default()).await.unwrap();
         assert!(updated.committed(), "{:?}", updated.error());
         assert_eq!(rows(session.query_sql("SELECT value FROM docs WHERE _id = 1", vec![]).await.unwrap()).await, vec![vec![Value::I64(15)]]);
@@ -554,7 +551,7 @@ async fn control_and_resolver_text_casts_share_captured_relation_names() {
     };
     drop(session.execute_control(&statement, &[], &token).await.unwrap());
     assert_eq!(session.state().settings().application_name(), Some("pg_class"));
-    let statement = TxOp::Sql { sql: "INSERT INTO docs (_id,value) VALUES (1,CAST(CAST('pg_class' AS REGCLASS) AS TEXT))".into(), args: None };
+    let statement = TxOp::sql("INSERT INTO docs (_id,value) VALUES (1,CAST(CAST('pg_class' AS REGCLASS) AS TEXT))".into(), None);
     let result = session.state_mut().execute_tx(vec![statement.into()], AutonomousTxOptions::default()).await.unwrap();
     assert!(result.committed(), "{:?}", result.error());
     assert_eq!(rows(session.query_sql("SELECT value FROM docs", vec![]).await.unwrap()).await, [vec![Value::Utf8("pg_class".into())]]);
@@ -1204,7 +1201,7 @@ async fn a_stored_struct_reads_back_with_its_fields_in_written_order() {
     let documents = Documents::new(vec![StructFields::from([("_id".into(), Value::I64(1)), ("data".into(), data.clone())])], node.memory()).unwrap();
     let put = TxOp::PutDocs { table: TableRef::new("public", "docs"), documents, valid_from: None, valid_to: None };
     assert!(session.state_mut().execute_tx(vec![put.into()], AutonomousTxOptions::default()).await.unwrap().committed());
-    let insert = TxOp::Sql { sql: "INSERT INTO sql_docs (_id, data) VALUES (1, OBJECT(foo: 1, bar: 2))".into(), args: None };
+    let insert = TxOp::sql("INSERT INTO sql_docs (_id, data) VALUES (1, OBJECT(foo: 1, bar: 2))".into(), None);
     assert!(session.state_mut().execute_tx(vec![insert.into()], AutonomousTxOptions::default()).await.unwrap().committed());
     for table in ["docs", "sql_docs"] {
         let cursor = session.query_sql(&format!("SELECT data FROM {table}"), vec![]).await.unwrap();
@@ -1344,10 +1341,10 @@ async fn each_argument_row_of_a_batched_update_reads_what_the_rows_before_it_wro
         let placed = placed().await;
         let node = &placed.node;
         let mut session = node.session("rtdb", placed::principal().await).unwrap();
-        let insert = TxOp::Sql { sql: "INSERT INTO docs (_id, value) VALUES (?, ?)".into(), args: Some(SqlArguments::from_rows(vec![vec![Value::I64(1), Value::I64(10)], vec![Value::I64(2), Value::I64(20)]], node.memory()).unwrap()) };
+        let insert = TxOp::sql("INSERT INTO docs (_id, value) VALUES (?, ?)".into(), Some(SqlArguments::from_rows(vec![vec![Value::I64(1), Value::I64(10)], vec![Value::I64(2), Value::I64(20)]], node.memory()).unwrap()));
         assert!(session.state_mut().execute_tx(vec![insert.into()], AutonomousTxOptions::default()).await.unwrap().committed());
         let arguments = vec![vec![Value::I64(5), Value::I64(1)], vec![Value::I64(7), Value::I64(2)], vec![Value::I64(100), Value::I64(1)]];
-        let update = TxOp::Sql { sql: "UPDATE docs SET added = ?, value = value + 1 WHERE _id = ?".into(), args: Some(SqlArguments::from_rows(arguments, node.memory()).unwrap()) };
+        let update = TxOp::sql("UPDATE docs SET added = ?, value = value + 1 WHERE _id = ?".into(), Some(SqlArguments::from_rows(arguments, node.memory()).unwrap()));
         let updated = session.state_mut().execute_tx(vec![update.into()], AutonomousTxOptions::default()).await.unwrap();
         assert!(updated.committed(), "{:?}", updated.error());
         assert_eq!(rows(session.query_sql("SELECT _id, value, added FROM docs ORDER BY _id", vec![]).await.unwrap()).await,
@@ -1361,7 +1358,7 @@ fn put_rows(node: &Node, table: &str, documents: Vec<StructFields<Value>>, valid
     TxOp::PutDocs { table: TableRef::new("public", table), documents: Documents::new(documents, node.memory()).unwrap(), valid_from, valid_to }
 }
 fn sql(node: &Node, sql: &str, arguments: Vec<Value>) -> TxOp {
-    TxOp::Sql { sql: sql.into(), args: (!arguments.is_empty()).then(|| SqlArguments::from_rows(vec![arguments], node.memory()).unwrap()) }
+    TxOp::sql(sql.into(), (!arguments.is_empty()).then(|| SqlArguments::from_rows(vec![arguments], node.memory()).unwrap()))
 }
 
 #[tokio::test]
@@ -1437,7 +1434,7 @@ async fn an_updated_row_is_valid_from_the_transaction_time_to_the_end_of_the_ver
 
 async fn index_sql(session: &mut Session, statement: &str) -> rtdb_value::timestamp::Timestamp {
     let result = session.state_mut().execute_tx(
-        vec![TxOp::Sql { sql: statement.into(), args: None }.into()], AutonomousTxOptions::default(),
+        vec![TxOp::sql(statement.into(), None).into()], AutonomousTxOptions::default(),
     ).await.unwrap();
     assert!(result.committed(), "{statement}: {result:?}");
     result.tx_key().system_time
@@ -1903,7 +1900,7 @@ async fn ordered_index_retires_erased_keys_and_a_dropped_and_recreated_index_ser
         ["INSERT INTO orders RECORDS {_id: 1, customer: 'erased-in-revision'}",
          "ERASE FROM orders WHERE _id = 1",
          "INSERT INTO orders RECORDS {_id: 1, customer: 'z-reinserted'}"]
-            .into_iter().map(|sql| TxOp::Sql { sql: sql.into(), args: None }.into()).collect(),
+            .into_iter().map(|sql| TxOp::sql(sql.into(), None).into()).collect(),
         AutonomousTxOptions::default(),
     ).await.unwrap();
     assert!(erasure.committed());

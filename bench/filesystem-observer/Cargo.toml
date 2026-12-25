@@ -13,7 +13,7 @@ serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value"] }
 sha2 = "0.10"
 rtdb-deploy = { path = "../../rust/crates/deploy" }
-rtdb-sql = { path = "../../rust/crates/sql" }
+rtdb-sql = { path = "../../rust/crates/sql", features = ["test-support"] }
 rtdb-plan = { path = "../../rust/crates/plan" }
 
 [target.'cfg(target_os = "linux")'.dependencies]

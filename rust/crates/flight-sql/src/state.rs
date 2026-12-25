@@ -3,7 +3,7 @@ use bytes::Bytes;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::connection::CallerOwner;
 use rtdb_session::node_runtime::{Database, registry::Leased};
-use rtdb_session::session::Session;
+use rtdb_session::{session::Session, settings::ToldSettings};
 use rtdb_session::{HeldWatch, PreparedSql};
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
@@ -82,7 +82,6 @@ pub(crate) fn placement_changed() -> Status {
 }
 
 pub(crate) enum PlacementOwner<D> {
-    None,
     Catalog(Weak<D>),
     Stateless(rtdb_value::coord::DatabaseId),
 }
@@ -102,7 +101,6 @@ impl<D> ResourceOwner<D> {
             && match (&self.placement, placement) {
                 (PlacementOwner::Catalog(expected), PlacementOwner::Catalog(actual)) => expected.ptr_eq(actual),
                 (PlacementOwner::Stateless(expected), PlacementOwner::Stateless(actual)) => expected == actual,
-                (PlacementOwner::None, PlacementOwner::None) => true,
                 _ => false,
             }
     }
@@ -111,6 +109,8 @@ impl<D> ResourceOwner<D> {
 pub(crate) struct Transaction {
     pub owner: ResourceOwner<Database>,
     pub connection: Arc<ConnectionResource>,
+    /// The settings that it began with. What it changed is the client's session's once it commits.
+    pub since: ToldSettings,
     _place: LeasePlace,
     _reservation: Arc<MemoryReservation>,
 }
@@ -119,10 +119,11 @@ impl Transaction {
     pub fn new(
         owner: ResourceOwner<Database>,
         connection: Arc<ConnectionResource>,
+        since: ToldSettings,
         place: LeasePlace,
         reservation: Arc<MemoryReservation>,
     ) -> Self {
-        Self { owner, connection, _place: place, _reservation: reservation }
+        Self { owner, connection, since, _place: place, _reservation: reservation }
     }
 }
 

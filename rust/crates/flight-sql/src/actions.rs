@@ -1,4 +1,4 @@
-use rtdb_session::{node_runtime::registry::{Leased, Lookup}};
+use rtdb_session::{node_runtime::registry::{Leased, Lookup}, settings::ToldSettings};
 use std::{collections::BTreeMap, sync::Arc};
 use arrow_flight::{Action, Result as ActionResult, sql::{Any, ActionBeginTransactionRequest, ActionBeginTransactionResult, ActionClosePreparedStatementRequest, ActionCreatePreparedStatementRequest, ActionEndTransactionRequest, EndTransaction, ProstMessageExt}};
 use arrow_schema::{DataType, Field, Schema};
@@ -27,7 +27,8 @@ impl Service {
                     native.state_mut().restore(context).map_err(status)?;
                     native.state_mut().set_auto_commit(false).await.map_err(status)?;
                     let handle = Bytes::copy_from_slice(&rtdb_effects::entropy::random_uuid_bytes());
-                    let tx = Arc::new(Transaction::new(call.session.owner(), ConnectionResource::new(native), place, self.memory().reserve(512).map_err(status)?));
+                    let since = native.state().told();
+                    let tx = Arc::new(Transaction::new(call.session.owner(), ConnectionResource::new(native), since, place, self.memory().reserve(512).map_err(status)?));
                     self.0.transactions.insert(handle.clone(), tx, self.0.transport.transaction_idle_timeout, self.0.transport.transaction_idle_timeout, false, 16).map_err(status)?;
                     Ok(vec![Ok(packed(&ActionBeginTransactionResult { transaction_id: handle }, self)?)])
                 }
@@ -42,7 +43,10 @@ impl Service {
                     let result = async {
                         let mut native = tx.connection.borrow().await?;
                         if end == EndTransaction::Commit {
-                            native.state_mut().commit().await.map(drop).map_err(status)
+                            native.state_mut().commit().await.map(drop).map_err(status)?;
+                            let now = native.state().told();
+                            drop(native);
+                            self.keep_settings(&call, &tx.since, &now).await
                         } else {
                             native.state_mut().rollback().map_err(status)
                         }
@@ -81,25 +85,19 @@ impl Service {
                 }
                 "GetSessionOptions" => {
                     protocol::Empty::decode(action.body.as_ref()).map_err(arrow)?;
-                    let values = [("catalog".into(), call.database.clone()), ("schema".into(), "public".into())].into_iter().map(|(key, value)| (key, protocol::SessionOption { value: Some(protocol::OptionValue::String(value)) })).collect();
+                    let schema = self.schema(&call).await?;
+                    let values = [("catalog".into(), call.database.clone()), ("schema".into(), schema)].into_iter().map(|(key, value)| (key, protocol::SessionOption { value: Some(protocol::OptionValue::String(value)) })).collect();
                     Ok(vec![Ok(raw(&protocol::SessionOptions { session_options: values }, self)?)])
                 }
                 "SetSessionOptions" => {
                     let request = protocol::SessionOptions::decode(action.body.as_ref()).map_err(arrow)?; let mut errors = BTreeMap::new();
+                    let schema = if request.session_options.contains_key("schema") { self.schema(&call).await? } else { String::new() };
                     for (name, value) in request.session_options {
                         let error = match name.as_str() {
-                            "catalog" if call.session.placed_database().is_some() => {
+                            "catalog" => {
                                 if matches!(value.value, Some(protocol::OptionValue::String(value)) if value.is_empty() || value == call.database) { None } else { Some(2) }
                             }
-                            "catalog" => match value.value {
-                                Some(protocol::OptionValue::String(value)) if value.is_empty() => { call.session.select_catalog(None)?; None }
-                                Some(protocol::OptionValue::String(value)) if self.admits_catalog(&call, &value)? => {
-                                    call.session.select_catalog(Some(value))?;
-                                    None
-                                }
-                                _ => Some(2),
-                            },
-                            "schema" => if matches!(value.value, Some(protocol::OptionValue::String(value)) if value == "public") { None } else { Some(2) },
+                            "schema" => if matches!(value.value, Some(protocol::OptionValue::String(value)) if value == schema) { None } else { Some(2) },
                             _ => Some(1),
                         };
                         if let Some(value) = error { errors.insert(name, protocol::OptionError { value }); }
@@ -121,6 +119,26 @@ impl Service {
             .ok_or_else(|| with_write(cancelled(), WriteState::MaybeHeld)).and_then(|result| result).map_err(|error| call.error(error))?;
         self.publish();
         action_result_stream(call, replies)
+    }
+
+    /// The schema in which a write of the session makes its table where it names none.
+    async fn schema(&self, call: &Call) -> Result<String, Status> {
+        if call.session.is_stateless_placement() { return Ok("public".into()); }
+        let connection = self.connection(call, &call.database).await?;
+        let native = connection.borrow().await?;
+        Ok(rtdb_session::written_schema(native.state().settings().search_path()).to_owned())
+    }
+
+    /// Gives the client's session what its committed transaction set. The transaction stands, so a session that cannot take
+    /// the change ends: it would go on with settings that its client has replaced.
+    async fn keep_settings(&self, call: &Call, since: &ToldSettings, now: &ToldSettings) -> Result<(), Status> {
+        if since.is(now) { return Ok(()); }
+        let connection = self.connection(call, &call.database).await.map_err(|error| with_write(error, WriteState::Committed))?;
+        let taken = match connection.borrow().await {
+            Ok(mut native) => native.state_mut().take_changes(since, now).map_err(status),
+            Err(error) => Err(error),
+        };
+        taken.map_err(|error| { connection.close(); with_write(error, WriteState::Committed) })
     }
 
     fn claim_transaction(&self, call: &Call, handle: &Bytes) -> Result<Arc<Transaction>, Status> {

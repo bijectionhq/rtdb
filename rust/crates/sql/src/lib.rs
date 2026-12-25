@@ -40,15 +40,17 @@ use rtdb_value::{error::Result, logical::LogicalType};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PrepareOptions {
+    /// The schemas in which a name without one is looked up. An `INSERT` writes to the first.
     pub search_path: Vec<String>,
     pub parameter_types: BTreeMap<usize, LogicalType>,
-    /// Execution-zone metadata for SQL casts and inline XTQL; defaults to UTC.
+    /// Execution-zone metadata for SQL casts and inline XTQL.
     pub default_timezone: String,
     /// Makes GENERATE_SERIES exclude its endpoint; RANGE always excludes it.
-    /// Defaults to false.
     pub generate_series_end_exclusive: bool,
 }
 
+/// For tests alone. Shipped code names every field, so that no option of the caller is lost to a value from here.
+#[cfg(any(test, feature = "test-support"))]
 impl Default for PrepareOptions {
     fn default() -> Self {
         Self {
@@ -59,6 +61,9 @@ impl Default for PrepareOptions {
         }
     }
 }
+
+/// The schema that a write makes its table in where it names none.
+pub fn written_schema(search_path: &[String]) -> &str { search_path.first().map_or("public", String::as_str) }
 
 /// Prepares source under the caller's memory budget.
 pub fn prepare_in(

@@ -208,7 +208,7 @@ async fn prepared_rows_and_columns_open_under_the_same_bound_clock() {
     let token = session.state().cancellation().child_token();
     let rows = session.admit_statement_read(&token).await.unwrap();
     let plan = rows.binding().prepare(
-        StatementOptions::with_parameter_types(arguments.types()),
+        StatementOptions::in_public().typed(arguments.types()),
         "SETTING CLOCK_TIME = ? SELECT CURRENT_TIMESTAMP",
         session.shared_plans(),
     ).unwrap();
@@ -322,8 +322,33 @@ async fn a_session_that_is_set_to_read_only_writes_only_in_a_transaction_that_as
     state.begin_with(read_write()).unwrap();
     state.execute_operation(insert()).await.unwrap();
     assert!(state.commit_tx(None).await.unwrap().committed());
+    // A session that is set to read-write may write after it read, also where no BEGIN opened its transaction.
+    state.set_session_characteristics(Some(AccessMode::ReadWrite)).unwrap();
+    state.set_auto_commit(false).await.unwrap();
+    state.read_basis().await.unwrap();
+    state.execute_operation(insert()).await.unwrap();
+    state.rollback_tx().unwrap();
+    state.set_auto_commit(true).await.unwrap();
     state.set_parameter("default_transaction_read_only", None).unwrap();
     assert!(state.execute_operation(insert()).await.unwrap().unwrap().committed());
+    drop(session);
+    placed.stop().await;
+}
+
+/// An operation that nothing prepared is bound by the settings of the session that takes it.
+#[tokio::test]
+async fn a_native_write_reaches_the_table_that_the_search_path_names() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    let sql = |text: &str| TxOp::sql(text.into(), None);
+    for text in ["INSERT INTO app.docs (_id) VALUES (1)", "INSERT INTO public.docs (_id) VALUES (1)"] {
+        assert!(state.execute_operation(sql(text)).await.unwrap().unwrap().committed());
+    }
+    state.set_parameter("search_path", Some("app".into())).unwrap();
+    assert!(state.execute_operation(sql("DELETE FROM docs WHERE _id = 1")).await.unwrap().unwrap().committed());
+    for text in ["ASSERT NOT EXISTS (SELECT 1 FROM app.docs)", "ASSERT NOT EXISTS (SELECT 1 FROM docs)", "ASSERT EXISTS (SELECT 1 FROM public.docs)"] {
+        assert!(state.execute_operation(sql(text)).await.unwrap().unwrap().committed(), "{text}");
+    }
     drop(session);
     placed.stop().await;
 }
@@ -518,7 +543,7 @@ async fn a_transport_can_judge_the_read_of_a_transaction_while_a_statement_runs(
         assert!(!watch.holds());
     }
     state.renew_work();
-    state.execute_operation(rtdb_tx::values::TxOp::Sql { sql: "INSERT INTO docs (_id) VALUES (1)".into(), args: None }).await.unwrap();
+    state.execute_operation(rtdb_tx::values::TxOp::sql("INSERT INTO docs (_id) VALUES (1)".into(), None)).await.unwrap();
     watch.stop();
     assert!(!state.work().is_cancelled(), "nothing stops a write that its writer has");
     drop(session);

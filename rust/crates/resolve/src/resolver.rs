@@ -80,7 +80,7 @@ async fn open_read_query(
     arguments: Vec<Value>,
     claim_reads: Option<&rtdb_domain::claim::ClaimReads>,
 ) -> Result<QueryCursor> {
-    let options = rtdb_sql::PrepareOptions { parameter_types: arguments.iter().enumerate().map(|(index, value)| (index, rtdb_columnar::execution_type(&value.logical_type()))).collect(), default_timezone: context.timezone.clone(), generate_series_end_exclusive: context.options.generate_series_end_exclusive, ..Default::default() };
+    let options = rtdb_sql::PrepareOptions { parameter_types: arguments.iter().enumerate().map(|(index, value)| (index, rtdb_columnar::execution_type(&value.logical_type()))).collect(), search_path: vec!["public".into()], default_timezone: context.timezone.clone(), generate_series_end_exclusive: context.options.generate_series_end_exclusive };
     let query = {
         let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &options, &context.memory)?;
         PreparedQuery::from_prepared(prepared, &context.memory)?
@@ -159,9 +159,12 @@ impl<'a> OpenTransaction<'a> {
         self.reads.context.check_cancelled()?;
         validate_document_operation(operation)?;
         match operation {
-            TxOp::Sql { sql, args } => match args {
-                Some(arguments) => self.sql().execute_sql_arguments(sql, arguments).await,
-                None => self.sql().execute_sql(sql, None).await,
+            TxOp::Sql { sql, args, binding } => {
+                let bound = transaction_sql::BoundSql::of(sql, binding.as_ref())?;
+                match args {
+                    Some(arguments) => self.sql().execute_sql_arguments(bound, arguments).await,
+                    None => self.sql().execute_unparameterized(bound).await,
+                }
             }.map_err(|error| error.with_context("sql", sql.as_str().into())),
             TxOp::PutArrowDocs { table, documents } => self.documents().put_arrow_documents(table, documents, None, None, false).await,
             TxOp::WriteArrowDocs { table, documents, write, valid_from, valid_to } => match write {
@@ -430,16 +433,16 @@ mod tests {
             record(&[("_id", Value::I64(1)), ("a", Value::I64(10))]),
             record(&[("_id", Value::I64(2)), ("b", Value::Null)]),
         ], &memory)?;
-        tx.sql().execute_sql_arguments(patch, &rows).await?;
+        tx.sql().execute_public_rows(patch, &rows).await?;
         assert_eq!(query_rows(&tx, stored).await?, [vec![Value::I64(10), Value::I64(1)], vec![Value::I64(2), Value::Null]]);
 
         let mut executions = arrow(&[[Some(1), Some(11), None]])?;
         executions.append(arrow(&[[Some(2), None, Some(22)]])?)?;
-        tx.sql().execute_sql_arguments(patch, &executions).await?;
+        tx.sql().execute_public_rows(patch, &executions).await?;
         assert_eq!(query_rows(&tx, stored).await?, [vec![Value::I64(11), Value::I64(1)], vec![Value::I64(2), Value::I64(22)]]);
 
         let mixed = arrow(&[[Some(1), Some(12), None], [Some(2), None, Some(23)]])?;
-        let error = tx.sql().execute_sql_arguments(patch, &mixed).await.unwrap_err();
+        let error = tx.sql().execute_public_rows(patch, &mixed).await.unwrap_err();
         assert_eq!(error.code.name, "rtdb.tx/patch-null");
         assert_eq!(query_rows(&tx, stored).await?, [vec![Value::I64(11), Value::I64(1)], vec![Value::I64(2), Value::I64(22)]]);
         Ok(())
@@ -475,12 +478,12 @@ mod tests {
         let patch = "PATCH INTO docs RECORDS ?";
         let stored = "SELECT a FROM docs ORDER BY _id";
         tx.sql().execute_sql("INSERT INTO docs RECORDS {_id: 1, a: 1}, {_id: 2, a: 2}", None).await?;
-        tx.sql().execute_sql_arguments(patch, &page("absent", &[(1, None)])?).await?;
-        tx.sql().execute_sql_arguments(patch, &page("absent", &[(1, None), (2, Some(20))])?).await?;
+        tx.sql().execute_public_rows(patch, &page("absent", &[(1, None)])?).await?;
+        tx.sql().execute_public_rows(patch, &page("absent", &[(1, None), (2, Some(20))])?).await?;
         assert_eq!(query_rows(&tx, stored).await?, [vec![Value::I64(1)], vec![Value::I64(20)]]);
-        tx.sql().execute_sql_arguments(patch, &page("stored", &[(1, Some(10)), (2, None)])?).await?;
+        tx.sql().execute_public_rows(patch, &page("stored", &[(1, Some(10)), (2, None)])?).await?;
         assert_eq!(query_rows(&tx, stored).await?, [vec![Value::I64(10)], vec![Value::Null]]);
-        let error = tx.sql().execute_sql_arguments(patch, &page("omitted", &[(1, None)])?).await.unwrap_err();
+        let error = tx.sql().execute_public_rows(patch, &page("omitted", &[(1, None)])?).await.unwrap_err();
         assert_eq!(error.code.name, "rtdb.tx/patch-null");
         Ok(())
     }
@@ -503,7 +506,7 @@ mod tests {
         let row = |id: i64, day: Value| rtdb_tx::SqlArguments::from_rows(vec![vec![Value::I64(id), day]], &memory);
         let mut executions = row(1, Value::DateDay(18_262))?;
         executions.append(row(2, Value::Utf8("2020-01-01".into()))?)?;
-        tx.sql().execute_sql_arguments("INSERT INTO docs RECORDS {_id: ?, same: ? = '2020-01-01'}", &executions).await?;
+        tx.sql().execute_public_rows("INSERT INTO docs RECORDS {_id: ?, same: ? = '2020-01-01'}", &executions).await?;
         assert_eq!(query_rows(&tx, "SELECT same FROM docs ORDER BY _id").await?, [vec![Value::Bool(true)], vec![Value::Bool(true)]]);
         Ok(())
     }
@@ -523,7 +526,7 @@ mod tests {
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let options = SubmitOptions::default();
         let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
-        let returned = tx.sql().execute_returning("INSERT INTO docs (_id, v) VALUES (1, 1), (1, 2) RETURNING v", None).await?;
+        let returned = tx.sql().execute_returning(transaction_sql::BoundSql { text: "INSERT INTO docs (_id, v) VALUES (1, 1), (1, 2) RETURNING v", binding: &rtdb_tx::SqlBinding::in_public() }, None).await?;
         assert_eq!(returned.batches().iter().map(|batch| batch.as_record_batch().num_rows()).sum::<usize>(), 2);
         assert_eq!(query_rows(&tx, "SELECT v FROM docs").await?, [vec![Value::I64(2)]]);
         Ok(())
@@ -550,10 +553,10 @@ mod tests {
         }).collect::<Vec<_>>();
         let negative = rtdb_tx::SqlArguments::from_rows(vec![vec![Value::F64(-0.0)]], &memory)?;
         let zero = rtdb_tx::SqlArguments::from_rows(vec![vec![Value::F64(0.0)]], &memory)?;
-        tx.sql().execute_sql_arguments("INSERT INTO docs (_id, x) VALUES (1, ?)", &zero).await?;
-        tx.sql().execute_sql_arguments("UPDATE docs SET x = ? WHERE _id = 1", &negative).await?;
+        tx.sql().execute_public_rows("INSERT INTO docs (_id, x) VALUES (1, ?)", &zero).await?;
+        tx.sql().execute_public_rows("UPDATE docs SET x = ? WHERE _id = 1", &negative).await?;
         assert_eq!(bits(query_rows(&tx, "SELECT x FROM docs").await?), [0.0f64.to_bits()]);
-        tx.sql().execute_sql_arguments("PATCH INTO docs RECORDS {_id: 1, x: ?}", &negative).await?;
+        tx.sql().execute_public_rows("PATCH INTO docs RECORDS {_id: 1, x: ?}", &negative).await?;
         assert_eq!(bits(query_rows(&tx, "SELECT x FROM docs").await?), [(-0.0f64).to_bits()]);
         Ok(())
     }

@@ -5,7 +5,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
 use rtdb_columnar::{ColumnReader, documents::{ArrowDocuments, DocumentBuilder, Documents}};
-use rtdb_tx::{SqlArguments, resolution::ReturnedRows, values::BoundArgumentRow};
+use rtdb_tx::{SqlArguments, SqlBinding, resolution::ReturnedRows, values::BoundArgumentRow};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::Interval, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 use crate::lower::dml::{self, Lowered, RowKind, RowWrite};
@@ -24,6 +24,20 @@ fn assert_failed(message: String) -> Anomaly {
 
 mod sql_argument_table;
 
+/// A statement and what its session bound it by.
+#[derive(Clone, Copy)]
+pub(super) struct BoundSql<'s> {
+    pub(super) text: &'s str,
+    pub(super) binding: &'s SqlBinding,
+}
+
+impl<'s> BoundSql<'s> {
+    pub(super) fn of(text: &'s str, binding: Option<&'s Arc<SqlBinding>>) -> Result<Self> {
+        let binding = binding.ok_or_else(|| Anomaly::from_code(crate::errors::UNBOUND_SQL, "A SQL statement has no session's binding"))?;
+        Ok(Self { text, binding })
+    }
+}
+
 pub(super) struct TransactionSql<'t, 'a> {
     writes: &'t mut TransactionWrites<'a>,
     reads: &'t TransactionReads<'a>,
@@ -39,11 +53,22 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         Self { writes, reads, decision_time, plans }
     }
 
+    #[cfg(test)]
     pub(super) async fn execute_sql(&mut self, sql: &str, arguments: Option<&[Value]>) -> Result<()> {
-        self.execute_sql_typed(sql, arguments.map(|values| BoundArgumentRow::Values { values, types: None }), &mut None, None).await
+        let binding = SqlBinding::in_public();
+        self.execute_sql_typed(BoundSql { text: sql, binding: &binding }, arguments.map(|values| BoundArgumentRow::Values { values, types: None }), &mut None, None).await
     }
 
-    pub(super) async fn execute_returning(&mut self, sql: &str, arguments: Option<&SqlArguments>) -> Result<ReturnedRows> {
+    #[cfg(test)]
+    pub(super) async fn execute_public_rows(&mut self, sql: &str, arguments: &SqlArguments) -> Result<()> {
+        self.execute_sql_arguments(BoundSql { text: sql, binding: &SqlBinding::in_public() }, arguments).await
+    }
+
+    pub(super) async fn execute_unparameterized(&mut self, sql: BoundSql<'_>) -> Result<()> {
+        self.execute_sql_typed(sql, None, &mut None, None).await
+    }
+
+    pub(super) async fn execute_returning(&mut self, sql: BoundSql<'_>, arguments: Option<&SqlArguments>) -> Result<ReturnedRows> {
         let mut returned = ReturnedRows::new(&self.reads.context.memory);
         let mut planned = None;
         match arguments {
@@ -61,19 +86,24 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
 
     /// `planned` carries one operation's lowered statement from each argument row to the next, which reuses it while
     /// the transaction's catalog answers the planning's lookups the same.
-    async fn execute_sql_typed(&mut self, sql: &str, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedStatement>, returned: Option<&mut ReturnedRows>) -> Result<()> {
+    async fn execute_sql_typed(&mut self, sql: BoundSql<'_>, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedStatement>, returned: Option<&mut ReturnedRows>) -> Result<()> {
         // A statement runs once for each argument row, and a session cancels one only where it yields.
         rtdb_effects::consume_budget().await;
         let (lowered, query, context) = self.plan_sql_statement(sql, arguments, planned).await?;
-        self.execute_lowered(lowered, query, context, arguments, None, returned).await.map_err(|error| error.with_context("sql", sql.into()))
+        self.execute_lowered(lowered, query, context, arguments, None, returned).await.map_err(|error| error.with_context("sql", sql.text.into()))
     }
 
-    async fn plan_sql_statement(&self, sql: &str, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedStatement>)
+    async fn plan_sql_statement(&self, sql: BoundSql<'_>, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedStatement>)
         -> Result<(Lowered, Option<PreparedQuery>, Arc<QueryContext>)> {
         self.reads.context.check_cancelled()?;
         // A statement whose plan reads no table can't see the transaction's own writes, so it skips extending the snapshot with them.
         let own = (!planned.as_ref().is_some_and(|planned| !planned.reads)).then_some(&*self.writes);
-        let context = self.reads.context_with(own, self.decision_time, Arc::clone(&self.reads.context.side_indexes)).await?;
+        let BoundSql { text: sql, binding } = sql;
+        let context = self.reads.context_with(own, self.decision_time, &binding.timezone, Arc::clone(&self.reads.context.side_indexes)).await?;
+        if planned.is_none() && !rtdb_plan::reaches_the_same(&binding.tables, &context.catalog)? {
+            return Err(Anomaly::from_code(crate::errors::NAMES_MOVED,
+                "A name of this write reaches another table than when the write was prepared: prepare it again").with_context("sql", sql.into()));
+        }
         let parameter_types = match arguments {
             Some(BoundArgumentRow::Values { types: Some(types), .. } | BoundArgumentRow::Arrow { types, .. }) =>
                 types.iter().map(rtdb_columnar::execution_type).enumerate().collect(),
@@ -81,7 +111,10 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 values.iter().enumerate().map(|(index, value)| (index, rtdb_columnar::execution_type(&value.logical_type()))).collect(),
             None => Default::default(),
         };
-        let options = rtdb_sql::PrepareOptions { parameter_types, default_timezone: context.timezone.clone(), generate_series_end_exclusive: context.options.generate_series_end_exclusive, ..Default::default() };
+        let options = rtdb_sql::PrepareOptions {
+            search_path: binding.search_path.clone(), parameter_types, default_timezone: binding.timezone.clone(),
+            generate_series_end_exclusive: context.options.generate_series_end_exclusive,
+        };
         let with_sql = |error: Anomaly| error.with_context("sql", sql.into());
         if planned.is_none() && let Some(plans) = &self.plans { *planned = plans.get(sql); }
         let reused = match planned.as_ref().filter(|planned| planned.options == options) {
@@ -390,7 +423,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
 
     async fn execute_patch(&mut self, table: &TableRef, input: Arc<rtdb_plan::Relation>, valid: Interval, iids: BTreeSet<Iid>, arguments: Option<BoundArgumentRow<'_>>) -> Result<()> {
         use rtdb_plan::{Expr, QualifiedTable, TemporalFilter};
-        let context = self.reads.context_with(Some(&*self.writes), self.writes.tx_key().system_time, Arc::clone(&self.reads.context.side_indexes)).await?;
+        let context = self.reads.context_with(Some(&*self.writes), self.writes.tx_key().system_time, &self.reads.options.default_tz, Arc::clone(&self.reads.context.side_indexes)).await?;
         if let Some(reads) = &self.reads.claim_reads { reads.record_iids(table, &iids); }
         let temporal = TemporalFilter::FromTo {
             from: Expr::Literal(time_value(valid.lower())),

@@ -207,7 +207,7 @@ async fn an_index_answers_no_read_of_the_rows_of_an_earlier_table() {
         assert_eq!(found(BEFORE, rest).await, 1, "the earlier table, {rest}");
     }
     placed.cell.pass_writes();
-    let erase = rtdb_tx::TxOp::Sql { sql: "ERASE FROM seats WHERE v = 'a'".into(), args: None };
+    let erase = rtdb_tx::TxOp::sql("ERASE FROM seats WHERE v = 'a'".into(), None);
     let mut eraser = placed.node.session("rtdb", placed::eraser().await).unwrap();
     assert!(eraser.state_mut().execute_tx(vec![erase.into()], Default::default()).await.unwrap().committed());
     assert_eq!(found(BEFORE, "").await, 0, "the erase reached the row of the earlier table");

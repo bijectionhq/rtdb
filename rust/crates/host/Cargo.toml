@@ -168,7 +168,7 @@ rtdb-maintenance.workspace = true
 rtdb-native-api.workspace = true
 rtdb-plan.workspace = true
 rtdb-reclaim.workspace = true
-rtdb-sql.workspace = true
+rtdb-sql = { workspace = true, features = ["test-support"] }
 rtdb-store.workspace = true
 rtdb-text.workspace = true
 rtdb-typed.workspace = true

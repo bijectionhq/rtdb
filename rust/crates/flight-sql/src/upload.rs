@@ -132,16 +132,19 @@ impl Service {
                 Command::CommandStatementIngest(mut command) => {
                     self.require_writable()?;
                     validate_ingest(&command, &call.database)?;
-                    let table = TableRef::new(command.schema.take().unwrap_or_else(|| "public".to_owned()), std::mem::take(&mut command.table));
+                    let (schema, table) = (command.schema.take(), std::mem::take(&mut command.table));
                     let transaction_id = command.transaction_id.take();
                     drop(command);
-                    let retained = wire::add(128, wire::mul(wire::add(table.schema.capacity(), table.table.capacity())?, 2)?)?;
+                    let retained = wire::add(128, wire::mul(wire::add(schema.as_ref().map_or(0, String::capacity), table.capacity())?, 2)?)?;
                     let grant = owned(&mut charge)?;
                     grant.settle_to(wire::add(retained, transaction_id.as_ref().map_or(0, |_| command_bytes))?).map_err(status)?;
                     let connection = self.tx_or_session(&call, transaction_id.as_ref()).await?;
                     drop(transaction_id);
                     grant.settle_to(retained).map_err(status)?;
                     let mut native = connection.borrow().await?;
+                    let schema = schema.unwrap_or_else(|| rtdb_session::written_schema(native.state().settings().search_path()).to_owned());
+                    grant.settle_to(wire::add(128, wire::mul(wire::add(schema.capacity(), table.capacity())?, 2)?)?).map_err(status)?;
+                    let table = TableRef::new(schema, table);
                     // Outside a transaction every batch commits by itself.
                     let mut rows = 0u64;
                     while let Some(batch) = upload.next().await? {

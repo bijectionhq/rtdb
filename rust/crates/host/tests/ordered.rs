@@ -42,7 +42,7 @@ async fn ids(mut cursor: QueryCursor) -> Vec<i64> {
 }
 
 async fn commit(session: &mut Session, statement: &str) {
-    let op = TxOp::Sql { sql: statement.into(), args: None };
+    let op = TxOp::sql(statement.into(), None);
     assert!(session.state_mut().execute_tx(vec![op.into()], AutonomousTxOptions::default()).await.unwrap().committed(), "{statement}");
 }
 
