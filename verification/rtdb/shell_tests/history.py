@@ -2517,7 +2517,7 @@ class HistoryShellTests(ShellCase):
             ("r79-applied", "conformance checks the neutral owner of the verified opening",
              "opening.owner != address.owner", ("frame.shard() != address.owner",)),
             ("archive-floor-coordinates", "archive floor matching authenticates line then requires a Home anchor",
-             "match found.cmp(&version) {", ("match found.cmp(&Version(at.0)) {",)),
+             "window.told(middle, found, version.0)", ("window.told(middle, Some(middle), version.0)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         for projection, answer, unread in (

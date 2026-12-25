@@ -13,7 +13,7 @@
         "rust/crates/log/src/sealed_frame.rs"
       ],
       "require": {
-        "exact Home evidence compares versions only on the Home stream": "let found = frame\\.checked_home_version\\(database, at, facts\\)\\?;\\s+match found\\.cmp\\(&version\\) \\{"
+        "exact Home evidence compares versions only on the Home stream": "Some\\(frame\\) => Some\\(frame\\.checked_home_version\\(database, at, facts\\)\\?\\.0\\),\\s+None => None,\\s+\\};\\s+match \\(window\\.told\\(middle, found, version\\.0\\), frame\\) \\{"
       }
     },
     {

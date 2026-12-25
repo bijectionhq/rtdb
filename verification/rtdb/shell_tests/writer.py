@@ -992,7 +992,7 @@ class WriterShellTests(ShellCase):
             ("restore caps and predecessor versions are ordered against the marker version",
              "cap_time: Self::timestamp(self.cap_time_micros),", "cap_time: None,"),
             ("an Exact floor resolves a version to a signed home frame",
-             "let found = frame.checked_home_version(database, at, facts)?;", "let found = Version(frame.position()?.0);"),
+             "Some(frame.checked_home_version(database, at, facts)?.0)", "Some(frame.position()?.0)"),
             ("archived Exact evidence requires an LSN for physical reads",
              "pub async fn cut(&self, at: Lsn)", "pub async fn cut(&self, at: u64)"),
             ("floor projection compares the requested version against the applied version frontier",

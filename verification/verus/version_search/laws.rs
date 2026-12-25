@@ -1,4 +1,5 @@
-//! The search as it runs, over a log whose versions grow with its positions.
+//! The search over a log whose versions grow with its positions. Each round reads the position that the window names and goes where
+//! [`Window::told`] says, which is all that `find_home_frame` does with a frame.
 
 use crate::search_window::*;
 use vstd::prelude::*;
@@ -52,26 +53,22 @@ pub fn the_frame_of_a_version_is_found<L: Log>(log: &L, version: u64, first: u64
             }
         };
         let ghost before = window;
-        match log.read(at) {
-            None => {
-                window = match window.above(at) { Some(rest) => rest, None => return None };
-                proof {
-                    assert forall|other: int| first <= other <= last && log.edge() <= other && !#[trigger] window.holds(other)
-                        implies log.version(other) != version by { assert(!before.holds(other) || other <= at); }
-                }
+        let found = log.read(at);
+        match window.told(at, found, version) {
+            Round::Found => return Some(at),
+            Round::Past => {
+                assert(before.holds(at as int));
+                return None;
             }
-            Some(found) => {
-                if found == version { return Some(at); }
-                if found < version {
-                    window = match window.above(at) { Some(rest) => rest, None => return None };
-                } else {
-                    window = window.below(at);
-                }
+            Round::Goes(rest) => {
+                window = rest;
                 proof {
                     assert forall|other: int| first <= other <= last && log.edge() <= other && !#[trigger] window.holds(other)
                         implies log.version(other) != version by {
                         if before.holds(other) && other != at {
-                            if found < version { assert(other < at); } else { assert(at < other); }
+                            if found is Some {
+                                if lies_above(found, version) { assert(other < at); } else { assert(at < other); }
+                            }
                         }
                     }
                 }

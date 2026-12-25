@@ -172,7 +172,7 @@
         "rust/crates/log/src/sealed_frame.rs"
       ],
       "require": {
-        "an Exact floor resolves a version to a signed home frame": "let found = frame\\.checked_home_version\\(database, at, facts\\)\\?;\\s+match found\\.cmp\\(&version\\) \\{\\s+std::cmp::Ordering::Equal => return Ok\\(Some\\(SignedHomeBoundary \\{ cut: Cut \\{ database, version \\}, at, frame \\}\\)\\)"
+        "an Exact floor resolves a version to a signed home frame": "Some\\(frame\\) => Some\\(frame\\.checked_home_version\\(database, at, facts\\)\\?\\.0\\),\\s+None => None,\\s+\\};\\s+match \\(window\\.told\\(middle, found, version\\.0\\), frame\\) \\{\\s+\\(Round::Found, Some\\(frame\\)\\) => return Ok\\(Some\\(SignedHomeBoundary \\{ cut: Cut \\{ database, version \\}, at, frame \\}\\)\\)"
       }
     },
     {

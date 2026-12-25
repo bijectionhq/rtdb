@@ -10210,3 +10210,4 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - `summary_witness.rs`: `Count`, `Total` and `EmptyRange` compare one sum of signed rows with zero, and a digest of the rows that contribute. The digest is an assumption about the hash.
   - `changes/lanes.rs`: `validates` compares each window of a stored progress with the end of the one before it. `is_owed` and `owes_receipt` compare one cursor with one frontier. A contract would repeat the comparison.
   - `query/tuple_predicate.rs`, `query/section.rs`, `query/staged.rs`, `index_projection.rs`, `temporal_join.rs`, `instant.rs`: what remains calls the contracted steps, encodes, or refuses a request.
+- **One round of the search for a frame ships (`version_search`, 2026-12-25).** Owes the area `version_search` with one new control and one that moved, a build of `rtdb-log`, and its tests of `find_home_frame`.

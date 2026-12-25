@@ -1841,7 +1841,7 @@ The table says what is registered. A run record says what passed.
 | [`value_line`](../verus/value_line/area.json) | 28 | 19 | `rust/crates/fold-persisted/src/history/value_line.rs` |
 | [`variance_places`](../verus/variance_places/area.json) | 3 | 4 | `rust/crates/query-operators/src/variance_places.rs` |
 | [`varint`](../verus/varint/area.json) | 29 | 18 | `rust/crates/value/src/varint.rs` |
-| [`version_search`](../verus/version_search/area.json) | 5 | 5 | `rust/crates/log/src/search_window.rs` |
+| [`version_search`](../verus/version_search/area.json) | 6 | 6 | `rust/crates/log/src/search_window.rs` |
 | [`view_overlay`](../verus/view_overlay/area.json) | 23 | 13 | `rust/crates/unit-store/src/page_view/overlay.rs` |
 | [`visible_slices`](../verus/visible_slices/area.json) | 67 | 57 | `rust/crates/catalog/src/cold_manifest/standing.rs`, `rust/crates/fold-persisted/src/persisted/visible/gather.rs`, `rust/crates/fold-persisted/src/persisted/visible/start.rs`, `rust/crates/index/src/derive/timeline.rs`, `rust/crates/typed/src/changes/prior_slices.rs`, `rust/crates/typed/src/changes/window_step.rs`, `rust/crates/value/src/time/event_order.rs`, `rust/crates/value/src/valid_coverage.rs` |
 | [`visit_step`](../verus/visit_step/area.json) | 9 | 9 | `rust/crates/cell/src/residency/visit_step.rs` |

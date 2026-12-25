@@ -12,8 +12,24 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 pub(crate) struct Window { low: u64, high: u64 }
 
+/// What a read position says of the search.
+pub(crate) enum Round {
+    /// The version stands there.
+    Found,
+    /// The version is looked for in the rest.
+    Goes(Window),
+    /// It would lie above the last number, where no log has a position.
+    Past,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+/// Whether a version that a log holds lies above a position with the version `found`, `None` where that frame was released.
+/// Only older frames are released.
+pub(crate) open spec fn lies_above(found: Option<u64>, wanted: u64) -> bool {
+    match found { Some(version) => version < wanted, None => true }
+}
+
 impl Window {
     pub(crate) closed spec fn holds(self, at: int) -> bool { self.low <= at <= self.high }
 
@@ -65,4 +81,25 @@ impl Window {
             forall|other: int| #[trigger] out.holds(other) <==> self.holds(other) && other < at,
     ))]
     pub(crate) fn below(self, at: u64) -> Self { Self { low: self.low, high: at.saturating_sub(1) } }
+
+    /// Where the search for `wanted` goes on after `at` was read, which held `found`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.wf(), self.holds(at as int),
+        ensures
+            out is Found <==> found == Some(wanted),
+            out is Past <==> lies_above(found, wanted) && at == u64::MAX,
+            out matches Round::Goes(rest) ==> rest.wf() && rest.size() < self.size()
+                && forall|other: int| #[trigger] rest.holds(other)
+                    <==> self.holds(other) && (if lies_above(found, wanted) { other > at } else { other < at }),
+    ))]
+    pub(crate) fn told(self, at: u64, found: Option<u64>, wanted: u64) -> Round {
+        if let Some(version) = found {
+            if version == wanted { return Round::Found; }
+            if version > wanted { return Round::Goes(self.below(at)); }
+        }
+        match self.above(at) {
+            Some(rest) => Round::Goes(rest),
+            None => Round::Past,
+        }
+    }
 }

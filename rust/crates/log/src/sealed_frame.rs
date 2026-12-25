@@ -11,7 +11,7 @@ use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_value::byte_reader::Reader;
 use rtdb_value::coord::{Cut, DatabaseId, Version, WriterEpoch};
 
-use {rtdb_value::error::Result, rtdb_history::frame_header::{FrameOpening, RestoredRecordOpening}, crate::{seal_pack::malformed, search_window::Window, writer_seal::WriterSeal}};
+use {rtdb_value::error::Result, rtdb_history::frame_header::{FrameOpening, RestoredRecordOpening}, crate::{seal_pack::malformed, search_window::{Round, Window}, writer_seal::WriterSeal}};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FrameProof {
@@ -241,19 +241,15 @@ where
     let mut window = Window::new(first.0, last.0).ok_or_else(malformed)?;
     while let Some(middle) = window.middle() {
         let at = Lsn(middle);
-        let Some(frame) = read(at).await? else {
-            window = window.above(middle).ok_or_else(malformed)?;
-            continue;
+        let frame = read(at).await?;
+        let found = match &frame {
+            Some(frame) => Some(frame.checked_home_version(database, at, facts)?.0),
+            None => None,
         };
-        let found = frame.checked_home_version(database, at, facts)?;
-        match found.cmp(&version) {
-            std::cmp::Ordering::Equal => return Ok(Some(SignedHomeBoundary { cut: Cut { database, version }, at, frame })),
-            std::cmp::Ordering::Less => {
-                window = window.above(middle).ok_or_else(malformed)?;
-            }
-            std::cmp::Ordering::Greater => {
-                window = window.below(middle);
-            }
+        match (window.told(middle, found, version.0), frame) {
+            (Round::Found, Some(frame)) => return Ok(Some(SignedHomeBoundary { cut: Cut { database, version }, at, frame })),
+            (Round::Goes(rest), _) => window = rest,
+            (Round::Past, _) | (Round::Found, None) => return Err(malformed()),
         }
     }
     Ok(None)

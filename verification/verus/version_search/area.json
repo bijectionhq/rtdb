@@ -15,7 +15,8 @@
     "proof::search_window::Window::middle": "rust/crates/log/src/search_window.rs",
     "proof::search_window::Window::above": "rust/crates/log/src/search_window.rs",
     "proof::search_window::Window::below": "rust/crates/log/src/search_window.rs",
-    "proof::laws::the_frame_of_a_version_is_found": "verification/verus/version_search/laws.rs"
+    "proof::laws::the_frame_of_a_version_is_found": "verification/verus/version_search/laws.rs",
+    "proof::search_window::Window::told": "rust/crates/log/src/search_window.rs"
   },
   "controls": {
     "position_zero_is_searched": {
@@ -90,15 +91,32 @@
       "defect": "The first readable frame is taken for the version.",
       "mutate": [
         {
-          "file": "verification/verus/version_search/laws.rs",
-          "find": "if found == version { return Some(at); }",
-          "replace": "if found <= version { return Some(at); }"
+          "file": "rust/crates/log/src/search_window.rs",
+          "find": "if version == wanted { return Round::Found; }",
+          "replace": "if version <= wanted { return Round::Found; }"
         }
       ],
       "expect": [
         {
-          "file": "verification/verus/version_search/laws.rs",
-          "function": "the_frame_of_a_version_is_found",
+          "file": "rust/crates/log/src/search_window.rs",
+          "function": "Window::told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_released_frame_ends_the_search_above_it": {
+      "defect": "The search goes to the older side of a frame that was released, where nothing is left.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/search_window.rs",
+          "find": "        if let Some(version) = found {\n",
+          "replace": "        if found.is_none() { return Round::Goes(self.below(at)); }\n        if let Some(version) = found {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/search_window.rs",
+          "function": "Window::told",
           "category": "postcondition not satisfied"
         }
       ]

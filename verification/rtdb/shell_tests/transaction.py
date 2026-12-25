@@ -2468,8 +2468,8 @@ class TransactionShellTests(ShellCase):
     def test_control_stream_preserves_version_indexed_readers(self):
         for law, original, replacement in (
             ('exact Home evidence compares versions only on the Home stream',
-             'let found = frame.checked_home_version(database, at, facts)?;',
-             'let found = Version(at.0);'),
+             'Some(frame.checked_home_version(database, at, facts)?.0)',
+             'Some(at.0)'),
         ):
             self.check_rejected_replacements("control-stream-sites", law, original, (replacement,))
 
