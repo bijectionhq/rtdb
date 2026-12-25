@@ -65,8 +65,9 @@ pub(super) open spec fn in_order(first: u64, last: u64) -> bool {
         ==> (#[trigger] recorded(w)) is Some && recorded(v)->Some_0.0 <= recorded(w)->Some_0.0
 }
 
-/// What the log and the fact reader give, and what is not proved here. The restores are those of one line, newest first. The first
-/// position has no data time. A restore marker carries the time of its cap, which is not after its own commit. Times do not go down
+/// What the log and the fact reader give, and what is not proved here. The restores are those of one line, newest first, each
+/// with the instant of its commit, so no synthetic birth is among them. The first position has no data time. A restore
+/// marker carries the time of its cap, which is not after its own commit. Times do not go down
 /// where no restore lies between.
 pub(super) open spec fn clocked(head: Version, restores: Seq<RestoreLink>) -> bool {
     &&& chained(restores)

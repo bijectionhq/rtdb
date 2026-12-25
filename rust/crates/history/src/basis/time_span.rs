@@ -28,13 +28,19 @@ verus! {
 
 /// Restores of one line, newest first. An older one ends at or below the cap of a newer one, or lies whole within what the
 /// newer one undid.
-pub(super) open spec fn chained(restores: Seq<RestoreLink>) -> bool {
-    &&& forall|i: int| 0 <= i < restores.len()
-        ==> (#[trigger] restores[i]).cap.0 < restores[i].marker.0 && restores[i].marker_commit is Some
+pub(super) open spec fn nested(restores: Seq<RestoreLink>) -> bool {
+    &&& forall|i: int| 0 <= i < restores.len() ==> (#[trigger] restores[i]).cap.0 < restores[i].marker.0
     &&& forall|i: int, j: int| 0 <= i < j < restores.len() ==> {
         ||| (#[trigger] restores[j]).marker.0 <= (#[trigger] restores[i]).cap.0
         ||| restores[i].cap.0 <= restores[j].cap.0 && restores[j].marker.0 < restores[i].marker.0
     }
+}
+
+/// Restores of one line, each with the instant of its commit. Every restore that a log records has one. A synthetic birth has none
+/// (`Restore::marker_commit`), so what rests on this says nothing of a line with such a restore.
+pub(super) open spec fn chained(restores: Seq<RestoreLink>) -> bool {
+    &&& nested(restores)
+    &&& forall|i: int| 0 <= i < restores.len() ==> (#[trigger] restores[i]).marker_commit is Some
 }
 
 /// Whether a line that ends at `head` lacks `version` because of this restore.
@@ -139,7 +145,7 @@ pub(super) fn surviving_span(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         asked.0 <= out.0,
-        chained(restores@) ==> !gone(restores@, out.0),
+        nested(restores@) ==> !gone(restores@, out.0),
         forall|version: u64| asked.0 <= version < out.0 ==> #[trigger] gone(restores@, version),
 ))]
 pub(super) fn first_surviving(asked: Version, restores: &[RestoreLink]) -> Version {
@@ -149,7 +155,7 @@ pub(super) fn first_surviving(asked: Version, restores: &[RestoreLink]) -> Versi
         invariant
             left <= restores@.len(),
             asked.0 <= at,
-            chained(restores@) ==> forall|k: int| left <= k < restores@.len() ==> !takes_back(#[trigger] restores@[k], at),
+            nested(restores@) ==> forall|k: int| left <= k < restores@.len() ==> !takes_back(#[trigger] restores@[k], at),
             forall|version: u64| asked.0 <= version < at ==> #[trigger] gone(restores@, version),
         decreases left,
     ))]
