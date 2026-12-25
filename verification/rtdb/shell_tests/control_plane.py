@@ -3507,6 +3507,10 @@ class ControlPlaneShellTests(ShellCase):
             "Either::Right((Ok(Some(_)), _))", ("Either::Right((Ok(_), _))",),
         )
         self.check_rejected_replacements(
+            shell, "fork recovery fences the attached provider handle before using object absence",
+            "ByHead::Other => (true, false, false),", ("ByHead::Other => (true, true, false),",),
+        )
+        self.check_rejected_replacements(
             shell, "an attempt holds at most 64 uploads at a time",
             "const MAX_LIVE_UPLOADS: usize = 64;", ("const MAX_LIVE_UPLOADS: usize = 65;",),
         )

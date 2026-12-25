@@ -16,8 +16,15 @@ use crate::{
     },
     profile::ProviderProfile,
     publish::{Published, publish, publish_file, publish_staged, verify_occupied},
+    read_back::{ByHead, by_head, holds},
     store::{BlobRetirement, BlobStore, DEFAULT_LIST_PAGE_LIMIT, list_all},
 };
+
+/// A listed object under its key in the mount. One that lies outside breaks the listing: left out, it would read as absent.
+fn unqualify_listed(prefix: &ObjectKey, meta: BlobMeta) -> Result<BlobMeta> {
+    let key = meta.key.strip_prefix(prefix).ok_or_else(|| Error::InvalidInventory { key: meta.key.to_string() })?;
+    Ok(BlobMeta { key, ..meta })
+}
 
 fn unqualify_meta(prefix: &ObjectKey, mut meta: BlobMeta) -> Option<BlobMeta> {
     meta.key = meta.key.strip_prefix(prefix)?;
@@ -142,7 +149,7 @@ impl MountedSpace {
         let full_prefix = self.list_prefix(subprefix)?;
         let page = self.store.list_page(Some(&full_prefix), continuation, limit, ctx).await?;
         Ok(ListPage {
-            entries: page.entries.into_iter().filter_map(|m| unqualify_meta(&self.prefix, m)).collect(),
+            entries: page.entries.into_iter().map(|meta| unqualify_listed(&self.prefix, meta)).collect::<Result<_>>()?,
             next: page.next,
         })
     }
@@ -155,7 +162,7 @@ impl MountedSpace {
         let full_prefix = self.list_prefix(subprefix)?;
         let entries =
             list_all(self.store.as_ref(), Some(&full_prefix), DEFAULT_LIST_PAGE_LIMIT, ctx).await?;
-        Ok(entries.into_iter().filter_map(|m| unqualify_meta(&self.prefix, m)).collect())
+        entries.into_iter().map(|meta| unqualify_listed(&self.prefix, meta)).collect()
     }
 
     async fn get_tagged(
@@ -305,9 +312,8 @@ impl ForkSpace<'_> {
         let Some(meta) = self.0.store.completed_fork(token, expected).await?.open(token, expected)? else {
             return Ok(None);
         };
-        if &meta.key != token.key() || expected.length.is_some_and(|length| length != meta.size)
-            || meta.sha256.is_some_and(|digest| digest != expected.sha256)
-        {
+        let said = by_head(&expected.sha256, expected.length, meta.sha256.as_ref(), meta.size);
+        if &meta.key != token.key() || matches!(said, ByHead::Other) {
             return Err(Error::CorruptUnit {
                 key: key.to_string(),
                 reason: "completion metadata contradicts the admitted fork upload".into(),
@@ -363,28 +369,22 @@ impl ForkSpace<'_> {
             } else {
                 let ctx = ReadContext::foreground();
                 match self.head(key, &ctx).await {
-                    Ok(meta) => {
-                        if meta.size != length {
-                            (true, false, false)
-                        } else if let Some(digest) = meta.sha256 {
-                            (true, expected.check(key, digest, meta.size).is_ok(), false)
-                        } else {
-                            match self.get_tagged(key, &ctx).await? {
-                                Some((bytes, tag)) if tag == meta.tag => (
-                                    true,
-                                    expected.check(key, sha256(&bytes), bytes.len() as u64).is_ok(),
-                                    false,
-                                ),
-                                Some(_) => {
-                                    return Err(Error::Remote {
-                                        key: key.to_string(),
-                                        message: "Object tag changed during fork settlement read-back".into(),
-                                    });
-                                }
-                                None => (false, false, false),
+                    Ok(meta) => match by_head(&digest, Some(length), meta.sha256.as_ref(), meta.size) {
+                        ByHead::Same => (true, true, false),
+                        ByHead::Other => (true, false, false),
+                        ByHead::Unsaid => match self.get_tagged(key, &ctx).await? {
+                            Some((bytes, tag)) if tag == meta.tag => {
+                                (true, holds(&digest, Some(length), &sha256(&bytes), bytes.len() as u64), false)
                             }
-                        }
-                    }
+                            Some(_) => {
+                                return Err(Error::Remote {
+                                    key: key.to_string(),
+                                    message: "Object tag changed during fork settlement read-back".into(),
+                                });
+                            }
+                            None => (false, false, false),
+                        },
+                    },
                     Err(Error::MissingObject(_)) => (false, false, false),
                     Err(error) => return Err(error),
                 }
@@ -933,6 +933,11 @@ mod tests {
         for other in ["units/other", "immutable/object"] {
             let named = BlobMeta { key: ObjectKey::new(other).unwrap(), ..meta.clone() };
             assert!(matches!(own_completion(prefix, token.key(), named), Err(Error::CorruptUnit { .. })));
+        }
+        assert_eq!(unqualify_listed(prefix, meta.clone()).unwrap().key, key);
+        for outside in ["immutable/object", "units"] {
+            let listed = BlobMeta { key: ObjectKey::new(outside).unwrap(), ..meta.clone() };
+            assert!(matches!(unqualify_listed(prefix, listed), Err(Error::InvalidInventory { .. })), "never left out");
         }
     }
 

@@ -1,0 +1,189 @@
+{
+  "summary": "What an answer about an object proves: whether it holds the expected content, whether a deletion left its key empty, and whether a name that a walk did not meet is absent. Premises: a digest that a provider states is the digest of the bytes that it holds, and an adapter gives the outcome that the provider answered.",
+  "caller_sources": [
+    "rust/crates/blob/src/object.rs",
+    "rust/crates/blob/src/publish.rs",
+    "rust/crates/blob/src/spaces.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::walked::Walked::new": "rust/crates/blob/src/object/walked.rs",
+    "proof::walked::Walked::whole": "rust/crates/blob/src/object/walked.rs",
+    "proof::walked::Walked::is_gapped": "rust/crates/blob/src/object/walked.rs",
+    "proof::walked::Walked::seen": "rust/crates/blob/src/object/walked.rs",
+    "proof::walked::Walked::map": "rust/crates/blob/src/object/walked.rs",
+    "proof::walked::Walked::without_cause": "rust/crates/blob/src/object/walked.rs",
+    "proof::walked::Walked::may_hold": "rust/crates/blob/src/object/walked.rs",
+    "proof::delete_outcome::DeleteOutcome::is_deleted": "rust/crates/blob/src/object/delete_outcome.rs",
+    "proof::delete_outcome::DeleteOutcome::is_absent": "rust/crates/blob/src/object/delete_outcome.rs",
+    "proof::read_back::same_digest": "rust/crates/blob/src/read_back.rs",
+    "proof::read_back::holds": "rust/crates/blob/src/read_back.rs",
+    "proof::read_back::by_head": "rust/crates/blob/src/read_back.rs",
+    "proof::laws::metadata_judges_the_content": "verification/verus/blob_evidence/laws.rs",
+    "proof::laws::metadata_and_bytes_agree": "verification/verus/blob_evidence/laws.rs",
+    "proof::laws::a_told_deletion_left_nothing": "verification/verus/blob_evidence/laws.rs",
+    "proof::laws::a_gap_never_proves_an_absence": "verification/verus/blob_evidence/laws.rs",
+    "proof::laws::a_no_is_whole": "verification/verus/blob_evidence/laws.rs"
+  },
+  "controls": {
+    "another_object_is_taken_as_published": {
+      "defect": "An object of the same size with other bytes is taken as the publication of the caller.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_back.rs",
+          "find": "    fits && same_digest(digest, wanted)\n",
+          "replace": "    fits\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_back.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_length_is_taken_as_published": {
+      "defect": "An object with another length than the catalog records is taken as the publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_back.rs",
+          "find": "    fits && same_digest(digest, wanted)\n",
+          "replace": "    fits || same_digest(digest, wanted)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_back.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unstated_digest_passes": {
+      "defect": "The provider states no digest, and the object is taken without a read of its bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_back.rs",
+          "find": "            _ => ByHead::Unsaid,\n",
+          "replace": "            _ => ByHead::Same,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_back.rs",
+          "function": "by_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_version_reads_as_gone": {
+      "defect": "Another version stands at the key, and the caller hears that the key is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/delete_outcome.rs",
+          "find": "matches!(self, Self::Deleted | Self::Missing)",
+          "replace": "matches!(self, Self::Deleted | Self::Missing | Self::Conflict)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/delete_outcome.rs",
+          "function": "is_absent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_object_reads_as_removed_here": {
+      "defect": "The object was gone before, and the call counts as the one that removed the named version.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/delete_outcome.rs",
+          "find": "matches!(self, Self::Deleted)\n",
+          "replace": "matches!(self, Self::Deleted | Self::Missing)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/delete_outcome.rs",
+          "function": "is_deleted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_gap_reads_as_whole": {
+      "defect": "A link could not be followed, and the names that the walk did not meet count as absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "find": "            Self::Gapped(_, gap) => Err(gap),\n",
+          "replace": "            Self::Gapped(seen, _) => Ok(seen),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "function": "whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_gap_is_lost_at_the_start": {
+      "defect": "A walk is made with a gap and says that it followed every link.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "find": "            Some(gap) => Self::Gapped(seen, gap),\n",
+          "replace": "            Some(_) => Self::Whole(seen),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_gap_is_lost_with_its_cause": {
+      "defect": "The cause of a gap is dropped, and the gap with it.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "find": "            Self::Gapped(seen, _) => Walked::Gapped(seen, ()),\n",
+          "replace": "            Self::Gapped(seen, _) => Walked::Whole(seen),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "function": "without_cause",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_gap_answers_no": {
+      "defect": "A walk with a gap did not find the name, and answers that nothing holds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "find": "self.is_gapped() || *self.seen()",
+          "replace": "*self.seen()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "function": "may_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

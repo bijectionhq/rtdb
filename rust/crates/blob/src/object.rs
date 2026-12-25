@@ -9,6 +9,7 @@ use crate::{
     error::{Error, Result},
     key::ObjectKey,
     namespace::NamespaceId,
+    read_back::holds,
 };
 
 use logkeeper_proto::Tag;
@@ -36,30 +37,6 @@ pub enum CreateOutcome {
 pub enum ReplaceOutcome {
     Replaced(Tag),
     Conflict,
-}
-
-/// Outcome of a single-send conditional tagged delete (`BlobStore::delete_tagged`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DeleteOutcome {
-    /// The object matched `tag` and was removed by this call.
-    Deleted,
-    /// The object was already absent (`404` / `NotFound`); this call removed nothing and cannot
-    /// rule out an intervening `tag -> B -> deleted` transition.
-    Missing,
-    /// Another version occupies the key (`412`); this call removed nothing.
-    Conflict,
-}
-
-impl DeleteOutcome {
-    /// Whether this call itself matched `tag` and removed the object.
-    pub fn is_deleted(self) -> bool {
-        matches!(self, Self::Deleted)
-    }
-
-    /// Whether the key is absent after the call (either deleted by this call or already missing).
-    pub fn is_absent(self) -> bool {
-        matches!(self, Self::Deleted | Self::Missing)
-    }
 }
 
 /// Evidence returned by revoking a staged upload (`BlobStore::abort`).
@@ -96,12 +73,14 @@ impl AbortOutcome {
     }
 }
 
+mod delete_outcome;
 mod gathering;
 mod walked;
 mod listing;
 mod listing_walk;
 mod reading;
 
+pub use delete_outcome::DeleteOutcome;
 pub use listing::ListContinuation;
 pub use listing_walk::{Astray, ListingWalk};
 pub use reading::{Dated, Gathering, Listing, Observed, ReadSince};
@@ -396,7 +375,7 @@ pub struct ExpectedObject {
 
 impl ExpectedObject {
     pub fn check(self, key: &ObjectKey, digest: [u8; 32], size: u64) -> Result<()> {
-        if self.sha256 != digest || self.length.is_some_and(|length| length != size) {
+        if !holds(&self.sha256, self.length, &digest, size) {
             return Err(Error::CorruptUnit {
                 key: key.to_string(),
                 reason: "payload differs from its expected digest or size".into(),

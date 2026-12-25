@@ -177,6 +177,7 @@
 -- What the filesystem tells of a durable object (there, absent, gone, written) survives a loss of power: the directory that shows it is synced first, because an earlier attempt may have changed the name without syncing it.
 -- A handle remembers a directory that it synced until a name in it changes. Every handle counts a change in the lock file of the root before it makes it, so another handle syncs again.
 -- A filesystem that cannot sync the directory gives an error and not the answer. After a change, or for an earlier attempt of it, that error leaves the outcome unknown.
+-- A listing through a mount that is given an object outside the mount is refused. It never leaves the object out, because a caller reads what is left out as absent.
 -- A read of a lease promises nothing about a loss of power, which also ends each process that could hold it. A deletion of a lease is synced.
 -- Immutable content-addressed create publication settles `Occupied` through `logkeeper_proto::settle_immutable`, tracks every unknown write error (`Error::is_unknown_write`) in `MutationSends`, and preserves the original unknown write error if a subsequent resend is refused or if `Occupied` read-back is interrupted or observes an absent key.
 -- Non-conflict 409 responses (such as Azure BlobImmutableDueToPolicy, ContainerBeingDeleted or InvalidBlobType, or non-conditional S3 409 codes) never report Busy, Occupied or Conflict.

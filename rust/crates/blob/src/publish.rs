@@ -13,6 +13,7 @@ use crate::{
     io_region::ReadContext,
     key::ObjectKey,
     object::{CreateOutcome, UploadToken, file_sha256, sha256},
+    read_back::{ByHead, by_head, holds},
     store::BlobStore,
 };
 
@@ -196,18 +197,16 @@ pub async fn publish_staged(
         Ok(CreateOutcome::Occupied) => verify_occupied(store, token.key(), expected_digest, expected_size).await,
         Err(error) if error.is_unknown_write() => match store.completed(token).await {
             Ok(Some(meta)) => {
-                let (observed_present, content_matches) = if meta.size != expected_size {
-                    (true, false)
-                } else if let Some(stored) = meta.sha256 {
-                    (true, stored == expected_digest)
-                } else {
-                    let ctx = ReadContext::foreground();
-                    match store.get_tagged(token.key(), &ctx).await {
+                let said = by_head(&expected_digest, Some(expected_size), meta.sha256.as_ref(), meta.size);
+                let (observed_present, content_matches) = match said {
+                    ByHead::Same => (true, true),
+                    ByHead::Other => (true, false),
+                    ByHead::Unsaid => match store.get_tagged(token.key(), &ReadContext::foreground()).await {
                         Ok(Some((bytes, tag))) if tag == meta.tag => {
-                            (true, bytes.len() as u64 == expected_size && sha256(&bytes) == expected_digest)
+                            (true, holds(&expected_digest, Some(expected_size), &sha256(&bytes), bytes.len() as u64))
                         }
                         Ok(_) | Err(_) => (false, false),
-                    }
+                    },
                 };
                 match settle_staged_upload(observed_present, content_matches, true) {
                     StagedUploadSettlement::Owned => Ok(Published {
@@ -256,25 +255,18 @@ pub(crate) async fn verify_occupied(
 ) -> Result<Published> {
     let ctx = ReadContext::foreground();
     let (observed, content_matches) = match store.head(key, &ctx).await {
-        Ok(meta) => {
-            if meta.size != expected_size {
-                (Some(meta), false)
-            } else {
-                match meta.sha256 {
-                    Some(digest) if digest != expected_digest => (Some(meta), false),
-                    Some(_) if !rtdb_effects::buggify!("blob::verify_occupied_by_read") => (Some(meta), true),
-                    _ => match store.get_tagged(key, &ctx).await {
-                        Ok(Some((stored, tag))) if tag == meta.tag => {
-                            let matches =
-                                stored.len() as u64 == expected_size && sha256(&stored) == expected_digest;
-                            (Some(meta), matches)
-                        }
-                        Ok(Some(_) | None) => (None, false),
-                        Err(error) => return Err(error),
-                    },
+        Ok(meta) => match by_head(&expected_digest, Some(expected_size), meta.sha256.as_ref(), meta.size) {
+            ByHead::Other => (Some(meta), false),
+            ByHead::Same if !rtdb_effects::buggify!("blob::verify_occupied_by_read") => (Some(meta), true),
+            ByHead::Same | ByHead::Unsaid => match store.get_tagged(key, &ctx).await {
+                Ok(Some((stored, tag))) if tag == meta.tag => {
+                    let matches = holds(&expected_digest, Some(expected_size), &sha256(&stored), stored.len() as u64);
+                    (Some(meta), matches)
                 }
-            }
-        }
+                Ok(Some(_) | None) => (None, false),
+                Err(error) => return Err(error),
+            },
+        },
         Err(Error::MissingObject(_)) => (None, false),
         Err(error) => return Err(error),
     };

@@ -20,6 +20,7 @@ pub mod object;
 pub mod probe;
 pub mod profile;
 pub mod publish;
+mod read_back;
 pub mod read_lease;
 pub mod read_reservation;
 pub mod scoped;
