@@ -6,7 +6,7 @@ use bincode::Options;
 use prost::Message;
 use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LedgerBoundary, LedgerTarget};
 use rtdb_index::{projection::VersionId, section::SectionKey};
-use rtdb_text_epochs::epochs::{ErasePartition, OwnerPartial, PlaceEpochs, PublishedCorrection, SourceDeltas};
+use rtdb_text_epochs::epochs::{ErasePartition, OwnerPartial, PlaceEpochs, PublishedCorrection, SourceDeltas, SourceErase, changed_rows};
 use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::{Iid, TableRef}, keyed_index::{Noted, list_under, relist, renote}, schema::{Schema, SchemaId}, timestamp::Timestamp};
 
 use super::{DbHead, named_cut::{decided_over, goes_on}};
@@ -380,20 +380,23 @@ impl DbHead {
         self.index_mut().text_epochs.replace(key, place, Arc::new(epochs));
     }
 
-    pub fn install_text_epoch_update(
-        &mut self, key: SectionKey, place: Vec<u8>, epochs: PlaceEpochs,
-        changed: impl IntoIterator<Item = [u8; 16]>,
-    ) {
-        self.index_mut().text_epochs.insert(key, place, Arc::new(epochs), changed);
+    /// Folds `changes` of row versions at this head into the statistics held of `place`. The rows whose sources change are read
+    /// from `changes` here, so no caller can leave one out of the directory by which an erase finds the place.
+    pub fn advance_text_epochs(&mut self, key: &SectionKey, place: &[u8], changes: SourceDeltas) -> Result<()> {
+        let changed = changed_rows(&changes);
+        let held = self.text_epochs(key, place).ok_or_else(invalid)?;
+        let next = held.apply_sources(self.head(), changes, self.floor_version())?;
+        self.index_mut().text_epochs.insert(key.clone(), place.to_vec(), Arc::new(next), changed);
+        Ok(())
     }
 
-    /// Installs what an erase left of the statistics of `place`. A named place that counts nothing afterwards leaves at once:
+    /// Installs what the erase `edit` left of the statistics of `place`. A named place that counts nothing afterwards leaves at once:
     /// a version that the files dropped before the erase is not among those it names, and must not keep the name.
-    fn install_erased_text_epochs(&mut self, key: SectionKey, place: Vec<u8>, epochs: PlaceEpochs, changed: BTreeSet<[u8; 16]>) {
+    fn install_erased_text_epochs(&mut self, key: SectionKey, place: Vec<u8>, epochs: PlaceEpochs, edit: &SourceErase) {
         if epochs.counts_nothing() && !place.is_empty() {
             self.index_mut().text_epochs.remove(&key, &place);
         } else {
-            self.install_text_epoch_update(key, place, epochs, changed);
+            self.index_mut().text_epochs.insert(key, place, Arc::new(epochs), edit.rows());
         }
     }
 
@@ -496,8 +499,7 @@ impl DbHead {
                 (ErasePath::Sources, Some(edit)) => {
                     let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;
                     let epochs = previous.apply_source_erasure(cut, &edit, labels, floor)?;
-                    let changed = edit.retired.iter().chain(edit.changes.keys()).map(|version| version.iid).collect::<BTreeSet<_>>();
-                    next.install_erased_text_epochs(key, place, epochs, changed);
+                    next.install_erased_text_epochs(key, place, epochs, &edit);
                 }
                 (ErasePath::Numbers, None) => {
                     let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;
@@ -539,8 +541,7 @@ impl DbHead {
                 (ErasePath::Sources, Some(edit)) => {
                     let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;
                     let epochs = previous.apply_inherited_source_erasure(head, decision, &edit, labels, floor)?;
-                    let changed = edit.retired.iter().map(|version| version.iid).collect::<BTreeSet<_>>();
-                    next.install_erased_text_epochs(key, place, epochs, changed);
+                    next.install_erased_text_epochs(key, place, epochs, &edit);
                 }
                 _ => return Err(invalid()),
             }

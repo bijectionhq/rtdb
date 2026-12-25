@@ -283,6 +283,12 @@ mod tests {
     use rtdb_index::section::ScanDirection;
     use rtdb_plan::ParameterIndex;
 
+    fn wrote(events: &[rtdb_format::event::StoredEvent], before: &[rtdb_format::event::StoredEvent]) -> rtdb_fold_persisted::index::sql::WrittenRows {
+        rtdb_fold_persisted::index::sql::WrittenRows::read(events.to_vec(), rtdb_value::timestamp::Timestamp::MIN, |iid, _, _| {
+            Ok(before.iter().filter(|event| event.iid == iid).cloned().collect())
+        }).unwrap()
+    }
+
     #[test]
     fn signed_ordered_ranges_bound_the_leading_atom_and_keep_all_matching_iids() {
         use rtdb_format::event::{StoredEvent, StoredOperation};
@@ -320,7 +326,7 @@ mod tests {
             recency: None,
         };
         let events = [put(1, 21), put(2, 22), put(3, 21), put(4, i64::MAX as u64)];
-        let mut delta = rtdb_fold_persisted::index::sql::write_entries(&targets, &events, &[], &rtdb_value::id::PlacementClass::Home).unwrap();
+        let mut delta = rtdb_fold_persisted::index::sql::write_entries(&targets, &wrote(&events, &[]), &rtdb_value::id::PlacementClass::Home).unwrap();
         let sections = [Section::new(delta.remove(&targets[0].key).unwrap())];
         let mask = EraseMask::default();
         let read = IndexRead::new(&sections, 1, &mask);
@@ -349,7 +355,7 @@ mod tests {
         };
         let changes = [later(1, 23), later(5, 21)];
         let mut next = rtdb_fold_persisted::index::sql::write_entries(
-            &targets, &changes, &[vec![events[0].clone()]], &rtdb_value::id::PlacementClass::Home,
+            &targets, &wrote(&changes, &events[..1]), &rtdb_value::id::PlacementClass::Home,
         ).unwrap();
         let [base] = sections;
         let history = [base, Section::new(next.remove(&targets[0].key).unwrap())];

@@ -877,10 +877,10 @@ fn publish_text_edit(
     let current = meta.current_text_checkpoint(key, place, visibility);
     match edit {
         TextWriteEdit::Advance(changes) => {
-            let changed = changes.keys().map(|version| version.iid).collect::<BTreeSet<_>>();
-            let previous = current.filter(|epochs| fits(text_place_step::Edit::Advance, typed_held(Some(epochs)))).ok_or_else(crate::errors::invalid_record)?;
-            let next = previous.apply_sources(meta.head(), changes, floor)?;
-            meta.install_text_epoch_update(key.clone(), place.to_vec(), next, changed);
+            if !current.is_some_and(|epochs| fits(text_place_step::Edit::Advance, typed_held(Some(epochs)))) {
+                return Err(crate::errors::invalid_record());
+            }
+            meta.advance_text_epochs(key, place, changes)?;
         }
         TextWriteEdit::Seed { baseline, sources, changes } => {
             if !fits(text_place_step::Edit::Count, typed_held(current)) { return Err(crate::errors::invalid_record()); }

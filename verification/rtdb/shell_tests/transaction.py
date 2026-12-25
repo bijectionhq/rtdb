@@ -1934,7 +1934,7 @@ class TransactionShellTests(ShellCase):
             ("a label change is subtract-then-add in the label partitions too: each signed entry targets its own version's label (SHARD-v2 R57 §3.1)",
              "let label = labels.get(&entry.version).ok_or_else(", ("let label = labels.values().next_back().ok_or_else(",)),
             ("a retracted SQL version's label is read from its own stored cells, beside the new versions' (SHARD-v2 R57 §3.1)",
-             "let labels = before.iter().flatten().chain(&events)", ("let labels = events.iter()",)),
+             "let labels = written_rows.values().flatten().chain(&events)", ("let labels = events.iter()",)),
             ("neither the record nor the stored row of a batch spells a label",
              "ended = ended.iter().map(named).collect();", ("",)),
             ("neither the record nor the stored row of a batch spells a label",

@@ -1154,7 +1154,6 @@ rust/crates/fold-persisted/src/history/staging.rs	wire	shell	2 functions of this
 rust/crates/fold-persisted/src/history/staging/fold_set.rs	wire	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/history/structural_epochs.rs	at	shell	gives back what `select` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/text_epochs.rs	begin_text_statistics	shell	gives back what `index_mut`, `begin` answer for its own arguments and fields
-rust/crates/fold-persisted/src/history/text_epochs.rs	install_text_epoch_update	shell	gives back what `index_mut`, `insert` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history/text_epochs.rs	install_text_epochs	shell	gives back what `index_mut`, `replace` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history/text_epochs.rs	text_epochs	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/text_epochs.rs	text_partial_sum	shell	gives back what `text_partials`, `sum_partials` answer for its own arguments and fields
@@ -2695,6 +2694,7 @@ rust/crates/fold-persisted/src/history/text_epochs.rs	with_corrected_lineage_mas
 rust/crates/fold-persisted/src/history/text_epochs.rs	fold_corrected_lineage_mask	shell	refuses what `decided_over` refuses and has one arm for each answer of `erase_path`
 rust/crates/fold-persisted/src/history/text_epochs.rs	keeps_in_shares	shell	hands what the place holds to `kept_in_shares`
 rust/crates/fold-persisted/src/history/text_epochs.rs	clear_text_place_epochs	shell	removes each entry of the table at the place from every map
+rust/crates/fold-persisted/src/history/text_epochs.rs	advance_text_epochs	shell	folds the changes at its own head and floor and hands the rows of the same changes, from `changed_rows`, to `insert`; open callees: apply_sources (text-epochs)
 rust/crates/fold-persisted/src/history/text_sample.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/live/state/index.rs	invalid_order	shell	gives each refusal of an advance its text
 rust/crates/fold-persisted/src/live/transaction/placement.rs	locality_value	shell	reads the id of the locality column and has one arm for each answer of `locality`

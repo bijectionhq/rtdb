@@ -149,6 +149,7 @@ pub mod key_order;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod key_range;
 pub mod keyed;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod keyed_index;
 pub mod labels;
 pub mod lapse;

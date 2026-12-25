@@ -20,6 +20,7 @@ use rtdb_value::{
     error::{Anomaly, Result},
     id::{Iid, Place, PlacementClass, TableRef},
     index_key::{FieldValue, KeyRange, ordered_place, split_ordered_place, successor},
+    keyed_index::least_times,
     position::TransactionKey,
     timestamp::Timestamp,
     value::Value,
@@ -405,15 +406,43 @@ impl SectionDerivation for CapturedDerivation<'_> {
     }
 }
 
+/// The events of one write of a table, and of each row that they write what stood before.
+///
+/// An entry of an index is taken back only where the version that made it is at hand. So the write asks for the history of every
+/// row itself, and its caller cannot leave a row out.
+pub struct WrittenRows {
+    events: Vec<StoredEvent>,
+    before: BTreeMap<Iid, Vec<StoredEvent>>,
+}
+
+impl WrittenRows {
+    /// Asks `held` once for each row of `events`: for its versions that stand from the given valid time on, and whether an event
+    /// erases the row. A write changes what stood from its least valid time on, an erase the whole row, and the counts of a text index
+    /// take in what stands at the commit `at`.
+    pub fn read(
+        events: Vec<StoredEvent>, at: Timestamp, mut held: impl FnMut(Iid, Timestamp, bool) -> Result<Vec<StoredEvent>>,
+    ) -> Result<Self> {
+        let erases = |event: &StoredEvent| matches!(event.operation, StoredOperation::Erase);
+        let times: Vec<(Iid, i64)> = events.iter()
+            .map(|event| (event.iid, if erases(event) { Timestamp::MIN.0 } else { event.valid_time.lower().0 })).collect();
+        let erased: BTreeSet<Iid> = events.iter().filter(|event| erases(event)).map(|event| event.iid).collect();
+        let mut asked = BTreeMap::<Iid, i64>::new();
+        least_times(&mut asked, &times, at.0);
+        let before = asked.into_iter().map(|(iid, from)| Ok((iid, held(iid, Timestamp(from), erased.contains(&iid))?))).collect::<Result<_>>()?;
+        Ok(Self { events, before })
+    }
+
+    /// The events, and what stood before of each row that they write.
+    pub fn into_parts(self) -> (Vec<StoredEvent>, BTreeMap<Iid, Vec<StoredEvent>>) { (self.events, self.before) }
+}
+
 /// Derive only the current write's events, using retained versions to establish their before-images.
-pub fn write_entries(
-    targets: &[IndexTarget<'_>], events: &[StoredEvent], histories: &[Vec<StoredEvent>], class: &PlacementClass,
-) -> Result<IndexDelta> {
+pub fn write_entries(targets: &[IndexTarget<'_>], rows: &WrittenRows, class: &PlacementClass) -> Result<IndexDelta> {
     let Some(target) = targets.first() else { return Ok(IndexDelta::new()); };
-    let written = events.iter().map(piece).collect::<BTreeSet<_>>();
+    let written = rows.events.iter().map(piece).collect::<BTreeSet<_>>();
     derive_events(
         targets,
-        histories.iter().flatten().chain(events),
+        rows.before.values().flatten().chain(&rows.events),
         |event| Ok(written.contains(&piece(event))),
         |event| SqlImage::at_read(event, &target.key, class, None),
     )
@@ -453,6 +482,30 @@ mod tests {
         position::TxId,
         time::{EventPosition, Interval, TemporalBounds},
     };
+
+    /// `events` as one write over rows that hold `before`.
+    fn wrote(events: &[StoredEvent], before: &[StoredEvent]) -> WrittenRows {
+        WrittenRows::read(events.to_vec(), Timestamp::MIN, |iid, _, _| {
+            Ok(before.iter().filter(|event| event.iid == iid).cloned().collect())
+        }).unwrap()
+    }
+
+    #[test]
+    fn a_write_asks_once_for_each_row_from_its_least_time_on() {
+        let event = |iid: u8, lower, operation| StoredEvent {
+            admission: None, position: None, origin: None, entity_key: None, iid: Iid([iid; 16]), system_from: Timestamp(50),
+            commit_position: 0, valid_time: Interval::from_micros(lower, 90).unwrap(), operation, recency: None,
+        };
+        let put = |iid, lower| event(iid, lower, StoredOperation::Put(StructFields::new()));
+        let events = vec![put(2, 30), put(1, 70), put(2, 20), event(3, 40, StoredOperation::Erase), put(2, 60)];
+        let mut asked = Vec::new();
+        let (told, before) = WrittenRows::read(events.clone(), Timestamp(50), |iid, from, erased| {
+            asked.push((iid.0[0], from, erased));
+            Ok(Vec::new())
+        }).unwrap().into_parts();
+        assert_eq!(asked, [(1, Timestamp(50), false), (2, Timestamp(20), false), (3, Timestamp::MIN, true)]);
+        assert_eq!((told, before.len()), (events, 3));
+    }
 
     fn assert_identity(target: &IndexTarget<'_>, expected: &str) {
         assert_eq!(target.key.identity, target.projection.identity());
@@ -787,7 +840,7 @@ mod tests {
         let other = repair(std::slice::from_ref(&sibling), reversed).unwrap();
         assert!(!one.is_empty() && !other.is_empty());
         let delta = write_entries(
-            std::slice::from_ref(&target), file, &[vec![sibling, first.clone()]], &PlacementClass::Home,
+            std::slice::from_ref(&target), &wrote(file, &[sibling, first.clone()]), &PlacementClass::Home,
         ).unwrap();
         assert_eq!(one, Section::new(delta[&target.key].clone()));
         assert_eq!(both, Section::new(one.into_entries().into_iter().chain(other.into_entries()).collect()));
@@ -797,7 +850,7 @@ mod tests {
         repacked.recency = Some(Timestamp(30));
         assert_eq!(repair(file, vec![repacked, first.clone()]).unwrap(), repair(file, histories[&first.iid].clone()).unwrap());
         let delta = write_entries(
-            std::slice::from_ref(&target), std::slice::from_ref(&replacement), &[vec![first.clone()]], &PlacementClass::Home,
+            std::slice::from_ref(&target), &wrote(std::slice::from_ref(&replacement), std::slice::from_ref(&first)), &PlacementClass::Home,
         ).unwrap();
         let sections = [
             derive_target(&target, &PlacementClass::Home, std::slice::from_ref(&first), &histories).unwrap(),
@@ -894,7 +947,7 @@ mod tests {
             (foreign.iid, vec![foreign.clone()]),
         ]);
         let delta = write_entries(
-            std::slice::from_ref(&routed), std::slice::from_ref(&replacement), &[vec![first.clone()]], class,
+            std::slice::from_ref(&routed), &wrote(std::slice::from_ref(&replacement), std::slice::from_ref(&first)), class,
         ).unwrap();
         let routed_sections = [
             derive_target(&routed, class, &[first.clone(), foreign.clone()], &histories).unwrap(),
@@ -1009,7 +1062,7 @@ mod tests {
         assert_eq!(rebuild(&[unpositioned.clone(), old.clone(), unpositioned]).unwrap_err().code,
             crate::errors::CORRUPT_PAGE);
 
-        let delta = write_entries(&projections, &[before.clone(), after], &[], &PlacementClass::Home).unwrap();
+        let delta = write_entries(&projections, &wrote(&[before.clone(), after], &[]), &PlacementClass::Home).unwrap();
         let title = [Section::new(delta[&title.key].clone())];
         let body = [Section::new(delta[&body.key].clone())];
         let mask = EraseMask::default();
@@ -1082,7 +1135,7 @@ mod tests {
             let table = TableWrite::new(StructFields::new(), Some(rows));
             StagedWrite::new(tx(at), previous.map(tx), BTreeMap::from([(key.table.clone(), table)])).unwrap()
         };
-        let delta = write_entries(&targets, std::slice::from_ref(&second), &[vec![first.clone()]], &PlacementClass::Home).unwrap();
+        let delta = write_entries(&targets, &wrote(std::slice::from_ref(&second), std::slice::from_ref(&first)), &PlacementClass::Home).unwrap();
         let expected = Section::new(delta[&key].clone());
         let live = LiveIndex::new(None, TrieConfig::default()).apply(&write(1, None, first.clone())).unwrap()
             .apply(&write(2, Some(1), second.clone()).with_index(delta)).unwrap();
@@ -1189,7 +1242,7 @@ mod tests {
         let replacement = put(2, Value::I64(-8), 10, 20);
         let histories = BTreeMap::from([(first.iid, vec![replacement.clone(), first.clone()])]);
         let fresh = write_entries(
-            std::slice::from_ref(&target), std::slice::from_ref(&replacement), &[vec![first.clone()]], &class,
+            std::slice::from_ref(&target), &wrote(std::slice::from_ref(&replacement), std::slice::from_ref(&first)), &class,
         ).unwrap().remove(&key).unwrap();
         let derivation = SqlDerivation { targets: BTreeMap::from([(key.clone(), (target, class))]) };
         let sections = [

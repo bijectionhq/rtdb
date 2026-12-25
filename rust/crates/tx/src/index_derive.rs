@@ -143,30 +143,21 @@ pub(crate) fn derive_write<'a>(
         }
         let targets: Vec<_> = targets.into_values().map(|target| -> IndexTarget<'a> { target }).chain(routed).collect();
         let events = (0..batch.len()).map(|row| batch.view().read_event(row)).collect::<Result<Vec<_>>>()?;
-        // A write changes what stood from its least valid time on, and the counts take in what stands at its commit.
-        let mut read_from = BTreeMap::new();
-        for event in &events {
-            let lower = if matches!(event.operation, StoredOperation::Erase) { Timestamp::MIN } else { event.valid_time.lower() };
-            let from = read_from.entry(event.iid).or_insert(write.tx_key().system_time);
-            *from = lower.min(*from);
-        }
-        let iids: BTreeSet<_> = read_from.keys().copied().collect();
-        let erased: BTreeSet<_> = events.iter().filter(|event| matches!(event.operation, StoredOperation::Erase)).map(|event| event.iid).collect();
-        let before = read_from.iter().map(|(&iid, &from)| {
-            let held = if erased.contains(&iid) { histories.standing(table, iid, from) } else { histories.believed(table, iid, from) };
+        let rows = sql::WrittenRows::read(events, write.tx_key().system_time, |iid, from, erased| {
+            let held = if erased { histories.standing(table, iid, from) } else { histories.believed(table, iid, from) };
             held.map(<[_]>::to_vec)
-        }).collect::<Result<Vec<_>>>()?;
-        let table_delta = sql::write_entries(&targets, &events, &before, class)?;
+        })?;
+        let table_delta = sql::write_entries(&targets, &rows, class)?;
         let mut text = targets.iter().filter(|target| matches!(target.projection.kind, Kind::SqlText { .. })).peekable();
         if text.peek().is_none() {
             delta.extend(table_delta);
             continue;
         }
         let visibility = meta.visibility(table).cloned();
-        let labels = before.iter().flatten().chain(&events)
+        let (events, mut written_rows) = rows.into_parts();
+        let iids: BTreeSet<_> = written_rows.keys().copied().collect();
+        let labels = written_rows.values().flatten().chain(&events)
             .filter_map(|event| statistics_label(event, visibility.as_ref(), snapshot)).collect();
-        let mut written_rows: BTreeMap<_, _> = before.into_iter()
-            .filter_map(|history| Some((history.first()?.iid, history))).collect();
         for event in &events {
             written_rows.entry(event.iid).or_default().push(event.clone());
         }
@@ -396,11 +387,8 @@ fn publish_sql_edit(
     let current = meta.current_text_checkpoint(key, place, visibility);
     match edit {
         SqlTextWriteEdit::Advance(changes) => {
-            let previous = current.filter(|epochs| fits(Edit::Advance, sql_held(Some(epochs)))).ok_or_else(crate::errors::invalid_record)?;
-            let floor = meta.floor_version();
-            let changed = changes.keys().map(|version| version.iid).collect::<BTreeSet<_>>();
-            let next = previous.apply_sources(cut, changes, floor)?;
-            meta.install_text_epoch_update(key.clone(), place.to_vec(), next, changed);
+            if !current.is_some_and(|epochs| fits(Edit::Advance, sql_held(Some(epochs)))) { return Err(crate::errors::invalid_record()); }
+            meta.advance_text_epochs(key, place, changes)?;
         }
         SqlTextWriteEdit::Initialize(observed) => {
             if !fits(Edit::Count, sql_held(current)) { return Err(crate::errors::invalid_record()); }
@@ -729,7 +717,7 @@ mod tests {
             put(3, "east", "fox", Interval::ALL),
         ];
         let labels = events.iter().map(|event| (version_of(event), None)).collect();
-        let delta = sql::write_entries(&targets, &events, &[], &class).unwrap();
+        let delta = sql::write_entries(&targets, &sql::WrittenRows::read(events.to_vec(), Timestamp(10), |_, _, _| Ok(Vec::new())).unwrap(), &class).unwrap();
         let partitions = sql_partitions(1, 10, &delta[&targets[0].key], &labels).unwrap();
         let east = &partitions[&EntityId::String("east".into()).handle_bytes()][&None];
         let west = &partitions[&EntityId::String("west".into()).handle_bytes()][&None];

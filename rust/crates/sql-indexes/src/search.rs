@@ -390,6 +390,12 @@ mod tests {
     use rtdb_plan::{ColumnId, Field, QualifiedTable, SortExpr, TableBinding};
     use rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields};
 
+    fn wrote(events: &[rtdb_format::event::StoredEvent], before: &[rtdb_format::event::StoredEvent]) -> rtdb_fold_persisted::index::sql::WrittenRows {
+        rtdb_fold_persisted::index::sql::WrittenRows::read(events.to_vec(), rtdb_value::timestamp::Timestamp::MIN, |iid, _, _| {
+            Ok(before.iter().filter(|event| event.iid == iid).cloned().collect())
+        }).unwrap()
+    }
+
     #[test]
     fn signed_postings_retract_an_old_version_and_zero_scores_keep_a_sound_bound() {
         use rtdb_format::event::{StoredEvent, StoredOperation};
@@ -422,7 +428,7 @@ mod tests {
         };
         let body = format!("fox fox {}", "dog ".repeat(39));
         let events = [put(1, &body), put(2, "")];
-        let mut delta = rtdb_fold_persisted::index::sql::write_entries(&targets, &events, &[], &rtdb_value::id::PlacementClass::Home).unwrap();
+        let mut delta = rtdb_fold_persisted::index::sql::write_entries(&targets, &wrote(&events, &[]), &rtdb_value::id::PlacementClass::Home).unwrap();
         let sections = [Section::new(delta.remove(&targets[0].key).unwrap())];
         let mask = EraseMask::default();
         let read = IndexRead::new(&sections, 2, &mask);
@@ -500,7 +506,7 @@ mod tests {
         for (i, edit) in events.iter().enumerate() {
             let file = std::slice::from_ref(edit);
             let section = derive_target(target, &class, file, &history).unwrap();
-            let delta = write_entries(&targets, file, &[events[..i].to_vec()], &class).unwrap();
+            let delta = write_entries(&targets, &wrote(file, &events[..i]), &class).unwrap();
             assert_eq!(section, Section::new(delta[&target.key].clone()));
             sections.push(section);
         }
@@ -515,8 +521,8 @@ mod tests {
         sources.sort_unstable();
         assert_eq!(sources, [(version_of(&events[0]), 2), (version_of(&events[1]), 2)]);
         let repeated = vec![events[0].clone(), events[0].clone()];
-        assert!(write_entries(&targets, &repeated, &[], &class).is_err());
-        assert!(write_entries(&targets, &events[1..], &[events.to_vec()], &class).is_err());
+        assert!(write_entries(&targets, &wrote(&repeated, &[]), &class).is_err());
+        assert!(write_entries(&targets, &wrote(&events[1..], &events), &class).is_err());
         let conflicting = event(1, put("cat"), Interval::ALL);
         let duplicate_prior = BTreeMap::from([(events[0].iid, [vec![conflicting], events.to_vec()].concat())]);
         assert!(derive_target(target, &class, &events[1..], &duplicate_prior).is_err());

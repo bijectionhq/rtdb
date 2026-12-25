@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use samples::{AxisValue, Samples};
 
 pub use rtdb_text::score::{epoch::CorpusDelta, stability::TextStatistics};
-pub use sources::{SourceDeltas, SourceErase, by_label as source_label_deltas};
+pub use sources::{SourceDeltas, SourceErase, by_label as source_label_deltas, changed_rows};
 pub use partials::{LabelPartial, OwnerPartial, sum_partials};
 use sources::Sources;
 

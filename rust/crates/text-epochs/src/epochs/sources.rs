@@ -18,6 +18,16 @@ pub struct SourceErase {
     pub changes: SourceDeltas,
 }
 
+impl SourceErase {
+    /// Every row of which this erase retires or changes a version.
+    pub fn rows(&self) -> BTreeSet<[u8; 16]> {
+        self.retired.iter().map(|version| version.iid).chain(changed_rows(&self.changes)).collect()
+    }
+}
+
+/// Every row of which `changes` changes a version.
+pub fn changed_rows(changes: &SourceDeltas) -> BTreeSet<[u8; 16]> { changes.keys().map(|version| version.iid).collect() }
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Sources(OrdMap<VersionId, Arc<Source>>);
 

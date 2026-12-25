@@ -4,13 +4,15 @@
 //! [`list_under`] and [`relist`] keep the lists of keys by group. Each changes the notes of one key and leaves those of every other
 //! one. So an erase that finds rows by such a list misses none, and a counter that is owed is found when it is due.
 //!
+//! [`least_times`] names each row of a write once, so what stood before is asked of every one of them.
+//!
 //! The Verus area `keyed_index` proves them over [`crate::keyed`].
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::keyed::{Contained, Shown};
-use crate::keyed::{Grouped, Members, Rows};
+use crate::keyed::{Grouped, Members, Rows, Tables};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
@@ -138,6 +140,49 @@ pub fn relist<G, T: Copy, S: Grouped<T>, M: Rows<G, S>, Stands: Fn(&G) -> bool>(
     }
 }
 
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+verus! {
+    /// `key` is asked for from a time at or below both `at` and `now`.
+    pub open spec fn asked_by<K, M: Shown<K, i64>>(asked: M, key: K, at: i64, now: i64) -> bool {
+        asked.held(key) matches Some(from) && from <= at && from <= now
+    }
+
+    /// `rows` name `key`.
+    pub open spec fn names<K>(rows: Seq<(K, i64)>, key: K) -> bool {
+        exists|i: int| 0 <= i < rows.len() && (#[trigger] rows[i]).0 == key
+    }
+}
+
+/// Asks for each key that `rows` name, once, from the least of its times on, and from `now` on at the latest. No other key is
+/// asked for.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    requires forall|key: K| (#[trigger] old(asked).held(key)) is None,
+    ensures
+        forall|i: int| 0 <= i < rows@.len() ==> asked_by(*final(asked), (#[trigger] rows@[i]).0, rows@[i].1, now),
+        forall|key: K| (#[trigger] final(asked).held(key)) is Some ==> names(rows@, key),
+))]
+pub fn least_times<K: Copy, M: Tables<K, i64>>(asked: &mut M, rows: &[(K, i64)], now: i64) {
+    let mut at = 0_usize;
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        invariant
+            at <= rows@.len(),
+            forall|i: int| 0 <= i < at ==> asked_by(*asked, (#[trigger] rows@[i]).0, rows@[i].1, now),
+            forall|key: K| (#[trigger] asked.held(key)) matches Some(from) ==> from <= now && names(rows@, key),
+        decreases rows@.len() - at,
+    ))]
+    while at < rows.len() {
+        let (key, time) = rows[at];
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        proof! { assert(rows@[at as int].0 == key); }
+        let from = match asked.get(&key) {
+            Some(from) => *from,
+            None => now,
+        };
+        asked.set(key, if time < from { time } else { from });
+        at += 1;
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
@@ -156,6 +201,13 @@ mod tests {
             assert_eq!(times, entries.iter().filter_map(|(key, noted)| Some((noted.at?, key.clone()))).collect());
             assert_eq!(marks, entries.iter().filter(|(_, noted)| noted.marked).map(|(key, _)| key.clone()).collect());
         }
+    }
+
+    #[test]
+    fn each_key_is_asked_for_from_its_least_time_on() {
+        let mut asked = BTreeMap::<u8, i64>::new();
+        least_times(&mut asked, &[(2_u8, 30), (1, 70), (2, 20), (2, 60)], 50);
+        assert_eq!(asked, BTreeMap::from([(1, 50), (2, 20)]));
     }
 
     #[test]

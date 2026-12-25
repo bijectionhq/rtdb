@@ -1,8 +1,9 @@
 {
-  "summary": "The indexes that stand beside a map say the same as the map. A calendar of keys by time and a set of marked keys follow a change of one entry, and an item is listed under exactly the groups where it stands. The owner counters find what is due by them, and an erase finds the places that count a row. Premise: the maps and sets of imbl and of the standard library do what the traits of value/keyed say.",
+  "summary": "The indexes that stand beside a map say the same as the map. A calendar of keys by time and a set of marked keys follow a change of one entry, and an item is listed under exactly the groups where it stands. The owner counters find what is due by them, and an erase finds the places that count a row. A write asks for what stood before of each row that it writes, from the least of its times on, and of no other row. Premise: the maps and sets of imbl and of the standard library do what the traits of value/keyed say.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/owner_counters.rs",
-    "rust/crates/fold-persisted/src/history/text_epochs.rs"
+    "rust/crates/fold-persisted/src/history/text_epochs.rs",
+    "rust/crates/fold-persisted/src/index/sql.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -12,6 +13,7 @@
     "proof::keyed_index::renote": "rust/crates/value/src/keyed_index.rs",
     "proof::keyed_index::list_under": "rust/crates/value/src/keyed_index.rs",
     "proof::keyed_index::relist": "rust/crates/value/src/keyed_index.rs",
+    "proof::keyed_index::least_times": "rust/crates/value/src/keyed_index.rs",
     "proof::laws::a_change_of_one_entry_keeps_the_index": "verification/verus/keyed_index/laws.rs",
     "proof::laws::a_row_is_found_where_it_counts": "verification/verus/keyed_index/laws.rs"
   },
@@ -132,6 +134,40 @@
           "file": "verification/verus/keyed_index/laws.rs",
           "function": "a_row_is_found_where_it_counts",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_is_asked_from_its_last_time": {
+      "defect": "The last event of a row decides alone from when on its history is asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "find": "asked.set(key, if time < from { time } else { from });",
+          "replace": "let _ = from;\n        asked.set(key, time);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "function": "least_times",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_row_is_not_asked_for": {
+      "defect": "A row whose events begin at the commit or later is left out, so its old entry stays told.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "find": "asked.set(key, if time < from { time } else { from });",
+          "replace": "if time < from { asked.set(key, time); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "function": "least_times",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }
