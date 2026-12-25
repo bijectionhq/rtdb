@@ -122,17 +122,156 @@ rust/crates/adapter-server/src/data/adapter/change_feed.rs	touches	shell	makes o
 rust/crates/adapter-server/src/data/adapter/change_feed.rs	wait_for_floor	shell	makes one call and words its error; open callees: attachment (adapter-server/src/data/service.rs), adapter_wait_floor_raised (database/src/serving.rs), refusal_of (adapter-server/src/data/adapter.rs)
 rust/crates/adapter-server/src/data/adapter/change_port.rs	erase_status	shell	passes the call on with its own arguments; open callees: erase_status (adapter-server/src/data/service.rs or adapter-server/src/verbs.rs)
 rust/crates/adapter-server/src/data/adapter/change_port.rs	pin_register	shell	passes the call on with its own arguments
+rust/crates/adapter-server/src/data/service.rs	admit	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	admit_controls	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	admit_needs	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	admit_unary_relay_witness	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	advertised_capabilities	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	at_writer	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	at_writer_for	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	attachment	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	authorize	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	authorize_configured_principal	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	authorize_entry_refusal	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	bind_changes_pin	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	binds_unit	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	build_plan_join_order_refusal	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	build_plan_join_order_response	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	capabilities	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	carried_index	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	certified_reader	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	certify_here	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	check	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	check_account	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	check_feed	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	check_handed	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	check_read	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	check_relayed_page	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	check_replica_delivery	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	control_ops_subgroup	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	data_ops_subgroup	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	deadline_exceeded_status	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	decode_binary_metadata	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	decode_carried_index_values	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	decode_place_census_args	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	decode_plan_join_order_request	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	decode_signed_cut_metadata	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	dispatch	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	dispatch_control_ops	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	dispatch_data_ops	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	dispatch_directory	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	dispatch_family_place	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	dispatch_fences	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	dispatch_lifecycle	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	dispatch_lifecycle_ops	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	dispatch_pins	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	dispatch_publication	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	dispatch_reactions	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	dispatch_read_write	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	encode_place_census_next	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	erase_status	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	execute_plan_join_order	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	family_member_routing	shell	gives back what it holds
+rust/crates/adapter-server/src/data/service.rs	family_relay_capabilities	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	feed_witness	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	fence_actor	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	fence_lineage	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	finish_owner_scoped_changes	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	finish_plan_join_order	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	forwarded_commands	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	frame_witness	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	from_wire_witness	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	handoff	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	heads	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	ingress	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	lacks_right_message	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	lifecycle_ops_subgroup	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	names_suspension	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	needed	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	new	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	next	shell	runs one read of the replies through run and turns an error into a status; open callees: run (this file)
 rust/crates/adapter-server/src/data/service.rs	next_until	shell	runs one read of the replies through run_until and turns an error into a status; open callees: run_until (this file)
+rust/crates/adapter-server/src/data/service.rs	observe_refusal_edep_and_owners	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	obtain_read_index	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	open_writer	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	origin_witness	shell	makes one call and words its error; open callees: relay_witness (this file)
+rust/crates/adapter-server/src/data/service.rs	over_status	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	owner_feed_refusal	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	parse_traffic_lane	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	peer_plan_read_index	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	pin_feed	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	place	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	place_census	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	place_census_with_report	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	place_certified_here	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	place_read	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	place_reply	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	placed_to_read_placed	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	plan_answer_position	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	plan_join_order	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	plan_join_order_refusal	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	plan_join_order_with_report	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	plan_selector_to_asked	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	pre	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	prepare_relayed_plan_request	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	raise_floor	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	read	shell	makes one call and words its error; open callees: read_with_report (this file), read_status (adapter-server/src/protocol/status.rs)
+rust/crates/adapter-server/src/data/service.rs	read_grant	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	read_index	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	read_index_refusal	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	read_indexes	shell	gives back what it holds; open callees: ingress (this file)
+rust/crates/adapter-server/src/data/service.rs	read_pin_register	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	read_release	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	read_replies	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	read_reply_kind	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	read_request_bytes	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	read_right	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	read_time_status	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	read_with_report	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	reader	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	refusal	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	relay_changes	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	relay_place_census	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	relay_plan_join_order	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	relay_read_deadline	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	relay_submit	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	relay_to_peer	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	relay_witness	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	relayed	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	relayed_feed	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	relayed_reply	shell	turns an error of the reply into a status
+rust/crates/adapter-server/src/data/service.rs	relayed_with_deadline	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	release_feed_pin	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	remaining_deadline	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	require_features	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	require_owner_scope	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	require_unrestricted_plan_visibility	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	retained_floor	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	retained_footprint	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	route	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	route_group_code	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	run	shell	runs the work under the call's cancellation; a cancelled call becomes its status
+rust/crates/adapter-server/src/data/service.rs	sealed_changes	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	sealed_read	shell	makes one call and words its error; open callees: sealed_read_with_report (this file), read_status (adapter-server/src/protocol/status.rs)
+rust/crates/adapter-server/src/data/service.rs	sealed_read_with_report	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	serve_forwarded_member	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	serve_forwarded_read	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	serve_writer_changes	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	served_plan_basis	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	set_relay_witness	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	statement_time	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	stopped	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	submit	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	supports_owner_counters	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	supports_owner_feeds	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	to_wire_witness	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	unbound	shell	builds the value from its own arguments
+rust/crates/adapter-server/src/data/service.rs	ungranted	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	unimplemented	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	values	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	with_scan_admission	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	write_state	shell	write_of decides
+rust/crates/adapter-server/src/data/service.rs	writer	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service/family_subjects.rs	protected	shell	puts one fixed error and its text together; its caller has already refused; open callees: member_error (this file)
 rust/crates/adapter-server/src/data/service/family_subjects.rs	reader_scope	shell	gives back what it holds; open callees: capability (this file), reader_scope (adapter-server/src/data/adapter.rs)
 rust/crates/adapter-server/src/data/service/family_subjects.rs	routing	shell	gives back what it holds
@@ -365,15 +504,141 @@ rust/crates/catalog/src/publication.rs	witnessing_erase	shell	witnessing_erase o
 rust/crates/catalog/src/publish_record.rs	file_meta	shell	takes the meta of file_identity, which decides; open callees: file_identity (this file)
 rust/crates/catalog/src/registry.rs	with_placement	shell	hold_placement decides; open callees: hold_placement (this file)
 rust/crates/catalog/src/trie_catalog.rs	may_contain_units	shell	require_held_unit_evidence and unit_filter::may_contain_units decide; open callees: require_held_unit_evidence (catalog/src/unit_filter.rs), may_contain_units (catalog/src/unit_filter.rs)
+rust/crates/cell-due/src/due_queue.rs	advance	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	after	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	after_erase	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	announce	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell-due/src/due_queue.rs	arm	shell	passes the call to arm_named without a name; open callees: arm_named (this file)
+rust/crates/cell-due/src/due_queue.rs	arm_at_move	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	arm_database_due	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	arm_in_pool	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	arm_named	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	arm_unbound	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	armed	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	armed_occurrence	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	bring_back	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	brought_back_body	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	bucket_map	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	bucket_map_key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	buckets	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell-due/src/due_queue.rs	cas_env	shell	one compare-and-set of the encoded value
+rust/crates/cell-due/src/due_queue.rs	change_summary	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	child	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	children	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	children_block_merge	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	claim	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	claimed_due	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	claimed_entry_matches	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	claimed_job	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	classify_collection_place	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	classify_listed_result	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	clear	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	clear_armed	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	clear_disposed	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	clear_exactly	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	clear_generation	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	clear_left	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	clear_listed	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	clear_marker	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	collection_pass	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	current	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	current_marker_name	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	db	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	due	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	due_prefix	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	enqueue	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	ensure_parent_merging	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	entry	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	fence_empty_children	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	finish_collection_pass	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	finish_pass_outcome	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	finish_unindex_end	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	first_read	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	first_ready_at	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	from_index	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	from_parts	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	generation	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	hash	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	holds_after_erase_claim	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	holds_job_claim	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	holds_maintenance_claim	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	index_expiry	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	index_key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	indexed_at	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	indexed_kind	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	invalid_key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	invitation	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	is_after_erase	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	is_scope_job	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	join_subject_token	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	kind_tag	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	later_expiry	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	left_dues	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	listed_deadlines_under	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	listed_row_deadlines	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	marker_body	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	marker_deadline	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	marker_name	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	markers_of	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	merge_if_empty	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	move_index	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	moved_to	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	moving_database	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	names_after_erase	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	names_scope_job	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell-due/src/due_queue.rs	next_generation	shell	draws one id
+rust/crates/cell-due/src/due_queue.rs	of	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	of_db	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	of_row_deadline	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	parent	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	parse	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	parse_hex_u64_opt	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	parse_millis_opt	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	parse_uuid_opt	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	parts	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	prefix	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	publish	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	queue_prefix	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	range_revisions	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	rank_key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	reaction_conversion	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	reaction_conversion_subject	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell-due/src/due_queue.rs	read_env	shell	one tagged read; decode_envelope decides what the bytes hold
+rust/crates/cell-due/src/due_queue.rs	refresh_summary	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	relocate	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	removable_key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	removable_subject	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell-due/src/due_queue.rs	remove_invitation	shell	one delete of the invitation and then its notice; open callees: emit (cell-due/src/due_runner.rs)
+rust/crates/cell-due/src/due_queue.rs	replace_occurrence	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell-due/src/due_queue.rs	retime	shell	passes the call to retime_occurrence without a generation; open callees: retime_occurrence (this file)
+rust/crates/cell-due/src/due_queue.rs	retime_fire	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	retimed	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	retire_moved_deadlines	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	retire_moved_subject	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	retire_moved_subject_pass	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	roots	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	route	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell-due/src/due_queue.rs	row_deadline_markers_of	shell	copies the markers and the deadlines of listed_row_deadlines; open callees: listed_row_deadlines (this file)
+rust/crates/cell-due/src/due_queue.rs	row_deadline_subject	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	scope_job	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	select	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell-due/src/due_queue.rs	settle	shell	clear_generation decides; a rearmed marker is retimed; open callees: clear_generation (this file)
+rust/crates/cell-due/src/due_queue.rs	split	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	split_kind_token	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	subject	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	subject_key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	suffix	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell-due/src/due_queue.rs	summaries	shell	one read of the summaries
+rust/crates/cell-due/src/due_queue.rs	summary	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	summary_key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	token	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	tried	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	try_from	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	unindex	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	unindex_store	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	unindex_uninvite	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	validate_indexed_marker	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell-due/src/due_runner.rs	arm	shell	arms one due; open callees: arm_database_dues (cell-due/src/database_dues.rs)
 rust/crates/cell-due/src/due_runner.rs	arm_erase_collection	shell	names the marker and passes it to arm
 rust/crates/cell-due/src/due_runner.rs	arm_reaction_conversion	shell	names the marker and passes it to arm
@@ -405,20 +670,130 @@ rust/crates/cell-records/src/grant_roots.rs	genesis	shell	TrustRootAdmin::genesi
 rust/crates/cell-records/src/grant_roots.rs	record_policy	shell	TrustRootAdmin::record_policy decides
 rust/crates/cell-records/src/grant_roots.rs	record_revocations	shell	TrustRootAdmin::record_revocations decides
 rust/crates/cell-records/src/grant_roots.rs	rotate	shell	TrustRootAdmin::rotate decides
+rust/crates/cell-records/src/records.rs	advance_census_fence	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	advance_receipt_watermark	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	append_membership_delta	shell	one create of the delta; open callees: create (cell-records/src/fences.rs)
+rust/crates/cell-records/src/records.rs	asked	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	asked_at_micros	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	attaches	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	begin_receipt	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	bind_once	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	bind_pool_class	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	binding	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	birth_terms	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	census_fence_key	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	census_fences	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	check	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	check_receipt_admission	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	check_split_source	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	claim_act	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	class	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	create_imported	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	create_named	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	create_row	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	create_row_act	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	database	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	decode_deltas	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	decode_summary	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	default	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	delete_row	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	delete_unfinished_receipt	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	digest	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	drawn_seed	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	dropped	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	encode_deltas	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	encode_summary	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	ended_audience	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	finish_receipt	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	forget_census_fence	shell	one delete of the census fence
 rust/crates/cell-records/src/records.rs	forget_name	shell	one conditional delete of the name
 rust/crates/cell-records/src/records.rs	forget_named	shell	deletes the binding and then the declared loss
+rust/crates/cell-records/src/records.rs	forget_named_at	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	forget_parked_seal	shell	one delete of the parked seal
+rust/crates/cell-records/src/records.rs	hash_opt_i64	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	hash_split_extension	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	held_by_import	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	held_from	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	import_holds	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	is_of_fence	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	is_split	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	is_zero_u64	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	keep_parked_seal	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	key	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	list_members	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	log_pool	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	member_by_writer	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	member_key	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	member_pools	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	members	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	membership_log_key	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	membership_pools	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	membership_summary_key	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	membership_view_key	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	mismatched_row	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	name	shell	one read of the name
+rust/crates/cell-records/src/records.rs	name_bindings	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	name_indexes	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	name_key	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	named	shell	one read of the name binding
+rust/crates/cell-records/src/records.rs	named_databases	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	named_key	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	names	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	new	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	observe_member_page	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	on	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	order_again	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	owned_by	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	parked_seal	shell	one read of the parked seal
+rust/crates/cell-records/src/records.rs	parked_seal_key	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	parked_seals	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	pool_class	shell	one read of the pool's class; open callees: declaration (this file)
 rust/crates/cell-records/src/records.rs	pool_domain	shell	one read of the pool's domain
+rust/crates/cell-records/src/records.rs	prefix	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	prepare_named_record	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	put_membership_summary	shell	one compare-and-set of the summary; open callees: cas (cell-records/src/records/control_members.rs)
+rust/crates/cell-records/src/records.rs	put_name	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	read	shell	passes the call to read_census_fence
 rust/crates/cell-records/src/records.rs	read_census_fence	shell	one read of the census fence
+rust/crates/cell-records/src/records.rs	read_created_row	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	read_member	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	read_member_settled	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	read_membership_delta	shell	one read of the delta
+rust/crates/cell-records/src/records.rs	read_membership_deltas	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	read_membership_summary	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	read_membership_view	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	read_route	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	read_terminal_evidence	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	receipt_key	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	receipt_watermark_key	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	receipts	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	refuse_ledger_rebuild	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	require_rebuildable	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	reserve_fork_until	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	resolve	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	retire_membership	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	route_key	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	routes	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	same_birth	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	same_shard_scope	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	seed	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	serving	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	settle_created_row	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	settle_row	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	settle_unfinished_delete	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	split_children_distinct	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	state_in	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	terminal_evidence_key	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	terminal_predecessor	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	terms	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	unfinished_receipt_act	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	unrecorded_class	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	unrecorded_statement	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	validate_split	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	write_membership_view	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	write_named	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	write_receipt	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	writer_epoch	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records/authority_cut.rs	activate_fresh	shell	installs the epoch and then activates the cut; open callees: install_epoch (cell-records/src/grant_roots.rs), activate_authority_cut (this file)
 rust/crates/cell-records/src/records/authority_cut.rs	active_authority_incarnation	shell	active_authority_cut decides; the successor of its plan is returned
 rust/crates/cell-records/src/records/authority_cut.rs	require_active_authority_cut	shell	active_authority_cut decides
@@ -731,6 +1106,200 @@ rust/crates/cli/src/main.rs	destroyed_region	shell	parses the arguments, makes o
 rust/crates/cli/src/main.rs	due_signing_key	shell	opens the stores of the deployment and passes the version to GrantRoots::activate_signer after confirm_pool_domain; open callees: required (cli/src/arguments.rs), own_pool (cell/src/peer.rs), register_store (deploy/src/providers.rs), confirm_pool_domain (cell-records/src/records/domain_media.rs)
 rust/crates/cli/src/main.rs	operator_dialer	shell	opens the operator identity of the arguments and builds the dialer; open callees: operator (cli/src/arguments.rs), open_operator (deploy/src/providers.rs)
 rust/crates/cli/src/main.rs	print	shell	prints one JSON value
+rust/crates/columnar/src/batch.rs	accumulate_array_copy_bytes	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	admit_cell_read	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	all_columns_filter_sliceable	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	all_null_column	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	append_column	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	append_funded_column	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	append_survivors	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	arrow_cell	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	arrow_cell_is_null	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	arrow_cells	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	arrow_relayout_bound_or_none	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	arrow_value	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	arrow_value_bound	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	borrow_plain_arrow	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	bound	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	build_null_filled_picks	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	build_one_union_source_layout	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	build_read_checks	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	build_relayout_picks	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	bytes	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	can_widen_mixed_source	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	candidate_window	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	children_are_uniform	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	classify_scalar_active_array	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	collect_flat_logicals	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	collect_scalar_picks	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	collect_union_leg_picks	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	column_at	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	column_reservation	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	compact_relayout_bound	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	compact_relayout_source	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	conform_array	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	conform_column	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	conform_fixed_list_array	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	conform_list_array	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	conform_null_array	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	conform_scalar_array	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	conform_struct_array	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	conform_union_array	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	conform_var_list_array	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	contiguous	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	contiguous_source	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	convert_relayout_array	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	copy_and_cover_compact	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	copy_mixed_result	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	copyable	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	count	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	cut	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	distinct_charges	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	duplicate	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	duplicate_for_projection	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	eligible_relayout_source	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	empty	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	empty_fragment_null_vector	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	empty_with_width	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	evaluated_cell_type	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	exact_logical_compatible	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	exact_nested_result_leg	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	exact_result_cell	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	execution_value	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	expand_selected_sources	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	expanded_column	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	expansion_owners	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	expansion_source	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	expression_cell	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	fill_unmatched_until	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	filter_one_column	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	filter_slice_fits	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	find_target_leg	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	finish_arrow_relayout	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	finish_expression_page	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	finish_relayout_copy	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	finish_scalar_nullable_copy	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	flat_copy_bytes	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	fragment_boundaries	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	fragment_column	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	fragment_source	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	fragment_vector	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	from_funded	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	from_funded_parts	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	from_rows	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	funded_arrow_cell	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	gather_cells	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	gather_column_cells	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	gather_column_rows	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	gather_column_rows_iter	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	gather_join_probe	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	gather_list_pages	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	gather_nullable_column	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	gather_nullable_column_iter	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	gather_scalar_result	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	get	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	get_unnest	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	has_run_end_child	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	interleave_or_fallback	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	interleave_union_leg	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	is_unit_step_contiguous	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	iter	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	join_probe_rows	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	joined_nullable	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	joined_union	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	len	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	list_page_matches_layout	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	list_value_leg	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	list_values	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	lookup_scalar_input	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	map_union_source_layouts	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	materialize_taken_rows	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	new	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	next	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	next_uniform_evaluated_run	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	null_at	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	null_test	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	null_var_binary_has_bytes	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	nullable_children_compatible	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	ordinal_column	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	ordinal_column_by	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	owned_projection_bytes	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	owner	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	pack_evaluated_cells	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	pack_evaluated_column	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	pack_scalar_cells	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	pack_scalar_values	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	pack_typed_evaluated_run	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	pack_utf8_cells	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	pack_utf8_values	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	packable_decimal	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	page_charges	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	partition_mixed_cells	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	plain_result_children	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	plain_scalar	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	prepare_column_read_check	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	project	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	projection_page_bytes	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	push	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	push_run	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	push_surviving_run	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	readable	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	readable_list_type	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	reduce_list_value_legs	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	register_take_source	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	relayout	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	relayout_one_source	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	relayout_output	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	relayout_result	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	relayout_spatial_probe_output	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	remaining	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	remove_column	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	reserve_filter_output	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	resolve_exact_cell_type	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	resolve_scalar_cell	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	resolve_take_cell	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	resolve_union_cell_pick	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	retain_list_spans	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	retained_bytes	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	retype_relayout_source	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	row_error	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	runs	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	scalar_cell_bytes	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	scalar_cell_logical	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	scalar_result_type	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	select	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	select_predicate	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	settled	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	skip_complete_pages	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	slice	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	slice_visible_bytes	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	source	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	source_layouts	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	stable_encoded_result_layout	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	stable_list_values	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	stable_read_layout	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	stable_scalar	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	stable_values	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	strip_maybe	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	take_arrow_rows	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	times	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	to_rows	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	try_clone	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	try_interleave_uniform	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	try_pack_all_float_vectors	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	try_pack_leading_float_run	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	try_reserve_relayout	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	uniform_fragment_bound	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	uniform_fragment_vector	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	union_list_value_legs	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	validate	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	validate_readable	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	validate_readable_cell	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	value	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	vector	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	window	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	with_column_capacity	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	working_set_bytes	shell	batch_step decides
 rust/crates/cow-tree/src/lib.rs	reachable	shell	passes the root to reachable_many; open callees: reachable_many (this file)
 rust/crates/cow-tree/src/lib.rs	visit_all	shell	passes the call to visit_page; open callees: visit_page (this file)
 rust/crates/crypto/src/cbor.rs	str	shell	std::str::from_utf8 boundary over verified Reader::part(Kind::Text)
@@ -2254,6 +2823,412 @@ rust/crates/fold-persisted/src/typed_cell.rs	stored	shell	one stored form for ea
 rust/crates/fold-persisted/src/typed_cell.rs	stored_primitive	shell	one stored cell for each infallible primitive value
 rust/crates/fold-persisted/src/typed_cell.rs	stored_scalar_type	shell	one stored scalar type for each scalar column type
 rust/crates/fold-persisted/src/typed_cell.rs	stored_type	shell	one stored type for each type of a column
+rust/crates/format/src/batch.rs	admission_at	shell	batch_step decides
+rust/crates/format/src/batch.rs	admissions	shell	batch_step decides
+rust/crates/format/src/batch.rs	admit	shell	batch_step decides
+rust/crates/format/src/batch.rs	append_empty_delete_units	shell	batch_step decides
+rust/crates/format/src/batch.rs	append_empty_retry_horizons	shell	batch_step decides
+rust/crates/format/src/batch.rs	append_empty_write_admissions	shell	batch_step decides
+rust/crates/format/src/batch.rs	append_event_positions	shell	batch_step decides
+rust/crates/format/src/batch.rs	append_origins	shell	batch_step decides
+rust/crates/format/src/batch.rs	append_put_admission	shell	batch_step decides
+rust/crates/format/src/batch.rs	append_retry_horizons	shell	batch_step decides
+rust/crates/format/src/batch.rs	attach_keyed_columns	shell	batch_step decides
+rust/crates/format/src/batch.rs	attach_put_keys	shell	batch_step decides
+rust/crates/format/src/batch.rs	binary_cell_bytes	shell	batch_step decides
+rust/crates/format/src/batch.rs	borrow_event	shell	batch_step decides
+rust/crates/format/src/batch.rs	build_entity_keys_column	shell	batch_step decides
+rust/crates/format/src/batch.rs	build_event_batch	shell	batch_step decides
+rust/crates/format/src/batch.rs	build_event_batch_with_recency	shell	batch_step decides
+rust/crates/format/src/batch.rs	build_event_op_union	shell	batch_step decides
+rust/crates/format/src/batch.rs	build_event_positions_column	shell	batch_step decides
+rust/crates/format/src/batch.rs	build_op_lookup	shell	batch_step decides
+rust/crates/format/src/batch.rs	build_put_operations_union	shell	batch_step decides
+rust/crates/format/src/batch.rs	build_single_put_column	shell	batch_step decides
+rust/crates/format/src/batch.rs	build_tombstone_batch	shell	batch_step decides
+rust/crates/format/src/batch.rs	can_copy_put_cell	shell	batch_step decides
+rust/crates/format/src/batch.rs	cell	shell	batch_step decides
+rust/crates/format/src/batch.rs	collect_event_recencies	shell	batch_step decides
+rust/crates/format/src/batch.rs	compact_put_documents	shell	batch_step decides
+rust/crates/format/src/batch.rs	compacted_event_schema	shell	batch_step decides
+rust/crates/format/src/batch.rs	copy_compaction_batch	shell	batch_step decides
+rust/crates/format/src/batch.rs	copy_encoded_batch_with_recency	shell	batch_step decides
+rust/crates/format/src/batch.rs	copy_event_batch	shell	batch_step decides
+rust/crates/format/src/batch.rs	copy_event_batch_with_recency	shell	batch_step decides
+rust/crates/format/src/batch.rs	copy_spill_column	shell	batch_step decides
+rust/crates/format/src/batch.rs	copy_spill_event_ranges	shell	batch_step decides
+rust/crates/format/src/batch.rs	decode_origin	shell	batch_step decides
+rust/crates/format/src/batch.rs	decode_position	shell	batch_step decides
+rust/crates/format/src/batch.rs	empty_evidence	shell	batch_step decides
+rust/crates/format/src/batch.rs	encode_put_value_refs	shell	batch_step decides
+rust/crates/format/src/batch.rs	entity_key	shell	batch_step decides
+rust/crates/format/src/batch.rs	estimate_projected_put_cell	shell	batch_step decides
+rust/crates/format/src/batch.rs	estimate_put_column_read_bytes	shell	batch_step decides
+rust/crates/format/src/batch.rs	estimate_put_read_bytes	shell	batch_step decides
+rust/crates/format/src/batch.rs	event_arrow_error	shell	batch_step decides
+rust/crates/format/src/batch.rs	event_batch	shell	batch_step decides
+rust/crates/format/src/batch.rs	event_batch_with_recency	shell	batch_step decides
+rust/crates/format/src/batch.rs	event_charges	shell	batch_step decides
+rust/crates/format/src/batch.rs	event_columns	shell	batch_step decides
+rust/crates/format/src/batch.rs	event_fields	shell	batch_step decides
+rust/crates/format/src/batch.rs	event_position	shell	batch_step decides
+rust/crates/format/src/batch.rs	event_ref	shell	batch_step decides
+rust/crates/format/src/batch.rs	event_ref_at	shell	batch_step decides
+rust/crates/format/src/batch.rs	event_schema	shell	batch_step decides
+rust/crates/format/src/batch.rs	event_schema_bytes	shell	batch_step decides
+rust/crates/format/src/batch.rs	event_time_type	shell	batch_step decides
+rust/crates/format/src/batch.rs	extend_page_events	shell	batch_step decides
+rust/crates/format/src/batch.rs	find_field	shell	batch_step decides
+rust/crates/format/src/batch.rs	finish_event_batch	shell	batch_step decides
+rust/crates/format/src/batch.rs	fixed_column	shell	batch_step decides
+rust/crates/format/src/batch.rs	fund_shared_op_union	shell	batch_step decides
+rust/crates/format/src/batch.rs	fund_shared_put_batch	shell	batch_step decides
+rust/crates/format/src/batch.rs	funded_put_batch	shell	batch_step decides
+rust/crates/format/src/batch.rs	has_redacted_leg	shell	batch_step decides
+rust/crates/format/src/batch.rs	header	shell	batch_step decides
+rust/crates/format/src/batch.rs	holds_evidence	shell	batch_step decides
+rust/crates/format/src/batch.rs	iid	shell	batch_step decides
+rust/crates/format/src/batch.rs	iids	shell	batch_step decides
+rust/crates/format/src/batch.rs	is_empty	shell	batch_step decides
+rust/crates/format/src/batch.rs	keys	shell	batch_step decides
+rust/crates/format/src/batch.rs	layout_too_large	shell	batch_step decides
+rust/crates/format/src/batch.rs	leg_op	shell	batch_step decides
+rust/crates/format/src/batch.rs	len	shell	batch_step decides
+rust/crates/format/src/batch.rs	lookup_event_op	shell	batch_step decides
+rust/crates/format/src/batch.rs	map_unplaced_error	shell	batch_step decides
+rust/crates/format/src/batch.rs	measure_put_compaction_bytes	shell	batch_step decides
+rust/crates/format/src/batch.rs	new	shell	batch_step decides
+rust/crates/format/src/batch.rs	op_leg	shell	batch_step decides
+rust/crates/format/src/batch.rs	operation	shell	batch_step decides
+rust/crates/format/src/batch.rs	operation_fields	shell	batch_step decides
+rust/crates/format/src/batch.rs	operations	shell	batch_step decides
+rust/crates/format/src/batch.rs	optional_column_place	shell	batch_step decides
+rust/crates/format/src/batch.rs	origin	shell	batch_step decides
+rust/crates/format/src/batch.rs	origin_array	shell	batch_step decides
+rust/crates/format/src/batch.rs	origins	shell	batch_step decides
+rust/crates/format/src/batch.rs	owned_event_batch	shell	batch_step decides
+rust/crates/format/src/batch.rs	owned_live_event_schema	shell	batch_step decides
+rust/crates/format/src/batch.rs	owned_put_batch	shell	batch_step decides
+rust/crates/format/src/batch.rs	owned_tombstone_batch	shell	batch_step decides
+rust/crates/format/src/batch.rs	page_events	shell	batch_step decides
+rust/crates/format/src/batch.rs	position_layout_tag	shell	batch_step decides
+rust/crates/format/src/batch.rs	positions	shell	batch_step decides
+rust/crates/format/src/batch.rs	prepare_page_events	shell	batch_step decides
+rust/crates/format/src/batch.rs	prepare_put_page_info	shell	batch_step decides
+rust/crates/format/src/batch.rs	put_batch	shell	batch_step decides
+rust/crates/format/src/batch.rs	put_binary_cell	shell	batch_step decides
+rust/crates/format/src/batch.rs	put_cell_is_present	shell	batch_step decides
+rust/crates/format/src/batch.rs	put_column_field	shell	batch_step decides
+rust/crates/format/src/batch.rs	put_columns	shell	batch_step decides
+rust/crates/format/src/batch.rs	put_document	shell	batch_step decides
+rust/crates/format/src/batch.rs	put_field_cell	shell	batch_step decides
+rust/crates/format/src/batch.rs	put_layout	shell	batch_step decides
+rust/crates/format/src/batch.rs	read	shell	batch_step decides
+rust/crates/format/src/batch.rs	read_event	shell	batch_step decides
+rust/crates/format/src/batch.rs	read_event_set_aside	shell	batch_step decides
+rust/crates/format/src/batch.rs	read_event_with_put_columns	shell	batch_step decides
+rust/crates/format/src/batch.rs	read_put_cell_or_absent	shell	batch_step decides
+rust/crates/format/src/batch.rs	read_put_columns_or_all	shell	batch_step decides
+rust/crates/format/src/batch.rs	read_put_document	shell	batch_step decides
+rust/crates/format/src/batch.rs	recency_field	shell	batch_step decides
+rust/crates/format/src/batch.rs	reject_retired_event_fields	shell	batch_step decides
+rust/crates/format/src/batch.rs	require_event_layout	shell	batch_step decides
+rust/crates/format/src/batch.rs	require_redacted_position	shell	batch_step decides
+rust/crates/format/src/batch.rs	reserve_event_read	shell	batch_step decides
+rust/crates/format/src/batch.rs	reserve_put_column_scratch	shell	batch_step decides
+rust/crates/format/src/batch.rs	resolve_event_put_fields	shell	batch_step decides
+rust/crates/format/src/batch.rs	retry_horizon	shell	batch_step decides
+rust/crates/format/src/batch.rs	retry_horizons	shell	batch_step decides
+rust/crates/format/src/batch.rs	settle_or_reserve_put	shell	batch_step decides
+rust/crates/format/src/batch.rs	summary	shell	batch_step decides
+rust/crates/format/src/batch.rs	timestamp	shell	batch_step decides
+rust/crates/format/src/batch.rs	timestamp_at	shell	batch_step decides
+rust/crates/format/src/batch.rs	timestamp_values	shell	batch_step decides
+rust/crates/format/src/batch.rs	try_copy_put_column_fast	shell	batch_step decides
+rust/crates/format/src/batch.rs	units	shell	batch_step decides
+rust/crates/format/src/batch.rs	units_at	shell	batch_step decides
+rust/crates/format/src/batch.rs	validate_admissions	shell	batch_step decides
+rust/crates/format/src/batch.rs	validate_delete_units	shell	batch_step decides
+rust/crates/format/src/batch.rs	validate_filled_columns	shell	batch_step decides
+rust/crates/format/src/batch.rs	validate_mixed_positions	shell	batch_step decides
+rust/crates/format/src/batch.rs	validate_put_batch_inputs	shell	batch_step decides
+rust/crates/format/src/batch.rs	validate_spill_header	shell	batch_step decides
+rust/crates/format/src/batch.rs	validate_spill_page_rows	shell	batch_step decides
+rust/crates/format/src/batch.rs	validate_spill_sources	shell	batch_step decides
+rust/crates/format/src/batch.rs	with_delete_units	shell	batch_step decides
+rust/crates/format/src/batch.rs	with_event_origins	shell	batch_step decides
+rust/crates/format/src/batch.rs	with_event_positions	shell	batch_step decides
+rust/crates/format/src/batch.rs	with_evidence_columns	shell	batch_step decides
+rust/crates/format/src/batch.rs	with_retry_horizons	shell	batch_step decides
+rust/crates/format/src/batch.rs	with_same_schema	shell	batch_step decides
+rust/crates/format/src/batch.rs	with_write_admissions	shell	batch_step decides
+rust/crates/format/src/ipc/read.rs	account_for_repeated_columns	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	adapt_stream_batch	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	add	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	align_ipc_block	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	align_ipc_body	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	block	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	block_bound	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	block_header	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	block_message	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	block_range	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	block_slice	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	body	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	bytes	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	check_block_message	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	check_stated_buffers	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	copy_block	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	decode_event_page	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	decode_file_page	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	decode_file_page_direct	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	decode_iid_page	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	decode_page	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	decode_prepared	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	decode_prepared_header	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	decode_projected_buffer_reserved	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	decode_projected_page	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	decode_projected_page_reserved	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	decode_projection	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	decode_schema_message	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	decode_stream_batch	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	decode_unexpanded_page	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	dictionary	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	dictionary_bound	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	dictionary_range	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	file_block	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	fmt	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	from_buffer	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	from_bytes	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	from_copy_file	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	from_footer	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	from_input	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	from_inspected_buffer	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	from_inspected_reader	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	from_inspected_reader_with_retained_ranges	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	from_parsed_footer	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	from_reader	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	full_page_decode_bound	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	hold_to	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	ipc_body_aligned	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	is_identity	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	leg_narrows_put	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	load_dictionary	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	message_fault	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	narrow_put_projection	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	native	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	needs_copy	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	new	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	next	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	next_batch	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	next_message	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	normalize_message_null_counts	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	open	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	open_inspected	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	open_pages	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	own_block	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	own_dictionary	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	own_page	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	page_allocation_bound	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	page_bound	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	page_metadata_range	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	page_range	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	page_rows	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	prepare	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	prepare_block	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	prepare_block_header	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	projected_block	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	projection_indices	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	read	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	read_block	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	read_block_copy	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	read_buffer	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	read_buffer_with_schema	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	read_bytes	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	read_contiguous	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	read_contiguous_with_schema	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	read_event_page	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	read_event_page_reserved	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	read_footer_place	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	read_frames	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	read_message_body	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	read_message_header	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	read_page	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	read_schema_header	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	read_schema_message	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	read_stated	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	read_stream	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	read_with_schema	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	restore_projected_columns	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	restore_spill_page_schema	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	retain_from	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	revalidate_normalized_message	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	schema	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	schema_message_metadata	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	seek	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	slice_retained_stream_body	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	stream_batch_header	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	stream_batch_needs_normalization	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	stream_body_alignment	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	validate_decimal_metadata	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	verify	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	wide	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	wide_composite	shell	read_step decides
+rust/crates/format/src/ipc/read.rs	with_header	shell	read_step decides
+rust/crates/format/src/metadata.rs	adopt_node_children	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	align_statistics	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	any_field	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	any_kind	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	append_leaf	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	assemble_boolean_statistics	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	assemble_leaf_statistics	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	assemble_statistics	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	assemble_struct_statistics	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	base	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	base_offset	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	bloom	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	bound	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	build_field_values	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	build_joined_columns_field	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	build_leaf_columns	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	build_list	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	build_list_field_values	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	build_native_leg_array	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	build_run_stat_nodes	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	build_struct	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	build_struct_field_values	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	byte_bounds	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	bytes	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	child_index	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	collect_leaf_column_types	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	collect_native_node_legs	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	collect_typed_span_sources	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	column_at	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	column_sketches	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	column_stat_field	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	columns	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	compute_stored_index_bytes	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	concat_aligned_leaf_arrays	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	corrupt	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	count	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	damaged	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	decode_fallback_node	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	decode_iid_branch_value	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	decode_recency_branch_value	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	decode_recency_bucket_rows	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	decode_recency_bucket_value	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	decode_union_node	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	directory_in	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	eq	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	extract_struct_span	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	field	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	finish	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	flag	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	fmt	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	fold_sketches	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	from_nodes	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	from_run_statistics	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	has_blooms	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	has_point_prefix	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	has_redacted_assertions	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	has_typed_leaf_columns	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	holds_only	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	imported_batch	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	invalid	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	is_empty	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	is_present	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	is_sketching	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	kind	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	last_child	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	latest_end	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	leaf_columns_field	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	leaf_columns_ref	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	leaf_count	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	leaves	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	len	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	list_element_column	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	list_item	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	max_timestamp	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	may_hold	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	measure	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	metadata_schema	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	metadata_size	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	min_timestamp	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	name	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	named	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	native_batch	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	node_value	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	nullable_span_picks	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	numeric	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	page_directory	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	page_metadata_reservation	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	physical_iids	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	placed_children	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	placed_root	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	primitive	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	push	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	push_branch_children	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	push_length	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	push_native_node_part	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	read	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	read_branch	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	read_file	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	read_iid_branch	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	read_index	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	read_plain_metadata	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	read_point_directory	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	read_reader	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	read_recency_branch	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	read_reserved	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	read_with_directory_cache	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	recency_branches	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	require_leaf_per_page	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	require_one_tree	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	require_placed	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	required	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	retained_node_bytes	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	root_column	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	root_index	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	rooted	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	rows	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	selected_source_picks	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	serialization_bound	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	sketch_scratch	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	sketching	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	statistics	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	stored	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	stored_column_bytes	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	stored_columns	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	stored_leaf	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	stored_leaf_columns_ref	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	stored_statistics	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	supports_direct_statistics	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	timestamp_bound	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	try_direct_leaf_columns	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	typed_ree_layout	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	typed_statistics_layout	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	typed_struct_layout	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	typed_union_layout	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	unread	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	unrooted	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	validate_child	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	validate_node_and_collect_types	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	validate_recency_children	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	values	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	verify_run_stat_leaf_counts	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	with_column_sketches	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	with_page_directory	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	write	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	write_charged_leaf	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	write_iid_branch	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	write_index	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	write_leaf	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	write_leaf_reserved	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	write_leaf_with_summary_reserved	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	write_nil	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	write_recency_branch	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	write_run_index	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	write_slot_overlay	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	write_to	shell	metadata_step decides
 rust/crates/grpc/src/admission.rs	drop	shell	one cancellation
 rust/crates/grpc/src/arrow.rs	batch	shell	passes the call to the encoder, or projects the record batch
 rust/crates/grpc/src/arrow.rs	build	shell	reserves the given bound and then runs the caller's builder
@@ -2719,7 +3694,117 @@ rust/crates/identity/src/operator.rs	verify	shell	Trust::validate and OperatorSu
 rust/crates/identity/src/trust.rs	certified	shell	parse_leaf decides; open callees: parse_leaf (identity/src/certificate.rs)
 rust/crates/identity/src/trust.rs	named	shell	certified decides; open callees: leaf (identity/src/certificate.rs)
 rust/crates/identity/src/trust.rs	verify	shell	validate and certified decide; open callees: validate (this file), leaf (identity/src/certificate.rs)
+rust/crates/index/src/section.rs	active_sections	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	add	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	add_at	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	add_expiry	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	admits_version	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	amount	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	append	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	applied	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	apply	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	block	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	bytes	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	candidates	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	carries	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	change_mask	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	charge	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	cmp	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	combine	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	continuing	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	corrupt	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	count	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	counted	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	damage	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	decode	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index/src/section.rs	decode_charging	shell	passes the call to decode_range; open callees: decode_range (this file)
+rust/crates/index/src/section.rs	decode_range	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	decode_ranges	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	decode_run	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	default	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	directory	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	edit	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	encode	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	encode_directory	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	encode_entry	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	entries	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	entries_bitemporal	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	entries_by	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	entries_in	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	entries_read_bytes	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	entries_valid	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	entries_valid_slices	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	entry_read_bytes	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	eq	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	exists	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	exists_matching	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	finalize_rebuilt_payload	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	first_counted_key	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	for_sections	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	from	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	from_deltas	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	from_le_sums	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	hides	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	holds_whole_run	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	in_order	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	in_range	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	indexes_in_range	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	into_entries	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	is_sliced	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	key	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	len	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	masking	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	merge	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	negate	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	new	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	next	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	opening	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	partial_cmp	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	payload	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	place_prefix	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	planned	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	read	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	read_bytes	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	read_delta_payload	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	read_literal	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	record	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	restamp	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	restart	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	restarts	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	retaining	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	run	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	scan	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	scan_valid	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	scan_valid_slices	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	section	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	section_matches	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	seek	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	selecting	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	shared_prefix	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	signed	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	signed_summary	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	signed_writes	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	sorted	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	split	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	summary	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	summary_evidence	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	summary_slices	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	summary_valid	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	take_bytes	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	take_entry	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	temporal_bounds	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	through	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	total_boundary	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	valid_key	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	view	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	weight	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	widen	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	within	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	write	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	write_delta_payload	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	write_literal_payload	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	zone_map	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index/src/section.rs	zone_map_counts	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/keys/src/bucket.rs	derive	shell	one HKDF call; its error becomes an envelope error; open callees: hkdf_sha256 (crypto/src/symmetric.rs)
 rust/crates/keys/src/bucket.rs	derived_key	shell	unwraps the master through unwrap_master and passes it to derive; open callees: unwrap_master (this file)
 rust/crates/keys/src/bucket.rs	master	shell	passes the call to unwrap_master; open callees: unwrap_master (this file)

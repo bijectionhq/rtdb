@@ -43,7 +43,8 @@
     "proof::laws::a_birth_has_one_image": "verification/verus/birth_image/laws.rs",
     "proof::laws::a_made_fork_is_admitted": "verification/verus/birth_image/laws.rs",
     "proof::laws::a_signed_fork_reads_back": "verification/verus/birth_image/laws.rs",
-    "proof::laws::a_created_database_reads_back": "verification/verus/birth_image/laws.rs"
+    "proof::laws::a_created_database_reads_back": "verification/verus/birth_image/laws.rs",
+    "proof::birth_image::OriginRecord::decode": "rust/crates/history/src/lineage/birth_image.rs"
   },
   "controls": {
     "a_cut_loses_its_filter": {
@@ -371,6 +372,40 @@
           "file": "rust/crates/history/src/lineage/birth_image.rs",
           "function": "decode",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "origin_record_decode_reads_wrong_tag": {
+      "defect": "OriginRecord::decode reads tag 26 when tag 18 is present.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "find": "        if has(bytes, 18) {\n            let (point, rest) = take_bytes(bytes, 18)?;",
+          "replace": "        if has(bytes, 18) {\n            let (point, rest) = take_bytes(bytes, 26)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forked_record_decode_reads_wrong_child_tag": {
+      "defect": "ForkedRecord::decode reads child tag 18 instead of 10.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "find": "        let (child, rest) = take_fixed::<16>(bytes, 10)?;\n        #[cfg(verus_keep_ghost)]\n        proof_decl! { let ghost r1 = rest@; }\n        let (origin, rest) = OriginRecord::decode(rest)?;",
+          "replace": "        let (child, rest) = take_fixed::<16>(bytes, 18)?;\n        #[cfg(verus_keep_ghost)]\n        proof_decl! { let ghost r1 = rest@; }\n        let (origin, rest) = OriginRecord::decode(rest)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
         }
       ]
     }

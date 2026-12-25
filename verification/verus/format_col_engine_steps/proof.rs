@@ -1,0 +1,17 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/columnar/src/batch_step.rs"]
+pub mod col_batch_step;
+
+#[path = "../../../rust/crates/format/src/ipc/read_step.rs"]
+pub mod ipc_read_step;
+
+#[path = "../../../rust/crates/format/src/metadata/metadata_step.rs"]
+pub mod metadata_step;
+
+#[path = "../../../rust/crates/format/src/batch/batch_step.rs"]
+pub mod fmt_batch_step;
+
+mod laws;
+
+fn main() {}

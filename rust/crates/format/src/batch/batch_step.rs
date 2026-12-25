@@ -1,0 +1,443 @@
+//! Pure verified decision steps carved from `format/src/batch.rs`.
+//!
+//! Covers row-bounds checks, event-page header and layout budget arithmetic, tombstone and
+//! put-batch input validation, put compaction and shared-backing settlement plans, optional
+//! position-layout resolution, redacted-leg inclusion, put-column build routing, event read
+//! reservation accounting, retry-horizon and spill-range guards, and empty recency attachment.
+//!
+//! `verification/verus/format_col_engine_steps` mounts this file and `rust/crates/format` verifies it in place.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Tag mirroring `EventPositionLayout` for pure position-column encoding decisions.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum PositionLayoutTag {
+    Unpositioned,
+    Positioned,
+    Mixed,
+}
+
+/// Resolution of how `with_event_positions` handles the optional event-position column.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum PositionLayoutAction {
+    Omit,
+    CheckUnpositioned,
+    EncodePositioned,
+    EncodeMixed,
+}
+
+/// Strategy for encoding values of one put column after fast-path gather/selected attempts.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum PutEncodeMode {
+    FundedCopy,
+    FundedBuild,
+    PlainCopy,
+    PlainBuild,
+}
+
+/// Whether a row index lies strictly within a batch of `len` rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> row < len,
+))]
+pub fn row_in_bounds(row: usize, len: usize) -> bool {
+    row < len
+}
+
+/// Checked total reservation for event page headers (`rows * 256 + 65_536 + metadata`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(total) ==> (total as int == (rows as int) * 256 + 65_536 + (metadata as int)),
+        out is None <==> (rows as int) * 256 + 65_536 + (metadata as int) > usize::MAX as int,
+))]
+pub fn event_charges_bound(rows: usize, metadata: usize) -> Option<usize> {
+    if rows > usize::MAX / 256 {
+        return None;
+    }
+    let row_bytes = rows * 256;
+    if row_bytes > usize::MAX - 65_536 {
+        return None;
+    }
+    let headers = row_bytes + 65_536;
+    if metadata > usize::MAX - headers {
+        return None;
+    }
+    Some(metadata + headers)
+}
+
+/// Whether `types_bytes` and `layout_bytes` fit together inside `max_bytes`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (types_bytes <= max_bytes && layout_bytes <= max_bytes - types_bytes),
+))]
+pub fn layout_fits_budget(types_bytes: usize, layout_bytes: usize, max_bytes: usize) -> bool {
+    types_bytes <= max_bytes && layout_bytes <= max_bytes - types_bytes
+}
+
+/// Validates tombstone IID width, null count, and optional delete-interval count agreement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (
+            value_width == 16
+            && null_count == 0
+            && match intervals_len {
+                Some(n) => n == iids_len,
+                None => true,
+            }
+        ),
+))]
+pub fn tombstone_inputs_valid(
+    iids_len: usize,
+    value_width: i32,
+    null_count: usize,
+    intervals_len: Option<usize>,
+) -> bool {
+    if value_width != 16 || null_count != 0 {
+        return false;
+    }
+    match intervals_len {
+        Some(n) => n == iids_len,
+        None => true,
+    }
+}
+
+/// Validates that put-batch documents and headers agree on count, nullability, struct kind, and ops.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (
+            doc_len == headers_len
+            && null_count == 0
+            && is_struct
+            && all_valid_headers
+        ),
+))]
+pub fn put_batch_inputs_valid(
+    doc_len: usize,
+    headers_len: usize,
+    null_count: usize,
+    is_struct: bool,
+    all_valid_headers: bool,
+) -> bool {
+    doc_len == headers_len && null_count == 0 && is_struct && all_valid_headers
+}
+
+/// Initial selected-byte estimate (`rows * 64 + 4096`) for put-batch compaction evaluation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(v) ==> (v as int == (rows as int) * 64 + 4096),
+        out is None <==> (rows as int) * 64 + 4096 > usize::MAX as int,
+))]
+pub fn put_compaction_initial_selected(rows: usize) -> Option<usize> {
+    if rows > usize::MAX / 64 {
+        return None;
+    }
+    let scaled = rows * 64;
+    if scaled > usize::MAX - 4096 {
+        return None;
+    }
+    Some(scaled + 4096)
+}
+
+/// Whether put-batch compaction measurement must inspect cells (hidden rows or below retained size).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (hidden || selected < retained),
+))]
+pub fn put_compaction_scan_continues(hidden: bool, selected: usize, retained: usize) -> bool {
+    hidden || selected < retained
+}
+
+/// Computes shared-backing accounting `(shared, shared_bytes, layout_bytes, document_bytes)` for `put_batch`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some((shared, shared_bytes, layout_bytes, document_bytes)) ==> (
+            shared == (funded && !copied)
+            && shared_bytes == if funded && !copied { doc_buffer_bytes } else { 0 }
+            && layout_bytes == if funded && !copied { doc_layout_bytes } else { 0 }
+            && document_bytes == doc_array_bytes - shared_bytes
+        ),
+        out is None <==> (funded && !copied && doc_array_bytes < doc_buffer_bytes),
+))]
+pub fn put_batch_shared_plan(
+    funded: bool,
+    copied: bool,
+    doc_array_bytes: usize,
+    doc_buffer_bytes: usize,
+    doc_layout_bytes: usize,
+) -> Option<(bool, usize, usize, usize)> {
+    let shared = funded && !copied;
+    let shared_bytes = if shared { doc_buffer_bytes } else { 0 };
+    let layout_bytes = if shared { doc_layout_bytes } else { 0 };
+    if doc_array_bytes < shared_bytes {
+        return None;
+    }
+    Some((shared, shared_bytes, layout_bytes, doc_array_bytes - shared_bytes))
+}
+
+/// Checked memory bound for `put_batch` header columns, documents, keys, and layout overhead.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(total) ==> (
+            total as int
+                == (rows as int) * (row_bytes as int)
+                    + (document_bytes as int)
+                    + (keys_bytes as int)
+                    + (layout_bytes as int)
+                    + 4096
+        ),
+        row_bytes > 0 ==> (
+            out is None <==> (
+                (rows as int) * (row_bytes as int)
+                    + (document_bytes as int)
+                    + (keys_bytes as int)
+                    + (layout_bytes as int)
+                    + 4096
+                    > usize::MAX as int
+            )
+        ),
+))]
+pub fn put_batch_header_bound(
+    rows: usize,
+    row_bytes: usize,
+    document_bytes: usize,
+    keys_bytes: usize,
+    layout_bytes: usize,
+) -> Option<usize> {
+    let header_bytes = if row_bytes == 0 {
+        0usize
+    } else if rows > usize::MAX / row_bytes {
+        return None;
+    } else {
+        rows * row_bytes
+    };
+    if header_bytes > usize::MAX - document_bytes {
+        return None;
+    }
+    let a = header_bytes + document_bytes;
+    if a > usize::MAX - keys_bytes {
+        return None;
+    }
+    let b = a + keys_bytes;
+    if b > usize::MAX - layout_bytes {
+        return None;
+    }
+    let c = b + layout_bytes;
+    if c > usize::MAX - 4096 {
+        return None;
+    }
+    Some(c + 4096)
+}
+
+/// Checked final retained-byte settlement `batch_bytes - shared_bytes + layout_bytes` for `put_batch`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(v) ==> (
+            batch_bytes >= shared_bytes
+            && v as int == (batch_bytes as int) - (shared_bytes as int) + (layout_bytes as int)
+        ),
+        out is None <==> (
+            batch_bytes < shared_bytes
+            || (batch_bytes - shared_bytes) as int + (layout_bytes as int) > usize::MAX as int
+        ),
+))]
+pub fn put_batch_retained_bytes(
+    batch_bytes: usize,
+    shared_bytes: usize,
+    layout_bytes: usize,
+) -> Option<usize> {
+    if batch_bytes < shared_bytes {
+        return None;
+    }
+    let net = batch_bytes - shared_bytes;
+    if net > usize::MAX - layout_bytes {
+        return None;
+    }
+    Some(net + layout_bytes)
+}
+
+/// Resolves the action for `with_event_positions` from an optional declared layout and row scan.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Omit <==> (declared is None && all_none),
+        out is CheckUnpositioned <==> (declared matches Some(PositionLayoutTag::Unpositioned)),
+        out is EncodePositioned <==> (
+            (declared matches Some(PositionLayoutTag::Positioned))
+            || (declared is None && !all_none)
+        ),
+        out is EncodeMixed <==> (declared matches Some(PositionLayoutTag::Mixed)),
+))]
+pub fn resolve_position_layout(
+    declared: Option<PositionLayoutTag>,
+    all_none: bool,
+) -> PositionLayoutAction {
+    match declared {
+        Some(PositionLayoutTag::Unpositioned) => PositionLayoutAction::CheckUnpositioned,
+        Some(PositionLayoutTag::Positioned) => PositionLayoutAction::EncodePositioned,
+        Some(PositionLayoutTag::Mixed) => PositionLayoutAction::EncodeMixed,
+        None => {
+            if all_none {
+                PositionLayoutAction::Omit
+            } else {
+                PositionLayoutAction::EncodePositioned
+            }
+        }
+    }
+}
+
+/// Whether the operation union must include the `redacted` leg.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (redacted_count > 0 || declared_redacted_leg),
+))]
+pub fn include_redacted_leg(redacted_count: i32, declared_redacted_leg: bool) -> bool {
+    redacted_count > 0 || declared_redacted_leg
+}
+
+/// Selects the put-column value encoder based on copy mode and memory-budget presence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is FundedCopy <==> (has_memory && copy),
+        out is FundedBuild <==> (has_memory && !copy),
+        out is PlainCopy <==> (!has_memory && copy),
+        out is PlainBuild <==> (!has_memory && !copy),
+))]
+pub fn put_encode_mode(copy: bool, has_memory: bool) -> PutEncodeMode {
+    if has_memory {
+        if copy { PutEncodeMode::FundedCopy } else { PutEncodeMode::FundedBuild }
+    } else if copy {
+        PutEncodeMode::PlainCopy
+    } else {
+        PutEncodeMode::PlainBuild
+    }
+}
+
+/// Checked envelope byte estimate for reading one event row (struct + 512 + key + admission + units).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(v) ==> (
+            v as int == (header_size as int) + 512 + (key_len as int) + (admission_len as int) + (units_len as int)
+        ),
+        out is None <==> (
+            (header_size as int) + 512 + (key_len as int) + (admission_len as int) + (units_len as int)
+                > usize::MAX as int
+        ),
+))]
+pub fn event_read_envelope_bytes(
+    header_size: usize,
+    key_len: usize,
+    admission_len: usize,
+    units_len: usize,
+) -> Option<usize> {
+    if header_size > usize::MAX - 512 {
+        return None;
+    }
+    let a = header_size + 512;
+    if a > usize::MAX - key_len {
+        return None;
+    }
+    let b = a + key_len;
+    if b > usize::MAX - admission_len {
+        return None;
+    }
+    let c = b + admission_len;
+    if c > usize::MAX - units_len {
+        return None;
+    }
+    Some(c + units_len)
+}
+
+/// Checked accumulator step `bytes + cell + name_len + 256` for projected put-column read reservation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(v) ==> (v as int == (bytes as int) + (cell as int) + (name_len as int) + 256),
+        out is None <==> ((bytes as int) + (cell as int) + (name_len as int) + 256 > usize::MAX as int),
+))]
+pub fn event_read_column_bytes(bytes: usize, cell: usize, name_len: usize) -> Option<usize> {
+    if bytes > usize::MAX - cell {
+        return None;
+    }
+    let a = bytes + cell;
+    if a > usize::MAX - name_len {
+        return None;
+    }
+    let b = a + name_len;
+    if b > usize::MAX - 256 {
+        return None;
+    }
+    Some(b + 256)
+}
+
+/// Whether `append_put_admission` may attach an admission to a single unadmitted put batch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (rows == 1 && !has_existing_column),
+))]
+pub fn put_admission_allowed(rows: usize, has_existing_column: bool) -> bool {
+    rows == 1 && !has_existing_column
+}
+
+/// Checked reservation `rows * per_row + overhead` for evidence or retry-horizon columns.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(v) ==> (v as int == (rows as int) * (per_row as int) + (overhead as int)),
+        per_row > 0 ==> (
+            out is None <==> ((rows as int) * (per_row as int) + (overhead as int) > usize::MAX as int)
+        ),
+))]
+pub fn linear_column_bytes(rows: usize, per_row: usize, overhead: usize) -> Option<usize> {
+    let scaled = if per_row == 0 {
+        0usize
+    } else if rows > usize::MAX / per_row {
+        return None;
+    } else {
+        rows * per_row
+    };
+    if scaled > usize::MAX - overhead {
+        return None;
+    }
+    Some(scaled + overhead)
+}
+
+/// Whether a spill-compaction range set passes its header-level layout preconditions.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (has_first && !iid_is_ree && put_unencoded),
+))]
+pub fn spill_ranges_header_ok(has_first: bool, iid_is_ree: bool, put_unencoded: bool) -> bool {
+    has_first && !iid_is_ree && put_unencoded
+}
+
+/// Checked cell-copy reservation accumulation `bound + cell_bytes * 4` for spill compaction.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(v) ==> (v as int == (bound as int) + (cell_bytes as int) * 4),
+        out is None <==> ((bound as int) + (cell_bytes as int) * 4 > usize::MAX as int),
+))]
+pub fn spill_column_cell_bound(bound: usize, cell_bytes: usize) -> Option<usize> {
+    if cell_bytes > usize::MAX / 4 {
+        return None;
+    }
+    let extra = cell_bytes * 4;
+    if bound > usize::MAX - extra {
+        return None;
+    }
+    Some(bound + extra)
+}
+
+/// Whether `event_batch_with_recency` must insert an empty `_recency` column on an empty page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (recency && events_empty),
+))]
+pub fn needs_empty_recency_column(recency: bool, events_empty: bool) -> bool {
+    recency && events_empty
+}

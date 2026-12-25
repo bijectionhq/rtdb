@@ -63,6 +63,8 @@ mod member_end_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod receipt_write_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod records_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replace_step;
 use replace_step::{KeyTime, NameState, NewerPark, before_end, key_time, may_follow, parking};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -318,7 +320,7 @@ impl RouteGeneration {
     pub const FIRST: Self = Self(1);
 
     /// The generation after this one; 2^64 pool changes of one route are out of reach.
-    pub fn next(self) -> Self { Self(self.0.saturating_add(1)) }
+    pub fn next(self) -> Self { Self(records_step::next_route_generation(self.0)) }
 }
 
 /// One state of a route: the claim it belongs to (`incarnation`, fresh at every claim of a vacant route) and its
@@ -485,7 +487,9 @@ impl NamedRecord {
     }
 
     pub fn inherits_founder(&self) -> bool {
-        self.fork_source.is_some() || self.fork_reservation_pool.is_some() || self.succeeds.is_some()
+        records_step::inherits_founder_lineage(
+            self.fork_source.is_some(), self.fork_reservation_pool.is_some(), self.succeeds.is_some(),
+        )
     }
 }
 
@@ -541,9 +545,13 @@ impl Provisioned {
 
     /// Whether `self` reserves the same birth as `asked`, whoever of the same caller's keys came first.
     pub fn same_birth(&self, asked: &Self) -> bool {
-        self.owned_by(&asked.owner) && self.request == asked.request && self.pool == asked.pool
-            && self.stale_work_bound_micros == asked.stale_work_bound_micros
-            && self.held_until_micros.is_some() == asked.held_until_micros.is_some()
+        records_step::same_provisioned_birth(
+            self.owned_by(&asked.owner),
+            self.request == asked.request,
+            self.pool == asked.pool,
+            self.stale_work_bound_micros == asked.stale_work_bound_micros,
+            self.held_until_micros.is_some() == asked.held_until_micros.is_some(),
+        )
     }
 }
 
@@ -652,20 +660,14 @@ impl TerminalSealEvidenceRecord {
         if !self.is_split() {
             return Ok(());
         }
-        let mut ids = BTreeSet::new();
-        let distinct = self.split_children.iter().all(|(child, _)| *child != self.database && !child.0.is_nil() && ids.insert(*child));
+        let distinct = split_children_distinct(self.database, &self.split_children);
         if !bounds_step::is_a_split(
             self.cut_version.0, self.cut_time_micros.is_some(), distinct, self.split_source.is_some(),
             self.split_children.len(), logkeeper_contract::MAX_SPLIT_SUCCESSORS,
         ) {
             return Err(Anomaly::from_code(crate::errors::SEAL_TERMINAL, "A split requires a positive timed cut and bounded distinct filtered children"));
         }
-        if self.split_source.is_some_and(|source| {
-            source.database.0.is_nil() || source.cut.position == 0 || source.cut.time_micros.is_none()
-        }) {
-            return Err(Anomaly::from_code(crate::errors::SEAL_TERMINAL, "A split source requires a database and a positive timed cut"));
-        }
-        Ok(())
+        check_split_source(self.split_source)
     }
 
     /// Digest of the order that a committed terminal End selected. It leaves out what the ending node adds, the exact seal
@@ -676,40 +678,61 @@ impl TerminalSealEvidenceRecord {
         hasher.update(self.database.0.as_bytes());
         hasher.update(self.successor.as_bytes());
         hasher.update(self.cut_version.0.to_be_bytes());
-        match self.cut_time_micros {
-            Some(micros) => {
-                hasher.update([1]);
-                hasher.update(micros.to_be_bytes());
-            }
-            None => hasher.update([0]),
-        }
+        hash_opt_i64(&mut hasher, self.cut_time_micros);
         hasher.update(self.capture_digest);
-        if !self.split_children.is_empty() || self.split_source.is_some() || self.retain_for != 0 {
-            hasher.update(b"\0split\0");
-            hasher.update((self.split_children.len() as u64).to_be_bytes());
-            for (child, filter_digest) in &self.split_children {
-                hasher.update(child.0.as_bytes());
-                hasher.update(filter_digest);
-            }
-            match self.split_source {
-                Some(source) => {
-                    hasher.update([1]);
-                    hasher.update(source.database.0.as_bytes());
-                    hasher.update(source.cut.position.to_be_bytes());
-                    match source.cut.time_micros {
-                        Some(micros) => {
-                            hasher.update([1]);
-                            hasher.update(micros.to_be_bytes());
-                        }
-                        None => hasher.update([0]),
-                    }
-                }
-                None => hasher.update([0]),
-            }
-            hasher.update(self.retain_for.to_be_bytes());
+        if records_step::has_split_digest_extension(self.split_children.len(), self.split_source.is_some(), self.retain_for) {
+            hash_split_extension(&mut hasher, &self.split_children, self.split_source, self.retain_for);
         }
         hasher.finalize().into()
     }
+}
+
+fn split_children_distinct(database: Db, children: &[(Db, [u8; 32])]) -> bool {
+    let mut ids = BTreeSet::new();
+    children.iter().all(|(child, _)| *child != database && !child.0.is_nil() && ids.insert(*child))
+}
+
+fn check_split_source(source: Option<rtdb_log::terminal_register::TerminalSource>) -> Result<()> {
+    if let Some(source) = source
+        && !records_step::split_source_valid(source.database.0.is_nil(), source.cut.position, source.cut.time_micros.is_some())
+    {
+        return Err(Anomaly::from_code(crate::errors::SEAL_TERMINAL, "A split source requires a database and a positive timed cut"));
+    }
+    Ok(())
+}
+
+fn hash_opt_i64(hasher: &mut Sha256, value: Option<i64>) {
+    match value {
+        Some(micros) => {
+            hasher.update([1]);
+            hasher.update(micros.to_be_bytes());
+        }
+        None => hasher.update([0]),
+    }
+}
+
+fn hash_split_extension(
+    hasher: &mut Sha256,
+    children: &[(Db, [u8; 32])],
+    source: Option<rtdb_log::terminal_register::TerminalSource>,
+    retain_for: u64,
+) {
+    hasher.update(b"\0split\0");
+    hasher.update((children.len() as u64).to_be_bytes());
+    for (child, filter_digest) in children {
+        hasher.update(child.0.as_bytes());
+        hasher.update(filter_digest);
+    }
+    match source {
+        Some(source) => {
+            hasher.update([1]);
+            hasher.update(source.database.0.as_bytes());
+            hasher.update(source.cut.position.to_be_bytes());
+            hash_opt_i64(hasher, source.cut.time_micros);
+        }
+        None => hasher.update([0]),
+    }
+    hasher.update(retain_for.to_be_bytes());
 }
 
 mod due_reports;
@@ -859,17 +882,30 @@ async fn create_row_act<T: Serialize + serde::de::DeserializeOwned>(
                 SendOutcome::Unknown => Told::Unknown(prepared),
             }
         }
-        Act::Read => match register.read(key).await? {
-            Some(row) => Told::Found(row),
-            None => Told::Missing,
-        },
-        Act::Settle(prepared) => match register.settle(&prepared).await {
-            Ok(WriteSettlement::Applied(current)) => Told::Created(current.tag),
-            Ok(WriteSettlement::NotApplied(Some(Identified { value, tag, .. }))) => Told::Found(Tagged { value, tag }),
-            Ok(WriteSettlement::NotApplied(None) | WriteSettlement::Pending(_) | WriteSettlement::Unknown(_)) | Err(_) =>
-                Told::Unsettled,
-        },
+        Act::Read => read_created_row(register, key).await?,
+        Act::Settle(prepared) => settle_created_row(register, &prepared).await,
     })
+}
+
+async fn read_created_row<T: Serialize + serde::de::DeserializeOwned>(
+    register: &Register<T>, key: &RegisterKey,
+) -> Result<create_row_run::Told<PreparedWrite<T>, Tag, Tagged<T>, Anomaly>> {
+    match register.read(key).await? {
+        Some(row) => Ok(create_row_run::Told::Found(row)),
+        None => Ok(create_row_run::Told::Missing),
+    }
+}
+
+async fn settle_created_row<T: Serialize + serde::de::DeserializeOwned>(
+    register: &Register<T>, prepared: &PreparedWrite<T>,
+) -> create_row_run::Told<PreparedWrite<T>, Tag, Tagged<T>, Anomaly> {
+    use create_row_run::Told;
+    match register.settle(prepared).await {
+        Ok(WriteSettlement::Applied(current)) => Told::Created(current.tag),
+        Ok(WriteSettlement::NotApplied(Some(Identified { value, tag, .. }))) => Told::Found(Tagged { value, tag }),
+        Ok(WriteSettlement::NotApplied(None) | WriteSettlement::Pending(_) | WriteSettlement::Unknown(_))
+        | Err(_) => Told::Unsettled,
+    }
 }
 
 fn mismatched_row() -> Anomaly {
@@ -892,8 +928,17 @@ async fn unfinished_receipt_act(
         Act::Stands(row) => Told::Stands(row),
         Act::Delete(row) => delete_row(receipts, &row).await?,
         // A delete that nobody can ask about can still land.
-        Act::Settle(delete) => settle_row(receipts, &delete).await.unwrap_or(Told::Pending),
+        Act::Settle(delete) => settle_unfinished_delete(receipts, &delete).await,
     })
+}
+
+async fn settle_unfinished_delete(
+    receipts: &RemovableRegister<ReceiptRecord>, delete: &PreparedDelete,
+) -> drop_row_run::Told<Identified<ReceiptRecord>, PreparedDelete, Anomaly> {
+    match settle_row(receipts, delete).await {
+        Ok(told) => told,
+        Err(_error) => drop_row_run::Told::Pending,
+    }
 }
 
 /// Deletes exactly the write that was read as `row`.
@@ -1065,7 +1110,7 @@ impl ControlRecords {
     /// so an absent one leaves the request to its receipt, which may hold a settled answer, and then to the act.
     pub async fn refuse_ledger_rebuild(&self, cell: &Cell, db: Db) -> Result<()> {
         match self.require_rebuildable(cell, db).await {
-            Err(error) if error.code != crate::errors::CLASS_UNRECORDED => Err(error),
+            Err(error) if records_step::refuse_ledger_keeps_error(true, error.code == crate::errors::CLASS_UNRECORDED) => Err(error),
             _ => Ok(()),
         }
     }
@@ -1147,7 +1192,9 @@ impl ControlRecords {
 
     /// Whether the route of `db` is reserved for an import and not for the birth of `record`.
     async fn import_holds(&self, cell: &Cell, db: Db, record: &NamedRecord) -> Result<bool> {
-        Ok(self.birth_reserved(cell, db).await? && !self.attaches(db, record).await?)
+        let reserved = self.birth_reserved(cell, db).await?;
+        let attaches = if reserved { self.attaches(db, record).await? } else { false };
+        Ok(records_step::import_holds_birth(reserved, attaches))
     }
 
     /// Whether `record` is of a prepared fork that an attach claimed. The attach reserves the route as an import does, and it
@@ -1171,8 +1218,10 @@ impl ControlRecords {
             }
             if let CasOutcome::Applied(tag) = self.write_named(cell, db, record).await? { return Ok(CasOutcome::Applied(tag)); }
             let Some(stands) = self.named(cell, db).await? else { continue };
-            if stands.value == *record || !self.birth_reserved(cell, db).await? { return Ok(CasOutcome::Conflict); }
-            let _ = self.name_bindings().delete_tagged(&stands.tag).await?;
+            let same = stands.value == *record;
+            let birth_reserved = same || self.birth_reserved(cell, db).await?;
+            if records_step::import_conflict_stops(same, birth_reserved) { return Ok(CasOutcome::Conflict); }
+            let _deleted = self.name_bindings().delete_tagged(&stands.tag).await?;
         }
         Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("Births keep taking the record of {db}'s import; retry")))
     }
@@ -1180,23 +1229,13 @@ impl ControlRecords {
     /// An id with a recorded end takes no second record: its birth would be refused, and until then the record would give the old
     /// database another audience and hide its recorded end.
     async fn write_named(&self, cell: &Cell, db: Db, record: &NamedRecord) -> Result<CasOutcome> {
-        if let Some(name) = &record.name {
-            rtdb_store::register::check_component(name)?;
-        }
         let key = self.named_key(cell, db)?;
-        let mut record = record.clone();
-        if record.feed_key.is_empty() {
-            record.feed_key = db.0.as_bytes().to_vec();
-        }
-        // A record that reserves an id comes before every other thing of the birth, and draws the seed.
-        if record.statement.is_some() && record.audience_seed.is_none() { record.audience_seed = Some(drawn_seed()); }
-        if record.feed_key.len() > rtdb_log::feed_key::MAX_FEED_KEY {
-            return Err(Anomaly::from_code(crate::errors::FEED_KEY, "The feed key is too long"));
-        }
+        let record = prepare_named_record(db, record)?;
         // Disposal records the end before it deletes the birth record, so reading them in this order misses neither.
-        if self.name_bindings().read(&key).await?.is_none()
-            && (self.ended(cell, db).await?.is_some() || self.unborn_birth(cell, db).await?.is_some())
-        {
+        let binding_absent = self.name_bindings().read(&key).await?.is_none();
+        let has_ended = binding_absent && self.ended(cell, db).await?.is_some();
+        let has_unborn = binding_absent && !has_ended && self.unborn_birth(cell, db).await?.is_some();
+        if records_step::birth_blocked_by_recorded_end(binding_absent, has_ended, has_unborn) {
             return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{db} ended; no database is born under it again")));
         }
         self.name_bindings().create(&key, &record).await
@@ -1406,7 +1445,7 @@ impl ControlRecords {
     /// Reads checkpoint `version`'s shards concurrently; their order does not matter.
     /// Checkpoint 0 is the empty membership. `None` when a shard is gone: a later compaction retired the checkpoint.
     pub async fn read_membership_view(&self, pool: &Pool, version: u64) -> Result<Option<Vec<MemberAdvert>>> {
-        if version == 0 {
+        if records_step::membership_view_is_empty_checkpoint(version) {
             return Ok(Some(Vec::new()));
         }
         let views = self.membership_views();
@@ -1683,7 +1722,7 @@ impl ControlRecords {
             observe(member);
             ControlFlow::<std::convert::Infallible>::Continue(())
         }).await?;
-        Ok(if coverage.proves_absence() {
+        Ok(if records_step::probe_coverage_is_complete(coverage.proves_absence()) {
             ProbeCoverage::Complete
         } else {
             ProbeCoverage::Incomplete
@@ -1727,7 +1766,7 @@ impl ControlRecords {
     ) -> Result<Option<MemberRecord>> {
         let mut coverage = MemberScanCoverage::default();
         let found = self.scan_member_advertisements(pool, MemberScan::FindWriter, until, &mut coverage, |member| {
-            if member.writer_key() == Some(writer_key) && member.expires_at_millis > now_millis() {
+            if records_step::writer_member_matches(member.writer_key() == Some(writer_key), member.expires_at_millis, now_millis()) {
                 ControlFlow::Break(member)
             } else {
                 ControlFlow::Continue(())
@@ -1777,8 +1816,10 @@ impl ControlRecords {
             .iter()
             .filter_map(|key| {
                 let (pool, rest) = key.strip_prefix("rtdb/pool/")?.split_once('/')?;
-                (pool != rtdb_identity::CONTROL_POOL && families.iter().any(|family| rest.starts_with(family.as_str())))
-                    .then(|| Pool::new(pool))
+                records_step::pool_key_is_data_member(
+                    pool == rtdb_identity::CONTROL_POOL,
+                    families.iter().any(|family| rest.starts_with(family.as_str())),
+                ).then(|| Pool::new(pool))
             })
             .collect())
     }
@@ -1828,8 +1869,9 @@ impl ControlRecords {
         if source == target { return Ok(true); }
         let domain = self.pool_domain(source).await?;
         let class = self.pool_class(source).await?;
-        Ok(domain.is_some() && class.is_some() && self.pool_domain(target).await? == domain
-            && self.pool_class(target).await? == class)
+        let domain_eq = domain.is_some() && self.pool_domain(target).await? == domain;
+        let class_eq = class.is_some() && self.pool_class(target).await? == class;
+        Ok(records_step::same_shard_scope_matches(false, domain.is_some(), class.is_some(), domain_eq, class_eq))
     }
 
     pub async fn bind_pool_class(&self, pool: &Pool, class: &PoolClass) -> Result<()> {
@@ -1930,6 +1972,24 @@ impl ControlRecords {
             Dropped::Deleted | Dropped::Gone | Dropped::Kept | Dropped::Fenced | Dropped::Replaced | Dropped::Unreadable => Ok(()),
         }
     }
+}
+
+fn prepare_named_record(db: Db, record: &NamedRecord) -> Result<NamedRecord> {
+    if let Some(name) = &record.name {
+        rtdb_store::register::check_component(name)?;
+    }
+    let mut record = record.clone();
+    if records_step::needs_default_feed_key(record.feed_key.len()) {
+        record.feed_key = db.0.as_bytes().to_vec();
+    }
+    // A record that reserves an id comes before every other thing of the birth, and draws the seed.
+    if records_step::needs_drawn_seed(record.statement.is_some(), record.audience_seed.is_some()) {
+        record.audience_seed = Some(drawn_seed());
+    }
+    if !records_step::feed_key_within_limit(record.feed_key.len(), rtdb_log::feed_key::MAX_FEED_KEY) {
+        return Err(Anomaly::from_code(crate::errors::FEED_KEY, "The feed key is too long"));
+    }
+    Ok(record)
 }
 
 #[async_trait::async_trait]

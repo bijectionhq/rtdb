@@ -148,6 +148,8 @@ mod float_vectors;
 mod layout;
 mod selection;
 pub mod apply;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod batch_step;
 mod batch;
 mod cells;
 mod join_positions;

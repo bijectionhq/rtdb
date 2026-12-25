@@ -45,6 +45,8 @@ mod page_rows;
 mod run_read;
 pub mod part;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod section_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod selection;
 
 pub use clock::clock_at_valid_boundary;
@@ -110,9 +112,8 @@ impl WideSummary {
     pub fn add_expiry(&self, other: &Self) -> rtdb_value::error::Result<Self> {
         let invalid = || rtdb_value::error::Anomaly::from_code(crate::errors::CORRUPT_SECTION,
             "An expiry summary changes measure width or exceeds the admitted row count");
-        if self.sums.len() != other.sums.len() { return Err(invalid()); }
         // An expiry carry can be persisted in an existing signed-64-bit checkpoint slot.
-        let rows = self.rows.checked_add(other.rows).filter(|rows| i64::try_from(*rows).is_ok()).ok_or_else(invalid)?;
+        let rows = section_step::add_expiry_rows(self.sums.len(), other.sums.len(), self.rows, other.rows).ok_or_else(invalid)?;
         Ok(Self { rows, length: 0, sums: self.sums.iter().zip(&other.sums).map(|(left, right)| *left + *right).collect() })
     }
 
@@ -162,7 +163,8 @@ impl SignedEntry {
     /// the version and the valid slice in its keys.
     pub fn carries(&self, old: Stamp, sliced: bool) -> bool {
         moved_entry::moved(self.stamps(), old, old).is_some()
-            && (!sliced || self.version.version != old.position || moved_entry::holds_version(&self.key, &self.version.to_bytes()))
+            && (!section_step::restamp_needs_key_replace(sliced, self.version.version, old.position)
+                || moved_entry::holds_version(&self.key, &self.version.to_bytes()))
     }
 
     /// Moves this entry from the record at `old` to the one at `new`, as the derivation gives it there. `false` where it does
@@ -172,7 +174,7 @@ impl SignedEntry {
         let Some(EntryStamps { written, version: Stamp { position: version, time: system_from } }) =
             moved_entry::moved(self.stamps(), old, new) else { return false };
         let moved = VersionId { version, system_from, ..self.version };
-        if sliced && self.version.version == old.position
+        if section_step::restamp_needs_key_replace(sliced, self.version.version, old.position)
             && !moved_entry::replace_version(&mut self.key, &self.version.to_bytes(), &moved.to_bytes())
         {
             return false;
@@ -254,7 +256,7 @@ impl ValidSlice {
         Some((key, Self { from: i64::from_be_bytes(from.try_into().ok()?), to: i64::from_be_bytes(to.try_into().ok()?) }))
     }
 
-    pub fn width(self) -> i128 { (i128::from(self.to) - i128::from(self.from)).max(0) }
+    pub fn width(self) -> i128 { section_step::slice_width(self.from, self.to) }
 
     /// Exact for a decoded slice and an upper bound for a block's enclosing slice and latest expiry.
     fn live_width(self, window: Self, now: i64, expiry: i64) -> i128 {
@@ -267,7 +269,8 @@ impl ValidSlice {
 
     /// The width of this valid slice inside the requested window.
     pub fn within(self, window: Self) -> i128 {
-        Self { from: self.from.max(window.from), to: self.to.min(window.to) }.width()
+        let (from, to) = section_step::slice_within_bounds(self.from, self.to, window.from, window.to);
+        Self { from, to }.width()
     }
 }
 
@@ -524,27 +527,11 @@ impl Section {
             let continuing = block.frame.continuing(&entry.key);
             let restart = restarts.restarts(index, continuing);
             if restart { directory.push((index as u64, out.len() as u64)); }
-            let shared = if restart { 0 } else { shared_prefix(previous, &entry.key) };
-            let sign = match entry.sign { Sign::Minus => 0, Sign::Plus => 1 };
-            out.push((shared as u8) << 1 | sign);
-            let (_, suffix) = entry.key.split_at(shared);
-            out.extend_from_slice(&(suffix.len() as u32).to_be_bytes());
-            out.extend_from_slice(suffix);
+            let shared = section_step::encoded_shared_prefix(restart, shared_prefix(previous, &entry.key));
+            encode_entry(entry, shared, continuing, &mut block, &mut out);
             previous = &entry.key;
-            entry.version.encode(&mut out);
-            out.extend_from_slice(&entry.at.to_be_bytes());
-            out.extend_from_slice(&entry.time.to_be_bytes());
-            block.write(continuing, &entry.payload, &mut out);
-            out.extend_from_slice(&entry.summary.rows.to_be_bytes());
-            out.extend_from_slice(&entry.summary.length.to_be_bytes());
-            out.extend_from_slice(&(entry.summary.sums.len() as u32).to_be_bytes());
-            for sum in &entry.summary.sums { out.extend_from_slice(&sum.to_be_bytes()); }
         }
-        for (index, offset) in &directory {
-            out.extend_from_slice(&index.to_be_bytes());
-            out.extend_from_slice(&offset.to_be_bytes());
-        }
-        out.extend_from_slice(&(directory.len() as u64).to_be_bytes());
+        encode_directory(&directory, &mut out);
         out
     }
 
@@ -809,13 +796,37 @@ struct RestartPlan {
 
 impl RestartPlan {
     fn restarts(&mut self, index: usize, continuing: bool) -> bool {
-        let restart = match self.last {
-            None => true,
-            Some(last) => !continuing && index - last >= RESTART_INTERVAL,
+        let (has_last, last) = match self.last {
+            Some(last) => (true, last),
+            None => (false, 0),
         };
+        let restart = section_step::restart_fires(has_last, last, index, continuing, RESTART_INTERVAL);
         if restart { self.last = Some(index); }
         restart
     }
+}
+
+fn encode_entry<'a>(entry: &'a SignedEntry, shared: usize, continuing: bool, block: &mut BlockWriter<'a>, out: &mut Vec<u8>) {
+    out.push(section_step::entry_header_byte(shared, entry.sign == Sign::Plus));
+    let (_, suffix) = entry.key.split_at(shared);
+    out.extend_from_slice(&(suffix.len() as u32).to_be_bytes());
+    out.extend_from_slice(suffix);
+    entry.version.encode(out);
+    out.extend_from_slice(&entry.at.to_be_bytes());
+    out.extend_from_slice(&entry.time.to_be_bytes());
+    block.write(continuing, &entry.payload, out);
+    out.extend_from_slice(&entry.summary.rows.to_be_bytes());
+    out.extend_from_slice(&entry.summary.length.to_be_bytes());
+    out.extend_from_slice(&(entry.summary.sums.len() as u32).to_be_bytes());
+    for sum in &entry.summary.sums { out.extend_from_slice(&sum.to_be_bytes()); }
+}
+
+fn encode_directory(directory: &[(u64, u64)], out: &mut Vec<u8>) {
+    for (index, offset) in directory {
+        out.extend_from_slice(&index.to_be_bytes());
+        out.extend_from_slice(&offset.to_be_bytes());
+    }
+    out.extend_from_slice(&(directory.len() as u64).to_be_bytes());
 }
 
 /// The restart directory a section ends with: one `(entry index, byte offset)` pair per restart, then their count.
@@ -835,13 +846,16 @@ impl<'a> Restarts<'a> {
         let (body, restarts) = bytes.split_last_chunk::<{ size_of::<u64>() }>().filter(|(body, _)| body.len() >= ENTRIES_START)
             .ok_or_else(|| corrupt("An index section ends before its restart directory"))?;
         let restarts = u64::from_be_bytes(*restarts);
-        let (entries, table) = usize::try_from(restarts).ok().and_then(|restarts| restarts.checked_mul(Self::RECORD))
-            .and_then(|table| body.len().checked_sub(table)).filter(|end| *end >= ENTRIES_START)
-            .and_then(|end| body.split_at_checked(end))
+        let end = section_step::restart_table_end(body.len(), restarts, Self::RECORD, ENTRIES_START)
             .ok_or_else(|| corrupt("An index section's restart directory exceeds the section"))?;
-        let end = entries.len();
-        let directory = Self { table, end };
-        if (count == 0) != (restarts == 0) || directory.record(0).is_some_and(|first| first != (0, ENTRIES_START)) {
+        let (entries, table) = body.split_at_checked(end)
+            .ok_or_else(|| corrupt("An index section's restart directory exceeds the section"))?;
+        let directory = Self { table, end: entries.len() };
+        let (has_first, first_index, first_offset) = match directory.record(0) {
+            Some((index, offset)) => (true, index, offset),
+            None => (false, 0, 0),
+        };
+        if !section_step::restart_header_valid(count, restarts, has_first, first_index, first_offset, ENTRIES_START) {
             return Err(corrupt("An index section's first restart is not its first entry"));
         }
         directory.in_order(count)?;
@@ -853,7 +867,11 @@ impl<'a> Restarts<'a> {
         let mut previous: Option<(u64, usize)> = None;
         let mut slot = 0;
         while let Some((index, offset)) = self.record(slot) {
-            if index >= count || offset < ENTRIES_START || offset >= self.end || previous.is_some_and(|(i, o)| index <= i || offset <= o) {
+            let (has_prev, prev_index, prev_offset) = match previous {
+                Some((i, o)) => (true, i, o),
+                None => (false, 0, 0),
+            };
+            if !section_step::restart_entry_in_order(index, offset, count, ENTRIES_START, self.end, has_prev, prev_index, prev_offset) {
                 return Err(corrupt("An index section's restart directory is out of order"));
             }
             previous = Some((index, offset));
@@ -886,7 +904,7 @@ impl<'a> Restarts<'a> {
         let (_, offset) = self.record(slot).ok_or_else(|| corrupt("An index restart is missing"))?;
         let mut rest = bytes.get(offset..self.end).ok_or_else(|| corrupt("An index restart is missing"))?;
         let [header] = take_entry::<1>(&mut rest)?;
-        if header >> 1 != 0 { return Err(corrupt("An index restart does not start its entry")); }
+        if !section_step::restart_key_header_valid(header) { return Err(corrupt("An index restart does not start its entry")); }
         take_bytes(&mut rest)
     }
 
@@ -951,29 +969,26 @@ struct BlockFrame {
 
 impl BlockFrame {
     fn continuing(&mut self, key: &[u8]) -> bool {
-        if self.remaining != 0 && key.starts_with(&self.place) {
-            self.remaining -= 1;
-            return true;
-        }
-        self.remaining = 0;
-        if let Some(place) = place_prefix(key) {
-            self.place = place.to_vec();
-            self.remaining = 31;
-        }
-        false
+        let matches_place = self.remaining != 0 && key.starts_with(&self.place);
+        let place = (!matches_place).then(|| place_prefix(key)).flatten();
+        let (cont, next_remaining) = section_step::block_frame_next(self.remaining, matches_place, place.is_some());
+        self.remaining = next_remaining;
+        if let Some(place) = place { self.place = place.to_vec(); }
+        cont
     }
 }
 
 /// The bytes of `payload` that differ from `base`, as a bit per byte, and the stored size of that delta, when both
 /// have one width of at most 64 bytes and the delta is shorter than a literal.
 fn change_mask(payload: &[u8], base: &[u8]) -> Option<(u64, usize)> {
-    if payload.len() != base.len() || !(1..=64).contains(&payload.len()) { return None; }
     let mut mask = 0_u64;
-    for (i, (value, base)) in payload.iter().zip(base).enumerate() {
-        if value != base { mask |= 1 << i; }
+    if payload.len() == base.len() && payload.len() <= 64 {
+        for (i, (value, base)) in payload.iter().zip(base).enumerate() {
+            if value != base { mask |= 1 << i; }
+        }
     }
-    let size = payload.len().div_ceil(8) + mask.count_ones() as usize;
-    (size < payload.len()).then_some((mask, size))
+    let size = section_step::delta_size_fits(payload.len(), base.len(), mask.count_ones() as usize)?;
+    Some((mask, size))
 }
 
 /// Writes each payload of a block as the shortest of a literal, a delta against the block's literal anchor and a
@@ -986,33 +1001,33 @@ struct BlockWriter<'a> {
 }
 
 impl<'a> BlockWriter<'a> {
-    #[allow(clippy::indexing_slicing, reason = "`change_mask` admits a payload of 1 to 64 bytes and sets a bit only for one of them.")]
     fn write(&mut self, continuing: bool, payload: &'a [u8], out: &mut Vec<u8>) {
-        let delta = if continuing {
-            match (change_mask(payload, self.anchor), change_mask(payload, self.previous)) {
-                (Some(anchor), Some(previous)) if previous.1 < anchor.1 => Some((PREVIOUS, previous.0)),
-                (Some(anchor), _) => Some((0, anchor.0)),
-                (None, Some(previous)) => Some((PREVIOUS, previous.0)),
-                (None, None) => None,
-            }
-        } else {
-            self.anchor = payload;
-            None
-        };
+        if !continuing { self.anchor = payload; }
+        let anchor_delta = continuing.then(|| change_mask(payload, self.anchor)).flatten();
+        let prev_delta = continuing.then(|| change_mask(payload, self.previous)).flatten();
         self.previous = payload;
-        let Some((base, mut mask)) = delta else {
-            out.push(0);
-            out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
-            out.extend_from_slice(payload);
-            return;
-        };
-        let bytes = payload.len().div_ceil(8);
-        out.push(base | bytes as u8);
-        out.extend_from_slice(&mask.to_le_bytes()[..bytes]);
-        while mask != 0 {
-            out.push(payload[mask.trailing_zeros() as usize]);
-            mask &= mask - 1;
+        match section_step::choose_delta_base(continuing, anchor_delta.map(|d| d.1), prev_delta.map(|d| d.1)) {
+            section_step::DeltaBase::Literal => write_literal_payload(payload, out),
+            section_step::DeltaBase::Anchor => write_delta_payload(0, anchor_delta.map_or(0, |d| d.0), payload, out),
+            section_step::DeltaBase::Previous => write_delta_payload(PREVIOUS, prev_delta.map_or(0, |d| d.0), payload, out),
         }
+    }
+}
+
+fn write_literal_payload(payload: &[u8], out: &mut Vec<u8>) {
+    out.push(0);
+    out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+    out.extend_from_slice(payload);
+}
+
+#[allow(clippy::indexing_slicing, reason = "`change_mask` admits a payload of 1 to 64 bytes and sets a bit only for one of them.")]
+fn write_delta_payload(base: u8, mut mask: u64, payload: &[u8], out: &mut Vec<u8>) {
+    let bytes = payload.len().div_ceil(8);
+    out.push(base | bytes as u8);
+    out.extend_from_slice(&mask.to_le_bytes()[..bytes]);
+    while mask != 0 {
+        out.push(payload[mask.trailing_zeros() as usize]);
+        mask &= mask - 1;
     }
 }
 
@@ -1048,43 +1063,60 @@ struct BlockReader<'a> {
 }
 
 impl<'a> BlockReader<'a> {
-    #[allow(clippy::indexing_slicing, reason = "The width is at most 64 bytes, its bitmap at most 8, and no mask bit lies at or past the width.")]
     fn read(&mut self, continuing: bool, rest: &mut &'a [u8], selected: bool, charge: &mut impl FnMut(u64) -> Result<()>) -> Result<Vec<u8>> {
         let [tag] = take_entry::<1>(rest)?;
-        if tag == 0 {
-            let literal = take_bytes(rest)?;
-            if !continuing { self.anchor = literal; }
-            self.previous = Slot::Literal(literal);
-            return Ok(if selected { literal.to_vec() } else { Vec::new() });
-        }
-        if !continuing { return Err(corrupt("Invalid section payload reference")); }
-        let base = if tag & PREVIOUS == 0 { self.anchor } else { self.previous.bytes() };
-        let bytes = usize::from(tag & !PREVIOUS);
-        let width = base.len();
-        if width > 64 || bytes != width.div_ceil(8) {
-            return Err(corrupt("Invalid section payload reference"));
-        }
-        let mut bits = [0; 8];
-        let (bitmap, tail) = rest.split_at_checked(bytes).ok_or_else(|| corrupt("Truncated payload mask"))?;
-        bits[..bytes].copy_from_slice(bitmap);
-        let mut mask = u64::from_le_bytes(bits);
-        let changes = mask.count_ones() as usize;
-        if (width < 64 && mask >> width != 0) || bytes + changes >= width {
-            return Err(corrupt("Invalid section payload mask"));
-        }
-        let (values, tail) = tail.split_at_checked(changes).ok_or_else(|| corrupt("Truncated payload delta"))?;
-        *rest = tail;
-        let mut rebuilt = [0; 64];
-        rebuilt[..width].copy_from_slice(base);
-        for value in values {
-            rebuilt[mask.trailing_zeros() as usize] = *value;
-            mask &= mask - 1;
-        }
+        let (base, bytes) = match section_step::classify_payload_tag(tag, continuing) {
+            section_step::PayloadTag::Literal => return self.read_literal(continuing, rest, selected),
+            section_step::PayloadTag::DeltaAnchor(bytes) => (self.anchor, usize::from(bytes)),
+            section_step::PayloadTag::DeltaPrevious(bytes) => (self.previous.bytes(), usize::from(bytes)),
+            section_step::PayloadTag::Invalid => return Err(corrupt("Invalid section payload reference")),
+        };
+        let (rebuilt, width, changes) = read_delta_payload(base, bytes, rest)?;
         self.previous = Slot::Rebuilt(rebuilt, width);
-        if !selected { return Ok(Vec::new()); }
-        charge((width - changes) as u64)?;
-        Ok(rebuilt[..width].to_vec())
+        finalize_rebuilt_payload(&rebuilt, width, changes, selected, charge)
     }
+
+    fn read_literal(&mut self, continuing: bool, rest: &mut &'a [u8], selected: bool) -> Result<Vec<u8>> {
+        let literal = take_bytes(rest)?;
+        if !continuing { self.anchor = literal; }
+        self.previous = Slot::Literal(literal);
+        Ok(if selected { literal.to_vec() } else { Vec::new() })
+    }
+}
+
+#[allow(clippy::indexing_slicing, reason = "The width is at most 64 bytes, its bitmap at most 8, and no mask bit lies at or past the width.")]
+fn read_delta_payload(base: &[u8], bytes: usize, rest: &mut &[u8]) -> Result<([u8; 64], usize, usize)> {
+    let width = base.len();
+    if !section_step::delta_header_valid(width, bytes) {
+        return Err(corrupt("Invalid section payload reference"));
+    }
+    let mut bits = [0; 8];
+    let (bitmap, tail) = rest.split_at_checked(bytes).ok_or_else(|| corrupt("Truncated payload mask"))?;
+    bits[..bytes].copy_from_slice(bitmap);
+    let mut mask = u64::from_le_bytes(bits);
+    let changes = mask.count_ones() as usize;
+    let high_bits_zero = width >= 64 || (mask >> width) == 0;
+    if !section_step::delta_mask_valid(width, bytes, high_bits_zero, changes) {
+        return Err(corrupt("Invalid section payload mask"));
+    }
+    let (values, tail) = tail.split_at_checked(changes).ok_or_else(|| corrupt("Truncated payload delta"))?;
+    *rest = tail;
+    let mut rebuilt = [0; 64];
+    rebuilt[..width].copy_from_slice(base);
+    for value in values {
+        rebuilt[mask.trailing_zeros() as usize] = *value;
+        mask &= mask - 1;
+    }
+    Ok((rebuilt, width, changes))
+}
+
+#[allow(clippy::indexing_slicing, reason = "The caller validated width <= 64.")]
+fn finalize_rebuilt_payload(
+    rebuilt: &[u8; 64], width: usize, changes: usize, selected: bool, charge: &mut impl FnMut(u64) -> Result<()>,
+) -> Result<Vec<u8>> {
+    if !selected { return Ok(Vec::new()); }
+    charge((width - changes) as u64)?;
+    Ok(rebuilt[..width].to_vec())
 }
 
 fn corrupt(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::CORRUPT_SECTION, message) }
@@ -1260,13 +1292,15 @@ impl<'a> IndexRead<'a> {
 
     /// What an entry adds to this read, before its sign.
     fn amount(&self, selection: Selection, entry: &SignedEntry) -> i128 {
-        let amount = weight(selection, self.cut, entry);
-        if amount > 0 && self.admits_version(entry) { amount } else { 0 }
+        section_step::entry_amount(weight(selection, self.cut, entry), self.admits_version(entry))
     }
 
     fn admits_version(&self, entry: &SignedEntry) -> bool {
-        !self.mask.hides(&entry.version)
-            && self.admitted.is_none_or(|admitted| admitted.contains(&entry.version))
+        let (has_admitted, in_admitted) = match self.admitted {
+            Some(admitted) => (true, admitted.contains(&entry.version)),
+            None => (false, false),
+        };
+        section_step::version_admitted(self.mask.hides(&entry.version), has_admitted, in_admitted)
     }
 
     /// Signed writes after the admitted basis up to this cut, with version admission and erase masks applied.

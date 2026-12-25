@@ -1,5 +1,7 @@
 //! Arrow event batch construction, projection, copy, spill, and compaction layouts.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod batch_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cell_rules;
@@ -44,6 +46,7 @@ use rtdb_value::{
     value::Value,
 };
 
+use batch_step::{PositionLayoutAction, PositionLayoutTag, PutEncodeMode};
 use layout::EventLayout;
 pub(crate) use layout::column_named;
 use legs::{Leg, Legs, Unplaced};
@@ -149,6 +152,15 @@ impl EventBatch {
     fn admit(batch: RecordBatch, layout: EventLayout, put_type: Arc<std::sync::OnceLock<LogicalType>>) -> Result<Self> {
         let schema = batch.schema();
         IidView::new(batch.column(layout.iid).as_ref())?;
+        Self::validate_mixed_positions(&batch, &schema, layout)?;
+        Self::validate_filled_columns(&batch, &schema, layout)?;
+        let view = Self { batch, layout, put_type };
+        view.validate_admissions()?;
+        view.validate_delete_units()?;
+        Ok(view)
+    }
+
+    fn validate_mixed_positions(batch: &RecordBatch, schema: &Schema, layout: EventLayout) -> Result<()> {
         let origins = layout.origins;
         if let Some(index) = layout.event_positions {
             let positions = batch.column(index);
@@ -161,6 +173,10 @@ impl EventBatch {
                 return Err(invalid("A missing event position in a mixed page requires an event origin"));
             }
         }
+        Ok(())
+    }
+
+    fn validate_filled_columns(batch: &RecordBatch, schema: &Schema, layout: EventLayout) -> Result<()> {
         let filled = [Some(layout.system_from), Some(layout.valid_from), Some(layout.valid_to), layout.recency,
             layout.entity_keys, layout.commit_positions];
         for index in filled.into_iter().flatten() {
@@ -168,8 +184,12 @@ impl EventBatch {
                 return Err(invalid(format!("{} must not contain nulls", schema.field(index).name())));
             }
         }
-        let view = Self { batch, layout, put_type };
-        if let Some(admissions) = view.admissions() {
+        Ok(())
+    }
+
+    fn validate_admissions(&self) -> Result<()> {
+        if let Some(admissions) = self.admissions() {
+            let view = self;
             for (row, admission) in admissions.iter().enumerate() {
                 if let Some(admission) = admission
                     && !page_rules::may_keep_admission(op_leg(view.header(row)?.op), admission.len())
@@ -178,17 +198,21 @@ impl EventBatch {
                 }
             }
         }
-        if let Some(units) = view.units() {
+        Ok(())
+    }
+
+    fn validate_delete_units(&self) -> Result<()> {
+        if let Some(units) = self.units() {
             for (row, units) in units.iter().enumerate() {
                 if let Some(units) = units {
-                    if !page_rules::may_name_units(op_leg(view.header(row)?.op)) {
+                    if !page_rules::may_name_units(op_leg(self.header(row)?.op)) {
                         return Err(invalid("Only a delete carries delete units"));
                     }
                     DeleteUnits::from_encoded(units)?;
                 }
             }
         }
-        Ok(view)
+        Ok(())
     }
 
     /// A page of `batch`, which takes the layout of this one where both have the same `SchemaRef`.
@@ -238,49 +262,68 @@ impl EventBatch {
         result
     }
 
+    fn prepare_put_page_info(union: &UnionArray, fields: &UnionFields) -> Result<Option<(StructArray, Vec<LogicalType>)>> {
+        let Some((id, leg)) = fields.iter().find(|(_, leg)| leg.name() == "put") else { return Ok(None); };
+        let array = union.child(id).as_any().downcast_ref::<StructArray>()
+            .ok_or_else(|| invalid("Put operations must contain document structs"))?.clone();
+        let LogicalType::Struct(types) = rtdb_columnar::from_field(leg)? else {
+            return Err(invalid("A put operation must contain a document struct"));
+        };
+        Ok(Some((array, types.into_iter().map(|(_, ty)| ty).collect())))
+    }
+
+    fn build_op_lookup(fields: &UnionFields, has_put: bool) -> [Option<EventOp>; 128] {
+        let mut ops = [None; 128];
+        for (id, _) in fields.iter() {
+            if let Some(slot) = usize::try_from(id).ok().and_then(|at| ops.get_mut(at)) {
+                *slot = legs::leg(id, has_put).map(leg_op);
+            }
+        }
+        ops
+    }
+
+    fn timestamp_values(&self, index: usize) -> Result<&ScalarBuffer<i64>> {
+        self.batch.column(index).as_any().downcast_ref::<TimestampMicrosecondArray>()
+            .map(TimestampMicrosecondArray::values)
+            .ok_or_else(|| invalid("Event timestamp array type changed"))
+    }
+
+    fn fixed_column(&self, index: Option<usize>, message: &'static str) -> Result<Option<&FixedSizeBinaryArray>> {
+        index.map(|index| self.batch.column(index).as_any().downcast_ref::<FixedSizeBinaryArray>()
+            .ok_or_else(|| invalid(message))).transpose()
+    }
+
     /// Binds a page once so callers can validate or project rows without retaining descriptors.
     pub fn prepare_page_events(&self) -> Result<impl Fn(usize) -> Result<PageEvent> + '_> {
         let union = self.operations()?;
         let DataType::Union(fields, _) = union.data_type() else { return Err(invalid("Missing operation union fields")); };
-        let put = match fields.iter().find(|(_, leg)| leg.name() == "put") {
-            Some((id, leg)) => {
-                let array = union.child(id).as_any().downcast_ref::<StructArray>().ok_or_else(|| invalid("Put operations must contain document structs"))?.clone();
-                let LogicalType::Struct(types) = rtdb_columnar::from_field(leg)? else { return Err(invalid("A put operation must contain a document struct")) };
-                Some((array, types.into_iter().map(|(_, ty)| ty).collect()))
-            }
-            None => None,
-        };
+        let put = Self::prepare_put_page_info(union, fields)?;
         let page = Arc::new(EventPage { put, keys: self.keys().cloned(), admissions: self.admissions().cloned(), units: self.units().cloned() });
-        let mut ops = [None; 128];
-        for (id, _) in fields.iter() {
-            if let Some(op) = usize::try_from(id).ok().and_then(|at| ops.get_mut(at)) { *op = legs::leg(id, self.layout.has_put).map(leg_op); }
-        }
+        let ops = Self::build_op_lookup(fields, self.layout.has_put);
         let iids = IidView::new(self.batch.column(self.layout.iid).as_ref())?;
-        let times = |index: usize| self.batch.column(index).as_any().downcast_ref::<TimestampMicrosecondArray>().map(|array| array.values()).ok_or_else(|| invalid("Event timestamp array type changed"));
-        let (system_from, valid_from, valid_to) = (times(self.layout.system_from)?, times(self.layout.valid_from)?, times(self.layout.valid_to)?);
-        let recency = self.layout.recency.map(times).transpose()?;
+        let (system_from, valid_from, valid_to) = (
+            self.timestamp_values(self.layout.system_from)?,
+            self.timestamp_values(self.layout.valid_from)?,
+            self.timestamp_values(self.layout.valid_to)?,
+        );
+        let recency = self.layout.recency.map(|index| self.timestamp_values(index)).transpose()?;
         let positions = self.positions();
-        let fixed = |index: Option<usize>, message| {
-            index.map(|index| self.batch.column(index).as_any().downcast_ref::<FixedSizeBinaryArray>()
-                .ok_or_else(|| invalid(message))).transpose()
-        };
         let origins = self.origins()?;
-        let event_positions = fixed(self.layout.event_positions, "Event position array type changed")?;
+        let event_positions = self.fixed_column(self.layout.event_positions, "Event position array type changed")?;
         let retry_horizons = self.retry_horizons();
         Ok(move |row| {
-            if row >= self.len() { return Err(invalid("Event row exceeds batch length")); }
-            let op = usize::try_from(union.type_id(row)).ok().and_then(|id| *ops.get(id)?).ok_or_else(|| invalid("Event operation type ID has no leg"))?;
+            if !batch_step::row_in_bounds(row, self.len()) { return Err(invalid("Event row exceeds batch length")); }
+            let op = lookup_event_op(&ops, union.type_id(row))?;
             let origin = Self::decode_origin(origins, row)?;
-            let at = |times: &ScalarBuffer<i64>| times.get(row).copied().map(Timestamp).ok_or_else(|| invalid("Event row exceeds batch length"));
-            let valid_time = Interval::new(at(valid_from)?, at(valid_to)?)?;
+            let valid_time = Interval::new(timestamp_at(valid_from, row)?, timestamp_at(valid_to, row)?)?;
             let iid = iids.get(row)?;
             let position = Self::decode_position(event_positions, row)?;
             Self::require_redacted_position(op, origin, position, valid_time)?;
             let retry_horizon = retry_horizons.filter(|horizons| horizons.is_valid(row)).map(|horizons| Timestamp(horizons.value(row)));
-            Ok(PageEvent { page: Arc::clone(&page), offset: union.value_offset(row), row, iid, system_from: at(system_from)?,
+            Ok(PageEvent { page: Arc::clone(&page), offset: union.value_offset(row), row, iid, system_from: timestamp_at(system_from, row)?,
                 position,
                 commit_position: positions.map_or(0, |positions| positions.value(row)),
-                valid_time, op, recency: recency.map(at).transpose()?, origin, retry_horizon,
+                valid_time, op, recency: recency.map(|times| timestamp_at(times, row)).transpose()?, origin, retry_horizon,
                 retains_admission: op != EventOp::Redacted, bytes: std::sync::OnceLock::new() })
         })
     }
@@ -313,27 +356,21 @@ impl EventBatch {
 
     /// Borrows the raw binary bytes of a winning put row's column, or `None` if absent, null, or not binary.
     pub fn put_binary_cell(&self, row: usize, name: &str) -> Result<Option<&[u8]>> {
+        let Some((field, array, offset)) = self.put_field_cell(row, name)? else { return Ok(None); };
+        let cell = rtdb_columnar::ArrowCell { field, array: array.as_ref(), row: offset }.physical()?;
+        Ok(binary_cell_bytes(cell.array, cell.row))
+    }
+
+    fn put_field_cell(&self, row: usize, name: &str) -> Result<Option<(&Field, &ArrayRef, usize)>> {
         let union = self.operations()?;
-        if row >= union.len() { return Err(invalid("Event row is out of bounds")); }
+        if !batch_step::row_in_bounds(row, union.len()) { return Err(invalid("Event row is out of bounds")); }
         let DataType::Union(legs, _) = union.data_type() else { return Err(invalid("Missing operation union fields")); };
         let leg = union.type_id(row);
         if !legs.iter().any(|(id, field)| id == leg && field.name() == "put") { return Ok(None); }
         let put = union.child(leg).as_any().downcast_ref::<StructArray>()
             .ok_or_else(|| invalid("Put operations must contain document structs"))?;
         let Some((field, array)) = put.fields().iter().zip(put.columns()).find(|(field, _)| field.name() == name) else { return Ok(None); };
-        let offset = union.value_offset(row);
-        let cell = rtdb_columnar::ArrowCell { field, array: array.as_ref(), row: offset }.physical()?;
-        if cell.array.is_null(cell.row) { return Ok(None); }
-        if let Some(array) = cell.array.as_any().downcast_ref::<arrow_array::BinaryArray>() {
-            return Ok(Some(array.value(cell.row)));
-        }
-        if let Some(array) = cell.array.as_any().downcast_ref::<arrow_array::LargeBinaryArray>() {
-            return Ok(Some(array.value(cell.row)));
-        }
-        if let Some(array) = cell.array.as_any().downcast_ref::<arrow_array::FixedSizeBinaryArray>() {
-            return Ok(Some(array.value(cell.row)));
-        }
-        Ok(None)
+        Ok(Some((field.as_ref(), array, union.value_offset(row))))
     }
 
     pub fn len(&self) -> usize { self.batch.num_rows() }
@@ -504,56 +541,41 @@ impl EventBatch {
         &self, row: usize, columns: Option<&[String]>, memory: &Arc<MemoryBudget>,
     ) -> Result<Arc<MemoryReservation>> {
         let header = self.header(row)?;
-        let mut bytes = size_of::<StoredEvent>() + 512;
-        for data in [self.entity_key(row)?, self.admission_at(row), self.units_at(row)].into_iter().flatten() {
-            bytes = bytes.checked_add(data.len()).ok_or_else(event_size)?;
-        }
+        let mut bytes = batch_step::event_read_envelope_bytes(
+            size_of::<StoredEvent>(),
+            self.entity_key(row)?.map_or(0, <[u8]>::len),
+            self.admission_at(row).map_or(0, <[u8]>::len),
+            self.units_at(row).map_or(0, <[u8]>::len),
+        ).ok_or_else(event_size)?;
         if header.op == EventOp::Put {
-            let (field, array, offset) = self.operation(row)?;
-            if self.put_type.get().is_none() {
-                bytes = bytes.checked_add(rtdb_columnar::estimate_read_schema_bytes(field)?).ok_or_else(event_size)?;
-            }
-            if let Some(columns) = columns {
-                let put = array.as_any().downcast_ref::<StructArray>().filter(|put| offset < put.len())
-                    .ok_or_else(|| invalid("A put operation must contain a document struct"))?;
-                for name in columns {
-                    let Some((child, values)) = put.fields().iter().zip(put.columns()).find(|(field, _)| field.name() == name) else { continue };
-                    let cell = if child.data_type() == &DataType::Null && !child.is_nullable() {
-                        size_of::<Value>()
-                    } else {
-                        rtdb_columnar::estimate_read_cell_bytes(child, values.as_ref(), offset)?
-                    };
-                    bytes = bytes.checked_add(cell).and_then(|n| n.checked_add(name.len()))
-                        .and_then(|n| n.checked_add(256)).ok_or_else(event_size)?;
-                }
-            } else {
-                bytes = bytes.checked_add(rtdb_columnar::estimate_read_cell_bytes(field, array.as_ref(), offset)?)
-                    .ok_or_else(event_size)?;
-            }
+            bytes = self.estimate_put_read_bytes(row, bytes, columns)?;
         }
         memory.reserve(bytes)
+    }
+
+    fn estimate_put_read_bytes(&self, row: usize, mut bytes: usize, columns: Option<&[String]>) -> Result<usize> {
+        let (field, array, offset) = self.operation(row)?;
+        if self.put_type.get().is_none() {
+            bytes = bytes.checked_add(rtdb_columnar::estimate_read_schema_bytes(field)?).ok_or_else(event_size)?;
+        }
+        let Some(columns) = columns else {
+            return bytes.checked_add(rtdb_columnar::estimate_read_cell_bytes(field, array.as_ref(), offset)?).ok_or_else(event_size);
+        };
+        let put = array.as_any().downcast_ref::<StructArray>().filter(|put| offset < put.len())
+            .ok_or_else(|| invalid("A put operation must contain a document struct"))?;
+        for name in columns {
+            let Some((child, values)) = put.fields().iter().zip(put.columns()).find(|(field, _)| field.name() == name) else { continue };
+            let cell = estimate_projected_put_cell(child, values.as_ref(), offset)?;
+            bytes = batch_step::event_read_column_bytes(bytes, cell, name.len()).ok_or_else(event_size)?;
+        }
+        Ok(bytes)
     }
 
     /// Reads the event header and only the selected cells of a put. None reads the entire document.
     pub fn read_event_with_put_columns(&self, row: usize, columns: Option<&[String]>) -> Result<StoredEvent> {
         let header = self.header(row)?;
         let operation = match header.op {
-            EventOp::Put => {
-                let document = if let Some(columns) = columns {
-                    let event = self.borrow_event(row)?;
-                    let put = event.put.ok_or_else(|| invalid("Only a put event has document cells"))?;
-                    let mut document = StructFields::new();
-                    for name in columns {
-                        if let Some(position) = put.position(name) {
-                            document.insert(name.clone(), put.value(name, put.field_type(position)?)?);
-                        }
-                    }
-                    document
-                } else {
-                    self.read_put_document(row)?
-                };
-                StoredOperation::Put(document)
-            },
+            EventOp::Put => StoredOperation::Put(self.read_put_columns_or_all(row, columns)?),
             EventOp::Delete => StoredOperation::Delete(match self.units_at(row) {
                 Some(units) => DeleteUnits::from_encoded(units)?,
                 None => DeleteUnits::NONE,
@@ -564,6 +586,19 @@ impl EventBatch {
         Ok(StoredEvent { admission: self.admission_at(row).map(EventAdmission::from_encoded).transpose()?,
             position: header.position, origin: self.origin(row)?, commit_position: header.commit_position, entity_key: self.entity_key(row)?.map(Arc::from), iid: header.iid, system_from: header.system_from, valid_time: header.valid_time, operation,
             recency: self.layout.recency.map(|index| self.timestamp(index, row)).transpose()? })
+    }
+
+    fn read_put_columns_or_all(&self, row: usize, columns: Option<&[String]>) -> Result<StructFields<Value>> {
+        let Some(columns) = columns else { return self.read_put_document(row); };
+        let event = self.borrow_event(row)?;
+        let put = event.put.ok_or_else(|| invalid("Only a put event has document cells"))?;
+        let mut document = StructFields::new();
+        for name in columns {
+            if let Some(position) = put.position(name) {
+                document.insert(name.clone(), put.value(name, put.field_type(position)?)?);
+            }
+        }
+        Ok(document)
     }
 
     /// Reads a row that was acknowledged and has to be read whatever its cells hold. A cell of its put that no reader decodes, such
@@ -745,8 +780,7 @@ pub fn owned_event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<Struc
 
 fn event_charges(rows: usize, put_fields: Option<&StructFields<LogicalType>>, memory: &Arc<MemoryBudget>) -> Result<(Arc<MemoryReservation>, usize)> {
     let metadata = event_schema_bytes(put_fields)?;
-    let headers = rows.checked_mul(256).and_then(|bytes| bytes.checked_add(65_536)).ok_or_else(event_size)?;
-    let charge = memory.reserve(metadata.checked_add(headers).ok_or_else(event_size)?)?;
+    let charge = memory.reserve(batch_step::event_charges_bound(rows, metadata).ok_or_else(event_size)?)?;
     Ok((charge, metadata))
 }
 
@@ -802,11 +836,11 @@ pub const MAX_LAYOUT_BYTES: usize = 64 << 20;
 /// layout a flush or a compaction writes them in can carry to a reader.
 pub fn require_event_layout(put_fields: &StructFields<LogicalType>, memory: &Arc<MemoryBudget>) -> Result<()> {
     let types = event_schema_bytes(Some(put_fields))?;
-    if types > MAX_LAYOUT_BYTES { return Err(layout_too_large()); }
+    if !batch_step::layout_fits_budget(types, 0, MAX_LAYOUT_BYTES) { return Err(layout_too_large()); }
     let _types = memory.reserve(types)?;
     let schema = event_schema(Some(put_fields), Some(RunEndWidth::I32), true, true)?;
     let layout = rtdb_columnar::ipc::schema_translation_bound(&schema)?;
-    if layout > MAX_LAYOUT_BYTES - types { return Err(layout_too_large()); }
+    if !batch_step::layout_fits_budget(types, layout, MAX_LAYOUT_BYTES) { return Err(layout_too_large()); }
     Ok(())
 }
 
@@ -819,9 +853,7 @@ pub fn owned_tombstone_batch(
     delete_intervals: Option<impl ExactSizeIterator<Item = Result<Interval>>>, memory: &Arc<MemoryBudget>,
 ) -> Result<FundedBatch> {
     let rows = iids.len();
-    if iids.value_length() != 16 || iids.null_count() != 0
-        || delete_intervals.as_ref().is_some_and(|intervals| intervals.len() != rows)
-    {
+    if !batch_step::tombstone_inputs_valid(rows, iids.value_length(), iids.null_count(), delete_intervals.as_ref().map(ExactSizeIterator::len)) {
         return Err(invalid("Tombstone IIDs and valid-time bounds disagree"));
     }
     build_tombstone_batch(rows, || {
@@ -871,26 +903,17 @@ pub fn funded_put_batch(documents: ArrayRef, headers: &[EventHeader], memory: &A
 }
 
 
-fn put_batch(
-    documents: ArrayRef, headers: &[EventHeader], keys: Option<BinaryArray>, source_bytes: Option<usize>,
-    funded: bool, memory: &Arc<MemoryBudget>,
-) -> Result<FundedBatch> {
-    if documents.len() != headers.len() || documents.null_count() != 0
-        || !matches!(documents.data_type(), DataType::Struct(_))
-        || headers.iter().any(|header| header.op != EventOp::Put || (keys.is_none() && header.commit_position != 0)) {
-        return Err(invalid("Put headers and their Arrow documents disagree"));
-    }
+fn compact_put_documents(
+    documents: ArrayRef, source_bytes: Option<usize>, memory: &Arc<MemoryBudget>,
+) -> Result<(ArrayRef, Option<Arc<MemoryReservation>>, usize)> {
     let retained = documents.get_array_memory_size().max(source_bytes.unwrap_or_default());
     let field = Field::new("put", documents.data_type().clone(), false);
-    let document_layout_bytes = if funded { field.size() } else { 0 };
+    let document_layout_bytes = field.size();
     // A value that became null can still lie in its slot, and a slice brings the rows beside it along.
     let hidden = !rtdb_columnar::holds_only_rows(&documents.to_data())?;
-    let mut selected = documents.len().checked_mul(64).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(event_size)?;
-    if hidden || selected < retained {
-        for row in 0..documents.len() {
-            selected = selected.checked_add(rtdb_columnar::estimate_event_copy_cell_bytes(&field, documents.as_ref(), row)?).ok_or_else(event_size)?;
-            if !hidden && selected >= retained { break; }
-        }
+    let mut selected = batch_step::put_compaction_initial_selected(documents.len()).ok_or_else(event_size)?;
+    if batch_step::put_compaction_scan_continues(hidden, selected, retained) {
+        selected = measure_put_compaction_bytes(&field, documents.as_ref(), hidden, selected, retained)?;
     }
     // A source record can share one large document buffer across thousands of small puts, so they are compacted;
     // keeping the shared buffer when the copy cannot be funded would hold more memory exactly when there is least.
@@ -902,46 +925,33 @@ fn put_batch(
     } else {
         (documents, None)
     };
-    let shared = funded && copy.is_none();
-    let shared_bytes = if shared { documents.get_buffer_memory_size() } else { 0 };
-    let layout_bytes = if shared { document_layout_bytes } else { 0 };
-    let document_bytes = documents.get_array_memory_size().checked_sub(shared_bytes).ok_or_else(event_size)?;
-    // Per-row fixed event columns: 16-byte IID, 3 timestamps, op union tag+offset, optional commit/event positions, alignment slack.
-    const EVENT_HEADER_COLUMNS_BYTES: usize = 16
-        + 3 * std::mem::size_of::<i64>()
-        + std::mem::size_of::<i8>()
-        + std::mem::size_of::<i32>()
-        + std::mem::size_of::<u32>()
-        + std::mem::size_of::<i64>()
-        + 16;
-    let bound = headers.len().checked_mul(EVENT_HEADER_COLUMNS_BYTES).and_then(|bytes| bytes.checked_add(document_bytes))
-        .and_then(|bytes| bytes.checked_add(keys.as_ref().map_or(0, Array::get_array_memory_size)))
-        .and_then(|bytes| bytes.checked_add(layout_bytes))
-        .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(event_size)?;
-    let mut reservation = if let Some(mut reservation) = copy {
-        sole_grant(&mut reservation)?.settle_to(bound)?;
-        reservation
-    } else { memory.reserve(bound)? };
-    let fields = operation_fields(Some(documents.data_type().clone()), false);
-    let offsets = (0..headers.len()).map(|offset| i32::try_from(offset).map_err(invalid)).collect::<Result<Vec<_>>>()?;
-    let operations = UnionArray::try_new(fields, ScalarBuffer::from(vec![2; headers.len()]), Some(ScalarBuffer::from(offsets)),
-        vec![Arc::new(NullArray::new(0)), Arc::new(NullArray::new(0)), documents]).map_err(invalid)?;
-    let mut batch = event_columns(headers, Arc::new(operations), None, None)?;
-    if let Some(keys) = keys {
-        let mut fields = batch.schema().fields().to_vec();
-        fields.push(Arc::new(entity_key_field()));
-        fields.push(Arc::new(commit_position_field()));
-        let mut columns = batch.columns().to_vec();
-        columns.push(Arc::new(keys));
-        columns.push(Arc::new(UInt32Array::from_iter_values(headers.iter().map(|header| header.commit_position))));
-        batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).map_err(invalid)?;
-    }
-    let batch = with_event_positions(batch, headers.iter().map(|header| header.position), None)?;
-    let retained = batch.get_array_memory_size().checked_sub(shared_bytes)
-        .and_then(|bytes| bytes.checked_add(layout_bytes)).ok_or_else(event_size)?;
-    sole_grant(&mut reservation)?.settle_to(retained)?;
-    if !shared { return FundedBatch::admit_transport(batch, reservation, None); }
+    Ok((documents, copy, document_layout_bytes))
+}
 
+fn measure_put_compaction_bytes(
+    field: &Field, documents: &dyn Array, hidden: bool, mut selected: usize, retained: usize,
+) -> Result<usize> {
+    for row in 0..documents.len() {
+        selected = selected.checked_add(rtdb_columnar::estimate_event_copy_cell_bytes(field, documents, row)?).ok_or_else(event_size)?;
+        if !batch_step::put_compaction_scan_continues(hidden, selected, retained) { break; }
+    }
+    Ok(selected)
+}
+
+fn attach_put_keys(batch: RecordBatch, headers: &[EventHeader], keys: Option<BinaryArray>) -> Result<RecordBatch> {
+    let Some(keys) = keys else { return Ok(batch); };
+    let mut fields = batch.schema().fields().to_vec();
+    fields.push(Arc::new(entity_key_field()));
+    fields.push(Arc::new(commit_position_field()));
+    let mut columns = batch.columns().to_vec();
+    columns.push(Arc::new(keys));
+    columns.push(Arc::new(UInt32Array::from_iter_values(headers.iter().map(|header| header.commit_position))));
+    RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).map_err(invalid)
+}
+
+fn fund_shared_put_batch(
+    batch: RecordBatch, rows: usize, memory: &Arc<MemoryBudget>,
+) -> Result<FundedBatch> {
     let credit = Credit::with_chunk(memory, 0);
     let op_index = batch.schema_ref().index_of("op").map_err(invalid)?;
     let schema = batch.schema();
@@ -951,102 +961,186 @@ fn put_batch(
             let col_res = memory.reserve(column.get_array_memory_size())?;
             columns.push(FundedColumn::admit_transport(Arc::clone(column), col_res, None)?);
         } else {
-            let (fields, types, offsets, children) = column.as_union().clone().into_parts();
-            let mut type_builder = FundedBufferBuilder::<i8>::with_capacity(&credit, types.len())?;
-            type_builder.append_slice(types.as_ref())?;
-            let funded_types = type_builder.finish_scalar();
-            let funded_offsets = match offsets {
-                Some(values) => {
-                    let mut off_builder = FundedBufferBuilder::<i32>::with_capacity(&credit, values.len())?;
-                    off_builder.append_slice(values.as_ref())?;
-                    Some(off_builder.finish_scalar())
-                }
-                None => None,
-            };
-            let funded_children = children
-                .into_iter()
-                .map(|child| FundedColumn::admit_transport(child, memory.reserve(0)?, None))
-                .collect::<Result<Vec<_>>>()?;
-            columns.push(FundedColumn::from_union(fields, funded_types, funded_offsets, funded_children)?);
+            columns.push(fund_shared_op_union(column.as_union(), &credit, memory)?);
         }
     }
+    FundedBatch::from_columns(schema, columns, rows)
+}
+
+fn fund_shared_op_union(union: &UnionArray, credit: &Credit, memory: &Arc<MemoryBudget>) -> Result<FundedColumn> {
+    let (fields, types, offsets, children) = union.clone().into_parts();
+    let mut type_builder = FundedBufferBuilder::<i8>::with_capacity(credit, types.len())?;
+    type_builder.append_slice(types.as_ref())?;
+    let funded_types = type_builder.finish_scalar();
+    let funded_offsets = offsets.map(|values| -> Result<_> {
+        let mut off_builder = FundedBufferBuilder::<i32>::with_capacity(credit, values.len())?;
+        off_builder.append_slice(values.as_ref())?;
+        Ok(off_builder.finish_scalar())
+    }).transpose()?;
+    let funded_children = children
+        .into_iter()
+        .map(|child| FundedColumn::admit_transport(child, memory.reserve(0)?, None))
+        .collect::<Result<Vec<_>>>()?;
+    FundedColumn::from_union(fields, funded_types, funded_offsets, funded_children)
+}
+
+fn settle_or_reserve_put(
+    copy: Option<Arc<MemoryReservation>>, bound: usize, memory: &Arc<MemoryBudget>,
+) -> Result<Arc<MemoryReservation>> {
+    match copy {
+        Some(mut reservation) => { sole_grant(&mut reservation)?.settle_to(bound)?; Ok(reservation) }
+        None => memory.reserve(bound),
+    }
+}
+
+fn build_put_operations_union(documents: ArrayRef, rows: usize) -> Result<ArrayRef> {
+    let fields = operation_fields(Some(documents.data_type().clone()), false);
+    let offsets = (0..rows).map(|offset| i32::try_from(offset).map_err(invalid)).collect::<Result<Vec<_>>>()?;
+    let operations = UnionArray::try_new(fields, ScalarBuffer::from(vec![2; rows]), Some(ScalarBuffer::from(offsets)),
+        vec![Arc::new(NullArray::new(0)), Arc::new(NullArray::new(0)), documents]).map_err(invalid)?;
+    Ok(Arc::new(operations))
+}
+
+fn validate_put_batch_inputs(documents: &ArrayRef, headers: &[EventHeader], keys: Option<&BinaryArray>) -> Result<()> {
+    let all_valid_headers = headers.iter().all(|header| header.op == EventOp::Put && (keys.is_some() || header.commit_position == 0));
+    if !batch_step::put_batch_inputs_valid(
+        documents.len(), headers.len(), documents.null_count(),
+        matches!(documents.data_type(), DataType::Struct(_)), all_valid_headers,
+    ) {
+        return Err(invalid("Put headers and their Arrow documents disagree"));
+    }
+    Ok(())
+}
+
+fn put_batch(
+    documents: ArrayRef, headers: &[EventHeader], keys: Option<BinaryArray>, source_bytes: Option<usize>,
+    funded: bool, memory: &Arc<MemoryBudget>,
+) -> Result<FundedBatch> {
+    validate_put_batch_inputs(&documents, headers, keys.as_ref())?;
+    let (documents, copy, doc_layout) = compact_put_documents(documents, source_bytes, memory)?;
+    let (shared, shared_bytes, layout_bytes, document_bytes) = batch_step::put_batch_shared_plan(
+        funded, copy.is_some(), documents.get_array_memory_size(), documents.get_buffer_memory_size(), doc_layout,
+    ).ok_or_else(event_size)?;
+    // Per-row fixed event columns: 16-byte IID, 3 timestamps, op union tag+offset, optional commit/event positions, alignment slack.
+    const EVENT_HEADER_COLUMNS_BYTES: usize = 16
+        + 3 * std::mem::size_of::<i64>()
+        + std::mem::size_of::<i8>()
+        + std::mem::size_of::<i32>()
+        + std::mem::size_of::<u32>()
+        + std::mem::size_of::<i64>()
+        + 16;
+    let keys_bytes = keys.as_ref().map_or(0, Array::get_array_memory_size);
+    let bound = batch_step::put_batch_header_bound(headers.len(), EVENT_HEADER_COLUMNS_BYTES, document_bytes, keys_bytes, layout_bytes)
+        .ok_or_else(event_size)?;
+    let mut reservation = settle_or_reserve_put(copy, bound, memory)?;
+    let operations = build_put_operations_union(documents, headers.len())?;
+    let batch = attach_put_keys(event_columns(headers, operations, None, None)?, headers, keys)?;
+    let batch = with_event_positions(batch, headers.iter().map(|header| header.position), None)?;
+    let retained = batch_step::put_batch_retained_bytes(batch.get_array_memory_size(), shared_bytes, layout_bytes)
+        .ok_or_else(event_size)?;
+    sole_grant(&mut reservation)?.settle_to(retained)?;
+    if !shared { return FundedBatch::admit_transport(batch, reservation, None); }
     drop(reservation);
-    FundedBatch::from_columns(schema, columns, headers.len())
+    fund_shared_put_batch(batch, headers.len(), memory)
+}
+
+fn attach_keyed_columns<E: EncodedEvent>(
+    plain: RecordBatch, events: &[E], headers: &[EventHeader], memory: Option<&Arc<MemoryBudget>>,
+) -> Result<RecordBatch> {
+    let has_entity_keys = events.iter().any(|event| event.entity_key().is_some());
+    let has_commit_positions = has_entity_keys || headers.iter().any(|header| header.commit_position != 0);
+    if !has_entity_keys && !has_commit_positions { return Ok(plain); }
+    let mut fields = plain.schema().fields().to_vec();
+    let mut columns = plain.columns().to_vec();
+    if has_entity_keys {
+        fields.push(Arc::new(entity_key_field()));
+        columns.push(build_entity_keys_column(events, memory)?);
+    }
+    if has_commit_positions {
+        fields.push(Arc::new(commit_position_field()));
+        columns.push(Arc::new(UInt32Array::from_iter_values(headers.iter().map(|header| header.commit_position))));
+    }
+    RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).map_err(invalid)
+}
+
+fn build_entity_keys_column<E: EncodedEvent>(events: &[E], memory: Option<&Arc<MemoryBudget>>) -> Result<ArrayRef> {
+    let bytes = events.iter().try_fold(0usize, |bytes, event| {
+        let key = event.entity_key().ok_or_else(|| invalid("A governed page mixed keyed and plain events"))?;
+        bytes.checked_add(key.len()).ok_or_else(event_size)
+    })?;
+    i32::try_from(bytes).map_err(invalid)?;
+    let _charge = memory.map(|memory| memory.reserve(bytes)).transpose()?;
+    let mut keys = BinaryBuilder::with_capacity(events.len(), bytes);
+    for event in events {
+        keys.append_value(event.entity_key().ok_or_else(|| invalid("A governed page is missing an entity key"))?);
+    }
+    Ok(Arc::new(keys.finish()))
+}
+
+fn collect_event_recencies<E: EncodedEvent>(events: &[E]) -> Result<Option<Vec<i64>>> {
+    events.iter().any(|event| event.recency().is_some()).then(|| {
+        events.iter().map(|event| event.recency().map(|time| time.0)
+            .ok_or_else(|| invalid("Mixed recency presence in one event batch"))).collect::<Result<Vec<_>>>()
+    }).transpose()
+}
+
+fn map_unplaced_error(unplaced: Unplaced) -> Anomaly {
+    match unplaced {
+        Unplaced::NoPutLayout => invalid("Put event has no declared put schema"),
+        Unplaced::Full => event_size(),
+    }
+}
+
+fn resolve_event_put_fields<E: EncodedEvent>(
+    put_fields: Option<StructFields<LogicalType>>, events: &[E],
+) -> Option<StructFields<LogicalType>> {
+    put_fields.filter(|fields| !fields.is_empty() || events.iter().any(|event| event.header().op == EventOp::Put))
 }
 
 /// A batch has a `put` leg when it holds a put or declares document columns, as the reference's relation gains one.
 fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, copy: bool, memory: Option<&Arc<MemoryBudget>>, redacted_leg: bool, positions: Option<EventPositionLayout>) -> Result<RecordBatch> {
     let mut puts = Vec::new();
-    let put_fields = put_fields.filter(|fields| !fields.is_empty() || events.iter().any(|event| event.header().op == EventOp::Put));
-    let has_put = put_fields.is_some();
-    let mut placed = Legs::new(has_put, events.len());
+    let put_fields = resolve_event_put_fields(put_fields, events);
+    let mut placed = Legs::new(put_fields.is_some(), events.len());
     let headers: Vec<EventHeader> = events.iter().map(EncodedEvent::header).collect();
     for (event, header) in events.iter().zip(&headers) {
         if positions == Some(EventPositionLayout::Mixed) && !page_rules::is_identified(header.position.is_some(), event.origin().is_some()) {
             return Err(invalid("A missing event position in a mixed page requires an event origin"));
         }
         EventBatch::require_redacted_position(header.op, event.origin(), header.position, header.valid_time)?;
-        placed.place(op_leg(header.op)).map_err(|unplaced| match unplaced {
-            Unplaced::NoPutLayout => invalid("Put event has no declared put schema"),
-            Unplaced::Full => event_size(),
-        })?;
+        placed.place(op_leg(header.op)).map_err(map_unplaced_error)?;
         // The put leg holds the puts in page order, as their offsets say.
         if header.op == EventOp::Put { puts.push(event); }
     }
-    let (ids, offsets, deletes, erases, redacted) = placed.columns();
-    let nulls = |rows: i32| usize::try_from(rows).map(|rows| Arc::new(NullArray::new(rows)) as ArrayRef).map_err(invalid);
-    let mut children: Vec<ArrayRef> = vec![nulls(deletes)?, nulls(erases)?];
-    let put_type = if let Some(fields) = put_fields {
-        let documents = put_columns(&puts, fields, copy, memory)?;
-        let data_type = documents.data_type().clone();
-        children.push(documents);
-        Some(data_type)
-    } else {
-        None
-    };
-    let include_redacted = redacted > 0 || redacted_leg;
-    if include_redacted {
-        children.push(nulls(redacted)?);
-    }
-    let op_fields = operation_fields(put_type, include_redacted);
-    let op: ArrayRef = Arc::new(UnionArray::try_new(op_fields, ScalarBuffer::from(ids), Some(ScalarBuffer::from(offsets)), children).map_err(invalid)?);
-    let recencies = events.iter().any(|event| event.recency().is_some()).then(|| {
-        events.iter().map(|event| event.recency().map(|time| time.0).ok_or_else(|| invalid("Mixed recency presence in one event batch"))).collect::<Result<Vec<_>>>()
-    }).transpose()?;
-    let plain = event_columns(&headers, op, iid_encoding, recencies)?;
-    let has_entity_keys = events.iter().any(|event| event.entity_key().is_some());
-    let has_commit_positions = has_entity_keys || headers.iter().any(|header| header.commit_position != 0);
-
-    let batch = if has_entity_keys || has_commit_positions {
-        let mut fields = plain.schema().fields().to_vec();
-        let mut columns = plain.columns().to_vec();
-        if has_entity_keys {
-            let bytes = events.iter().try_fold(0usize, |bytes, event| {
-                let key = event.entity_key().ok_or_else(|| invalid("A governed page mixed keyed and plain events"))?;
-                bytes.checked_add(key.len()).ok_or_else(event_size)
-            })?;
-            i32::try_from(bytes).map_err(invalid)?;
-            let _charge = memory.map(|memory| memory.reserve(bytes)).transpose()?;
-            let mut keys = BinaryBuilder::with_capacity(events.len(), bytes);
-            for event in events {
-                keys.append_value(event.entity_key().ok_or_else(|| invalid("A governed page is missing an entity key"))?);
-            }
-            fields.push(Arc::new(entity_key_field()));
-            columns.push(Arc::new(keys.finish()));
-        }
-        if has_commit_positions {
-            fields.push(Arc::new(commit_position_field()));
-            columns.push(Arc::new(UInt32Array::from_iter_values(headers.iter().map(|header| header.commit_position))));
-        }
-        RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).map_err(invalid)?
-    } else {
-        plain
-    };
+    let op = build_event_op_union(placed, &puts, put_fields, copy, memory, redacted_leg)?;
+    let plain = event_columns(&headers, op, iid_encoding, collect_event_recencies(events)?)?;
+    let batch = attach_keyed_columns(plain, events, &headers, memory)?;
     let batch = with_event_origins(batch, events)?;
     let batch = with_event_positions(batch, headers.iter().map(|header| header.position), positions)?;
     with_write_admissions(batch, events, memory)
         .and_then(|batch| with_delete_units(batch, events, memory))
         .and_then(|batch| with_retry_horizons(batch, events, memory))
+}
+
+fn build_event_op_union<E: EncodedEvent>(
+    placed: Legs, puts: &[&E], put_fields: Option<StructFields<LogicalType>>, copy: bool,
+    memory: Option<&Arc<MemoryBudget>>, redacted_leg: bool,
+) -> Result<ArrayRef> {
+    let (ids, offsets, deletes, erases, redacted) = placed.columns();
+    let nulls = |rows: i32| usize::try_from(rows).map(|rows| Arc::new(NullArray::new(rows)) as ArrayRef).map_err(invalid);
+    let mut children: Vec<ArrayRef> = vec![nulls(deletes)?, nulls(erases)?];
+    let put_type = put_fields.map(|fields| -> Result<DataType> {
+        let documents = put_columns(puts, fields, copy, memory)?;
+        let data_type = documents.data_type().clone();
+        children.push(documents);
+        Ok(data_type)
+    }).transpose()?;
+    let include_redacted = batch_step::include_redacted_leg(redacted, redacted_leg);
+    if include_redacted {
+        children.push(nulls(redacted)?);
+    }
+    let op_fields = operation_fields(put_type, include_redacted);
+    Ok(Arc::new(UnionArray::try_new(op_fields, ScalarBuffer::from(ids), Some(ScalarBuffer::from(offsets)), children).map_err(invalid)?))
 }
 
 fn with_write_admissions<E: EncodedEvent>(batch: RecordBatch, events: &[E], memory: Option<&Arc<MemoryBudget>>) -> Result<RecordBatch> {
@@ -1089,7 +1183,7 @@ fn with_delete_units<E: EncodedEvent>(batch: RecordBatch, events: &[E], memory: 
 
 fn with_retry_horizons<E: EncodedEvent>(batch: RecordBatch, events: &[E], memory: Option<&Arc<MemoryBudget>>) -> Result<RecordBatch> {
     if !events.iter().any(|event| event.retry_horizon().is_some()) { return Ok(batch); }
-    let bytes = events.len().checked_mul(9).and_then(|bytes| bytes.checked_add(128)).ok_or_else(event_size)?;
+    let bytes = batch_step::linear_column_bytes(events.len(), 9, 128).ok_or_else(event_size)?;
     let _charge = memory.map(|memory| memory.reserve(bytes)).transpose()?;
     let array: Int64Array = events.iter().map(|event| event.retry_horizon().map(|horizon| horizon.0)).collect();
     let mut fields = batch.schema().fields().to_vec();
@@ -1120,7 +1214,7 @@ pub fn append_retry_horizons(
     if horizons.len() != rows {
         return Err(invalid("Retry horizon count disagrees with event batch length"));
     }
-    let bytes = rows.checked_mul(9).and_then(|bytes| bytes.checked_add(1024)).ok_or_else(event_size)?;
+    let bytes = batch_step::linear_column_bytes(rows, 9, 1024).ok_or_else(event_size)?;
     let charge = memory.reserve(bytes)?;
     let array: Int64Array = horizons.map(|horizon| horizon.map(|time| time.0)).collect();
     let column = FundedColumn::admit_transport(Arc::new(array), charge, None)?;
@@ -1133,7 +1227,7 @@ pub fn append_retry_horizons(
 /// A fixed segment schema preserves the column even when a page holds only perpetual receipts.
 pub fn append_empty_retry_horizons(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
     let rows = batch.as_record_batch().num_rows();
-    let bytes = rows.checked_mul(8).and_then(|bytes| bytes.checked_add(1024)).ok_or_else(event_size)?;
+    let bytes = batch_step::linear_column_bytes(rows, 8, 1024).ok_or_else(event_size)?;
     let charge = memory.reserve(bytes)?;
     let array = arrow_array::new_null_array(&DataType::Int64, rows);
     batch.with_appended_column(retry_horizon_field(), FundedColumn::admit_transport(array, charge, None)?)
@@ -1149,7 +1243,7 @@ pub fn with_evidence_columns(batch: FundedBatch, schema: &Schema, memory: &Arc<M
 
 fn empty_evidence(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<FundedColumn> {
     let rows = batch.as_record_batch().num_rows();
-    let bytes = rows.checked_mul(8).and_then(|bytes| bytes.checked_add(1024)).ok_or_else(event_size)?;
+    let bytes = batch_step::linear_column_bytes(rows, 8, 1024).ok_or_else(event_size)?;
     let charge = memory.reserve(bytes)?;
     let array = arrow_array::new_null_array(&DataType::Binary, rows);
     FundedColumn::admit_transport(array, charge, None)
@@ -1158,7 +1252,7 @@ fn empty_evidence(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Fun
 /// Attaches the admission of a single newly authored Arrow put.
 pub fn append_put_admission(batch: &FundedBatch, admission: &EventAdmission, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
     let rows = batch.as_record_batch().num_rows();
-    if rows != 1 || find_field(batch.schema(), WRITE_ADMISSION_FIELD).is_some() {
+    if !batch_step::put_admission_allowed(rows, find_field(batch.schema(), WRITE_ADMISSION_FIELD).is_some()) {
         return Err(invalid("Write admission requires one unadmitted put"));
     }
     let credit = Credit::with_chunk(memory, 0);
@@ -1204,21 +1298,17 @@ pub fn append_origins(batch: &FundedBatch, origins: impl IntoIterator<Item = Opt
     batch.with_inserted_column(index, event_origin_field(), column)
 }
 
-fn with_event_positions(
-    batch: RecordBatch, mut positions: impl Iterator<Item = Option<EventPosition>> + Clone,
-    layout: Option<EventPositionLayout>,
-) -> Result<RecordBatch> {
-    let layout = match layout {
-        Some(layout) => layout,
-        None if positions.clone().all(|position| position.is_none()) => return Ok(batch),
-        None => EventPositionLayout::Positioned,
-    };
-    let Some(field) = layout.field() else {
-        if positions.any(|position| position.is_some()) {
-            return Err(invalid("An unpositioned event batch carries assigned positions"));
-        }
-        return Ok(batch);
-    };
+fn position_layout_tag(layout: EventPositionLayout) -> PositionLayoutTag {
+    match layout {
+        EventPositionLayout::Unpositioned => PositionLayoutTag::Unpositioned,
+        EventPositionLayout::Positioned => PositionLayoutTag::Positioned,
+        EventPositionLayout::Mixed => PositionLayoutTag::Mixed,
+    }
+}
+
+fn build_event_positions_column(
+    positions: impl Iterator<Item = Option<EventPosition>>, layout: EventPositionLayout,
+) -> Result<FixedSizeBinaryArray> {
     let mut column = FixedSizeBinaryBuilder::with_capacity(positions.size_hint().0, EventPosition::WIDTH);
     for position in positions {
         match position {
@@ -1227,10 +1317,30 @@ fn with_event_positions(
             None => return Err(invalid("An event batch mixed assigned positions and pending events")),
         }
     }
+    Ok(column.finish())
+}
+
+fn with_event_positions(
+    batch: RecordBatch, mut positions: impl Iterator<Item = Option<EventPosition>> + Clone,
+    layout: Option<EventPositionLayout>,
+) -> Result<RecordBatch> {
+    let layout = match batch_step::resolve_position_layout(layout.map(position_layout_tag), positions.clone().all(|p| p.is_none())) {
+        PositionLayoutAction::Omit => return Ok(batch),
+        PositionLayoutAction::CheckUnpositioned => {
+            if positions.any(|position| position.is_some()) {
+                return Err(invalid("An unpositioned event batch carries assigned positions"));
+            }
+            return Ok(batch);
+        }
+        PositionLayoutAction::EncodePositioned => EventPositionLayout::Positioned,
+        PositionLayoutAction::EncodeMixed => EventPositionLayout::Mixed,
+    };
+    let Some(field) = layout.field() else { return Ok(batch); };
+    let column = build_event_positions_column(positions, layout)?;
     let mut fields = batch.schema().fields().to_vec();
     fields.push(Arc::new(field));
     let mut columns = batch.columns().to_vec();
-    columns.push(Arc::new(column.finish()));
+    columns.push(Arc::new(column));
     RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).map_err(invalid)
 }
 
@@ -1324,84 +1434,120 @@ fn put_columns<E: EncodedEvent>(
     let mut columns = Vec::with_capacity(fields.len());
     for (name, ty) in fields {
         let field = put_column_field(&name, &ty)?;
-        if copy && let Some(column) = columns::gather_column(documents, &field, &ty, memory)? {
-            schema.push(field);
-            columns.push(column);
-            continue;
-        }
-        let read_size = || {
-            documents.iter().try_fold(0usize, |bytes, doc| {
-                let cell = match doc.put_column(&name) {
-                    Some(PutColumn::Stored(field, array, row)) => rtdb_columnar::estimate_read_cell_bytes(field, array, row)?,
-                    Some(PutColumn::Absent) => std::mem::size_of::<Value>(),
-                    None => 0,
-                };
-                bytes.checked_add(cell).ok_or_else(event_size)
-            })
-        };
-        let mut read_bytes = None;
-        if copy && let Some(column) = selected::column(documents, &field, &ty, memory, || {
-            read_bytes = Some(read_size()?);
-            Ok(())
-        })? {
-            schema.push(field);
-            columns.push(column);
-            continue;
-        }
-        if copy && let Some(memory) = memory
-            && let Some(column) = selected::plain_leaf_column(documents, &field, &ty, memory)?
-        {
-            schema.push(field);
-            columns.push(column);
-            continue;
-        }
-        let _scratch = match memory {
-            Some(memory) => {
-                let bytes = read_bytes.map_or_else(read_size, Ok)?;
-                if bytes == 0 { None } else { Some(memory.reserve(bytes)?) }
-            }
-            None => None,
-        };
-        let absent = if ty == LogicalType::Nothing { Value::Undefined } else { Value::Null };
-        let column = if let [doc] = documents {
-            let cell = match doc.put_column(&name) {
-                Some(PutColumn::Absent) => std::borrow::Cow::Borrowed(&absent),
-                _ => doc.put_cell(&name, &ty)?,
-            };
-            let values = [cell.as_ref()];
-            match memory {
-                Some(memory) => {
-                    let funded = if copy {
-                        copy_funded_column_refs(&ty, &values, memory)?
-                    } else {
-                        build_funded_column_refs(&ty, &values, memory)?
-                    };
-                    Arc::clone(funded.array())
-                }
-                None => if copy { copy_array_refs(&ty, &values)? } else { build_array_refs(&ty, &values)? },
-            }
-        } else {
-            let cells = documents.iter().map(|doc| match doc.put_column(&name) {
-                Some(PutColumn::Absent) => Ok(std::borrow::Cow::Borrowed(&absent)),
-                _ => doc.put_cell(&name, &ty),
-            }).collect::<Result<Vec<_>>>()?;
-            let values = cells.iter().map(|cell| cell.as_ref()).collect::<Vec<_>>();
-            match memory {
-                Some(memory) => {
-                    let funded = if copy {
-                        copy_funded_column_refs(&ty, &values, memory)?
-                    } else {
-                        build_funded_column_refs(&ty, &values, memory)?
-                    };
-                    Arc::clone(funded.array())
-                }
-                None => if copy { copy_array_refs(&ty, &values)? } else { build_array_refs(&ty, &values)? },
-            }
-        };
+        let column = build_single_put_column(documents, &name, &field, &ty, copy, memory)?;
         schema.push(field);
         columns.push(column);
     }
     build_struct_array(schema.into(), &columns, documents.len(), None)
+}
+
+fn estimate_put_column_read_bytes<E: EncodedEvent>(documents: &[&E], name: &str) -> Result<usize> {
+    documents.iter().try_fold(0usize, |bytes, doc| {
+        let cell = match doc.put_column(name) {
+            Some(PutColumn::Stored(field, array, row)) => rtdb_columnar::estimate_read_cell_bytes(field, array, row)?,
+            Some(PutColumn::Absent) => std::mem::size_of::<Value>(),
+            None => 0,
+        };
+        bytes.checked_add(cell).ok_or_else(event_size)
+    })
+}
+
+fn try_copy_put_column_fast<E: EncodedEvent>(
+    documents: &[&E], name: &str, field: &Arc<Field>, ty: &LogicalType,
+    memory: Option<&Arc<MemoryBudget>>, read_bytes: &mut Option<usize>,
+) -> Result<Option<ArrayRef>> {
+    if let Some(column) = columns::gather_column(documents, field, ty, memory)? {
+        return Ok(Some(column));
+    }
+    if let Some(column) = selected::column(documents, field, ty, memory, || {
+        *read_bytes = Some(estimate_put_column_read_bytes(documents, name)?);
+        Ok(())
+    })? {
+        return Ok(Some(column));
+    }
+    match memory {
+        Some(memory) => selected::plain_leaf_column(documents, field, ty, memory),
+        None => Ok(None),
+    }
+}
+
+fn build_single_put_column<E: EncodedEvent>(
+    documents: &[&E], name: &str, field: &Arc<Field>, ty: &LogicalType,
+    copy: bool, memory: Option<&Arc<MemoryBudget>>,
+) -> Result<ArrayRef> {
+    let mut read_bytes = None;
+    if copy && let Some(column) = try_copy_put_column_fast(documents, name, field, ty, memory, &mut read_bytes)? {
+        return Ok(column);
+    }
+    let _scratch = reserve_put_column_scratch(documents, name, memory, read_bytes)?;
+    let absent = if *ty == LogicalType::Nothing { Value::Undefined } else { Value::Null };
+    if let [doc] = documents {
+        let cell = read_put_cell_or_absent(*doc, name, ty, &absent)?;
+        return encode_put_value_refs(ty, &[cell.as_ref()], copy, memory);
+    }
+    let cells = documents.iter().map(|doc| read_put_cell_or_absent(*doc, name, ty, &absent)).collect::<Result<Vec<_>>>()?;
+    let values = cells.iter().map(std::borrow::Cow::as_ref).collect::<Vec<_>>();
+    encode_put_value_refs(ty, &values, copy, memory)
+}
+
+fn reserve_put_column_scratch<E: EncodedEvent>(
+    documents: &[&E], name: &str, memory: Option<&Arc<MemoryBudget>>, read_bytes: Option<usize>,
+) -> Result<Option<Arc<MemoryReservation>>> {
+    let Some(memory) = memory else { return Ok(None); };
+    let bytes = match read_bytes {
+        Some(bytes) => bytes,
+        None => estimate_put_column_read_bytes(documents, name)?,
+    };
+    if bytes == 0 { Ok(None) } else { memory.reserve(bytes).map(Some) }
+}
+
+fn read_put_cell_or_absent<'a, E: EncodedEvent>(
+    doc: &'a E, name: &str, ty: &LogicalType, absent: &'a Value,
+) -> Result<std::borrow::Cow<'a, Value>> {
+    match doc.put_column(name) {
+        Some(PutColumn::Absent) => Ok(std::borrow::Cow::Borrowed(absent)),
+        _ => doc.put_cell(name, ty),
+    }
+}
+
+fn encode_put_value_refs(
+    ty: &LogicalType, values: &[&Value], copy: bool, memory: Option<&Arc<MemoryBudget>>,
+) -> Result<ArrayRef> {
+    match batch_step::put_encode_mode(copy, memory.is_some()) {
+        PutEncodeMode::FundedCopy => {
+            let Some(memory) = memory else { return copy_array_refs(ty, values); };
+            Ok(Arc::clone(copy_funded_column_refs(ty, values, memory)?.array()))
+        }
+        PutEncodeMode::FundedBuild => {
+            let Some(memory) = memory else { return build_array_refs(ty, values); };
+            Ok(Arc::clone(build_funded_column_refs(ty, values, memory)?.array()))
+        }
+        PutEncodeMode::PlainCopy => copy_array_refs(ty, values),
+        PutEncodeMode::PlainBuild => build_array_refs(ty, values),
+    }
+}
+
+fn lookup_event_op(ops: &[Option<EventOp>; 128], type_id: i8) -> Result<EventOp> {
+    usize::try_from(type_id).ok().and_then(|id| *ops.get(id)?).ok_or_else(|| invalid("Event operation type ID has no leg"))
+}
+
+fn timestamp_at(times: &ScalarBuffer<i64>, row: usize) -> Result<Timestamp> {
+    times.get(row).copied().map(Timestamp).ok_or_else(|| invalid("Event row exceeds batch length"))
+}
+
+fn binary_cell_bytes(array: &dyn Array, row: usize) -> Option<&[u8]> {
+    if array.is_null(row) { return None; }
+    if let Some(array) = array.as_any().downcast_ref::<arrow_array::BinaryArray>() { return Some(array.value(row)); }
+    if let Some(array) = array.as_any().downcast_ref::<arrow_array::LargeBinaryArray>() { return Some(array.value(row)); }
+    array.as_any().downcast_ref::<arrow_array::FixedSizeBinaryArray>().map(|array| array.value(row))
+}
+
+fn estimate_projected_put_cell(child: &Field, values: &dyn Array, offset: usize) -> Result<usize> {
+    if child.data_type() == &DataType::Null && !child.is_nullable() {
+        Ok(size_of::<Value>())
+    } else {
+        rtdb_columnar::estimate_read_cell_bytes(child, values, offset)
+    }
 }
 
 /// Keeps the declared recency column even when a page is empty.
@@ -1437,64 +1583,80 @@ pub fn copy_compaction_batch<E: EncodedEvent>(
     finish_event_batch(batch, charge, metadata, memory)
 }
 
+fn validate_spill_header(first: &EventBatch) -> Result<bool> {
+    let schema = first.arrow().schema_ref();
+    let iid_is_ree = matches!(schema.field(first.layout.iid).data_type(), DataType::RunEndEncoded(..));
+    let DataType::Union(legs, _) = schema.field(first.layout.op).data_type() else { return Err(invalid("Missing operation union fields")); };
+    let put_unencoded = match legs.iter().find(|(_, field)| field.name() == "put") {
+        Some((_, put)) => rtdb_columnar::from_field(put)?.is_unencoded(),
+        None => true,
+    };
+    Ok(batch_step::spill_ranges_header_ok(true, iid_is_ree, put_unencoded))
+}
+
+fn validate_spill_sources(sources: &[(&EventBatch, std::ops::Range<usize>)], schema: &SchemaRef) -> Result<bool> {
+    for (page, rows) in sources {
+        if page.arrow().schema_ref() != schema { return Ok(false); }
+        if !validate_spill_page_rows(page, rows.clone())? { return Ok(false); }
+    }
+    Ok(true)
+}
+
+fn validate_spill_page_rows(page: &EventBatch, rows: std::ops::Range<usize>) -> Result<bool> {
+    for row in rows {
+        if page.header(row)?.op == EventOp::Put {
+            let (_, document, offset) = page.operation(row)?;
+            let document = document.as_any().downcast_ref::<StructArray>().ok_or_else(|| invalid("Put operations must contain document structs"))?;
+            if !document.is_valid(offset) || document.fields().iter().zip(document.columns()).any(|(field, array)| {
+                !columns::valid_cell(field, array.as_ref(), offset, true)
+            }) { return Ok(false); }
+        }
+    }
+    Ok(true)
+}
+
+fn copy_spill_column(
+    sources: &[(&EventBatch, std::ops::Range<usize>)], column: usize, field: &Field,
+    picks: &[Option<(usize, usize)>], metadata: usize, memory: &Arc<MemoryBudget>,
+) -> Result<FundedColumn> {
+    let values = sources.iter().map(|(page, _)| page.arrow().column(column).as_ref()).collect::<Vec<_>>();
+    let mut cells = values.iter().zip(sources).flat_map(|(array, (_, rows))| rows.clone().map(move |row| (*array, row)));
+    let bound = cells.try_fold(metadata, |bound, (array, row)| {
+        let cell = rtdb_columnar::estimate_event_copy_cell_bytes(field, array, row)?;
+        batch_step::spill_column_cell_bound(bound, cell).ok_or_else(event_size)
+    })?;
+    let mut charge = memory.reserve(bound)?;
+    let built = rtdb_columnar::copy_event_cells(&values, picks)?;
+    let retained = built.get_array_memory_size();
+    sole_grant(&mut charge)?.settle_to(retained)?;
+    FundedColumn::admit_transport(built, charge, None)
+}
+
 /// Compacts already aligned spill pages into one event batch in range order.
 pub fn copy_spill_event_ranges(
     sources: &[(&EventBatch, std::ops::Range<usize>)], memory: &Arc<MemoryBudget>,
 ) -> Result<Option<FundedBatch>> {
     let Some((first, _)) = sources.first() else { return Ok(None); };
+    if !validate_spill_header(first)? { return Ok(None); }
     let schema = first.arrow().schema_ref();
-    if matches!(schema.field(first.layout.iid).data_type(), DataType::RunEndEncoded(..)) {
-        return Ok(None);
-    }
-    let DataType::Union(legs, _) = schema.field(first.layout.op).data_type() else { return Err(invalid("Missing operation union fields")); };
-    if let Some((_, put)) = legs.iter().find(|(_, field)| field.name() == "put") {
-        let document = rtdb_columnar::from_field(put)?;
-        // The event writer merges adjacent equal values in run fields at any depth.
-        if !document.is_unencoded() { return Ok(None); }
-    }
-    for (page, rows) in sources {
-        if page.arrow().schema_ref() != schema { return Ok(None); }
-        for row in rows.clone() {
-            if page.header(row)?.op == EventOp::Put {
-                let (_, document, offset) = page.operation(row)?;
-                let document = document.as_any().downcast_ref::<StructArray>().ok_or_else(|| invalid("Put operations must contain document structs"))?;
-                if !document.is_valid(offset) || document.fields().iter().zip(document.columns()).any(|(field, array)| {
-                    !columns::valid_cell(field, array.as_ref(), offset, true)
-                }) { return Ok(None); }
-            }
-        }
-    }
-    let count = sources.iter().try_fold(0usize, |count, (_, rows)| {
-        count.checked_add(rows.len()).ok_or_else(event_size)
-    })?;
+    if !validate_spill_sources(sources, schema)? { return Ok(None); }
+    let count = sources.iter().try_fold(0usize, |count, (_, rows)| count.checked_add(rows.len()).ok_or_else(event_size))?;
     let metadata = rtdb_columnar::ipc::schema_translation_bound(schema)?;
     let schema_charge = memory.reserve(metadata)?;
-    let picks_bytes = count.checked_mul(32).ok_or_else(event_size)?;
-    let _picks_charge = memory.reserve(picks_bytes)?;
+    let _picks_charge = memory.reserve(count.checked_mul(32).ok_or_else(event_size)?)?;
     let picks = sources.iter().enumerate().flat_map(|(source, (_, rows))| {
         rows.clone().map(move |row| Some((source, row)))
     }).collect::<Vec<_>>();
-    let mut columns = Vec::with_capacity(schema.fields().len());
-    for (column, field) in schema.fields().iter().enumerate() {
-        let values = sources.iter().map(|(page, _)| page.arrow().column(column).as_ref()).collect::<Vec<_>>();
-        let mut cells = values.iter().zip(sources).flat_map(|(array, (_, rows))| rows.clone().map(move |row| (*array, row)));
-        let bound = cells.try_fold(metadata, |bound, (array, row)| {
-            rtdb_columnar::estimate_event_copy_cell_bytes(field, array, row)?
-                .checked_mul(4).and_then(|bytes| bound.checked_add(bytes)).ok_or_else(event_size)
-        })?;
-        let mut charge = memory.reserve(bound)?;
-        let built = rtdb_columnar::copy_event_cells(&values, &picks)?;
-        let retained = built.get_array_memory_size();
-        sole_grant(&mut charge)?.settle_to(retained)?;
-        columns.push(FundedColumn::admit_transport(built, charge, None)?);
-    }
+    let columns = schema.fields().iter().enumerate().map(|(column, field)| {
+        copy_spill_column(sources, column, field, &picks, metadata, memory)
+    }).collect::<Result<Vec<_>>>()?;
     Ok(Some(FundedBatch::from_columns(Arc::clone(schema), columns, count)?.with_schema_reservation(schema_charge)))
 }
 
 fn event_batch_with_recency<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, recency: bool, copy: bool, memory: Option<&Arc<MemoryBudget>>, redacted_leg: bool, positions: Option<EventPositionLayout>) -> Result<RecordBatch> {
     if events.iter().any(|event| event.recency().is_some() != recency) { return Err(invalid("Event recency does not match the declared schema")); }
     let batch = event_batch(events, put_fields, iid_encoding, copy, memory, redacted_leg, positions)?;
-    if recency && events.is_empty() {
+    if batch_step::needs_empty_recency_column(recency, events.is_empty()) {
         let index = batch.schema_ref().index_of(EVENT_POSITION_FIELD).unwrap_or(batch.num_columns());
         let mut fields = batch.schema().fields().to_vec();
         fields.insert(index, Arc::new(recency_field()));

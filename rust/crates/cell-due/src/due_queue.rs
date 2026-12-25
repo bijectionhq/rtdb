@@ -33,6 +33,8 @@ use rtdb_store::register::{CasOutcome, Db, Expected, Millis, NodeId, Pool, Regis
 use rtdb_store::register::{check_component, decode_envelope, encode_envelope};
 use rtdb_row_deadlines::{EventTimer, TimerId};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod due_step;
 mod unindex_run;
 
 async fn read_env<T: DeserializeOwned>(store: &RegisterStore, key: &str, format: u32) -> Result<Option<Tagged<T>>> {
@@ -61,7 +63,7 @@ impl TryFrom<String> for DueBucket {
     type Error = &'static str;
 
     fn try_from(digits: String) -> std::result::Result<Self, Self::Error> {
-        if is_bucket_depth(digits.len()) && digits.bytes().all(|bit| bit == b'0' || bit == b'1') {
+        if is_bucket_depth(digits.len()) && digits.bytes().all(due_step::bucket_digit_valid) {
             Ok(Self(digits))
         } else {
             Err("A due shard is not the binary prefix of a timer hash")
@@ -183,7 +185,10 @@ impl DueMarker {
 
     /// Whether this marker names the decoded follow-up.
     pub fn names_after_erase(&self, target: Db, after: &crate::due::AfterErase) -> bool {
-        self.kind == DueKind::AfterErase && after.database == target.0 && self.id == Self::after_erase(self.pool.clone(), target, after).id
+        due_step::armed_is_named_match(
+            self.kind == DueKind::AfterErase && after.database == target.0,
+            self.id == Self::after_erase(self.pool.clone(), target, after).id,
+        )
     }
 
     /// Whether this is an erase follow-up whose token is one `after_erase` writes ([`marker_token::erase_token`]).
@@ -215,15 +220,14 @@ impl DueMarker {
     }
 
     pub(crate) fn reaction_conversion_subject(&self) -> Option<(Db, uuid::Uuid, rtdb_value::coord::Version)> {
-        if self.kind != DueKind::ReactionConversion { return None; }
         let (enrollment, generation) = self.token()?.split_once('-')?;
-        if !marker_token::hex_token(enrollment.as_bytes(), 32) || !marker_token::hex_token(generation.as_bytes(), 16) {
-            return None;
-        }
-        let enrollment = uuid::Uuid::try_parse(enrollment).ok()?;
-        let generation = u64::from_str_radix(generation, 16).ok()?;
-        (!enrollment.is_nil() && generation != 0)
-            .then_some((self.db()?, enrollment, rtdb_value::coord::Version(generation)))
+        let enrollment_hex = marker_token::hex_token(enrollment.as_bytes(), 32);
+        let gen_hex = marker_token::hex_token(generation.as_bytes(), 16);
+        let parsed_enrollment = parse_uuid_opt(enrollment)?;
+        let parsed_gen = parse_hex_u64_opt(generation)?;
+        due_step::reaction_subject_valid(
+            self.kind == DueKind::ReactionConversion, enrollment_hex, gen_hex, parsed_enrollment.is_nil(), parsed_gen,
+        ).then_some((self.db()?, parsed_enrollment, rtdb_value::coord::Version(parsed_gen)))
     }
 
     /// The marker is a key of the pool, so it names the deadline by its keyed id and never by its row or its event.
@@ -269,9 +273,10 @@ impl DueMarker {
     }
 
     fn index_key(&self) -> String {
+        let at = due_step::due_time_non_negative(self.at);
         match self.token() {
-            Some(token) => format!("{:020}/{}/{token}", self.at.max(0), self.kind.as_str()),
-            None => format!("{:020}/{}", self.at.max(0), self.kind.as_str()),
+            Some(token) => format!("{at:020}/{}/{token}", self.kind.as_str()),
+            None => format!("{at:020}/{}", self.kind.as_str()),
         }
     }
 
@@ -295,18 +300,13 @@ impl DueMarker {
 
     fn from_index(pool: &Pool, subject: &str, key: &str) -> Option<Self> {
         let (at, kind) = key.split_once('/')?;
-        let (kind, token) = kind.split_once('/').map_or((kind, None), |(kind, token)| (kind, Some(token)));
-        let id = token.map_or_else(|| subject.into(), |token| format!("{subject}.{token}"));
+        let (kind, token) = split_kind_token(kind);
+        let id = join_subject_token(subject, token);
         let kind = DueKind::parse(kind)?;
-        let marker = Self { pool: pool.clone(), at: at.parse().ok()?, kind, id };
-        if marker.kind == DueKind::RowDeadline { marker.row_deadline_subject()?; }
-        if marker.kind == DueKind::ReactionConversion { marker.reaction_conversion_subject()?; }
+        let marker = Self { pool: pool.clone(), at: parse_millis_opt(at)?, kind, id };
         if marker.kind == DueKind::AfterErase && !marker.is_after_erase() { return None; }
         if marker.kind == DueKind::ScopeJob && !marker.is_scope_job() { return None; }
-        if marker.kind == DueKind::IndexExpiry && !token.is_some_and(|token| marker_token::hex_token(token.as_bytes(), 64)) {
-            return None;
-        }
-        Some(marker)
+        validate_indexed_marker(&marker, token).then_some(marker)
     }
 
     pub fn parse(key: &str) -> Result<Self> {
@@ -314,13 +314,67 @@ impl DueMarker {
         if let (Some("due"), Some(pool), Some("by-db"), Some(id), Some(item)) =
             (parts.next(), parts.next(), parts.next(), parts.next(), parts.next())
             && let Some(marker) = Self::from_index(&Pool::new(pool), id, item)
-            && marker.key() == key
+            && due_step::work_key_valid(false, marker.key() == key)
         {
             return Ok(marker);
         }
         Err(invalid_key(key))
     }
 
+}
+
+fn parse_uuid_opt(text: &str) -> Option<uuid::Uuid> {
+    match uuid::Uuid::try_parse(text) {
+        Ok(value) => Some(value),
+        Err(_error) => None,
+    }
+}
+
+fn parse_hex_u64_opt(text: &str) -> Option<u64> {
+    match u64::from_str_radix(text, 16) {
+        Ok(value) => Some(value),
+        Err(_error) => None,
+    }
+}
+
+fn parse_millis_opt(text: &str) -> Option<Millis> {
+    match text.parse() {
+        Ok(value) => Some(value),
+        Err(_error) => None,
+    }
+}
+
+fn split_kind_token(kind: &str) -> (&str, Option<&str>) {
+    match kind.split_once('/') {
+        Some((kind, token)) => (kind, Some(token)),
+        None => (kind, None),
+    }
+}
+
+fn join_subject_token(subject: &str, token: Option<&str>) -> String {
+    match token {
+        Some(token) => format!("{subject}.{token}"),
+        None => subject.into(),
+    }
+}
+
+fn kind_tag(kind: DueKind) -> due_step::DueKindTag {
+    match kind {
+        DueKind::RowDeadline => due_step::DueKindTag::RowDeadline,
+        DueKind::ReactionConversion => due_step::DueKindTag::ReactionConversion,
+        DueKind::AfterErase => due_step::DueKindTag::AfterErase,
+        DueKind::ScopeJob => due_step::DueKindTag::ScopeJob,
+        DueKind::IndexExpiry => due_step::DueKindTag::IndexExpiry,
+        _ => due_step::DueKindTag::Other,
+    }
+}
+
+fn validate_indexed_marker(marker: &DueMarker, token: Option<&str>) -> bool {
+    let tag = kind_tag(marker.kind);
+    let has_row = marker.kind == DueKind::RowDeadline && marker.row_deadline_subject().is_some();
+    let has_reaction = marker.kind == DueKind::ReactionConversion && marker.reaction_conversion_subject().is_some();
+    let has_expiry = token.is_some_and(|token| marker_token::hex_token(token.as_bytes(), 64));
+    due_step::marker_kind_valid(tag, has_row, has_reaction, marker.is_after_erase(), marker.is_scope_job(), has_expiry)
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -360,7 +414,7 @@ impl MarkerBody {
     pub(crate) fn deadline(&self) -> Millis { self.deadline }
 
     /// Whether the item only waits: no act of it runs or failed.
-    pub(crate) fn waits(&self) -> bool { self.failures == 0 && self.claim.is_none() }
+    pub(crate) fn waits(&self) -> bool { due_step::marker_waits_idle(self.failures, self.claim.is_some()) }
 }
 
 /// The claim a fire holds on the invitation it indexed: the node whose [`DueRegisters::retime`] won the claim, and the
@@ -637,7 +691,7 @@ impl DueBucketSummary {
         Ok(())
     }
 
-    fn empty(&self) -> bool { self.next_due.is_none() && self.publishing.is_empty() }
+    fn empty(&self) -> bool { due_step::summary_is_empty(self.next_due.is_some(), self.publishing.is_empty()) }
 
     /// Whether work is due at `now` ([`crate::pacing::summary_due`]). Publishing keys lead with their zero-padded time,
     /// so the first is the earliest invitation.
@@ -710,10 +764,14 @@ pub struct ArmedDeadlinePage {
 /// The expiry that an unbound timer keeps when a second attempt takes it over: the later one, so neither attempt loses time.
 /// The timer's fire refuses one that is no time.
 fn later_expiry(held: Option<String>, armed: Option<&str>) -> Option<String> {
-    let micros = |expiry: &str| expiry.parse::<i64>().ok();
-    match (held.as_deref().and_then(micros), armed.and_then(micros)) {
-        (Some(before), Some(now)) if now > before => armed.map(str::to_owned),
-        _ => held,
+    let before = held.as_deref().and_then(parse_millis_opt);
+    let now = armed.and_then(parse_millis_opt);
+    if due_step::later_expiry_replaces(
+        before.is_some(), due_step::effective_wait(before), now.is_some(), due_step::effective_wait(now),
+    ) {
+        armed.map(str::to_owned)
+    } else {
+        held
     }
 }
 
@@ -823,24 +881,16 @@ impl DueRegisters<'_> {
     pub async fn finish_collection_pass(
         &self, pass: CollectionPass, listed: Result<Option<rtdb_blob::ListContinuation>>,
     ) -> Result<()> {
-        let (answer, next, failure) = match listed {
-            Ok(Some(next)) => (Listed::More, Some(next), None),
-            Ok(None) => (Listed::Ended, None, None),
-            Err(error) => (Listed::Failed, None, Some(error)),
-        };
-        let (place, token) = match pass.position {
-            CollectionPosition::Start => (Place::Start, None),
-            CollectionPosition::After(token) => (Place::After, Some(token)),
-            CollectionPosition::Retry(token) => (Place::Retry, Some(token)),
-        };
+        let (answer, next, failure) = classify_listed_result(listed);
+        let (place, token) = classify_collection_place(pass.position);
         let position = match (place_after(place, answer), next, token) {
-            (None, ..) => return failure.map_or(Ok(()), Err),
+            (None, ..) => return finish_pass_outcome(failure),
             (Some(Place::After), Some(next), _) => CollectionPosition::After(next),
             (Some(Place::Retry), _, Some(token)) => CollectionPosition::Retry(token),
             _ => CollectionPosition::Start,
         };
-        let _ = cas_env(self.store, Expected::at(&pass.key, pass.tag.as_ref())?, &position, COLLECTION_PASS_FORMAT).await?;
-        failure.map_or(Ok(()), Err)
+        let _cas = cas_env(self.store, Expected::at(&pass.key, pass.tag.as_ref())?, &position, COLLECTION_PASS_FORMAT).await?;
+        finish_pass_outcome(failure)
     }
 
     fn next_generation(&self) -> Result<uuid::Uuid> {
@@ -1090,10 +1140,7 @@ impl DueRegisters<'_> {
         let key = subject_key(&expected.pool, subject)?;
         let Some(index) = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? else { return Ok(None); };
         Ok(index.value.into_iter().find_map(|(key, entry)| {
-            (entry.body.claim.as_ref().is_some_and(|claim| claim.node == *node)
-                && DueMarker::from_index(&expected.pool, subject, &key)
-                    .is_some_and(|marker| marker.kind == expected.kind && marker.id == expected.id && now < marker.at))
-                .then_some(entry.body)
+            claimed_entry_matches(expected, node, now, subject, &key, entry)
         }))
     }
 
@@ -1253,8 +1300,16 @@ impl DueRegisters<'_> {
         loop {
             let observed = self.bucket_map(pool).await?;
             let mut map = observed.as_ref().map_or_else(DueBucketMap::default, |map| map.value.clone());
-            if let Some(split) = map.splits.get(shard) { return Ok(!split.merging); }
-            if map.generation(shard).is_none() { return Ok(false); }
+            let split_entry = map.splits.get(shard);
+            match due_step::split_precheck(
+                split_entry.is_some(),
+                split_entry.is_some_and(|split| split.merging),
+                map.generation(shard).is_some(),
+            ) {
+                due_step::SplitCheck::AlreadySplit => return Ok(true),
+                due_step::SplitCheck::AlreadyMerging | due_step::SplitCheck::NoGeneration => return Ok(false),
+                due_step::SplitCheck::Proceed => {}
+            }
             map.generation = map.generation.checked_add(1)
                 .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::SHARD_GENERATION, "Timer shard generations exhausted"))?;
             map.splits.insert(shard.clone(), Split { generation: map.generation, merging: false });
@@ -1272,21 +1327,9 @@ impl DueRegisters<'_> {
         let Some(observed) = self.bucket_map(pool).await? else { return Ok(()); };
         let Some(split) = observed.value.splits.get(parent).copied() else { return Ok(()); };
         let mut map = observed.value.clone();
-        let mut tag = observed.tag.clone();
-        if !split.merging {
-            let summaries = self.summaries(pool).await?;
-            for child in &children {
-                if map.splits.contains_key(child)
-                    || summaries.as_ref().and_then(|held| held.value.get(child)).is_some_and(|prior| !prior.empty())
-                {
-                    return Ok(());
-                }
-            }
-            map.splits.insert(parent.clone(), Split { merging: true, ..split });
-            let Some(marked) = cas_env(self.store, Expected::held(&tag), &map, BUCKET_MAP_FORMAT).await?.applied() else { return Ok(()); };
-            tag = marked;
-        }
-
+        let Some(tag) = self.ensure_parent_merging(pool, parent, &children, split, &mut map, observed.tag.clone()).await? else {
+            return Ok(());
+        };
         // Writers with an earlier map can still hold the leaf route until both summaries fence that generation.
         if !self.fence_empty_children(pool, &children, split.generation).await? { return Ok(()); }
         map.splits.remove(parent);
@@ -1294,6 +1337,16 @@ impl DueRegisters<'_> {
             self.notices.topology().notify_one();
         }
         Ok(())
+    }
+
+    async fn ensure_parent_merging(
+        &self, pool: &Pool, parent: &DueBucket, children: &[DueBucket; 2], split: Split, map: &mut DueBucketMap, tag: Tag,
+    ) -> Result<Option<Tag>> {
+        if split.merging { return Ok(Some(tag)); }
+        let summaries = self.summaries(pool).await?;
+        if children_block_merge(map, summaries.as_ref(), children) { return Ok(None); }
+        map.splits.insert(parent.clone(), Split { merging: true, ..split });
+        Ok(cas_env(self.store, Expected::held(&tag), map, BUCKET_MAP_FORMAT).await?.applied())
     }
 
     async fn fence_empty_children(&self, pool: &Pool, children: &[DueBucket; 2], generation: u64) -> Result<bool> {
@@ -1336,7 +1389,7 @@ impl DueRegisters<'_> {
             let page = self.store.list(&prefix, after.as_deref(), remaining).await?;
             for key in page.as_slice() {
                 let selected = DueWork::select(pool, shard, key)?;
-                if selected.marker.at > until { return Ok(Some(due)); }
+                if due_step::due_entry_past_until(selected.marker.at, until) { return Ok(Some(due)); }
                 due.push(selected);
             }
             let Some(last) = page.resume() else { break };
@@ -1350,7 +1403,7 @@ impl DueRegisters<'_> {
         loop {
             let Some(mut observed) = self.summaries(pool).await? else { break; };
             let Some(summary) = observed.value.get_mut(shard) else { break; };
-            if Some(removed) != summary.next_due { break; }
+            if due_step::summary_refresh_stops(removed, summary.next_due.is_some(), due_step::effective_wait(summary.next_due)) { break; }
             let next_due = self.first_ready_at(pool, shard).await?;
             if summary.next_due == next_due { break; }
             summary.next_due = next_due;
@@ -1586,24 +1639,37 @@ impl DueRegisters<'_> {
             let page = self.store.list(&prefix, after.as_deref(), REPAIR_PAGE).await?;
             for key in page.as_slice() {
                 let subject = key.strip_prefix(&root).ok_or_else(|| invalid_key(key))?;
-                let register = subject_key(from, subject)?;
-                while let Some(index) = read_env::<MarkerIndex>(self.store, &register, DUE_FORMAT).await? {
-                    let mut found = false;
-                    for (item, entry) in index.value {
-                        let marker = DueMarker::from_index(from, subject, &item).ok_or_else(|| invalid_key(&register))?;
-                        if marker.moving_database() != Some(db) { continue; }
-                        found = true;
-                        guard.check().await?;
-                        if let Cleared::Removed(shard) = self.clear_generation(&marker, entry.generation, Clearing::Dispose).await? {
-                            self.refresh_summary(from, &shard, marker.at.max(0)).await?;
-                        }
-                    }
-                    if !found { break; }
-                }
+                self.retire_moved_subject(from, db, subject, guard).await?;
             }
             let Some(last) = page.resume() else { return Ok(()) };
             after = Some(last.clone());
         }
+    }
+
+    async fn retire_moved_subject(&self, from: &Pool, db: Db, subject: &str, guard: &SelectedMove<'_>) -> Result<()> {
+        let register = subject_key(from, subject)?;
+        while let Some(index) = read_env::<MarkerIndex>(self.store, &register, DUE_FORMAT).await? {
+            if !self.retire_moved_subject_pass(from, db, subject, &register, index.value, guard).await? {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    async fn retire_moved_subject_pass(
+        &self, from: &Pool, db: Db, subject: &str, register: &str, entries: MarkerIndex, guard: &SelectedMove<'_>,
+    ) -> Result<bool> {
+        let mut found = false;
+        for (item, entry) in entries {
+            let marker = DueMarker::from_index(from, subject, &item).ok_or_else(|| invalid_key(register))?;
+            if marker.moving_database() != Some(db) { continue; }
+            found = true;
+            guard.check().await?;
+            if let Cleared::Removed(shard) = self.clear_generation(&marker, entry.generation, Clearing::Dispose).await? {
+                self.refresh_summary(from, &shard, marker.at.max(0)).await?;
+            }
+        }
+        Ok(found)
     }
 
     /// Retires `work`'s generation and indexes its successor at `at` under a fresh generation, in one CAS of the
@@ -1632,13 +1698,7 @@ impl DueRegisters<'_> {
         let item = work.marker.index_key();
         loop {
             let Some(index) = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? else { return Ok(None) };
-            let Some(entry) = index.value.get(&item).filter(|entry| entry.generation == work.generation) else {
-                return Ok(None);
-            };
-            let mut body = entry.body.clone();
-            let at = brought_back(work.marker.at, now, body.waits.unwrap_or(0), body.deadline);
-            body.waits = Some(meant_wait(now, at));
-            body.deadline = owed_from(body.deadline, at, work.marker.kind.pays_all_owed());
+            let Some((at, body)) = brought_back_body(&index.value, &item, work, now) else { return Ok(None) };
             if let Some(back) = self.replace_occurrence(index, work, at, body).await? { return Ok(Some(back)); }
         }
     }
@@ -1653,14 +1713,16 @@ impl DueRegisters<'_> {
                 return Ok(None);
             };
             let rearmed = entry.body.claim.as_ref().is_some_and(|claim| claim.rearmed);
-            let again = ends && fires_again_now(every_end, attempt == Attempt::Succeeded, work.marker.kind.pays_all_owed(), rearmed);
-            let at = if again { now } else { at };
+            let again = fires_again_now(every_end, attempt == Attempt::Succeeded, work.marker.kind.pays_all_owed(), rearmed);
+            let at = due_step::retime_target_instant(ends, again, now, at);
             let prior = entry.body.tries();
             let tries = tries_after(prior, attempt.tried());
             let Tries { failures, first: failing_since, last: failed_at } = tries;
             let claim = attempt.claim(&work.shard, entry.body.claim.clone());
             let mut body = MarkerBody { failures, failing_since, failed_at, claim, waits: Some(meant_wait(now, at)), ..entry.body.clone() };
-            if attempt == Attempt::Succeeded && work.marker.kind.pays_all_owed() { body.deadline = at.max(0); }
+            if due_step::retime_updates_deadline(attempt == Attempt::Succeeded, work.marker.kind.pays_all_owed()) {
+                body.deadline = due_step::due_time_non_negative(at);
+            }
             // The winning CAS advances the visit before any slow work. Renewals,
             // re-arms, moves and backoff carry that same turn with the occurrence.
             if matches!(attempt, Attempt::Claim { .. }) && work.marker.kind == DueKind::AfterErase && work.marker.id.ends_with("-a") {
@@ -1749,9 +1811,9 @@ impl DueRegisters<'_> {
 
     async fn clear_exactly(&self, marker: &DueMarker, generation: uuid::Uuid, clearing: Clearing) -> Result<()> {
         if let Cleared::Removed(shard) = self.clear_generation(marker, generation, clearing).await?
-            && (clearing == Clearing::Dispose || shard.parent().is_some())
+            && due_step::clear_refreshes_summary(clearing == Clearing::Dispose, shard.parent().is_some())
         {
-            self.refresh_summary(&marker.pool, &shard, marker.at.max(0)).await?;
+            self.refresh_summary(&marker.pool, &shard, due_step::due_time_non_negative(marker.at)).await?;
         }
         Ok(())
     }
@@ -1774,17 +1836,14 @@ impl DueRegisters<'_> {
         let disposing = matches!(wanted, Wanted::Generation(_, Clearing::Dispose));
         let key = &subject_key(&marker.pool, marker.subject())?;
         let port = |act| async move {
-            Ok::<_, Infallible>(self.unindex_act(marker, wanted, key, act).await.unwrap_or_else(unindex_run::Told::Failed))
+            let told = match self.unindex_act(marker, wanted, key, act).await {
+                Ok(told) => told,
+                Err(error) => unindex_run::Told::Failed(error),
+            };
+            Ok::<_, Infallible>(told)
         };
         let Ok(end) = drive(unindex_run::begin(disposing), port).await;
-        match end {
-            Ok(unindex_run::Cleared::Gone) => Ok(Some(Cleared::Gone)),
-            Ok(unindex_run::Cleared::Rearmed) => Ok(Some(Cleared::Rearmed)),
-            Ok(unindex_run::Cleared::Removed(work)) => Ok(Some(Cleared::Removed(work.shard))),
-            Err(unindex_run::Unfinished::Moved) => Ok(None),
-            Err(unindex_run::Unfinished::Failed(error)) => Err(error),
-            Err(unindex_run::Unfinished::Mismatch) => Err(invalid_key(key)),
-        }
+        finish_unindex_end(end, key)
     }
 
     /// Carries out one act of [`unindex_run`] on the index at `key`. An error says nothing of whether a write landed.
@@ -1807,27 +1866,99 @@ impl DueRegisters<'_> {
                 Told::Entry((index, work))
             }
             // Disposal has its own durable work item. The index stays until it can no longer strand this invitation.
-            Act::Uninvite((index, work)) => {
-                let invitation = work.key();
-                self.change_summary(&marker.pool, &work.shard, |summary| {
-                    summary.publishing.remove(&invitation).is_some()
-                }).await?;
-                self.remove_invitation(&work).await?;
-                Told::Uninvited((index, work))
-            }
-            Act::Store((index, work)) => {
-                let stored = if index.value.is_empty() {
-                    self.store.delete_tagged(&removable_subject(&index.tag)?).await?.is_absent()
-                } else {
-                    cas_env(self.store, Expected::held(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_some()
-                };
-                if stored { Told::Stored(work) } else { Told::Moved }
-            }
+            Act::Uninvite((index, work)) => self.unindex_uninvite(marker, index, work).await?,
+            Act::Store((index, work)) => self.unindex_store(index, work).await?,
             Act::Clean(work) => {
                 self.remove_invitation(&work).await?;
                 Told::Cleaned(work)
             }
         })
+    }
+
+    async fn unindex_uninvite(
+        &self, marker: &DueMarker, index: Tagged<MarkerIndex>, work: DueWork,
+    ) -> Result<unindex_run::Told<(Tagged<MarkerIndex>, DueWork), DueWork, Anomaly>> {
+        let invitation = work.key();
+        self.change_summary(&marker.pool, &work.shard, |summary| {
+            summary.publishing.remove(&invitation).is_some()
+        }).await?;
+        self.remove_invitation(&work).await?;
+        Ok(unindex_run::Told::Uninvited((index, work)))
+    }
+
+    async fn unindex_store(
+        &self, index: Tagged<MarkerIndex>, work: DueWork,
+    ) -> Result<unindex_run::Told<(Tagged<MarkerIndex>, DueWork), DueWork, Anomaly>> {
+        let stored = match due_step::unindex_store_action(index.value.is_empty()) {
+            due_step::UnindexStoreAction::DeleteSubject => {
+                self.store.delete_tagged(&removable_subject(&index.tag)?).await?.is_absent()
+            }
+            due_step::UnindexStoreAction::CasUpdate => {
+                cas_env(self.store, Expected::held(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_some()
+            }
+        };
+        Ok(if stored { unindex_run::Told::Stored(work) } else { unindex_run::Told::Moved })
+    }
+}
+
+fn classify_listed_result(
+    listed: Result<Option<rtdb_blob::ListContinuation>>,
+) -> (Listed, Option<rtdb_blob::ListContinuation>, Option<Anomaly>) {
+    match listed {
+        Ok(Some(next)) => (Listed::More, Some(next), None),
+        Ok(None) => (Listed::Ended, None, None),
+        Err(error) => (Listed::Failed, None, Some(error)),
+    }
+}
+
+fn classify_collection_place(position: CollectionPosition) -> (Place, Option<rtdb_blob::ListContinuation>) {
+    match position {
+        CollectionPosition::Start => (Place::Start, None),
+        CollectionPosition::After(token) => (Place::After, Some(token)),
+        CollectionPosition::Retry(token) => (Place::Retry, Some(token)),
+    }
+}
+
+fn finish_pass_outcome(failure: Option<Anomaly>) -> Result<()> {
+    match failure {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+
+fn claimed_entry_matches(
+    expected: &DueMarker, node: &NodeId, now: Millis, subject: &str, key: &str, entry: IndexedMarker,
+) -> Option<MarkerBody> {
+    let same_node = entry.body.claim.as_ref().is_some_and(|claim| claim.node == *node);
+    let marker = DueMarker::from_index(&expected.pool, subject, key)?;
+    due_step::claimed_job_matches(same_node, marker.kind == expected.kind, marker.id == expected.id, now, marker.at)
+        .then_some(entry.body)
+}
+
+fn children_block_merge(map: &DueBucketMap, summaries: Option<&Tagged<Summaries>>, children: &[DueBucket; 2]) -> bool {
+    children.iter().any(|child| {
+        let child_non_empty = summaries.and_then(|held| held.value.get(child)).is_some_and(|prior| !prior.empty());
+        due_step::merge_child_blocked(map.splits.contains_key(child), child_non_empty)
+    })
+}
+
+fn brought_back_body(index: &MarkerIndex, item: &str, work: &DueWork, now: Millis) -> Option<(Millis, MarkerBody)> {
+    let entry = index.get(item).filter(|entry| entry.generation == work.generation)?;
+    let mut body = entry.body.clone();
+    let at = brought_back(work.marker.at, now, due_step::effective_wait(body.waits), body.deadline);
+    body.waits = Some(meant_wait(now, at));
+    body.deadline = owed_from(body.deadline, at, work.marker.kind.pays_all_owed());
+    Some((at, body))
+}
+
+fn finish_unindex_end(end: unindex_run::End<DueWork, Anomaly>, key: &str) -> Result<Option<Cleared>> {
+    match end {
+        Ok(unindex_run::Cleared::Gone) => Ok(Some(Cleared::Gone)),
+        Ok(unindex_run::Cleared::Rearmed) => Ok(Some(Cleared::Rearmed)),
+        Ok(unindex_run::Cleared::Removed(work)) => Ok(Some(Cleared::Removed(work.shard))),
+        Err(unindex_run::Unfinished::Moved) => Ok(None),
+        Err(unindex_run::Unfinished::Failed(error)) => Err(error),
+        Err(unindex_run::Unfinished::Mismatch) => Err(invalid_key(key)),
     }
 }
 

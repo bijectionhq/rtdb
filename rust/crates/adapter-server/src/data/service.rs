@@ -27,6 +27,8 @@ mod unary;
 mod call_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod index_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod service_step;
 mod directory;
 use call_step::{Carried, Leaves, Listener, Needed, PageWitness, ReplyKind, Sweep, Values, carried, enters_scoped, has, leaves, page_fits, page_witness, reads_parked, sweeps_on};
 use index_step::{Asked, Named, Served, serve};
@@ -567,28 +569,51 @@ async fn relay_to_peer(peer: CellChannel) -> Result<DataClient<Channel>, Status>
 fn authorize(admitted: &Admitted, name: &str, needed: Right, whole: bool, pool: Option<&str>) -> Result<(), Status> {
     let principal = admitted.principal();
     let capability = principal.capability();
-    if capability.is_none() {
-        principal.authorize_scoped(name, needed).map_err(pre)?;
-        if pool.is_none() && !matches!(needed, Right::Read | Right::Erase) {
-            principal.authorize_scoped(name, Right::Read).map_err(pre)?;
-        }
-    }
+    authorize_configured_principal(principal, capability.is_some(), name, needed, pool.is_some())?;
     // A birth-gated Erase is decided at the exact birth when the call binds its attachment.
-    let holds = capability.is_none_or(|capability| capability.held_rights().contains(needed));
-    let of_pool = pool.is_none_or(|pool| capability.is_none_or(|capability| capability.pool().as_str() == pool));
+    let holds = service_step::capability_holds_right(capability.is_some(), capability.is_some_and(|c| c.held_rights().contains(needed)));
+    let of_pool = service_step::capability_matches_pool(
+        pool.is_some(),
+        capability.is_some(),
+        pool.is_some_and(|p| capability.is_some_and(|c| c.pool().as_str() == p)),
+    );
     let every_row = principal.reader_scope(name) == ReaderScope::Unrestricted;
     match enter(holds, whole, every_row, pool.map(|_| !name.is_empty()), of_pool) {
         Entry::Admitted => Ok(()),
-        Entry::LacksRight => Err(forbidden_status(match needed {
-            Right::Read => "The capability does not grant read access",
-            Right::ReadFootprint => "The capability does not grant footprint access",
-            Right::HandoffWriter => "The capability does not grant writer handoff",
-            Right::Erase => "The capability does not grant erasure",
-            _ => "The capability does not grant write access",
-        })),
-        Entry::NeedsName => Err(invalid_request_status("A pool data request requires its database field")),
-        Entry::AnotherPool => Err(forbidden_status("The capability names another pool")),
         Entry::HidesRows => Err(pre(rtdb_auth::hides_rows())),
+        denied => Err(authorize_entry_refusal(denied, needed)),
+    }
+}
+
+fn authorize_configured_principal(
+    principal: &rtdb_auth::Principal, has_capability: bool, name: &str, needed: Right, has_pool: bool,
+) -> Result<(), Status> {
+    if !has_capability {
+        principal.authorize_scoped(name, needed).map_err(pre)?;
+    }
+    if service_step::needs_scoped_read_check(has_capability, has_pool, matches!(needed, Right::Read | Right::Erase)) {
+        principal.authorize_scoped(name, Right::Read).map_err(pre)?;
+    }
+    Ok(())
+}
+
+fn authorize_entry_refusal(entry: Entry, needed: Right) -> Status {
+    match entry {
+        Entry::LacksRight => forbidden_status(lacks_right_message(needed)),
+        Entry::NeedsName => invalid_request_status("A pool data request requires its database field"),
+        Entry::AnotherPool => forbidden_status("The capability names another pool"),
+        Entry::HidesRows => pre(rtdb_auth::hides_rows()),
+        Entry::Admitted => forbidden_status("The capability does not grant access"),
+    }
+}
+
+fn lacks_right_message(needed: Right) -> &'static str {
+    match needed {
+        Right::Read => "The capability does not grant read access",
+        Right::ReadFootprint => "The capability does not grant footprint access",
+        Right::HandoffWriter => "The capability does not grant writer handoff",
+        Right::Erase => "The capability does not grant erasure",
+        _ => "The capability does not grant write access",
     }
 }
 
@@ -714,7 +739,11 @@ fn read_index_refusal(reason: Reason) -> Status {
 /// Refuses a page from a peer that lies at another cut than its read asks, below the `certified` basis that went with the read,
 /// or in another database than that basis.
 fn check_relayed_page(asked: ReadCut, certified: Option<&Cut>, cut: Option<&proto::Cut>, page: PageCut) -> Result<(), Status> {
-    let same = certified.is_none_or(|basis| cut.is_some_and(|cut| cut.database_id[..] == basis.database_id()[..]));
+    let same_db = match (certified, cut) {
+        (Some(basis), Some(cut)) => cut.database_id[..] == basis.database_id()[..],
+        _ => false,
+    };
+    let same = service_step::relayed_page_database_matches(certified.is_some(), cut.is_some(), same_db);
     if !same || !may_leave(relayed_cut(asked, certified.map(|basis| basis.position())), page) {
         return Err(internal_status("The peer answered at another cut than the read asks", RefusalEffect::NotApplied));
     }
@@ -749,13 +778,30 @@ fn carried_index(
         Carried::NoneFits => return Err(invalid_request_status("A certified read carries one peer read index")),
         Carried::CoverUnasked => return Err(invalid_request_status("A peer read index carries at most its requested signed cut")),
     };
-    let basis = certificate.and_then(|value| value.to_bytes().ok()).ok_or_else(|| invalid_request_status("Invalid peer read index"))?;
+    Ok(Some(decode_carried_index_values(certificate, cover, signed)?))
+}
+
+fn decode_carried_index_values(
+    certificate: Option<&tonic::metadata::BinaryMetadataValue>,
+    cover: Option<&tonic::metadata::BinaryMetadataValue>,
+    signed: bool,
+) -> Result<(Cut, Option<proto::SignedCut>), Status> {
+    let basis = decode_binary_metadata(certificate, "Invalid peer read index")?;
     let basis = Cut::from_bytes(&basis).map_err(pre)?;
-    let cover = cover.filter(|_| signed).map(|value| {
-        value.to_bytes().ok().and_then(|bytes| proto::SignedCut::decode(bytes).ok())
-            .ok_or_else(|| invalid_request_status("Invalid read index signed cut"))
-    }).transpose()?;
-    Ok(Some((basis, cover)))
+    let cover = if signed { Some(decode_signed_cut_metadata(cover)?) } else { None };
+    Ok((basis, cover))
+}
+
+fn decode_binary_metadata(value: Option<&tonic::metadata::BinaryMetadataValue>, message: &str) -> Result<bytes::Bytes, Status> {
+    match value {
+        Some(value) => value.to_bytes().map_err(|_| invalid_request_status(message)),
+        None => Err(invalid_request_status(message)),
+    }
+}
+
+fn decode_signed_cut_metadata(cover: Option<&tonic::metadata::BinaryMetadataValue>) -> Result<proto::SignedCut, Status> {
+    let bytes = decode_binary_metadata(cover, "Invalid read index signed cut")?;
+    proto::SignedCut::decode(bytes).map_err(|_| invalid_request_status("Invalid read index signed cut"))
 }
 
 fn read_reply_kind(reply: &proto::ReadReply) -> ReplyKind {
@@ -795,6 +841,22 @@ fn peer_read_index(relayed: bool, metadata: &MetadataMap, request: &DecodedRead)
     Ok(Some(CertifiedCut { basis, signed_cut }))
 }
 
+fn plan_selector_to_asked(at: PlanSelector) -> Asked {
+    match at {
+        PlanSelector::Head => Asked::Head,
+        PlanSelector::Exact(position) => Asked::Exact(position),
+        PlanSelector::AtLeast(_) => Asked::Uncertified,
+    }
+}
+
+fn served_plan_basis(served: Served, basis: Cut) -> Result<Cut, Status> {
+    match served {
+        Served::At(position) => Ok(Cut::new(basis.database_id(), position)),
+        Served::AnotherHead | Served::AnotherPosition => Err(invalid_request_status("The requested join plan belongs to another database")),
+        Served::Outside => Err(invalid_request_status("The join plan selector is outside the writer certificate")),
+    }
+}
+
 fn peer_plan_read_index(
     relayed: bool,
     metadata: &MetadataMap,
@@ -803,21 +865,12 @@ fn peer_plan_read_index(
     let Some((basis, _)) = carried_index(relayed, metadata, true, false)? else {
         return Ok(None);
     };
-    let another = || invalid_request_status("The requested join plan belongs to another database");
     // A plan always names its database, so a foreign one is refused before its selector is looked at.
-    if request.database != DatabaseId(basis.database_id()) {
-        return Err(another());
+    if !service_step::plan_database_matches_basis(request.database == DatabaseId(basis.database_id())) {
+        return Err(invalid_request_status("The requested join plan belongs to another database"));
     }
-    let asked = match request.at {
-        PlanSelector::Head => Asked::Head,
-        PlanSelector::Exact(position) => Asked::Exact(position),
-        PlanSelector::AtLeast(_) => Asked::Uncertified,
-    };
-    let basis = match serve(asked, Named::Certified, request.writer_epoch.is_some(), basis.position()) {
-        Served::At(position) => Cut::new(basis.database_id(), position),
-        Served::AnotherHead | Served::AnotherPosition => return Err(another()),
-        Served::Outside => return Err(invalid_request_status("The join plan selector is outside the writer certificate")),
-    };
+    let asked = plan_selector_to_asked(request.at);
+    let basis = served_plan_basis(serve(asked, Named::Certified, request.writer_epoch.is_some(), basis.position()), basis)?;
     Ok(Some(CertifiedCut { basis, signed_cut: None }))
 }
 
@@ -848,7 +901,11 @@ impl DataService {
     }
 
     fn supports_owner_counters(&self) -> bool {
-        matches!(&self.0.routes, DataRoutes::Pool(routes) if routes.heads.supports_owner_counters())
+        let (is_pool, supported) = match &self.0.routes {
+            DataRoutes::Pool(routes) => (true, routes.heads.supports_owner_counters()),
+            DataRoutes::Catalog => (false, false),
+        };
+        service_step::listener_heads_feature_supported(is_pool, supported)
     }
 
     fn family_member_routing(&self) -> Option<&dyn crate::data::adapter::FamilyMemberRouting> {
@@ -862,16 +919,11 @@ impl DataService {
     pub(super) fn admit_controls(&self, admitted: &Admitted, metadata: &MetadataMap, acquire_scan_permit: bool) -> Result<RequestControls, Status> {
         let lane = parse_traffic_lane(metadata)?;
         let deadline = admitted.deadline();
-        let scan_permit = if acquire_scan_permit {
-            if let Some(cutoff) = deadline
-                && self.0.monotonic.now() >= cutoff
-            {
-                return Err(over_status(admitted, RefusalEffect::NotApplied));
-            }
-            Some(self.0.scan_admission.try_acquire(lane).map_err(pre)?)
-        } else {
-            None
-        };
+        let reached = deadline.is_some_and(|cutoff| self.0.monotonic.now() >= cutoff);
+        if service_step::scan_permit_expired(acquire_scan_permit, deadline.is_some(), reached) {
+            return Err(over_status(admitted, RefusalEffect::NotApplied));
+        }
+        let scan_permit = acquire_scan_permit.then(|| self.0.scan_admission.try_acquire(lane).map_err(pre)).transpose()?;
         Ok(RequestControls { lane, deadline, _scan_permit: scan_permit })
     }
 
@@ -917,7 +969,11 @@ impl DataService {
         if !admitted.origin().relayed {
             return Err(forbidden_status("A read index requires a pool peer relay"));
         }
-        let routing = self.read_indexes().ok_or_else(|| forbidden_status("This process certifies no pool read index"))?;
+        let routing = match (service_step::certify_read_index_admitted(admitted.origin().relayed, self.read_indexes().is_some()), self.read_indexes()) {
+            (service_step::CertifyAdmit::Admitted, Some(routing)) => routing,
+            (service_step::CertifyAdmit::NotRelayed, _) => return Err(forbidden_status("A read index requires a pool peer relay")),
+            _ => return Err(forbidden_status("This process certifies no pool read index")),
+        };
         let _charged = charge(admitted.memory(), body.encoded_len(), 1)?;
         let request = DecodedReadIndex::try_from(body)?;
         let Placed::Here(reading, _held) = self.at_writer(&admitted, &request.name, request.writer_epoch).await? else {
@@ -954,60 +1010,54 @@ impl DataService {
         self.place_census_with_report(request, &report).await.map_err(|error| read_status(error, &report))
     }
 
+    #[allow(clippy::too_many_arguments)]
+    async fn relay_place_census(
+        &self, admitted: Admitted, egress: Arc<StreamEgress>, peer: CellChannel, metadata: &MetadataMap,
+        body: proto::PlaceCensusRequest, deadline: Option<Tick>, report: &ReadReport,
+    ) -> Result<Response<proto::PlaceCensusReply>, Status> {
+        let session = peer.relay_member(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;
+        let anchor = RelayAnchor::sample(&self.0.monotonic);
+        let mut reply = relay_unary(Verb::PlaceCensus, &admitted, self.0.monotonic.as_ref(), deadline, peer, metadata, body, |mut client, mut request| async move {
+            request.metadata_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
+            client.place_census(request).await
+        }).await?;
+        observe_wire_edep(report, reply.get_ref().admitted_edep())?;
+        let witness = relay_witness(reply.metadata()).ok_or_else(relay_read_deadline)?;
+        let witness = RelayAnswer::new(&session, witness, &anchor, &self.0.monotonic)
+            .and_then(|answer| answer.admit(&egress)).ok_or_else(relay_read_deadline)?;
+        reply.metadata_mut().remove(GATEWAY_RELAY_WITNESS_HEADER);
+        if service_step::relay_witness_forwards(admitted.routed_delivery(), true) {
+            set_relay_witness(reply.metadata_mut(), &witness)?;
+        }
+        Ok(reply)
+    }
+
     async fn place_census_with_report(
         &self, request: Request<proto::PlaceCensusRequest>, report: &ReadReport,
     ) -> Result<Response<proto::PlaceCensusReply>, Status> {
-        use rtdb_typed::place_census::{Next, ObservedPage, Start};
-        use proto::{place_census_reply, place_census_request};
+        use rtdb_typed::place_census::ObservedPage;
 
         let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
         let UnaryRequest { admitted, metadata, body, _charge, controls, .. } = self.unary_request(request, UnaryBudget::Read(2))?;
-        if body.writer_epoch.is_none() {
+        if !service_step::place_census_has_epoch(body.writer_epoch.is_some()) {
             return Err(forbidden_status("A place census requires the database's writer epoch"));
         }
         self.admit(&admitted, &body.database, Right::ReadFootprint)?;
         let (call, _held) = match self.at_writer(&admitted, &body.database, body.writer_epoch).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
-                let session = peer.relay_member(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;
-                let anchor = RelayAnchor::sample(&self.0.monotonic);
-                let mut reply = relay_unary(Verb::PlaceCensus, &admitted, self.0.monotonic.as_ref(), controls.deadline, peer, &metadata, body, |mut client, mut request| async move {
-                    request.metadata_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
-                    client.place_census(request).await
-                }).await?;
-                observe_wire_edep(report, reply.get_ref().admitted_edep())?;
-                let witness = relay_witness(reply.metadata()).ok_or_else(relay_read_deadline)?;
-                let witness = RelayAnswer::new(&session, witness, &anchor, &self.0.monotonic)
-                    .and_then(|answer| answer.admit(&egress)).ok_or_else(relay_read_deadline)?;
-                reply.metadata_mut().remove(GATEWAY_RELAY_WITNESS_HEADER);
-                if admitted.routed_delivery() {
-                    set_relay_witness(reply.metadata_mut(), &witness)?;
-                }
-                return Ok(reply);
+                return self.relay_place_census(admitted, egress, peer, &metadata, body, controls.deadline, report).await;
             }
         };
         let refused = |reason| status_from_refusal(settled_refusal(reason), "Place census refused");
         let database = call.database_id();
         crate::protocol::database::admit(database, &body.database_id).map_err(refused)?;
-        let limit = std::num::NonZeroUsize::new(body.limit as usize).filter(|limit| page_fits(limit.get(), rtdb_index::occupancy::MAX_PAGE_PLACES))
-            .ok_or_else(|| invalid_request_status("Place census limit must be from 1 to 256"))?;
-        let table = rtdb_adapter_api::typed::table(body.table.as_ref())?;
-        let start = match body.start {
-            None => Start::Head,
-            Some(place_census_request::Start::At(at)) => Start::At(at),
-            Some(place_census_request::Start::Continuation(token)) => Start::Resume(token.to_vec()),
-        };
+        let (table, start, limit) = decode_place_census_args(&body)?;
         let (ObservedPage { page, order_time, custody_edep }, delivery) = run_until(
             &admitted, self.0.monotonic.as_ref(), controls.deadline,
             call.place_census(table, start, limit, body.pin_id, report), RefusalEffect::NotApplied,
         ).await?.map_err(refused)?;
-        let (next, range_witness) = match page.next {
-            Next::Continuation(token) => (Some(place_census_reply::Next::Continuation(token.into())), None),
-            Next::Witness(seal) => (Some(place_census_reply::Next::Witness(seal.into())), None),
-            Next::HeldRange { continuation, witness } => {
-                (continuation.map(|token| place_census_reply::Next::Continuation(token.into())), Some(witness.into()))
-            }
-        };
+        let (next, range_witness) = encode_place_census_next(page.next);
         let cut = proto::Cut { database_id: to_wire(database), position: Some(page.cut.basis.position()), time_micros: Some(page.cut.system_time.0) };
         let clock_bounds = call.clock_bounds_evidence(&cut).map_err(refused)?;
         let mut reply = Response::new(proto::PlaceCensusReply {
@@ -1069,10 +1119,7 @@ impl DataService {
         let ReadRoute { name, database, writer_epoch, at, seat, want_signed_cut, index } = route;
         let placed = match read_path(seat, index, admitted.origin().relayed) {
             ReadPath::Writer => self.at_writer_for(admitted, name, writer_epoch, matches!(at, ReadCut::Speculative)).await?,
-            ReadPath::Certified(index) => {
-                let (call, held) = self.certified_reader(admitted, name, writer_epoch, index).await?;
-                return Ok(ReadPlaced::Here(call, held));
-            }
+            ReadPath::Certified(index) => return self.place_certified_here(admitted, name, writer_epoch, index).await,
             ReadPath::Follower => match self.read_indexes().filter(|routing| routing.has_read_followers()) {
                 Some(routing) => {
                     let ask = DecodedReadIndex { name: name.to_owned(), database, writer_epoch, want_signed_cut };
@@ -1087,10 +1134,14 @@ impl DataService {
             },
             ReadPath::Open => self.reader(admitted, name, writer_epoch, at).await?,
         };
-        Ok(match placed {
-            Placed::Here(call, held) => ReadPlaced::Here(call, held),
-            Placed::Peer(peer) => ReadPlaced::Peer(peer, None),
-        })
+        Ok(placed_to_read_placed(placed))
+    }
+
+    async fn place_certified_here(
+        &self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>, index: CertifiedCut,
+    ) -> Result<ReadPlaced, Status> {
+        let (call, held) = self.certified_reader(admitted, name, writer_epoch, index).await?;
+        Ok(ReadPlaced::Here(call, held))
     }
 
     async fn certified_reader(
@@ -1362,7 +1413,7 @@ impl DataService {
             ).await?;
         }
         let mut request = DecodedRead::try_from(&body)?;
-        let opening = body.queries.is_empty() && request.at == ReadAt::Head && !request.describes;
+        let opening = service_step::is_opening_head_read(body.queries.is_empty(), request.at == ReadAt::Head, request.describes);
         if let Some(remaining) = remaining_deadline(self.0.monotonic.as_ref(), deadline, RefusalEffect::NotApplied)? {
             request.wait = request.wait.min(remaining);
         }
@@ -1480,7 +1531,9 @@ impl DataService {
                 service.release_page(&admitted, &release, &egress, grant, &announced).await?;
                 // With zero followers the serving writer must still publish
                 // demand. Certified pages counted at ReadIndex never enter here.
-                if eligible && database.catalog().is_some() && let Some(routing) = service.read_indexes() {
+                if service_step::counts_writer_certified_demand(eligible, database.catalog().is_some(), service.read_indexes().is_some())
+                    && let Some(routing) = service.read_indexes()
+                {
                     routing.count_certified(bound, service.0.monotonic.now());
                 }
             } else if !scoped {
@@ -1529,18 +1582,10 @@ impl DataService {
         let admitted = Admitted::of(&request)?;
         let controls = self.admit_controls(&admitted, request.metadata(), true)?;
         let deadline = controls.deadline;
-        if admitted.principal().reader_scope(&request.get_ref().database) != ReaderScope::Unrestricted {
-            return Err(unsupported_status(
-                rtdb_auth::ROW_VISIBILITY,
-                "Typed join planning requires unrestricted row visibility",
-            ));
-        }
+        require_unrestricted_plan_visibility(admitted.principal(), &request.get_ref().database)?;
         let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
         let (request_metadata, _, body) = request.into_parts();
-        let wire_bytes = body.encoded_len();
-        body.check_bytes(wire_bytes)?;
-        let _charged = charge(admitted.memory(), wire_bytes, 32)?;
-        let decoded = DecodedPlanJoinOrder::try_from(&body)?;
+        let (decoded, _charged) = decode_plan_join_order_request(&admitted, &body)?;
         let read_index = peer_plan_read_index(admitted.origin().relayed, &request_metadata, &decoded)?;
         let seat = read_seat(decoded.at.into(), decoded.writer_epoch.is_some(), false);
         let eligible = seat == ReadSeat::Certified;
@@ -1553,71 +1598,56 @@ impl DataService {
             ReadPlaced::Peer(peer, index) =>
                 return self.relay_plan_join_order(admitted, &egress, peer, request_metadata, body, decoded.at.into(), index, report, deadline).await,
         };
+        let planned = match self.execute_plan_join_order(&admitted, &call, &decoded, report, deadline).await? {
+            Ok(planned) => planned,
+            Err(reason) => return self.plan_join_order_refusal(&admitted, &call, decoded.database, reason, report).await,
+        };
+        self.finish_plan_join_order(admitted, call, egress, &decoded, planned, eligible).await
+    }
 
+    async fn execute_plan_join_order(
+        &self, admitted: &Admitted, call: &ReadCall, decoded: &DecodedPlanJoinOrder, report: &ReadReport, deadline: Option<Tick>,
+    ) -> Result<Result<super::adapter::PlannedJoinOrder, Reason>, Status> {
+        match crate::protocol::database::admit(call.database_id(), &decoded.database.0) {
+            Ok(()) => run_until(admitted, self.0.monotonic.as_ref(), deadline, call.plan_join_order(decoded, report), RefusalEffect::NotApplied).await,
+            Err(rebound) => Ok(Err(rebound)),
+        }
+    }
+
+    async fn plan_join_order_refusal(
+        &self, admitted: &Admitted, call: &ReadCall, database: DatabaseId, reason: Reason, report: &ReadReport,
+    ) -> Result<Response<proto::PlanJoinOrderReply>, Status> {
+        if call.writer_epoch.is_none() {
+            self.check_serving(admitted, call).await?;
+        }
+        let refusal = build_plan_join_order_refusal(reason, report);
+        let mut response = Response::new(proto::PlanJoinOrderReply {
+            database_id: to_wire(database),
+            outcome: Some(proto::plan_join_order_reply::Outcome::Refusal(refusal)),
+        });
+        self.announce_refusal(admitted, call).await?.attach(response.metadata_mut())?;
+        Ok(response)
+    }
+
+    async fn finish_plan_join_order(
+        &self, admitted: Admitted, call: ReadCall, egress: Arc<StreamEgress>, decoded: &DecodedPlanJoinOrder,
+        planned: super::adapter::PlannedJoinOrder, eligible: bool,
+    ) -> Result<Response<proto::PlanJoinOrderReply>, Status> {
         let bound = call.database_id();
         let database = call.database().clone();
-        let scoped = call.writer_epoch.is_some();
-        let outcome = match crate::protocol::database::admit(bound, &decoded.database.0) {
-            Ok(()) => run_until(&admitted, self.0.monotonic.as_ref(), deadline, call.plan_join_order(&decoded, report), RefusalEffect::NotApplied).await?,
-            Err(rebound) => Err(rebound),
-        };
-        let planned = match outcome {
-            Ok(planned) => planned,
-            Err(reason) => {
-                if !scoped {
-                    self.check_serving(&admitted, &call).await?;
-                }
-                let mut refusal = proto::Refusal::for_verb(Verb::PlanJoinOrder, reason, true);
-                if let Err(error) = crate::protocol::status::attach_read_evidence(&mut refusal, report.evidence()) {
-                    refusal = proto::Refusal::for_verb(
-                        Verb::PlanJoinOrder,
-                        crate::protocol::status::reason_for_anomaly(&error),
-                        true,
-                    );
-                }
-                let mut response = Response::new(proto::PlanJoinOrderReply {
-                    database_id: to_wire(decoded.database),
-                    outcome: Some(proto::plan_join_order_reply::Outcome::Refusal(refusal)),
-                });
-                self.announce_refusal(&admitted, &call).await?.attach(response.metadata_mut())?;
-                return Ok(response);
-            }
-        };
-
-        if planned.cut.basis.database_id() != bound.0
-            || !may_leave(decoded.at.into(), PageCut { position: planned.cut.basis.position(), speculative: None, proven: false })
-        {
-            return Err(internal_status(
-                "adapter join-order planner answered at an incompatible cut",
-                RefusalEffect::NotApplied,
-            ));
-        }
-
         let position = planned.cut.basis.position();
-        let cut = proto::Cut {
-            database_id: to_wire(bound),
-            position: Some(position),
-            time_micros: (position > 0).then_some(planned.cut.system_time.0),
-        };
-        let edep_evidence = edep::encode(planned.custody_edep, edep::Opening::SingleLog, position).map_err(pre)?;
-        let answer = plan_join_order_answer_to_wire(
-            &decoded.plan_request,
-            cut,
-            &planned.choice,
-            Some(planned.served_by_replica),
-            edep_evidence,
-        )
-        .map_err(|error| internal_status(error.to_string(), RefusalEffect::NotApplied))?;
-
-        let mut response = Response::new(proto::PlanJoinOrderReply {
-            database_id: to_wire(bound),
-            outcome: Some(proto::plan_join_order_reply::Outcome::Plan(answer)),
-        });
+        let may_leave_ok = may_leave(decoded.at.into(), PageCut { position, speculative: None, proven: false });
+        if !service_step::planned_cut_valid(planned.cut.basis.database_id() == bound.0, may_leave_ok) {
+            return Err(internal_status("adapter join-order planner answered at an incompatible cut", RefusalEffect::NotApplied));
+        }
+        let mut response = build_plan_join_order_response(bound, decoded, &planned)?;
         let grant = read_grant(&admitted, planned.delivery.as_ref()).await?;
         let announced = self.announce_page(&admitted, &call, &grant).await?;
         announced.attach(response.metadata_mut())?;
         self.release_page(&admitted, &call, &egress, grant, &announced).await?;
-        if eligible && database.catalog().is_some() && let Some(routing) = self.read_indexes() {
+        if service_step::counts_writer_certified_demand(eligible, database.catalog().is_some(), self.read_indexes().is_some())
+            && let Some(routing) = self.read_indexes()
+        {
             routing.count_certified(bound, self.0.monotonic.now());
         }
         Ok(response)
@@ -1642,17 +1672,7 @@ impl DataService {
             .map_err(pre)?;
         let mut client = relay_to_peer(peer).await?;
         let certified = index.as_ref().map(|index| index.basis);
-        let mut request = relayed_with_deadline(&metadata, body, self.0.monotonic.as_ref(), deadline, RefusalEffect::NotApplied)?;
-        if let Some(CertifiedCut { basis, .. }) = index {
-            request.metadata_mut().insert_bin(
-                READ_INDEX_HEADER,
-                tonic::metadata::MetadataValue::from_bytes(&basis.to_bytes()),
-            );
-        }
-        request.metadata_mut().insert(
-            GATEWAY_RELAY_WITNESS_HEADER,
-            tonic::metadata::MetadataValue::from_static("forward"),
-        );
+        let request = prepare_relayed_plan_request(&metadata, body, self.0.monotonic.as_ref(), deadline, index)?;
         let anchor = RelayAnchor::sample(&self.0.monotonic);
         let mut reply = relayed_reply(
             run_until(&admitted, self.0.monotonic.as_ref(), deadline, client.plan_join_order(request), RefusalEffect::NotApplied).await,
@@ -1661,35 +1681,27 @@ impl DataService {
         match &reply.get_ref().outcome {
             Some(proto::plan_join_order_reply::Outcome::Plan(answer)) => {
                 observe_wire_edep(report, answer.admitted_edep())?;
-                let position = answer.cut.as_ref().and_then(|cut| cut.told().ok())
-                    .ok_or_else(|| internal_status("The peer planned without a cut", RefusalEffect::NotApplied))?.position;
+                let position = plan_answer_position(answer)?;
                 check_relayed_page(asked, certified.as_ref(), answer.cut.as_ref(), PageCut { position, speculative: None, proven: false })?;
             }
-            Some(proto::plan_join_order_reply::Outcome::Refusal(refusal)) => {
-                observe_wire_edep(report, refusal.admitted_edep())?;
-                for owner in &refusal.registry_owners {
-                    let version = owner.admitted_edep()
-                        .map_err(pre)?
-                        .map(|(_, version)| version);
-                    report.observe_registry_cover(owner.told_owner().map_err(pre)?, version).map_err(pre)?;
-                }
-            }
-            None => {
-                return Err(internal_status(
-                    "Missing plan join order reply outcome",
-                    RefusalEffect::NotApplied,
-                ));
-            }
+            Some(proto::plan_join_order_reply::Outcome::Refusal(refusal)) => observe_refusal_edep_and_owners(report, refusal)?,
+            None => return Err(internal_status("Missing plan join order reply outcome", RefusalEffect::NotApplied)),
         }
-        let witness = relay_witness(reply.metadata()).ok_or_else(relay_read_deadline)?;
-        let witness = RelayAnswer::new(&session, witness, &anchor, &self.0.monotonic)
-            .and_then(|answer| answer.admit(egress))
-            .ok_or_else(relay_read_deadline)?;
-        reply.metadata_mut().remove(GATEWAY_RELAY_WITNESS_HEADER);
-        if admitted.routed_delivery() {
-            set_relay_witness(reply.metadata_mut(), &witness)?;
-        }
+        self.admit_unary_relay_witness(&admitted, &session, egress, &anchor, reply.metadata_mut())?;
         Ok(reply)
+    }
+
+    fn admit_unary_relay_witness(
+        &self, admitted: &Admitted, session: &RelaySession, egress: &StreamEgress, anchor: &RelayAnchor, metadata: &mut MetadataMap,
+    ) -> Result<(), Status> {
+        let witness = relay_witness(metadata).ok_or_else(relay_read_deadline)?;
+        let witness = RelayAnswer::new(session, witness, anchor, &self.0.monotonic)
+            .and_then(|answer| answer.admit(egress)).ok_or_else(relay_read_deadline)?;
+        metadata.remove(GATEWAY_RELAY_WITNESS_HEADER);
+        if service_step::relay_witness_forwards(admitted.routed_delivery(), true) {
+            set_relay_witness(metadata, &witness)?;
+        }
+        Ok(())
     }
 
     /// Where a change feed or a linearizable read runs: where the database's writer applies, so a feed's head advances
@@ -1767,25 +1779,41 @@ impl DataService {
             let port = run(&admitted, OwnerFeedPort::open(Arc::clone(&routes.heads), owner, authorized_pool,
                 Arc::clone(admitted.principal()), origin.clone(), self.0.chains.clone()), RefusalEffect::NotApplied).await?
                 .map_err(|reason| owner_feed_refusal(reason, "Changes owner scope refused"))?;
-            let commands = commands.map(|command| command.map_err(|error| status_from_external(error, RefusalEffect::NotApplied)));
-            let memory = crate::protocol::change_feed::change_feed_memory(admitted.memory());
-            let witness = self.feed_witness(&admitted, || self.0.catalog.serving_database(open.database.0)
-                .map(|attachment| Arc::new(attachment) as Arc<dyn Serves>))?;
-            let mut replies = released_feed(verbs::change_feed(open.database, open, Arc::new(port), commands, memory),
-                Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall), witness);
-            let monotonic = Arc::clone(&self.0.monotonic);
-            let replies: Replies<proto::ChangesReply> = Box::pin(async_stream::try_stream! {
-                while let Some(reply) = next_until(&admitted, monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await? {
-                    let _charged = charge(admitted.memory(), reply.encoded_len(), 1)?;
-                    yield reply;
-                }
-            });
+            let replies = self.finish_owner_scoped_changes(admitted, open, port, commands, deadline)?;
             return Ok(Response::new(replies));
         }
         let (call, held) = match self.at_writer(&admitted, &open.name, None).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => return self.relay_changes(admitted, peer, metadata, first, commands, deadline).await,
         };
+        self.serve_writer_changes(admitted, call, held, &first, open, commands, deadline).await
+    }
+
+    fn finish_owner_scoped_changes(
+        &self, admitted: Admitted, open: DecodedChangesOpen, port: OwnerFeedPort,
+        commands: Streaming<proto::ChangesCommand>, deadline: Option<Tick>,
+    ) -> Result<Replies<proto::ChangesReply>, Status> {
+        let commands = commands.map(|command| command.map_err(|error| status_from_external(error, RefusalEffect::NotApplied)));
+        let memory = crate::protocol::change_feed::change_feed_memory(admitted.memory());
+        let witness = self.feed_witness(&admitted, || self.0.catalog.serving_database(open.database.0)
+            .map(|attachment| Arc::new(attachment) as Arc<dyn Serves>))?;
+        let mut replies = released_feed(verbs::change_feed(open.database, open, Arc::new(port), commands, memory),
+            Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall), witness);
+        let monotonic = Arc::clone(&self.0.monotonic);
+        let replies: Replies<proto::ChangesReply> = Box::pin(async_stream::try_stream! {
+            while let Some(reply) = next_until(&admitted, monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await? {
+                let _charged = charge(admitted.memory(), reply.encoded_len(), 1)?;
+                yield reply;
+            }
+        });
+        Ok(replies)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn serve_writer_changes(
+        &self, admitted: Admitted, call: ReadCall, held: Held, first: &proto::ChangesCommand, open: DecodedChangesOpen,
+        commands: Streaming<proto::ChangesCommand>, deadline: Option<Tick>,
+    ) -> Result<Response<Replies<proto::ChangesReply>>, Status> {
         let pool = self.ingress().map(|ingress| ingress.pool().to_owned());
         let floors = match &self.0.routes {
             DataRoutes::Pool(routes) => Some((Arc::clone(&routes.heads), to_wire(open.database))),
@@ -1793,13 +1821,8 @@ impl DataService {
         };
         let mut port = FeedPort::new(call, self.0.chains.clone(), admitted.origin(), pool, floors);
         let bound = port.database_id();
-        let pin = pin_asked(&first);
-        if let Some(id) = open.pin_id {
-            crate::protocol::database::admit(bound, &open.database.0)
-                .map_err(|reason| owner_feed_refusal(reason, "Changes pin refused"))?;
-            run(&admitted, port.bind_history_pin(id, open.starting.position), RefusalEffect::NotApplied).await?
-                .map_err(|reason| owner_feed_refusal(reason, "Changes pin refused"))?;
-        }
+        let pin = pin_asked(first);
+        bind_changes_pin(&admitted, &mut port, bound, &open).await?;
         let reading = port.database().clone();
         let commands = commands.map(|command| command.map_err(|error| status_from_external(error, RefusalEffect::NotApplied)));
         let memory = crate::protocol::change_feed::change_feed_memory(admitted.memory());
@@ -1824,10 +1847,12 @@ impl DataService {
     fn feed_witness(
         &self, admitted: &Admitted, origin: impl FnOnce() -> Option<Arc<dyn Serves>>,
     ) -> Result<FeedWitness, Status> {
-        if !admitted.routed_delivery() {
-            return Ok(FeedWitness::Unrouted);
+        let origin = if admitted.routed_delivery() { origin() } else { None };
+        match (service_step::feed_witness_mode(admitted.routed_delivery(), origin.is_some()), origin) {
+            (service_step::FeedWitnessMode::Unrouted, _) => Ok(FeedWitness::Unrouted),
+            (service_step::FeedWitnessMode::Origin, Some(origin)) => Ok(FeedWitness::Origin(origin)),
+            _ => Err(relay_read_deadline()),
         }
-        origin().map(FeedWitness::Origin).ok_or_else(relay_read_deadline)
     }
 
     /// Relays a change feed to the writer's node: the open read ahead first, then each command as it arrives.
@@ -1918,7 +1943,9 @@ impl DataService {
             }
         });
         let mut response = Response::new(replies);
-        if routed && let Some(witness) = wire_witness {
+        if service_step::relay_witness_forwards(routed, wire_witness.is_some())
+            && let Some(witness) = wire_witness
+        {
             set_relay_witness(response.metadata_mut(), &witness)?;
         }
         Ok(response)
@@ -2107,7 +2134,7 @@ impl DataService {
                         else { break };
                         let bound = proto::submit_request::Bound::told(request.bound.as_ref()).map_err(rtdb_adapter_api::status::field_refused)
                             .map_err(WriteStatus::unappended)?;
-                        if request.database != name || bound.copied() != writer_epoch {
+                        if !service_step::submit_frame_matches_session(request.database == name, bound.copied() == writer_epoch) {
                             Err(WriteStatus::unappended(invalid_request_status("A submit session names one database and writer epoch")))?;
                         }
                         let wire_bytes = request.encoded_len();
@@ -2159,27 +2186,20 @@ impl DataService {
         let (input_failure, mut failed_input) = tokio::sync::oneshot::channel();
         let forwarded = async_stream::stream! {
             yield first;
-            loop {
-                match requests.message().await {
-                    Ok(Some(request)) => yield request,
-                    Ok(None) => break,
-                    Err(error) => {
-                        let _ = input_failure.send(status_from_external(error, RefusalEffect::NotApplied));
-                        break;
-                    }
+            while let Some(item) = requests.next().await {
+                match item {
+                    Ok(request) => yield request,
+                    Err(error) => { let _ = input_failure.send(status_from_external(error, RefusalEffect::NotApplied)); break; }
                 }
             }
         };
         let effect = relay_effect(Verb::Submit);
-        let relayed_req = relayed_with_deadline(&metadata, forwarded, self.0.monotonic.as_ref(), deadline, RefusalEffect::NotApplied)
-            .map_err(WriteStatus::unappended)?;
+        let relayed_req = relayed_with_deadline(&metadata, forwarded, self.0.monotonic.as_ref(), deadline, RefusalEffect::NotApplied).map_err(WriteStatus::unappended)?;
         let replies = relayed_reply(run_until(&admitted, self.0.monotonic.as_ref(), deadline, client.submit(relayed_req), effect).await, effect).map_err(WriteStatus::unsettled)?;
         let mut peer_replies = replies.into_inner();
         let replies: SubmitReplies = Box::pin(async_stream::try_stream! {
             let _admitted = admitted;
-            while let Some(reply) = peer_replies.next().await {
-                yield reply.map_err(WriteStatus::unsettled)?;
-            }
+            while let Some(reply) = peer_replies.next().await { yield reply.map_err(WriteStatus::unsettled)?; }
             if let Ok(error) = failed_input.try_recv() {
                 Err(WriteStatus::unsettled(error))?;
             }
@@ -2228,7 +2248,8 @@ impl DataService {
         read_right(&admitted)?;
         let body = request.into_inner();
         let resume_bytes = body.resume_bytes();
-        let _cursor_charge = (resume_bytes > 0).then(|| charge(admitted.memory(), resume_bytes, 4)).transpose()?;
+        let _cursor_charge = service_step::sealed_read_charges_cursor(resume_bytes)
+            .then(|| charge(admitted.memory(), resume_bytes, 4)).transpose()?;
         let backend = self.heads(&admitted, None)?;
         let answer = run_until(&admitted, self.0.monotonic.as_ref(), controls.deadline, verbs::sealed_read(&backend, body, report), RefusalEffect::NotApplied).await??;
         Ok(Response::new(released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))?))
@@ -2310,6 +2331,175 @@ where
         .unary(crate::dispatch::Handler::new(forward), request).await
 }
 
+fn decode_place_census_args(
+    body: &proto::PlaceCensusRequest,
+) -> Result<(rtdb_typed::model::TableName, rtdb_typed::place_census::Start, std::num::NonZeroUsize), Status> {
+    use proto::place_census_request;
+    use rtdb_typed::place_census::Start;
+    let limit = std::num::NonZeroUsize::new(body.limit as usize)
+        .filter(|limit| page_fits(limit.get(), rtdb_index::occupancy::MAX_PAGE_PLACES))
+        .ok_or_else(|| invalid_request_status("Place census limit must be from 1 to 256"))?;
+    let table = rtdb_adapter_api::typed::table(body.table.as_ref())?;
+    let start = match &body.start {
+        None => Start::Head,
+        Some(place_census_request::Start::At(at)) => Start::At(*at),
+        Some(place_census_request::Start::Continuation(token)) => Start::Resume(token.to_vec()),
+    };
+    Ok((table, start, limit))
+}
+
+fn encode_place_census_next(
+    next: rtdb_typed::place_census::Next,
+) -> (Option<proto::place_census_reply::Next>, Option<bytes::Bytes>) {
+    use proto::place_census_reply;
+    use rtdb_typed::place_census::Next;
+    match next {
+        Next::Continuation(token) => (Some(place_census_reply::Next::Continuation(token.into())), None),
+        Next::Witness(seal) => (Some(place_census_reply::Next::Witness(seal.into())), None),
+        Next::HeldRange { continuation, witness } => {
+            (continuation.map(|token| place_census_reply::Next::Continuation(token.into())), Some(witness.into()))
+        }
+    }
+}
+
+fn placed_to_read_placed(placed: Placed<ReadCall>) -> ReadPlaced {
+    match placed {
+        Placed::Here(call, held) => ReadPlaced::Here(call, held),
+        Placed::Peer(peer) => ReadPlaced::Peer(peer, None),
+    }
+}
+
+fn require_unrestricted_plan_visibility(principal: &rtdb_auth::Principal, database: &str) -> Result<(), Status> {
+    if !service_step::read_visibility_unrestricted(principal.reader_scope(database) == ReaderScope::Unrestricted) {
+        return Err(unsupported_status(rtdb_auth::ROW_VISIBILITY, "Typed join planning requires unrestricted row visibility"));
+    }
+    Ok(())
+}
+
+fn decode_plan_join_order_request(
+    admitted: &Admitted, body: &proto::PlanJoinOrderRequest,
+) -> Result<(DecodedPlanJoinOrder, Arc<MemoryReservation>), Status> {
+    let wire_bytes = body.encoded_len();
+    body.check_bytes(wire_bytes)?;
+    let charged = charge(admitted.memory(), wire_bytes, 32)?;
+    Ok((DecodedPlanJoinOrder::try_from(body)?, charged))
+}
+
+fn build_plan_join_order_refusal(reason: Reason, report: &ReadReport) -> proto::Refusal {
+    let mut refusal = proto::Refusal::for_verb(Verb::PlanJoinOrder, reason, true);
+    if let Err(error) = crate::protocol::status::attach_read_evidence(&mut refusal, report.evidence()) {
+        refusal = proto::Refusal::for_verb(Verb::PlanJoinOrder, crate::protocol::status::reason_for_anomaly(&error), true);
+    }
+    refusal
+}
+
+fn build_plan_join_order_response(
+    bound: DatabaseId, decoded: &DecodedPlanJoinOrder, planned: &super::adapter::PlannedJoinOrder,
+) -> Result<Response<proto::PlanJoinOrderReply>, Status> {
+    let position = planned.cut.basis.position();
+    let cut = proto::Cut {
+        database_id: to_wire(bound),
+        position: Some(position),
+        time_micros: service_step::planned_cut_has_time(position).then_some(planned.cut.system_time.0),
+    };
+    let edep_evidence = edep::encode(planned.custody_edep, edep::Opening::SingleLog, position).map_err(pre)?;
+    let answer = plan_join_order_answer_to_wire(
+        &decoded.plan_request, cut, &planned.choice, Some(planned.served_by_replica), edep_evidence,
+    ).map_err(|error| internal_status(error.to_string(), RefusalEffect::NotApplied))?;
+    Ok(Response::new(proto::PlanJoinOrderReply {
+        database_id: to_wire(bound),
+        outcome: Some(proto::plan_join_order_reply::Outcome::Plan(answer)),
+    }))
+}
+
+fn prepare_relayed_plan_request(
+    metadata: &MetadataMap, body: proto::PlanJoinOrderRequest, monotonic: &dyn Monotonic, deadline: Option<Tick>, index: Option<CertifiedCut>,
+) -> Result<Request<proto::PlanJoinOrderRequest>, Status> {
+    let mut request = relayed_with_deadline(metadata, body, monotonic, deadline, RefusalEffect::NotApplied)?;
+    if let Some(CertifiedCut { basis, .. }) = index {
+        request.metadata_mut().insert_bin(
+            READ_INDEX_HEADER,
+            tonic::metadata::MetadataValue::from_bytes(&basis.to_bytes()),
+        );
+    }
+    request.metadata_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
+    Ok(request)
+}
+
+fn plan_answer_position(answer: &proto::PlanJoinOrderAnswer) -> Result<u64, Status> {
+    match &answer.cut {
+        Some(cut) => match cut.told() {
+            Ok(told) => Ok(told.position),
+            Err(_error) => Err(internal_status("The peer planned without a cut", RefusalEffect::NotApplied)),
+        },
+        None => Err(internal_status("The peer planned without a cut", RefusalEffect::NotApplied)),
+    }
+}
+
+fn observe_refusal_edep_and_owners(report: &ReadReport, refusal: &proto::Refusal) -> Result<(), Status> {
+    observe_wire_edep(report, refusal.admitted_edep())?;
+    for owner in &refusal.registry_owners {
+        let version = owner.admitted_edep().map_err(pre)?.map(|(_, version)| version);
+        report.observe_registry_cover(owner.told_owner().map_err(pre)?, version).map_err(pre)?;
+    }
+    Ok(())
+}
+
+async fn bind_changes_pin(
+    admitted: &Admitted, port: &mut FeedPort, bound: DatabaseId, open: &DecodedChangesOpen,
+) -> Result<(), Status> {
+    if let Some(id) = open.pin_id {
+        crate::protocol::database::admit(bound, &open.database.0)
+            .map_err(|reason| owner_feed_refusal(reason, "Changes pin refused"))?;
+        run(admitted, port.bind_history_pin(id, open.starting.position), RefusalEffect::NotApplied).await?
+            .map_err(|reason| owner_feed_refusal(reason, "Changes pin refused"))?;
+    }
+    Ok(())
+}
+
+fn route_group_code(path: &str) -> u8 {
+    match path {
+        data_paths::READ | data_paths::PLAN_JOIN_ORDER | data_paths::SUBMIT | data_paths::CHANGES | data_paths::SEALED_CHANGES
+        | data_paths::ADMIT_PUBLICATION_PART | data_paths::PUBLISH | data_paths::PUBLISH_PAGES | data_paths::ABANDON | data_paths::READ_INDEX
+        | data_paths::FAMILY_RELAY_CAPABILITIES | data_paths::FAMILY_SCAN | data_paths::FAMILY_MEMBER_PAGE
+        | data_paths::DESCENDANT_BINDING_PROBE | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::SEALED_READ => 1,
+        data_paths::READ_FENCES | data_paths::WATCH_INDEX_COVERAGE | data_paths::LIST_FENCE_ENROLLMENTS
+        | data_paths::SWAP_FENCE_LINEAGE | data_paths::READ_FENCE_ACTOR | data_paths::SUBSCRIBE_GLOBAL_CHANGES
+        | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS
+        | data_paths::LOOKUP_REACTION_LAYOUT | data_paths::LOOKUP_REACTION_LANE => 2,
+        data_paths::PENDING_ROW_DUES | data_paths::REACTION_DEBT | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
+        | data_paths::READ_PIN_REGISTER | data_paths::HANDOFF | data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE
+        | data_paths::RAISE_FLOOR | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS
+        | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS | data_paths::CAPABILITIES => 3,
+        _ => 0,
+    }
+}
+
+fn data_ops_subgroup(path: &str) -> u8 {
+    match path {
+        data_paths::READ | data_paths::PLAN_JOIN_ORDER | data_paths::SUBMIT | data_paths::CHANGES | data_paths::SEALED_CHANGES => 1,
+        data_paths::ADMIT_PUBLICATION_PART | data_paths::PUBLISH | data_paths::PUBLISH_PAGES | data_paths::ABANDON | data_paths::READ_INDEX => 2,
+        _ => 3,
+    }
+}
+
+fn control_ops_subgroup(path: &str) -> u8 {
+    match path {
+        data_paths::READ_FENCES | data_paths::WATCH_INDEX_COVERAGE | data_paths::LIST_FENCE_ENROLLMENTS
+        | data_paths::SWAP_FENCE_LINEAGE | data_paths::READ_FENCE_ACTOR => 1,
+        _ => 2,
+    }
+}
+
+fn lifecycle_ops_subgroup(path: &str) -> u8 {
+    match path {
+        data_paths::PENDING_ROW_DUES | data_paths::REACTION_DEBT | data_paths::PIN_FEED
+        | data_paths::RELEASE_FEED_PIN | data_paths::READ_PIN_REGISTER => 1,
+        data_paths::HANDOFF | data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE | data_paths::RAISE_FLOOR => 2,
+        _ => 3,
+    }
+}
+
 crate::dispatch::http_service!(DataService);
 
 impl DataService {
@@ -2318,6 +2508,38 @@ impl DataService {
             let refused = Self::refusal(request.uri().path(), status);
             return Box::pin(async move { Ok(refused.into_http()) });
         }
+        match service_step::dispatch_group_of(route_group_code(request.uri().path())) {
+            service_step::DispatchGroup::DataOps => self.dispatch_data_ops(request),
+            service_step::DispatchGroup::ControlOps => self.dispatch_control_ops(request),
+            service_step::DispatchGroup::LifecycleOps => self.dispatch_lifecycle_ops(request),
+            service_step::DispatchGroup::Unknown => Box::pin(async move { Ok(unimplemented()) }),
+        }
+    }
+
+    fn dispatch_data_ops(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
+        match data_ops_subgroup(request.uri().path()) {
+            1 => self.dispatch_read_write(request),
+            2 => self.dispatch_publication(request),
+            _ => self.dispatch_family_place(request),
+        }
+    }
+
+    fn dispatch_control_ops(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
+        match control_ops_subgroup(request.uri().path()) {
+            1 => self.dispatch_fences(request),
+            _ => self.dispatch_reactions(request),
+        }
+    }
+
+    fn dispatch_lifecycle_ops(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
+        match lifecycle_ops_subgroup(request.uri().path()) {
+            1 => self.dispatch_pins(request),
+            2 => self.dispatch_lifecycle(request),
+            _ => self.dispatch_directory(request),
+        }
+    }
+
+    fn dispatch_read_write(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
         let service = self.clone();
         match request.uri().path() {
             data_paths::READ => streaming_route!(
@@ -2338,6 +2560,13 @@ impl DataService {
             data_paths::SEALED_CHANGES => {
                 unary_route!(service, request, sealed_changes, proto::SealedChangesRequest, proto::SealedChangesReply, ReadCodec::default())
             }
+            _ => Box::pin(async move { Ok(unimplemented()) }),
+        }
+    }
+
+    fn dispatch_publication(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
+        let service = self.clone();
+        match request.uri().path() {
             data_paths::ADMIT_PUBLICATION_PART => {
                 unary_route!(service, request, admit_publication_part, proto::AdmitPublicationPartRequest,
                     proto::AdmitPublicationPartReply, CheckedRequestCodec::default())
@@ -2351,6 +2580,13 @@ impl DataService {
             ),
             data_paths::ABANDON => unary_route!(service, request, abandon, proto::AbandonRequest, proto::AbandonReply),
             data_paths::READ_INDEX => unary_route!(service, request, read_index, proto::ReadIndexRequest, proto::ReadIndexReply),
+            _ => Box::pin(async move { Ok(unimplemented()) }),
+        }
+    }
+
+    fn dispatch_family_place(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
+        let service = self.clone();
+        match request.uri().path() {
             data_paths::FAMILY_RELAY_CAPABILITIES => unary_route!(service, request, family_relay_capabilities, proto::Empty, proto::Capabilities,
                 CheckedRequestCodec::default(), Some(crate::cell::service::MAX_PUBLIC_REQUEST_BYTES), Some(MAX_MESSAGE_BYTES)),
             data_paths::FAMILY_SCAN => streaming_route!(
@@ -2360,23 +2596,44 @@ impl DataService {
             data_paths::FAMILY_MEMBER_PAGE => unary_route!(service, request, family_member_page, proto::FamilyMemberPageRequest, proto::FamilyMemberPageReply),
             data_paths::DESCENDANT_BINDING_PROBE => unary_route!(service, request, descendant_binding_probe, proto::DescendantBindingProbeRequest, proto::DescendantBindingProbeReply),
             data_paths::PLACE => unary_route!(service, request, place, proto::PlaceRequest, proto::PlaceReply),
+            data_paths::PLACE_CENSUS => unary_route!(service, request, place_census, proto::PlaceCensusRequest, proto::PlaceCensusReply),
+            data_paths::SEALED_READ => {
+                unary_route!(service, request, sealed_read, proto::SealedReadRequest, proto::SealedReadReply, ReadCodec::default())
+            }
+            _ => Box::pin(async move { Ok(unimplemented()) }),
+        }
+    }
+
+    fn dispatch_fences(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
+        let service = self.clone();
+        match request.uri().path() {
             data_paths::READ_FENCES => unary_route!(service, request, read_fences, proto::ReadFencesRequest, proto::FencePage),
             data_paths::WATCH_INDEX_COVERAGE => unary_route!(service, request, watch_index_coverage, proto::WatchIndexCoverageRequest, proto::WatchIndexCoverageReply),
+            data_paths::LIST_FENCE_ENROLLMENTS => unary_route!(service, request, list_fence_enrollments, proto::ListFenceEnrollmentsRequest, proto::ListFenceEnrollmentsReply),
+            data_paths::SWAP_FENCE_LINEAGE => unary_route!(service, request, swap_fence_lineage, proto::SwapFenceLineageRequest, proto::SwapFenceLineageReply, CheckedRequestCodec::default()),
+            data_paths::READ_FENCE_ACTOR => unary_route!(service, request, read_fence_actor, proto::ReadFenceActorRequest, proto::ReadFenceActorReply),
+            _ => Box::pin(async move { Ok(unimplemented()) }),
+        }
+    }
+
+    fn dispatch_reactions(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
+        let service = self.clone();
+        match request.uri().path() {
             data_paths::SUBSCRIBE_GLOBAL_CHANGES => streaming_route!(
                 server_streaming, request, move |request: Request<proto::SubscribeGlobalChangesRequest>| async move { service.subscribe_global_changes(request).await },
                 CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
             ),
             data_paths::OWNER_COUNTER_PAGE => unary_route!(service, request, owner_counter_page, proto::OwnerCounterPageRequest, proto::OwnerCounterPage),
             data_paths::READ_GLOBAL_GENERATIONS => unary_route!(service, request, read_global_generations, proto::ReadGlobalGenerationsRequest, proto::ReadGlobalGenerationsReply),
-            data_paths::LIST_FENCE_ENROLLMENTS => unary_route!(service, request, list_fence_enrollments, proto::ListFenceEnrollmentsRequest, proto::ListFenceEnrollmentsReply),
-            data_paths::SWAP_FENCE_LINEAGE => unary_route!(service, request, swap_fence_lineage, proto::SwapFenceLineageRequest, proto::SwapFenceLineageReply, CheckedRequestCodec::default()),
-            data_paths::READ_FENCE_ACTOR => unary_route!(service, request, read_fence_actor, proto::ReadFenceActorRequest, proto::ReadFenceActorReply),
-            data_paths::PLACE_CENSUS => unary_route!(service, request, place_census, proto::PlaceCensusRequest, proto::PlaceCensusReply),
-            data_paths::SEALED_READ => {
-                unary_route!(service, request, sealed_read, proto::SealedReadRequest, proto::SealedReadReply, ReadCodec::default())
-            }
             data_paths::LOOKUP_REACTION_LAYOUT => unary_route!(service, request, lookup_reaction_layout, proto::LookupReactionLayoutRequest, proto::LookupReactionLayoutReply),
             data_paths::LOOKUP_REACTION_LANE => unary_route!(service, request, lookup_reaction_lane, proto::LookupReactionLaneRequest, proto::LookupReactionLaneReply),
+            _ => Box::pin(async move { Ok(unimplemented()) }),
+        }
+    }
+
+    fn dispatch_pins(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
+        let service = self.clone();
+        match request.uri().path() {
             data_paths::PENDING_ROW_DUES => {
                 unary_route!(service, request, pending_row_dues, proto::PendingRowDuesRequest, proto::PendingRowDuesReply)
             }
@@ -2384,6 +2641,13 @@ impl DataService {
             data_paths::PIN_FEED => unary_route!(service, request, pin_feed, proto::PinFeedRequest, proto::PinFeedReply),
             data_paths::RELEASE_FEED_PIN => unary_route!(service, request, release_feed_pin, proto::ReleaseFeedPinRequest, proto::ReleaseFeedPinReply),
             data_paths::READ_PIN_REGISTER => unary_route!(service, request, read_pin_register, proto::ReadPinRegisterRequest, proto::ReadPinRegisterReply),
+            _ => Box::pin(async move { Ok(unimplemented()) }),
+        }
+    }
+
+    fn dispatch_lifecycle(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
+        let service = self.clone();
+        match request.uri().path() {
             data_paths::HANDOFF => unary_route!(service, request, handoff, proto::HandoffRequest, proto::HandoffReply),
             data_paths::ERASE_STATUS => {
                 unary_route!(service, request, erase_status, proto::EraseStatusRequest, proto::EraseStatusReply)
@@ -2394,6 +2658,13 @@ impl DataService {
             data_paths::RAISE_FLOOR => {
                 unary_route!(service, request, raise_floor, proto::RaiseFloorRequest, proto::RaiseFloorReply)
             }
+            _ => Box::pin(async move { Ok(unimplemented()) }),
+        }
+    }
+
+    fn dispatch_directory(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
+        let service = self.clone();
+        match request.uri().path() {
             data_paths::RETAINED_FOOTPRINT => {
                 unary_route!(service, request, retained_footprint, proto::RetainedFootprintRequest, proto::RetainedFootprintReply)
             }
