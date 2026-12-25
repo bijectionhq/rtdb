@@ -11702,6 +11702,7 @@ verification/verus/root_basis/proof.rs	-	verus	keep	r-w1-core	What a root rests 
 verification/verus/root_basis/proof.rs	root_basis	verus	keep	r-w1-core	What a root rests on when it is published, and what holds the object of a derived job (root_basis)	design	active
 rust/crates/writer/src/pipeline/flush/root_basis.rs	root_basis	verus	keep	r-w1-core	What a root rests on when it is published, and what holds the object of a derived job (root_basis)	design	active
 rust/crates/writer/src/pipeline/flush.rs	root_basis	verus	keep	r-w1-core	What a root rests on when it is published, and what holds the object of a derived job (root_basis)	design	active
+rust/crates/writer/src/pipeline/park.rs	root_basis	verus	keep	r-w1-core	What a root rests on when it is published, and what holds the object of a derived job (root_basis)	design	active
 rust/crates/log/src/recovery_history/ship_step.rs	shipped_copy	verus	keep	r-w1-core	What stands in the recovery history	design	active
 rust/crates/log/src/recovery_history.rs	shipped_copy	verus	keep	r-w1-core	What stands in the recovery history	design	active
 rust/crates/log/src/recovery_history/segments.rs	shipped_copy	verus	keep	r-w1-core	What stands in the recovery history	design	active

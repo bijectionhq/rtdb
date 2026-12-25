@@ -1652,6 +1652,14 @@ The writer arms that before its first expiring row, so it also holds where the n
 This costs one write to the due queue before the first expiring row or when a node takes up a database that has one, and about one look an hour while rows expire.
 A database without an expiring row costs nothing more.
 
+=== A database with many bounds no longer keeps its writer busy
+
+The writer of a database with 64 or more bounds that were begun on tables with rows, or with that many ended bounds whose rows are not gone yet, read the same pages again and again without a pause after each opening.
+No row was lost or counted twice. The walk now ends once it has read every key.
+
+A new bound that can not count one row, because that row alone needs more memory than there is, held up every other new bound of the database.
+Such a bound is now passed for a minute at a time and reported by `rtdb_bound_seed_stuck_total` and `RtdbBoundSeedStuck`. It does not become ready.
+
 === An erase no longer waits for ever for a fork whose node is up
 
 An erase that keeps held copies waits until every fork of the family says how far it has written.

@@ -10,7 +10,7 @@ use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
 
 use super::{
     AppendAuthority, WriterCore,
-    flush::CutRoot,
+    flush::{CutRoot, root_basis::{RolledLeft, keeps_rolled}},
     seat::{SeatLifecycle, fence_follows, fence_sent, move_keeps_writer},
 };
 
@@ -318,46 +318,32 @@ impl SeatLifecycle<'_> {
     /// neither publishes nor rolls. Refuses `rtdb/park-tail-retained` while one stays, as a drop the log answered
     /// `Needed` or `Pending` leaves it.
     async fn drop_rolled_for_park(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
-        let (has_tail, immediate_pred) = match self.database.db_log.seat() {
-            Some(seat) => {
-                let stand = seat.stand();
-                (!stand.tail.is_empty(), super::flush::immediate_covered_predecessor(&stand, &seat.log.db))
-            }
-            None => return Err(no_writer()),
-        };
-        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
-        let retirements = records.segment_retirements(self.database.options.database).await?;
-        let has_outstanding = retirements.iter().any(|(_, record)| record.state.deadline().is_none());
-        let has_untiled_barrier = immediate_pred.is_some_and(|(pred_id, pred_base, pred_end)| {
-            !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
-                &retirements, uuid::Uuid::from_u128(pred_id.0), pred_base, pred_end,
-            )
-        });
-        if !has_tail && !has_outstanding && !has_untiled_barrier {
-            return Ok(());
-        }
+        if !self.keeps_rolled_segment().await? { return Ok(()); }
         // Segment retirement requires its predecessor cut to be protected by the root register.
         self.database.flush_read().register_roots(writer_epoch, None).await?;
         self.database.flush_writer().drop_covered_segments(writer_epoch).await?;
-        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
-        let after = records.segment_retirements(self.database.options.database).await?;
-        let still_outstanding = after.iter().any(|(_, record)| record.state.deadline().is_none());
-        let (still_has_tail, after_pred) = match self.database.db_log.seat() {
-            Some(seat) => {
-                let stand = seat.stand();
-                (!stand.tail.is_empty(), super::flush::immediate_covered_predecessor(&stand, &seat.log.db))
-            }
-            None => (false, None),
-        };
-        let still_untiled_barrier = after_pred.is_some_and(|(pred_id, pred_base, pred_end)| {
-            !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
-                &after, uuid::Uuid::from_u128(pred_id.0), pred_base, pred_end,
-            )
-        });
-        if still_outstanding || still_has_tail || still_untiled_barrier {
+        if self.keeps_rolled_segment().await? {
             return Err(Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED,
                 "A rolled segment is still retained; park again once it drops"));
         }
         Ok(())
+    }
+
+    /// Whether a rolled segment, or the record of one, still waits for its drop.
+    async fn keeps_rolled_segment(&self) -> Result<bool> {
+        let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
+        let (tail, predecessor) = {
+            let stand = seat.stand();
+            (!stand.tail.is_empty(), super::flush::immediate_covered_predecessor(&stand, &seat.log.db))
+        };
+        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
+        let retirements = records.segment_retirements(self.database.options.database).await?;
+        Ok(keeps_rolled(RolledLeft {
+            tail,
+            undated: retirements.iter().any(|(_, record)| record.state.deadline().is_none()),
+            tiled: predecessor.map(|(id, base, end)| rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+                &retirements, uuid::Uuid::from_u128(id.0), base, end,
+            )),
+        }))
     }
 }

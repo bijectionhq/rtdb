@@ -65,7 +65,7 @@ mod drain_run;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod drop_scope;
 mod idle_root;
-mod root_basis;
+pub(super) mod root_basis;
 mod root_place;
 mod root_run;
 mod root_size;

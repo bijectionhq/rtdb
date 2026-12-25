@@ -1,7 +1,8 @@
 {
-  "summary": "What a root rests on when it is published. The masking mark is the one of its own database and answers through its frontier, a second publication of a cut repeats the first, and a prepared root goes only over the state that it was prepared for. An object of a derived job is held only by a claim of its writer that lasts as long as the job. A park cuts its root only over a head whose rows and batch times all lie in files that the newest root reaches. A floor goes on the head only while nothing that it was judged under changed, and a checkpoint certifies the seal that its cut names.",
+  "summary": "What a root rests on when it is published. The masking mark is the one of its own database and answers through its frontier, a second publication of a cut repeats the first, and a prepared root goes only over the state that it was prepared for. An object of a derived job is held only by a claim of its writer that lasts as long as the job. A park cuts its root only over a head whose rows and batch times all lie in files that the newest root reaches. A floor goes on the head only while nothing that it was judged under changed, and a checkpoint certifies the seal that its cut names. A park seals no head while a rolled segment waits for its drop.",
   "caller_sources": [
-    "rust/crates/writer/src/pipeline/flush.rs"
+    "rust/crates/writer/src/pipeline/flush.rs",
+    "rust/crates/writer/src/pipeline/park.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -20,7 +21,9 @@
     "proof::root_basis::certifies_cut": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
     "proof::laws::a_park_leaves_nothing_unflushed": "verification/verus/root_basis/laws.rs",
     "proof::root_basis::chain_start": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
-    "proof::root_basis::projected": "rust/crates/writer/src/pipeline/flush/root_basis.rs"
+    "proof::root_basis::projected": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+    "proof::root_basis::keeps_rolled": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+    "proof::laws::a_park_leaves_no_rolled_segment": "verification/verus/root_basis/laws.rs"
   },
   "controls": {
     "a_mark_below_the_frontier_is_enough": {
@@ -312,6 +315,45 @@
           "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
           "function": "projected",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_drop_without_a_deadline_is_forgotten": {
+      "defect": "A park goes on while the drop of a rolled segment did not end, and its key stays with no writer to reach it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "    left.tail || left.undated || match left.tiled {",
+          "replace": "    left.tail || match left.tiled {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "function": "keeps_rolled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_pass_over_a_gap": {
+      "defect": "A park goes on over a gap in the records of the dropped segments.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "(left.tail || left.undated || left.tiled == Some(false))",
+          "replace": "(left.tail || left.undated)"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "        Some(tiled) => !tiled,\n        None => false,",
+          "replace": "        Some(_) => false,\n        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_basis/laws.rs",
+          "function": "a_park_leaves_no_rolled_segment",
+          "category": "assertion failed"
         }
       ]
     }

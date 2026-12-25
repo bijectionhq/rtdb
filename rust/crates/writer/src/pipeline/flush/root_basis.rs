@@ -57,6 +57,17 @@ pub enum ParkCheck {
     Stands,
 }
 
+/// What a log still holds of its rolled segments.
+#[derive(Clone, Copy)]
+pub struct RolledLeft {
+    /// The head names one.
+    pub tail: bool,
+    /// The record of one has no deadline yet, so its drop did not end.
+    pub undated: bool,
+    /// Whether the records reach without a gap up to the segment before the oldest one of this log, where there is one.
+    pub tiled: Option<bool>,
+}
+
 /// What a prepared floor and trim were judged under, compared with what is in force now.
 #[derive(Clone, Copy)]
 pub struct Policy {
@@ -116,6 +127,16 @@ pub fn park_check(head: ParkedHead) -> ParkCheck {
 /// upload, which only an `uploading` caller does.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (boundary && (froze ==> uploading))))]
 pub fn completes_now(boundary: bool, froze: bool, uploading: bool) -> bool { boundary && (uploading || !froze) }
+
+/// Whether a rolled segment still waits for its drop. A park seals no head before: a cold head names no segment, so nobody would
+/// come back for one that stayed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left.tail || left.undated || left.tiled == Some(false))))]
+pub fn keeps_rolled(left: RolledLeft) -> bool {
+    left.tail || left.undated || match left.tiled {
+        Some(tiled) => !tiled,
+        None => false,
+    }
+}
 
 /// Whether a prepared floor and trim may go on the head: nothing that they were judged under changed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -205,6 +226,14 @@ mod tests {
         for root in [NewestImage { complete: false, current: true }, NewestImage { complete: true, current: false }] {
             assert_eq!(park_check(ParkedHead { root: Some(root), ..head }), ParkCheck::Moved);
         }
+    }
+
+    #[test]
+    fn a_park_waits_for_every_rolled_segment() {
+        let gone = RolledLeft { tail: false, undated: false, tiled: Some(true) };
+        assert!(!keeps_rolled(gone) && !keeps_rolled(RolledLeft { tiled: None, ..gone }));
+        assert!(keeps_rolled(RolledLeft { tail: true, ..gone }) && keeps_rolled(RolledLeft { undated: true, ..gone }));
+        assert!(keeps_rolled(RolledLeft { tiled: Some(false), ..gone }));
     }
 
     #[test]
