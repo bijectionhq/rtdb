@@ -699,10 +699,12 @@ fn meets_short_integer(left: &PExpr, right: &PExpr) -> bool {
 
 /// A REAL with an integer of at most 32 bits is planned as a REAL. The integer of a row can have grown past its plan, and
 /// beside it the row gives a DOUBLE. It is rounded here, so that a list, a record and a comparison see the planned type too.
+/// An operand can be a REAL in one row and an integer in another, so only a DOUBLE is rounded, where the plan has none.
 fn as_planned_real(expr: PExpr, rounds: bool) -> Result<PExpr> {
-    let real = LogicalType::Scalar(ScalarType::F32);
-    if !rounds || expr.data_type().legs().iter().any(|leg| *leg != real && *leg != LogicalType::Null) { return Ok(expr); }
-    PExpr::cast(expr, rtdb_plan::CastTarget::fixed(real))
+    let legs = expr.data_type().legs();
+    let holds = |scalar| legs.contains(&LogicalType::Scalar(scalar));
+    if !rounds || !holds(ScalarType::F32) || holds(ScalarType::F64) { return Ok(expr); }
+    PExpr::call(ScalarId::DoubleAsReal, vec![expr])
 }
 
 fn scalar_call(name: &str, mut args: Vec<PExpr>) -> Result<PExpr> {

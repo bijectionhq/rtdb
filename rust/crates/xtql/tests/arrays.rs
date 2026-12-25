@@ -73,3 +73,15 @@ async fn a_real_beside_an_integer_that_outgrew_its_type_is_a_real_wherever_it_go
     assert_eq!(project(&format!("[(+ {grown} {real})]")).await, (LogicalType::list(planned), Value::list(vec![sum])));
     assert_eq!(project(&format!("(mod {real} {grown})")).await, (LogicalType::Scalar(ScalarType::F32), Value::F32(0.5)));
 }
+
+/// (Unrun.) The first operand can be a REAL or an integer, so the plan holds both types, and no row gives a DOUBLE.
+#[tokio::test]
+async fn an_operand_that_is_a_real_in_one_row_and_an_integer_in_another_gives_no_double() {
+    let grown = "(* (cast 2000000000 #xt/type :i32) (cast 2 #xt/type :i32))";
+    for (real, sum) in [(true, Value::F32(4_000_000_000.0)), (false, Value::I64(4_000_000_001))] {
+        let operand = format!("(if {real} (cast 0.5 #xt/type :f32) (cast 1 #xt/type :i32))");
+        let (planned, value) = project(&format!("(+ {operand} {grown})")).await;
+        assert_eq!(value, sum);
+        assert!(!planned.legs().contains(&LogicalType::Scalar(ScalarType::F64)), "{planned:?}");
+    }
+}

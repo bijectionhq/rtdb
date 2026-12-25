@@ -47,7 +47,7 @@ pub enum ScalarId {
     Add, Sub, Mul, Div, Mod, Negate,
     Abs, Ceil, Floor, Round, Power, Sqrt, Exp, Ln, Log, Log10,
     Sin, Cos, Tan, Asin, Acos, Atan, Sinh, Cosh, Tanh,
-    Greatest, Least, Double, MetaDouble, RealAsDouble,
+    Greatest, Least, Double, MetaDouble, RealAsDouble, DoubleAsReal,
     SqlSqrt, SqlExp, SqlLn, SqlLog10, SqlLog, SqlPower, SqlSin, SqlCos, SqlTan, SqlAsin, SqlAcos, SqlRound,
     // Comparison & predicates
     Eq, NotEq, Lt, LtEq, Gt, GtEq, StrictEq, SameValue, NullEq, DistinctFrom,
@@ -122,7 +122,7 @@ impl ScalarId {
             S::Sin => "sin", S::Cos => "cos", S::Tan => "tan", S::Asin => "asin", S::Acos => "acos", S::Atan => "atan",
             S::Sinh => "sinh", S::Cosh => "cosh", S::Tanh => "tanh",
             S::Greatest => "greatest", S::Least => "least", S::Double => "double", S::MetaDouble => "_meta_double",
-            S::RealAsDouble => "_real_as_double",
+            S::RealAsDouble => "_real_as_double", S::DoubleAsReal => "_double_as_real",
             S::SqlSqrt => "_sql_sqrt", S::SqlExp => "_sql_exp", S::SqlLn => "_sql_ln", S::SqlLog10 => "_sql_log10",
             S::SqlLog => "_sql_log", S::SqlPower => "_sql_power", S::SqlSin => "_sql_sin", S::SqlCos => "_sql_cos",
             S::SqlTan => "_sql_tan", S::SqlAsin => "_sql_asin", S::SqlAcos => "_sql_acos", S::SqlRound => "_sql_round",

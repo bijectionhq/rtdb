@@ -754,13 +754,34 @@ fn eval_real_as_double(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> 
     })
 }
 
-fn real_as_double_type(args: &[LogicalType]) -> Result<LogicalType> {
-    let [operand] = args else { return Err(type_mismatch("A REAL operand expects 1 argument")); };
-    let legs: Vec<_> = operand.legs().into_iter().map(|leg| match leg {
-        LogicalType::Scalar(ScalarType::F32) => LogicalType::Scalar(ScalarType::F64),
-        leg => leg,
-    }).collect();
+/// A DOUBLE as the nearest REAL. Every other value stays as it is.
+fn eval_double_as_real(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [value] = args else { return Err(type_mismatch("A DOUBLE operand expects 1 argument")); };
+    Ok(match value {
+        Value::F64(number) => Value::F32(*number as f32),
+        other => other.clone(),
+    })
+}
+
+/// The type of the one operand, with `to` in the place of `from`.
+fn with_float(args: &[LogicalType], from: ScalarType, to: ScalarType) -> Result<LogicalType> {
+    let from = LogicalType::Scalar(from);
+    let to = LogicalType::Scalar(to);
+    let legs: Vec<_> = super::operand(args, 0)?.legs().into_iter().map(|leg| if leg == from { to.clone() } else { leg }).collect();
     Ok(LogicalType::join_all(&legs))
+}
+
+fn float_def(id: ScalarId, result: fn(&[LogicalType]) -> Result<LogicalType>, kernel: RowFn) -> FunctionDef {
+    FunctionDef {
+        id,
+        names: Nameable::SyntaxOnly,
+        body: Body::Compute(vec![ComputeOverload {
+            params: Params::fixed([TypePattern::Any]),
+            result: ResultRule::Derived(result),
+            kernel: Kernel::Elementwise(kernel),
+            volatility: Volatility::Immutable,
+        }]),
+    }
 }
 
 fn f64_rule() -> ResultRule {
@@ -875,16 +896,8 @@ pub fn defs() -> Vec<FunctionDef> {
                 }
             }).collect()),
         },
-        FunctionDef {
-            id: ScalarId::RealAsDouble,
-            names: Nameable::SyntaxOnly,
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Any]),
-                result: ResultRule::Derived(real_as_double_type),
-                kernel: Kernel::Elementwise(eval_real_as_double),
-                volatility: Volatility::Immutable,
-            }]),
-        },
+        float_def(ScalarId::RealAsDouble, |args| with_float(args, ScalarType::F32, ScalarType::F64), eval_real_as_double),
+        float_def(ScalarId::DoubleAsReal, |args| with_float(args, ScalarType::F64, ScalarType::F32), eval_double_as_real),
         FunctionDef {
             id: ScalarId::Abs,
             names: Nameable::named("abs"),
