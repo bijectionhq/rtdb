@@ -574,11 +574,13 @@ impl DomainJobs {
         for table in &tables {
             let Some(entry) = head.snapshot().table_entry(table) else { continue };
             let indexed = !self.maintained(&head, &storage, table).await?.keys.is_empty();
+            // The latest that any merge of the table takes.
+            let dropped_below = head.snapshot().meta().dead_below(table, rtdb_value::timestamp::Timestamp::MAX);
             for trie in head.snapshot().trie_entries(table)? {
                 let name = trie.data.name;
                 if !files.iter().any(|(_, _, _, file)| *file == name) { continue; }
                 let found = match rtdb_fold_persisted::persisted::first_refused_row(
-                    &storage, &self.memory, &entry.slug, trie, table, erased, indexed,
+                    &storage, &self.memory, &entry.slug, trie, table, erased, indexed, dropped_below,
                 ).await {
                     Ok(found) => found,
                     Err(error) => {

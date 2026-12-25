@@ -3073,7 +3073,7 @@ async fn a_row_whose_units_cannot_be_read_holds_up_its_own_file_and_no_other_row
     let erased = rtdb_fold_core::erasure::LineageErasures::default();
     for (file, expected) in [(&damaged, Some((0, Iid([1; 16]), None))), (&whole, None)] {
         let trie = CatalogTrie::published(file)?;
-        let found = rtdb_fold_persisted::persisted::first_refused_row(&pool, &memory, &slug, &trie, &table, &erased, false).await?;
+        let found = rtdb_fold_persisted::persisted::first_refused_row(&pool, &memory, &slug, &trie, &table, &erased, false, None).await?;
         assert_eq!(found, expected, "a new process finds the row that the merge below refuses");
     }
 

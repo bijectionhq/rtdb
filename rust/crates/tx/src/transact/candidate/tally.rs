@@ -26,8 +26,8 @@ pub(super) struct Before {
 #[derive(Default)]
 struct Contribution {
     groups: BTreeMap<Vec<u8>, Steps>,
-    /// A version counts towards a group that nobody can read.
-    unplaced: bool,
+    /// The versions that count towards a group nobody can read, each from when and until when it shows.
+    unplaced: Vec<(Timestamp, Option<Timestamp>, Version)>,
 }
 
 impl Candidate<'_> {
@@ -97,8 +97,9 @@ impl Candidate<'_> {
             for (constraint, rule) in &definition.grouped_constraints {
                 let Some(epoch) = self.meta.group_count_epoch(&table, constraint) else { continue; };
                 let (left, stays) = (contribution(rule, &before, now)?, contribution(rule, &after, now)?);
-                if left.unplaced || stays.unplaced {
-                    // One of the constraint's counts is wrong from here on, and nobody can say which.
+                if left.unplaced != stays.unplaced {
+                    // One of the constraint's counts is wrong from here on, and nobody can say which. A version that shows
+                    // just as before is still counted where it was.
                     let any = CountedGroup::keyed(keys, &table, constraint, epoch, &[]).unplaced();
                     tracing::error!(table = %table, constraint = %constraint,
                         "An erase takes a row whose group no reader decodes. The constraint's counts are not known from here on, \
@@ -250,7 +251,7 @@ fn contribution(rule: &GroupedCount, history: &Before, now: Timestamp) -> Result
         let Some(cells) = version.cells.as_ref() else { return Ok(()); };
         let group = match rule.sighted(cells, lacks(version))? {
             Sighting::Outside => return Ok(()),
-            Sighting::Unread => { found.unplaced = true; return Ok(()); }
+            Sighting::Unread => { found.unplaced.push((from, until, version.clone())); return Ok(()); }
             Sighting::In(group) => group,
         };
         let steps = found.groups.entry(group.to_vec()).or_default();
@@ -327,15 +328,30 @@ mod tests {
             Before { versions, aside }
         };
         let alone = contribution(&rule(None), &lacking("room", vec![damaged.clone()]), Timestamp(20))?;
-        assert!(alone.unplaced && alone.groups.is_empty());
+        assert!(alone.unplaced.len() == 1 && alone.groups.is_empty());
         let beside = contribution(&rule(None), &lacking("during", vec![put(b"a", 10, Timestamp(90))]), Timestamp(20))?;
-        assert!(!beside.unplaced && beside.groups.contains_key(&b"a"[..]), "a cell that the rule does not read changes nothing");
+        assert!(beside.unplaced.is_empty() && beside.groups.contains_key(&b"a"[..]), "a cell that the rule does not read changes nothing");
         let covered = contribution(&rule(None), &lacking("room", vec![put(b"a", 10, Timestamp::MAX), damaged.clone()]), Timestamp(20))?;
-        assert!(!covered.unplaced, "a version that shows nothing any more counts nowhere");
+        assert!(covered.unplaced.is_empty(), "a version that shows nothing any more counts nowhere");
         let mut elsewhere = rule(None);
         elsewhere.equals.insert("kind".into(), b"seat".to_vec());
         damaged.cells = Some(StructFields::from([("kind".into(), Value::Binary(b"desk".to_vec()))]));
-        assert!(!contribution(&elsewhere, &lacking("room", vec![damaged]), Timestamp(20))?.unplaced, "the row does not qualify");
+        assert!(contribution(&elsewhere, &lacking("room", vec![damaged]), Timestamp(20))?.unplaced.is_empty(), "the row does not qualify");
+        Ok(())
+    }
+
+    #[test]
+    fn a_damaged_version_that_an_erase_leaves_as_it_was_moves_no_count() -> Result<()> {
+        let damaged = Version { cells: Some(StructFields::new()), ..put(b"", 10, Timestamp(50)) };
+        let of = |others: &[Version]| {
+            let versions = [others, std::slice::from_ref(&damaged)].concat();
+            let mut aside = vec![BTreeSet::new(); others.len()];
+            aside.push(BTreeSet::from(["room".to_owned()]));
+            contribution(&rule(None), &Before { versions, aside }, Timestamp(20)).map(|found| found.unplaced)
+        };
+        let alone = of(&[])?;
+        assert_eq!(of(&[put(b"a", 50, Timestamp(90))])?, alone, "the other version takes nothing from it");
+        assert_ne!(of(&[put(b"a", 30, Timestamp(90))])?, alone, "it shows for longer once the other version is gone");
         Ok(())
     }
 

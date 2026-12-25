@@ -1948,12 +1948,32 @@ pub(super) async fn trie_rows_in(
     visit_routed_rows(routed, memory, cancellation, selected, None, None, None, None, PrefetchConfig::default(), visit).await
 }
 
+/// The newer rows of an id that a page of a level 0 file showed so far. Rows of one id lie together, the newest first.
+#[derive(Default)]
+struct NewerOfRow(Option<(Iid, Timestamp, bool)>);
+
+impl NewerOfRow {
+    /// Whether a merge may leave the next row of the page out, because it shows at no time, a newer row has its system time, or
+    /// a newer row erased its id.
+    fn may_take(&mut self, next: &rtdb_value::time::EventHeader) -> bool {
+        let same = self.0.filter(|(iid, ..)| *iid == next.iid);
+        let erased = same.is_some_and(|(_, _, erased)| erased);
+        let behind = same.is_some_and(|(_, at, _)| at == next.system_from);
+        self.0 = Some((next.iid, next.system_from, erased || next.op == EventOp::Erase));
+        erased || behind || next.valid_time.is_empty() || next.system_from == Timestamp::MAX
+    }
+}
+
 /// The first row for which a merge refuses the file: its page, its id and the column of the cell that cannot be read, or no
-/// column where the row's units cannot. `indexed` says whether a merge makes index entries of the rows.
+/// column where the row's units cannot. `indexed` says whether a merge makes index entries of the rows, and rows below
+/// `dropped_below` are of an earlier table of the name.
+///
+/// A merge leaves some rows out before it makes entries. Of a row that it may leave out this says nothing, so the merge itself
+/// refuses the file where the row stays after all.
 #[doc(hidden)]
 pub async fn first_refused_row(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &TableSlug, trie: &CatalogTrie, table: &rtdb_value::id::TableRef,
-    erased: &rtdb_fold_core::erasure::LineageErasures, indexed: bool,
+    erased: &rtdb_fold_core::erasure::LineageErasures, indexed: bool, dropped_below: Option<rtdb_value::coord::Version>,
 ) -> Result<Option<(usize, Iid, Option<String>)>> {
     use rtdb_format::event::EncodedEvent as _;
 
@@ -1964,13 +1984,17 @@ pub async fn first_refused_row(
     visit_routed_pages(routed, memory, &cancellation, (!indexed).then_some(&columns[..]), None, PrefetchConfig::default(), |page, events| {
         if found.is_some() { return Ok(()); }
         let _rows = memory.reserve(events.len().saturating_mul(size_of::<rtdb_format::event::PageEvent>()))?;
+        let mut newer = NewerOfRow::default();
         for event in events.page_events()? {
             if rtdb_catalog::readable(rtdb_catalog::erasure_units_of(table, &event, memory))?.is_none() {
                 found = Some((page, event.iid, None));
                 return Ok(());
             }
-            // The merge makes no index entry of a row that the cap or the mask takes.
-            if !indexed || trie.fork_cap.is_some_and(|cap| cap.hides(&event.header())) { continue; }
+            // The merge makes no index entry of a row that the cap, a drop of the table, a newer row of its time or the mask takes.
+            let header = event.header();
+            if !indexed || trie.fork_cap.is_some_and(|cap| cap.hides(&header)) { continue; }
+            if header.position.is_some() && dropped_below.is_some_and(|below| header.version().transaction_version() < below) { continue; }
+            if trie.key.level() == 0 && newer.may_take(&header) { continue; }
             let mask = crate::erasure::page_event_mask(erased, table, &event, memory)?;
             if !matches!(mask, rtdb_fold_core::erasure::EventMask::Retain) { continue; }
             if let Some(column) = event.unread_column(memory)? {
@@ -2598,6 +2622,20 @@ impl CachedLayout {
 #[cfg(test)]
 pub(in crate::persisted) mod zone_map_tests {
     use super::*;
+
+    #[test]
+    fn a_merge_may_leave_out_a_row_behind_a_newer_one_of_its_time() {
+        use rtdb_value::time::{EventHeader, Interval};
+        let row = |id: u8, at: i64, op: EventOp| EventHeader {
+            position: None, commit_position: 0, iid: Iid([id; 16]), system_from: Timestamp(at), valid_time: Interval::ALL, op,
+        };
+        let mut newer = NewerOfRow::default();
+        let taken = [
+            row(1, 30, EventOp::Put), row(1, 30, EventOp::Put), row(1, 20, EventOp::Put),
+            row(2, 20, EventOp::Erase), row(2, 10, EventOp::Put), row(2, 5, EventOp::Put), row(3, 10, EventOp::Put),
+        ].iter().map(|row| newer.may_take(row)).collect::<Vec<_>>();
+        assert_eq!(taken, [false, true, false, false, true, true, false]);
+    }
 
     #[tokio::test]
     async fn zone_map_pruning_skips_unreadable_and_out_of_window_pages_with_zero_decodes() {
