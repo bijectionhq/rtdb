@@ -5,8 +5,9 @@
 //! it, for the ring and the revision that the inventory read. `verification/verus/ring_end` mounts this file.
 //!
 //! An uploader claims its object, then the keyring names the object, and then the claim may go. The claims are therefore read
-//! before the names: an upload whose claim was gone is among the names. One that claims later changes the revision, and the
-//! retirement writes only over the revision that it read.
+//! before the names: an upload whose claim was gone is among the names. A later upload under a name that the keyring does not
+//! have changes the revision, and the retirement writes only over the revision that it read. One under a name that it has
+//! changes nothing, so the revision does not show it. Each name is therefore closed to uploads, given up, or punctured.
 #![allow(unexpected_cfgs)]
 
 use rtdb_blob::{Observed, ReadSince};
@@ -27,11 +28,15 @@ pub enum Look { Found, Absent, NotKnown }
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
 pub enum NameEvidence {
-    /// The store answered that it holds no such object, and the keyring does not open it or nobody needs it.
+    /// The store answered that it holds no such object. The keyring does not open it, or nobody needs it and its name takes no
+    /// upload any more.
     Missing,
     /// The store holds no such object, but the keyring opens it and a root, a fork or a recovery point needs it. A copy that is
     /// put back needs the key.
     Needed,
+    /// The store holds no such object and nobody needs it, but its name is open. An upload that seals under this keyring can
+    /// still arrive, and the revision of the keyring would not tell it.
+    Open,
     /// Its owner gave the object up: the name is closed to uploads, the writer ended for good, or its key is destroyed.
     GivenUp,
     /// It is stored. A damaged object is stored too.
@@ -52,6 +57,8 @@ pub enum RingKept {
     Stored(usize),
     /// The object with this name is lost, and somebody needs it.
     Needed(usize),
+    /// The object with this name is absent, and an upload of it can still arrive.
+    Open(usize),
     /// Nothing is known of the object with this name.
     Unread(usize),
 }
@@ -92,6 +99,7 @@ verus! {
             RingKept::NamesReadEarly => inventory.place() <= claims.answered_at(),
             RingKept::Stored(at) => at < names.len() && names[at as int] is Stored,
             RingKept::Needed(at) => at < names.len() && names[at as int] is Needed,
+            RingKept::Open(at) => at < names.len() && names[at as int] is Open,
             RingKept::Unread(at) => at < names.len() && names[at as int] is Unread,
         }
     }
@@ -110,20 +118,23 @@ impl RingClaims {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl NameEvidence {
     /// `stored` is the answer of the store, and `opens` says that the keyring still opens the object. `needed` is the answer of
-    /// the roots, forks and recovery points, and counts only for an object that is absent and still opens.
+    /// the roots, forks and recovery points, and counts only for an object that is absent and still opens. `closed` says that
+    /// the name takes no upload any more, which nothing takes back.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Missing <==> stored is Absent && (!opens || needed is Absent),
+        out is Missing <==> stored is Absent && (!opens || (needed is Absent && closed)),
+        out is Open <==> stored is Absent && opens && needed is Absent && !closed,
         out is Needed <==> stored is Absent && opens && needed is Found,
         out is Stored <==> stored is Found,
         !(out is GivenUp),
     ))]
-    pub fn judge(stored: Look, opens: bool, needed: Look) -> Self {
+    pub fn judge(stored: Look, opens: bool, needed: Look, closed: bool) -> Self {
         match stored {
             Look::Found => Self::Stored,
             Look::NotKnown => Self::Unread,
             Look::Absent if !opens => Self::Missing,
             Look::Absent => match needed {
-                Look::Absent => Self::Missing,
+                Look::Absent if closed => Self::Missing,
+                Look::Absent => Self::Open,
                 Look::Found => Self::Needed,
                 Look::NotKnown => Self::Unread,
             },
@@ -153,6 +164,7 @@ impl RingEnded {
                 NameEvidence::Missing | NameEvidence::GivenUp => {}
                 NameEvidence::Stored => return Err(RingKept::Stored(at)),
                 NameEvidence::Needed => return Err(RingKept::Needed(at)),
+                NameEvidence::Open => return Err(RingKept::Open(at)),
                 NameEvidence::Unread => return Err(RingKept::Unread(at)),
             }
             at += 1;
@@ -179,16 +191,18 @@ mod tests {
         assert_eq!(decide(false, late, &[NameEvidence::Missing, NameEvidence::Stored]), Err(RingKept::Stored(1)));
         assert_eq!(decide(false, late, &[NameEvidence::Unread, NameEvidence::Stored]), Err(RingKept::Unread(0)));
         assert_eq!(decide(false, late, &[NameEvidence::GivenUp, NameEvidence::Needed]), Err(RingKept::Needed(1)));
+        assert_eq!(decide(false, late, &[NameEvidence::Open]), Err(RingKept::Open(0)));
     }
 
     #[test]
     fn a_lost_object_keeps_its_key_while_somebody_needs_it() {
         use Look::{Absent, Found, NotKnown};
-        assert_eq!(NameEvidence::judge(Absent, true, Absent), NameEvidence::Missing);
-        assert_eq!(NameEvidence::judge(Absent, true, Found), NameEvidence::Needed);
-        assert_eq!(NameEvidence::judge(Absent, true, NotKnown), NameEvidence::Unread);
-        assert_eq!(NameEvidence::judge(Absent, false, NotKnown), NameEvidence::Missing);
-        assert_eq!(NameEvidence::judge(Found, false, Absent), NameEvidence::Stored);
-        assert_eq!(NameEvidence::judge(NotKnown, false, Absent), NameEvidence::Unread);
+        assert_eq!(NameEvidence::judge(Absent, true, Absent, true), NameEvidence::Missing);
+        assert_eq!(NameEvidence::judge(Absent, true, Absent, false), NameEvidence::Open);
+        assert_eq!(NameEvidence::judge(Absent, true, Found, true), NameEvidence::Needed);
+        assert_eq!(NameEvidence::judge(Absent, true, NotKnown, true), NameEvidence::Unread);
+        assert_eq!(NameEvidence::judge(Absent, false, NotKnown, false), NameEvidence::Missing);
+        assert_eq!(NameEvidence::judge(Found, false, Absent, true), NameEvidence::Stored);
+        assert_eq!(NameEvidence::judge(NotKnown, false, Absent, true), NameEvidence::Unread);
     }
 }

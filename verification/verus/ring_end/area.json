@@ -1,5 +1,5 @@
 {
-  "summary": "A keyring, which opens every object that was sealed under it, is destroyed only by a permission that one decision makes. No claim of another upload names the keyring, the names were read after the claims had answered, and each named object is missing or given up (RING-END-1). An object that the store lost counts as missing only if the keyring opens it no more, or the roots, forks and recovery points were asked and nobody needs it (RING-END-4). An upload whose claim was gone is among those names (RING-END-2). A keyring that stays says why (RING-END-3). That the list of claims is whole, that an uploader is named before its claim goes, and that the retirement writes only over the revision that was read are premises.",
+  "summary": "A keyring, which opens every object that was sealed under it, is destroyed only by a permission that one decision makes. No claim of another upload names the keyring, the names were read after the claims had answered, and each named object is missing or given up (RING-END-1). An object that the store lost counts as missing only if the keyring opens it no more, or the roots, forks and recovery points were asked and nobody needs it (RING-END-4). Then its name must be closed too, because an upload under a name that the keyring has does not change the revision (RING-END-5). An upload whose claim was gone is among those names (RING-END-2). A keyring that stays says why (RING-END-3). That the list of claims is whole, that an uploader is named before its claim goes, that a new name changes the revision over which the retirement writes, and that a closed name stays closed are premises.",
   "flags": [
     "--edition",
     "2024",
@@ -24,7 +24,8 @@
     "proof::laws::an_upload_without_a_claim_is_among_the_names": "verification/verus/ring_end/laws.rs",
     "proof::laws::a_kept_keyring_names_what_it_waits_for": "verification/verus/ring_end/laws.rs",
     "proof::ring_end::NameEvidence::judge": "rust/crates/reclaim/src/ring_end.rs",
-    "proof::laws::a_lost_object_that_is_needed_keeps_the_keyring": "verification/verus/ring_end/laws.rs"
+    "proof::laws::a_lost_object_that_is_needed_keeps_the_keyring": "verification/verus/ring_end/laws.rs",
+    "proof::laws::a_name_that_takes_an_upload_keeps_the_keyring": "verification/verus/ring_end/laws.rs"
   },
   "controls": {
     "a_ring_always_has_another_claim": {
@@ -204,6 +205,40 @@
           "file": "rust/crates/reclaim/src/ring_end.rs",
           "find": "                NameEvidence::Needed => return Err(RingKept::Needed(at)),\n",
           "replace": "                NameEvidence::Needed => {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "function": "decide",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_open_name_takes_no_upload": {
+      "defect": "An absent object that nobody needs lets the keyring go, although an upload under its name can still arrive.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "find": "                Look::Absent => Self::Open,\n",
+          "replace": "                Look::Absent => Self::Missing,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_name_is_no_reason": {
+      "defect": "The keyring goes while one of its names takes an upload.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "find": "                NameEvidence::Open => return Err(RingKept::Open(at)),\n",
+          "replace": "                NameEvidence::Open => {}\n"
         }
       ],
       "expect": [

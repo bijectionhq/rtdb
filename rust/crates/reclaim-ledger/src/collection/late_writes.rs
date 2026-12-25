@@ -111,7 +111,7 @@ impl CollectionRecords<'_> {
             }
             match self.store.read_object(&name, ObjectRead::Range(0..1)).await {
                 Err(StorageError::MissingObject(_)) if !inventory.opens(listed) => {
-                    shown.insert(listed.clone(), NameEvidence::judge(Look::Absent, false, Look::NotKnown));
+                    shown.insert(listed.clone(), NameEvidence::judge(Look::Absent, false, Look::NotKnown, false));
                 }
                 // The store can lose an object that a relative still reads, and a copy that is put back needs the key.
                 Err(StorageError::MissingObject(_)) => return Err(StorageError::CorruptUnit {

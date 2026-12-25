@@ -1633,6 +1633,12 @@ class ReclamationShellTests(ShellCase):
             "{ self.needs_lost(family, db, &object).await? } else { Look::NotKnown }",
             ("{ Look::Absent } else { Look::NotKnown }", "{ self.needs_lost(family, db, &object).await? } else { Look::Absent }"),
         )
+        self.check_rejected_replacements(
+            "reverse-birth",
+            "puncture_retired aborts on unreadable keyring, claim or head evidence before retiring a keyring",
+            "needed == Look::Absent && self.storage.units().name_is_closed(&object).await?;",
+            ("needed == Look::Absent;",),
+        )
         needs_lost = "a lost object keeps its keyring while a root, a fork or a recovery point needs it"
         for original, replacement in (
             ("Reader::Found(_) => Look::Found,\n            Reader::Absent(_) => if", "Reader::Found(_) => Look::Absent,\n            Reader::Absent(_) => if"),

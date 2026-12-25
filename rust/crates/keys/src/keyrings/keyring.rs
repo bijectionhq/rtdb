@@ -87,6 +87,7 @@ impl KeptRing {
                 RingKept::NamesReadEarly => "The keyring waits for a list of its names that is read after the claims".into(),
                 RingKept::Stored(_) => format!("The keyring waits for the deletion of {name}"),
                 RingKept::Needed(_) => format!("The keyring waits for the lost object {name}, which is still needed"),
+                RingKept::Open(_) => format!("The keyring waits for the name {name}, which still takes an upload"),
                 RingKept::Unread(_) => format!("The keyring waits for an answer about {name}"),
             },
         }
@@ -110,6 +111,9 @@ impl<'a> RingInventory<'a> {
     }
 
     /// Asks for every reason to keep the keyring. A name that `shown` does not have counts as unread, so it keeps the keyring.
+    ///
+    /// The revision that [`CondemnedRing::retire`] writes over fences only uploads that give the keyring a new name. `shown`
+    /// must say of every name that it is closed, given up or punctured.
     pub fn condemn(self, claims: RingClaims, shown: &BTreeMap<String, NameEvidence>) -> std::result::Result<CondemnedRing<'a>, KeptRing> {
         let names = self.names().unwrap_or_default();
         let found: Vec<_> = names.iter().map(|name| shown.get(name).copied().unwrap_or(NameEvidence::Unread)).collect();
@@ -117,7 +121,7 @@ impl<'a> RingInventory<'a> {
             Ok(ended) => Ok(CondemnedRing { condemned: self, _ended: ended }),
             Err(kept) => {
                 let name = match kept {
-                    RingKept::Stored(at) | RingKept::Needed(at) | RingKept::Unread(at) => names.get(at).cloned(),
+                    RingKept::Stored(at) | RingKept::Needed(at) | RingKept::Open(at) | RingKept::Unread(at) => names.get(at).cloned(),
                     RingKept::Claimed | RingKept::NamesReadEarly => None,
                 };
                 Err(KeptRing { ring: self.ring, kept, name })
@@ -127,8 +131,8 @@ impl<'a> RingInventory<'a> {
 }
 
 impl CondemnedRing<'_> {
-    /// Destroys the keyring. A registration since the inventory changed the revision, also from another node, and is refused
-    /// as a conflict.
+    /// Destroys the keyring. A registration of a new name since the inventory changed the revision, also from another node, and
+    /// is refused as a conflict. One of a name that stood there changed nothing, so [`RingInventory::condemn`] asked for it.
     pub async fn retire(self) -> rtdb_blob::error::Result<()> {
         let RingInventory { owner, ring, inventory, .. } = self.condemned;
         let slot = owner.leases.slot(ring);

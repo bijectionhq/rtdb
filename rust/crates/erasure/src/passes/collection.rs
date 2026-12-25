@@ -2768,7 +2768,9 @@ impl Reclamation<'_> {
                 // The store can lose an object that a root still names, and a copy of it can be put back.
                 let opens = inventory.opens(name);
                 let needed = if stored == Look::Absent && opens { self.needs_lost(family, db, &object).await? } else { Look::NotKnown };
-                let evidence = NameEvidence::judge(stored, opens, needed);
+                // An upload under a name that the keyring has does not change its revision, so the name must be closed.
+                let closed = needed == Look::Absent && self.storage.units().name_is_closed(&object).await?;
+                let evidence = NameEvidence::judge(stored, opens, needed, closed);
                 shown.insert(name.clone(), evidence);
                 if evidence == NameEvidence::Needed {
                     super::erasure::ErasureIncident::LostObjectNeeded { database: db, object }.raise(self.storage.incidents());
@@ -2782,7 +2784,7 @@ impl Reclamation<'_> {
                     require_regional_collection(ring, KeyringCollection::UploadClaim, keys.settle(ring).await?)?;
                     retired.insert(ring);
                 }
-                Err(KeptRing { kept: RingKept::Stored(_) | RingKept::Needed(_), .. }) => if !late.is_empty() {
+                Err(KeptRing { kept: RingKept::Stored(_) | RingKept::Needed(_) | RingKept::Open(_), .. }) => if !late.is_empty() {
                     // The keyring stays for the objects that it names. Every claimed upload under it is settled, and the ledger's
                     // units, which make no claim, have keyrings of their own. So nothing reads an ordinal without a name.
                     leases.prepare(self, &scopes).await?;
