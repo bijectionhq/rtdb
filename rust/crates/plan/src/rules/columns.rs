@@ -1,13 +1,13 @@
 //! Drops each column that nothing above it reads.
 //!
 //! `prune` gives a plan that shows its reader the `required` columns of the same rows, as often and in the same order. Each
-//! operator asks its input for what it reads and for what its own reader requires. Lean `RTDB.Query.Columns` has the law of
+//! operator asks its input for what it reads and for what its own reader requires. A plan can show more columns than those. Lean `RTDB.Query.Columns` has the law of
 //! each (`shows_select`, `shows_project`, `shows_join` and so on). One that compares or counts whole rows asks for every
 //! column (`whole`, `a_distinct_needs_every_column`).
 
 use std::{collections::BTreeSet, sync::Arc};
 use rtdb_value::error::Result;
-use crate::{ColumnId, Expr, Relation, RelationNode, Schema, WindowFunction};
+use crate::{ColumnId, Expr, NamedExpr, Relation, RelationNode, Schema, WindowFunction};
 
 fn whole(relation: Arc<Relation>) -> Result<Arc<Relation>> {
     let required = relation.schema().ids();
@@ -21,10 +21,12 @@ pub(super) fn prune(relation: Arc<Relation>, required: &BTreeSet<ColumnId>) -> R
 fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Result<Arc<Relation>> {
     match relation.node() {
         RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
-            let all_kept = expressions.iter().all(|named| required.contains(&named.field.id));
+            // A volatile output is computed as often as the query says, also where nothing reads it.
+            let kept = |named: &NamedExpr| required.contains(&named.field.id) || named.expr.is_volatile();
+            let all_kept = expressions.iter().all(kept);
             let mut columns = BTreeSet::new();
             for named in expressions {
-                if all_kept || required.contains(&named.field.id) {
+                if kept(named) {
                     named.expr.visit(&mut |expr| match expr {
                         Expr::Column { id, .. } => { columns.insert(*id); }
                         Expr::RowCopy(fields) => columns.extend(fields.iter().map(|field| field.id)),
@@ -39,7 +41,7 @@ fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Result<Ar
             let expressions = if all_kept {
                 expressions.clone()
             } else {
-                expressions.iter().filter(|named| required.contains(&named.field.id)).cloned().collect::<Vec<_>>()
+                expressions.iter().filter(|named| kept(named)).cloned().collect::<Vec<_>>()
             };
             let schema = if all_kept {
                 relation.schema().clone()

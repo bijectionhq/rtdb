@@ -22,7 +22,7 @@ import re
 import sys
 import warnings
 
-from preflight import Estate, Finding, census_findings, line_at, mask_lean, mask_rust, reader
+from preflight import Estate, Finding, census_findings, function_body, line_at, mask_lean, mask_rust, reader
 
 HERE = Path(__file__).resolve().parent
 LINK = "verification/rtdb/link"
@@ -208,7 +208,9 @@ class Repository(Estate):
 
     def plan_rules(self, files):
         """Each rewrite of a query plan stands in one row of `plan_rules.tsv`, beside the function whose contract says which
-        plan it builds and the Lean laws of that plan. `open` in the place of the function says that there is no contract yet."""
+        plan it builds, the Lean laws of that plan and what the rule asks before it copies, drops, merges or moves an expression
+        that can be volatile. `open` in the place of the function says that there is no contract yet, and `stays` in the last
+        place that the rule leaves each expression where it is."""
         table, folder, laws = "verification/rtdb/plan_rules.tsv", "rust/crates/plan/src/rules", "verification/rtdb/RTDB/Query/"
         read = reader(self.root)
         sources = {file: mask_rust(read(file) or "") for file in files
@@ -218,15 +220,20 @@ class Repository(Estate):
         text = read(table)
         if text is None:
             return [Finding(file, line, "plan-rule", f"`{rule}` has no row, and there is no {table}") for rule, (file, line) in rules.items()]
+        shapes = "rust/crates/plan/src/rule_shapes.rs"
+        bodies = {}
+        for code in [*sources.values(), mask_rust(read(shapes) or "")]:
+            for match in re.finditer(r"\bfn (\w+)", code):
+                bodies.setdefault(match[1], []).append(code[match.start():function_body(code, match.end())[1]])
         proved = {function.removeprefix("proof::") for file in files if re.fullmatch(r"verification/verus/\w+/area\.json", file)
                   for function in json.loads(read(file) or "{}").get("required_functions", {})}
         found, seen = [], set()
         for line, row in enumerate(text.splitlines()[1:], 2):
             cells = row.split("\t")
-            if len(cells) != 3 or not all(cells):
-                found.append(Finding(table, line, "plan-rule", "a row names a rule, its contract and its laws"))
+            if len(cells) != 4 or not all(cells):
+                found.append(Finding(table, line, "plan-rule", "a row names a rule, its contract, its laws and what it asks of a volatile expression"))
                 continue
-            rule, contract, names = cells
+            rule, contract, names, asks = cells
             file = rules[rule][0] if rule in rules else None
             if file is None or rule in seen:
                 found.append(Finding(table, line, "plan-rule", f"`{rule}` " + ("has two rows" if file else "is no rule"), tuple(sources)))
@@ -236,6 +243,17 @@ class Repository(Estate):
                     found.append(Finding(table, line, "plan-rule", f"no area requires `{contract}`"))
                 elif file and not re.search(rf"\b{contract.rpartition('::')[2]}\(", re.sub(rf"\bfn {rule}\b", "", sources[file])):
                     found.append(Finding(table, line, "plan-rule", f"`{rule}` does not call `{contract}`", (file,)))
+            if asks != "stays" and file:
+                # What the rule and the functions that it calls here ask.
+                reached, pending, asked = {rule}, [rule], False
+                while pending and not asked:
+                    for body in bodies.get(pending.pop(), ()):
+                        asked |= bool(re.search(rf"\b{re.escape(asks)}\b", body.partition("(")[2]))
+                        reached_here = set(re.findall(r"\b(\w+)(?:::<[^()]*>)?\(", body)) & bodies.keys() - reached
+                        reached |= reached_here
+                        pending += reached_here
+                if not asked:
+                    found.append(Finding(table, line, "plan-rule", f"`{rule}` does not ask `{asks}`", (file, shapes), asks))
             for name in names.split(" "):
                 module, _, last = name.partition(".")
                 lean = f"{laws}{module}.lean"

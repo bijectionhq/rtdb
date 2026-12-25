@@ -49,7 +49,7 @@ impl Held {
     /// Whether `expression` has one value or one failure for the whole execution. A parameter that an apply binds has one
     /// for each row of the apply's input.
     fn constant(&self, expression: &Expr) -> bool {
-        if expression.volatility().is_volatile() { return false; }
+        if expression.is_volatile() { return false; }
         let mut constant = true;
         expression.visit(&mut |expression| constant &= match expression {
             Expr::Column { .. } | Expr::Correlated { .. } | Expr::RowCopy(_) => false,

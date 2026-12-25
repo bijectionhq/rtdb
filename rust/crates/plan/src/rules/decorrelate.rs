@@ -129,11 +129,11 @@ fn each_expression(relation: &Relation, f: &mut impl FnMut(&Expr)) {
 /// its parameter: a volatile call in the plan would give each row its own value, one in an argument would give each place
 /// and each pair of rows its own value, and an outer reference counts the applies around it.
 fn movable(relation: &Relation, arguments: &[(usize, Expr)]) -> bool {
-    if arguments.iter().any(|(_, argument)| argument.volatility().is_volatile()) { return false; }
+    if arguments.iter().any(|(_, argument)| argument.is_volatile()) { return false; }
     relation.nodes().into_iter().all(|relation| {
         let mut fixed = false;
         each_expression(relation, &mut |expression| {
-            fixed |= expression.volatility().is_volatile();
+            fixed |= expression.is_volatile();
             expression.visit(&mut |expression| fixed |= matches!(expression, Expr::Correlated { .. }));
         });
         !fixed
@@ -745,7 +745,7 @@ fn apply_mark(apply: &Applied<'_>, _: &mut Ids) -> Result<Option<Rewrite>> {
 /// Lifts bound parameters out of a correlated `Mark` relation so it runs as a shared mark join instead of per input row.
 pub(crate) fn mark_as_join(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
     let RelationNode::Mark { input, dependent, arguments, condition, comparison, output } = query.node() else { return Ok(None) };
-    if arguments.is_empty() || !movable(dependent, arguments) { return Ok(None); }
+    if arguments.is_empty() || !movable(dependent, arguments) || condition.iter().chain([comparison]).any(Expr::is_volatile) { return Ok(None); }
     let correlation = Correlation { arguments };
     let Some(lifted) = lift(dependent, &correlation, Needed::Rows)? else { return Ok(None) };
     if !input.schema().ids().is_disjoint(&lifted.base.schema().ids()) { return Ok(None); }
@@ -1176,7 +1176,7 @@ fn restore(relation: Arc<Relation>, schema: &Schema) -> Result<Option<Arc<Relati
 pub(crate) fn select_mark(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
     let Some((marked, predicate)) = selection(query) else { return Ok(None) };
     let RelationNode::Mark { input: outer, dependent, arguments, condition, comparison, output } = marked.node() else { return Ok(None) };
-    if !arguments.is_empty() { return Ok(None); }
+    if !arguments.is_empty() || condition.iter().chain([comparison]).any(Expr::is_volatile) { return Ok(None); }
     let mut kept = conjuncts(predicate.clone());
     let Some((position, negated)) = mark_test(&kept, output.id) else { return Ok(None) };
     let is_true_literal = *comparison == Expr::Literal(Value::Bool(true));

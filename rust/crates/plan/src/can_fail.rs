@@ -1,6 +1,6 @@
 //! Which expressions can fail for a row, and predicates that keep one from failing for a row that another left out.
 
-use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
+use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, value::Value};
 use crate::{AggregateExpr, AggregateFunction, BinaryOp, Expr, UnaryOp, test_stages::{Written, held_before, in_order}};
 
 /// Whether `expression` has a value for every row. False where that is not known.
@@ -55,13 +55,22 @@ pub(crate) fn aggregates_infallibly(aggregate: &AggregateExpr) -> bool {
 /// Whether `operand` compares with each of `others` for every row. Only a comparison of two intervals can fail. A type that
 /// is no interval rules one out, except in an open expression, so two open ones do not compare for every row.
 fn compared<'a>(operand: &'a Expr, others: impl IntoIterator<Item = &'a Expr>) -> bool {
-    let no_interval = |operand: &Expr| infallible(operand) && operand.data_type().all_legs_match(|leg| match leg {
-        LogicalType::Null => true,
-        LogicalType::Scalar(scalar) => !matches!(scalar, ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro),
-        _ => false,
-    });
+    let no_interval = |operand: &Expr| infallible(operand) && holds_no_interval(&operand.data_type());
     let open_operand = open(operand);
     no_interval(operand) && others.into_iter().all(|other| no_interval(other) && !(open_operand && open(other)))
+}
+
+/// Whether a value of the type holds no interval, at any depth of a list or a struct. A set is refused as an operand of `=`,
+/// and an element of unknown type can be either.
+fn holds_no_interval(data_type: &LogicalType) -> bool {
+    let known = |inner: &LogicalType| *inner != LogicalType::Nothing && holds_no_interval(inner);
+    data_type.all_legs_match(|leg| match leg {
+        LogicalType::Null => true,
+        LogicalType::Scalar(scalar) => !matches!(scalar, ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro),
+        LogicalType::List { kind: ListKind::List | ListKind::FixedSizeList(_), element } => known(element),
+        LogicalType::Struct(fields) => fields.into_iter().all(|(_, field)| known(field)),
+        _ => false,
+    })
 }
 
 /// Whether the type of `expression` does not say what it holds. A parameter can hold any value, whatever its type.
@@ -104,8 +113,8 @@ fn escapes_its_end(pattern: &str, escape: Option<char>) -> bool {
     false
 }
 
-/// `first`, and then `next` for the rows that `first` passes. In an expression whose value is asked for, AND also asks `next` where `first` is unknown, so
-/// `first` is tested for true wherever `next` can fail.
+/// `first`, and then `next` for the rows that `first` passes. In an expression whose value is asked for, AND also asks
+/// `next` where `first` is unknown, so `first` is tested for true wherever `next` can fail.
 fn then(first: Expr, next: Expr) -> Expr {
     let first = if decides(&next) || matches!(first, Expr::Unary { op: UnaryOp::IsTrue, .. }) { first }
         else { Expr::unary(UnaryOp::IsTrue, first) };
@@ -244,6 +253,20 @@ mod tests {
             escape: Some('!'), case_insensitive: false, negated: false,
         };
         assert!(infallible(&like("a!%%")) && infallible(&like("a!!")) && !infallible(&like("a!")));
+    }
+
+    #[test]
+    fn a_comparison_of_lists_fails_only_for_what_they_can_hold() {
+        let interval = LogicalType::Scalar(ScalarType::Interval(rtdb_value::logical::IntervalUnit::YearMonth));
+        let of = |kind, element| LogicalType::List { kind, element: Box::new(element) };
+        let equal = |ty: LogicalType| Expr::binary(BinaryOp::Eq, Expr::column(ColumnId(0), ty.clone()), Expr::column(ColumnId(1), ty));
+        let number = LogicalType::Scalar(ScalarType::I64).maybe();
+        assert!(infallible(&equal(of(ListKind::List, number.clone()))));
+        assert!(infallible(&equal(of(ListKind::List, of(ListKind::List, number.clone())))));
+        for refused in [of(ListKind::Set, number), of(ListKind::List, interval.clone()), of(ListKind::List, of(ListKind::List, interval)),
+            of(ListKind::List, LogicalType::Nothing)] {
+            assert!(!infallible(&equal(refused.clone())), "{refused:?}");
+        }
     }
 
     #[test]

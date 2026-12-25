@@ -271,6 +271,11 @@ impl Expr {
         Self::Cast { expr: Box::new(expr), plan }
     }
 
+    /// Whether two evaluations can differ in one run. This is the one question that the rewrites ask: none copies, drops or
+    /// merges such an expression, or moves it across a change of the rows. Each function states its volatility in its
+    /// definition, which has no default, so a new one does not compile without it.
+    pub fn is_volatile(&self) -> bool { self.volatility().is_volatile() }
+
     /// Reports the worst [`rtdb_lang::Volatility`] across this expression tree,
     /// derived solely from recorded [`ComputeDispatch`] and [`CastPlan`] metadata (Pass I §3.4, M12).
     pub fn volatility(&self) -> rtdb_lang::Volatility {

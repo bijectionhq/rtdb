@@ -355,7 +355,7 @@ pub open spec fn sliced_once<P: Shaped>(new: P, old: P) -> bool {
 pub open spec fn projected_once<P: Shaped>(new: P, old: P) -> bool {
     match old.shape() {
         Shape::Project { input: lower } => match lower.shape() {
-            Shape::Project { input } => P::composes(new, old, lower) && new.shape() == (Shape::Project { input }),
+            Shape::Project { input } => old.keeps_draws(lower) && P::composes(new, old, lower) && new.shape() == (Shape::Project { input }),
             _ => false,
         },
         _ => false,
@@ -414,9 +414,11 @@ pub open spec fn selected_in_scan<P: Shaped>(new: P, old: P, joined: Option<int>
 pub open spec fn condition_restated<P: Shaped>(new: P, old: P) -> bool {
     match old.shape() {
         Shape::Join { kind: _, on, left: _, right: _ } =>
-            exists|new_on: Option<P::Test>| P::restated(new_on, on) && new.shape() == #[trigger] old.shape().with_condition(new_on),
+            exists|new_on: Option<P::Test>| steady_condition::<P>(on) && P::restated(new_on, on)
+                && new.shape() == #[trigger] old.shape().with_condition(new_on),
         Shape::Mark { input: _, dependent: _, on } =>
-            exists|new_on: Option<P::Test>| P::restated(new_on, on) && new.shape() == #[trigger] old.shape().with_condition(new_on),
+            exists|new_on: Option<P::Test>| steady_condition::<P>(on) && P::restated(new_on, on)
+                && new.shape() == #[trigger] old.shape().with_condition(new_on),
         _ => false,
     }
 }
@@ -1092,6 +1094,8 @@ pub fn condition_by_conjuncts<P: Plans>(query: &P) -> Result<Option<P>, P::Failu
         Shown::Mark { on, .. } => on,
         _ => return Ok(None),
     };
+    // A test may stand in more than one conjunct, and a volatile one would answer each on its own.
+    if !is_steady::<P>(on) { return Ok(None); }
     let Some(condition) = P::by_conjuncts(on) else { return Ok(None) };
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost restated = condition; }
@@ -1106,6 +1110,7 @@ pub fn condition_by_conjuncts<P: Plans>(query: &P) -> Result<Option<P>, P::Failu
 pub fn fuse_projections<P: Plans>(query: &P) -> Result<Option<P>, P::Failure> {
     let Shown::Project { input: lower } = query.shown() else { return Ok(None) };
     let Shown::Project { input: _ } = lower.shown() else { return Ok(None) };
+    if !query.keeps_each_draw(lower) { return Ok(None); }
     query.picked_from(lower)
 }
 

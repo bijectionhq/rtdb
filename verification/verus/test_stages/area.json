@@ -98,6 +98,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_stage_keeps_its_last_test": {
+      "defect": "Of a > 1 AND b > 1 only the last is asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "find": "            Some(before) => before.beside(test),\n",
+          "replace": "            Some(_) => test,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "function": "one_stage",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

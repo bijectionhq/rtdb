@@ -1025,6 +1025,32 @@ mod tests {
     }
 
     #[test]
+    fn no_rule_copies_or_drops_a_volatile_expression() {
+        use crate::UnaryOp;
+        let [a, b, shown] = [0, 1, 2].map(field);
+        let random = || Expr::call(crate::ScalarId::Random, vec![]).unwrap();
+        let draws = |relation: &Relation| relation.nodes().into_iter().flat_map(|node| node.expressions()).map(|expression| {
+            let mut draws = 0;
+            expression.visit(&mut |expression| draws += usize::from(matches!(expression, Expr::Call { .. })));
+            draws
+        }).sum::<usize>();
+        let below = Expr::unary(UnaryOp::IsTrue, Expr::binary(BinaryOp::Lt, random(), Expr::Literal(Value::F64(0.5))));
+        let divides = Expr::binary(BinaryOp::Gt, Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), b.expression()), Expr::Literal(Value::I64(0)));
+        let joined = Relation::join(named_scan("a", &a), named_scan("b", &b), JoinKind::Inner, Some(Expr::binary(BinaryOp::And, below, divides))).unwrap();
+        assert_eq!(draws(&prepare(Arc::new(joined)).unwrap()), 1);
+
+        let number = Field { data_type: LogicalType::Scalar(ScalarType::F64), ..shown };
+        let drawn = named_scan("a", &a).extend(vec![NamedExpr { field: number.clone(), expr: random() }]).unwrap();
+        let both = Arc::new(drawn).project(vec![NamedExpr { field: a.clone(), expr: a.expression() }, NamedExpr { field: number.clone(), expr: number.expression() }]).unwrap();
+        let one = Arc::new(both).project(vec![NamedExpr { field: a.clone(), expr: a.expression() }]).unwrap();
+        let planned = prepare(Arc::new(one)).unwrap();
+        assert_eq!((draws(&planned), planned.schema().ids()), (1, BTreeSet::from([a.id])));
+        let projected = named_scan("a", &a).project(vec![NamedExpr { field: a.clone(), expr: a.expression() }, NamedExpr { field: number, expr: random() }]).unwrap();
+        let one = Arc::new(projected).project(vec![NamedExpr { field: a.clone(), expr: a.expression() }]).unwrap();
+        assert_eq!(draws(&prepare(Arc::new(one)).unwrap()), 1);
+    }
+
+    #[test]
     fn single_table_conjuncts_over_a_cross_join_reach_each_table() {
         let [a, b, c] = [0, 1, 2].map(field);
         let joined = Relation::join(Arc::new(Relation::join(base_scan(vec![a.clone()]), base_scan(vec![b.clone()]), JoinKind::Cross, None).unwrap()), base_scan(vec![c.clone()]), JoinKind::Cross, None).unwrap();

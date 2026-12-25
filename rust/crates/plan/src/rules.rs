@@ -97,7 +97,7 @@ impl Rewrite {
 /// The input and predicate of a selection that may move. A volatile predicate runs once for each row where it stands.
 fn selection(query: &Relation) -> Option<(&Arc<Relation>, &Expr)> {
     match query.node() {
-        RelationNode::Filter { input, predicate } if !predicate.volatility().is_volatile() => Some((input, predicate)),
+        RelationNode::Filter { input, predicate } if !predicate.is_volatile() => Some((input, predicate)),
         _ => None,
     }
 }
@@ -164,7 +164,7 @@ impl Plans for Arc<Relation> {
 
     fn never_fails(test: &Expr) -> bool { decides(test) }
 
-    fn is_steady(test: &Expr) -> bool { !test.volatility().is_volatile() }
+    fn is_steady(test: &Expr) -> bool { !test.is_volatile() }
 
     fn alone_reads(&self, test: &Expr) -> bool { reads_only(test, self) }
 
@@ -280,6 +280,12 @@ impl Plans for Arc<Relation> {
         on.clone().map(Tests::of).filter(Tests::in_stages).map(|tests| all_of(tests.into_conjuncts()))
     }
 
+    fn keeps_each_draw(&self, lower: &Self) -> bool {
+        let (Some((_, expressions, _)), Some((_, inner, _))) = (projection(self), projection(lower)) else { return false };
+        let read: BTreeSet<ColumnId> = expressions.iter().flat_map(|named| named.expr.referenced_columns()).collect();
+        inner.iter().all(|named| !named.expr.is_volatile() || read.contains(&named.field.id))
+    }
+
     fn picked_from(&self, inner: &Self) -> Result<Option<Self>> {
         let RelationNode::Project { expressions, .. } = self.node() else { return Ok(None) };
         let Some((input, expressions)) = superseded(expressions, inner) else { return Ok(None) };
@@ -308,7 +314,7 @@ impl Joins<Expr> for Arc<Relation> {
         match self.node() {
             RelationNode::Join { left, right, condition, .. } if reorderable_join(&self) =>
                 Part::Join(Arc::clone(left), Arc::clone(right), condition.clone().map_or_else(Vec::new, conjuncts)),
-            RelationNode::Filter { input, predicate } if !predicate.volatility().is_volatile() && decides(predicate) =>
+            RelationNode::Filter { input, predicate } if !predicate.is_volatile() && decides(predicate) =>
                 Part::Select(Arc::clone(input), conjuncts(predicate.clone())),
             _ => Part::Input(self),
         }
@@ -417,6 +423,7 @@ pub(crate) fn joins_reordered(query: &Arc<Relation>, plan: &Arc<Relation>) -> Re
         _ => plan,
     };
     let run = run_of(Arc::clone(query));
+    if run.tests.iter().any(Expr::is_volatile) { return Err(wrong()); }
     let classes = EqualityClasses::new(&run.tests, query.schema());
     let further = further_tests(run, Arc::clone(joined)).ok_or_else(wrong)?;
     if !further.iter().all(|test| classes.imply(test)) || plan.schema() != query.schema() { return Err(wrong()); }
@@ -524,7 +531,7 @@ pub(crate) fn has_volatile_input(relation: &Relation) -> bool {
     let mut seen = std::collections::BTreeSet::new();
     while let Some(relation) = pending.pop() {
         if !seen.insert(std::ptr::from_ref(relation)) { continue; }
-        if relation.expressions().into_iter().any(|expr| expr.volatility().is_volatile()) { return true; }
+        if relation.expressions().into_iter().any(|expr| expr.is_volatile()) { return true; }
         if let RelationNode::Reference { binding } = relation.node() {
             pending.push(&binding.relation);
         }
@@ -536,5 +543,5 @@ pub(crate) fn has_volatile_input(relation: &Relation) -> bool {
 /// A join whose condition can fail keeps its place: in another order it would be asked for pairs that a join leaves out.
 pub(crate) fn reorderable_join(relation: &Relation) -> bool {
     matches!(relation.node(), RelationNode::Join { kind: JoinKind::Inner | JoinKind::Cross, condition, .. }
-        if !condition.as_ref().is_some_and(|expr| expr.volatility().is_volatile() || !decides(expr)))
+        if !condition.as_ref().is_some_and(|expr| expr.is_volatile() || !decides(expr)))
 }

@@ -406,6 +406,108 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_volatile_condition_is_asked_twice": {
+      "defect": "A test that draws a random value stands in two conjuncts and answers each on its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "    if !is_steady::<P>(on) { return Ok(None); }\n    let Some(condition) = P::by_conjuncts",
+          "replace": "    let Some(condition) = P::by_conjuncts"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "condition_by_conjuncts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sort_forgets_its_keys": {
+      "defect": "ORDER BY a gives the rows as they come.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "P::page(P::same_order(order), None, None, input.same())",
+          "replace": "P::page(P::unordered(), None, None, input.same())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "sort_with_no_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bound_forgets_its_offset": {
+      "defect": "LIMIT 10 OFFSET 5 gives the first rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "P::page(P::unordered(), P::same_bound(offset), P::same_bound(fetch), input.same())",
+          "replace": "P::page(P::unordered(), None, P::same_bound(fetch), input.same())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "bound_with_no_sort",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_upper_projection_is_forgotten": {
+      "defect": "SELECT a over SELECT b, a gives both columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "    query.picked_from(lower)\n",
+          "replace": "    Ok(Some(lower.same()))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "fuse_projections",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_tests_over_a_plan_are_forgotten": {
+      "defect": "The conjuncts that stay above a join are asked by nobody.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "        Some(test) => input.select(test),\n",
+          "replace": "        Some(_) => Ok(input),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "selected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_random_output_is_dropped": {
+      "defect": "SELECT a over SELECT a, GEN_RANDOM_UUID() no longer draws the value that the query names.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "    if !query.keeps_each_draw(lower) { return Ok(None); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "fuse_projections",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

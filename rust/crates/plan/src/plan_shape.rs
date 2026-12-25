@@ -158,6 +158,9 @@ pub trait Shaped: Parts {
     /// input of the upper one.
     spec fn composes(new: Self, outer: Self, inner: Self) -> bool;
 
+    /// Whether this projection reads each volatile output of `lower`.
+    spec fn keeps_draws(&self, lower: Self) -> bool;
+
     /// Whether `test` keeps a row of this mark just where the input row passes `member`.
     spec fn says_member(&self, test: Self::Test, member: Self::Test) -> bool;
 
@@ -423,6 +426,9 @@ pub trait Plans: Selects {
     /// The condition whose stages stand as conjuncts, where it has stages.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out matches Some(new) ==> Self::restated(new, *on)))]
     fn by_conjuncts(on: &Option<Self::Test>) -> Option<Option<Self::Test>>;
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out ==> self.keeps_draws(*lower)))]
+    fn keeps_each_draw(&self, lower: &Self) -> bool;
 
     /// This projection and the one beneath it as one, where this one only picks distinct outputs.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
