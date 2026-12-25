@@ -33,7 +33,9 @@ use vstd::prelude::*;
 /// out of a delete and a request that they run from the commit on, and out of a definition that rows are not placed by their key.
 /// Encoder 12 left out of a stored definition that it names no label column, and out of a total that it has no bound, that it
 /// keeps nothing of what was erased, and that it refuses an overflow.
-pub const FOLD_ENCODER: u64 = 13;
+/// Encoder 13 folded each definition of a record as a change from the catalog before the record. An index that a record dropped
+/// and declared again was gone from the catalog, and a table that it dropped and declared again kept its oid.
+pub const FOLD_ENCODER: u64 = 14;
 
 /// Gives a build that folds with `own` the body of a base that names encoder `named`. The error is the foreign encoder.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

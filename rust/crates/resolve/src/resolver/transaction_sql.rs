@@ -179,16 +179,8 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 for (name, _) in &columns {
                     rtdb_value::unit_digest::require_application_column(name)?;
                 }
-                // The buffer joins the types that it is given, and the writer would commit a type that no statement declares.
-                if let Some((name, _)) = columns.iter().find(|(name, ty)| {
-                    self.writes.buffer.sql_declared_type(&table, name).is_some_and(|declared| declared != ty)
-                }) {
-                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::SCHEMA_TYPE_CHANGE,
-                        format!("CREATE TABLE {table} follows one in the same transaction that gives column {name} another type")));
-                }
                 self.writes.declare_table(table.clone(), columns.iter().map(|(name, _)| name.clone()))?;
-                if !placement.is_home() { self.writes.buffer.declare_placement(table.clone(), placement)?; }
-                return self.writes.buffer.record_sql_declaration(&table, &columns);
+                return self.writes.buffer.create_sql_table(&table, &columns, placement);
             },
             Ddl::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists, prepare } => {
                 if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("A search index cannot cover another database's table")); }

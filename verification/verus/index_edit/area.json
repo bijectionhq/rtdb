@@ -1,5 +1,5 @@
 {
-  "summary": "What the edits of an index leave. A transaction keeps them in the order of its statements, and its later statements read what a writer that runs them one after another commits (standing, a_transaction_reads_what_it_commits). A name that is being prepared can only be declared next (follows). Each definition that a record gives a table changes the catalog from the one before it (change), so the catalog holds the indexes of the last (the_catalog_has_the_last_definition).",
+  "summary": "What the edits of an index leave. A transaction keeps them in the order of its statements, and its later statements read what a writer that runs them one after another commits (standing, a_transaction_reads_what_it_commits). A name that is being prepared can only be declared next (follows). Each definition that a record gives a table changes the catalog from the one before it (change), so the catalog holds the indexes of the last (the_catalog_has_the_last_definition), and a table that a record drops and declares again has a fresh oid (renews, a_record_renews_as_its_definitions_would).",
   "flags": [
     "--edition",
     "2024",
@@ -9,15 +9,18 @@
   ],
   "caller_sources": [
     "rust/crates/fold-persisted/src/live/transaction.rs",
-    "rust/crates/tx/src/transact/system_tables.rs"
+    "rust/crates/tx/src/transact/system_tables.rs",
+    "rust/crates/tx/src/transact/db_writer.rs"
   ],
   "required_functions": {
     "proof::index_step::standing": "rust/crates/fold-persisted/src/live/transaction/index_step.rs",
     "proof::index_step::follows": "rust/crates/fold-persisted/src/live/transaction/index_step.rs",
     "proof::index_change::change": "rust/crates/tx/src/transact/index_change.rs",
+    "proof::index_change::renews": "rust/crates/tx/src/transact/index_change.rs",
     "proof::laws::a_transaction_reads_what_it_commits": "verification/verus/index_edit/laws.rs",
     "proof::laws::a_preparation_is_not_lost": "verification/verus/index_edit/laws.rs",
-    "proof::laws::the_catalog_has_the_last_definition": "verification/verus/index_edit/laws.rs"
+    "proof::laws::the_catalog_has_the_last_definition": "verification/verus/index_edit/laws.rs",
+    "proof::laws::a_record_renews_as_its_definitions_would": "verification/verus/index_edit/laws.rs"
   },
   "controls": {
     "a_dropped_index_is_read_as_before": {
@@ -152,6 +155,40 @@
         {
           "file": "verification/verus/index_edit/laws.rs",
           "function": "the_catalog_has_the_last_definition",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_table_dropped_and_declared_again_keeps_its_oid": {
+      "defect": "A table that is dropped and declared again keeps its oid, so a hold on a row of the dropped table names a row of the new one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/index_change.rs",
+          "find": "was_dropped && !dropped }",
+          "replace": "false && !dropped }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/index_change.rs",
+          "function": "renews",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_record_renews_by_the_state_before_it": {
+      "defect": "A record looks for a drop only before its own definitions.",
+      "mutate": [
+        {
+          "file": "verification/verus/index_edit/laws.rs",
+          "find": "renews(dropped[at - 1], dropped[at])",
+          "replace": "renews(dropped[0], dropped[at])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/index_edit/laws.rs",
+          "function": "a_record_renews_as_its_definitions_would",
           "category": "invariant not satisfied at end of loop body"
         }
       ]

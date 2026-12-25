@@ -1524,11 +1524,15 @@ fn keyed_row_address_uses_the_logical_place_and_the_r73_row_coordinate() {
 }
 
 
-/// The tables `metadata` redeclares after their drop in an earlier commit, each of which takes a fresh oid, so that what
-/// named the dropped table by its oid, the publication address of a hold, names no table rather than the redeclared one.
+/// The tables `metadata` redeclares after their drop, in an earlier commit or in this one, each of which takes a fresh oid, so
+/// that what named the dropped table by its oid, the publication address of a hold, names no table rather than the redeclared one.
 fn renewed_tables(before: &DbHead, metadata: &super::Metadata) -> BTreeSet<TableRef> {
-    metadata.defines().iter().filter(|(table, definition)| {
-        !definition.dropped && before.definition(table, before.head().basis).is_some_and(|previous| previous.dropped)
+    let mut latest = BTreeMap::new();
+    metadata.defines().iter().filter(|defined| {
+        let (table, definition) = *defined;
+        let dropped = latest.insert(table, definition.dropped)
+            .unwrap_or_else(|| before.definition(table, before.head().basis).is_some_and(|previous| previous.dropped));
+        super::index_change::renews(dropped, definition.dropped)
     }).map(|(table, _)| table.clone()).collect()
 }
 

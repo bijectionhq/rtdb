@@ -17,7 +17,7 @@ pub use boundary::Boundary;
 pub use rows::{IndexBatch, LiveRelation, LiveRowLineage, LiveRowProof, RowSource, receipt_horizon};
 pub use state::{
     BlockPages, FrozenLive, LiveBatch, LiveIndex, LiveTable, LocatedRows,
-    SqlIndexEdit, StagedWrite, TableWrite, document_type_bytes, identical_types,
+    SqlIndexEdit, SqlTable, StagedWrite, TableWrite, document_type_bytes, identical_types,
 };
 
 pub(crate) use state::absorbs_column_types;

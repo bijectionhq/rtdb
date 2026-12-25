@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use rtdb_fold_persisted::live::{StagedWrite, TableWrite};
+use rtdb_fold_persisted::live::{SqlTable, StagedWrite, TableWrite};
 use rtdb_fold_persisted::live::RowSource;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PlacementClass, TableRef}, logical::LogicalType, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value},
@@ -36,6 +36,14 @@ fn declared_schema(columns: &StructFields<LogicalType>) -> StructFields<LogicalT
     columns
 }
 
+/// What the writer runs for one `CREATE TABLE`: its placement, which keys the rows, and then its schema.
+fn table_effects(created: &SqlTable) -> impl Iterator<Item = CatalogEffect> + use<> {
+    let place = (!created.placement.is_home()).then(|| Declaration::Place(created.placement.clone()));
+    let schema = (!created.columns.is_empty()).then(|| Declaration::Schema(declared_schema(&created.columns)));
+    let table = created.table.clone();
+    place.into_iter().chain(schema).map(move |change| CatalogEffect::Declare { table: table.clone(), change })
+}
+
 /// The entities whose deletes or erases `staged` names by iid alone, by table: the caller names them by id.
 /// An entity the same write puts is named by its document.
 pub(super) fn unnamed_entities(staged: &StagedWrite) -> Result<BTreeMap<TableRef, BTreeSet<Iid>>> {
@@ -53,8 +61,8 @@ pub(super) fn unnamed_entities(staged: &StagedWrite) -> Result<BTreeMap<TableRef
 
 /// The typed catalog and row effects of `staged` in its order within each table, with the ids `ids` holds for the
 /// entities [`unnamed_entities`] listed. A valid-time bound at the write's system time is relative to the writer's.
-/// Side-index declarations and drops staged on `staged.index_changes()` lower to [`CatalogEffect::Declare`] effects, each of
-/// them and in their order, so the writer runs them as the statements were written.
+/// Each `CREATE TABLE`, and each declaration and drop of an index, lowers to its [`CatalogEffect::Declare`] effects in the order
+/// of the statements, so the writer runs them as they were written.
 /// A delete or an erase of an entity `localities` holds a locality value for, a row of a table placed by another column
 /// (SHARD-v1 §7), names it by `_id` and that value in a [`RowEffect::DeletePlaced`] or a [`RowEffect::ErasePlaced`], so
 /// the writer deletes or erases it at its place. [`put_localities`] holds the values of the rows the same write puts.
@@ -65,7 +73,9 @@ pub(super) fn session_ops(
     let mut catalog = Vec::new();
     let mut rows = Vec::new();
     use rtdb_fold_persisted::live::SqlIndexEdit;
-    for ((table, name), change) in staged.index_changes() {
+    let mut tables = staged.sql_tables().iter().peekable();
+    for (at, ((table, name), change)) in staged.index_changes().iter().enumerate() {
+        while let Some(created) = tables.next_if(|created| created.after <= at) { catalog.extend(table_effects(created)); }
         let declaration = match change {
             SqlIndexEdit::Install(decl) if decl.kind == ORDERED_KIND => {
                 let mut columns = decl.columns.iter().cloned();
@@ -98,17 +108,12 @@ pub(super) fn session_ops(
         };
         catalog.push(CatalogEffect::Declare { table: table.clone(), change: declaration });
     }
+    catalog.extend(tables.flat_map(table_effects));
     for (table, write) in staged.tables() {
         let events = table_events(write)?;
         let named = put_ids(&events)?;
         let id_of = |iid: &Iid| named.get(iid).or_else(|| ids.get(table).and_then(|ids| ids.get(iid))).cloned()
             .ok_or_else(|| Anomaly::from_code(crate::errors::SESSION_IDENTITY, format!("A write to {table} names an entity by its iid alone")));
-        if !write.placement().is_home() {
-            catalog.push(CatalogEffect::Declare { table: table.clone(), change: Declaration::Place(write.placement().clone()) });
-        }
-        if !write.declared_columns().is_empty() {
-            catalog.push(CatalogEffect::Declare { table: table.clone(), change: Declaration::Schema(declared_schema(write.declared_columns())) });
-        }
         for event in events {
             match event.operation {
                 StoredOperation::Put(document) => {
@@ -266,8 +271,7 @@ mod tests {
         let class = rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() };
         let mut buffer = buffer(now);
         buffer.declare_table(orders.clone(), ["_id".to_owned(), "customer".to_owned()]).unwrap();
-        buffer.record_sql_declaration(&orders, &[("customer".into(), rtdb_value::logical::LogicalType::Nothing)]).unwrap();
-        buffer.declare_placement(orders.clone(), class.clone()).unwrap();
+        buffer.create_sql_table(&orders, &[("customer".into(), rtdb_value::logical::LogicalType::Nothing)], class.clone()).unwrap();
         let order = StructFields::from([("_id".into(), Value::I64(1)), ("customer".into(), Value::Utf8("acme".into()))]);
         buffer.put(orders.clone(), order, Interval::new(now, Timestamp::MAX).unwrap()).unwrap();
         let (catalog, ops) = session_ops(&buffer.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
@@ -402,5 +406,19 @@ mod tests {
             CatalogEffect::Declare { change: Declaration::DropIndex(dropped), .. },
             CatalogEffect::Declare { change: Declaration::Index(declared), .. },
         ] if dropped == "body_text" && declared.name == "body_text"), "{ops:?}");
+
+        let made = TableRef::new("public", "made");
+        let columns = [("_id".to_owned(), rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::I64))];
+        dropping.declare_table(made.clone(), ["_id".to_owned()]).unwrap();
+        dropping.create_sql_table(&made, &columns, Default::default()).unwrap();
+        dropping.declare_index(IndexDeclaration {
+            table: made.clone(), name: "made_key".into(), kind: ORDERED_KIND, columns: vec!["_id".into()],
+            partition_columns: Vec::new(), generation: 0, spec: vec![1],
+        }).unwrap();
+        let (ops, _) = session_ops(&dropping.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
+        assert!(matches!(&ops[2..], [
+            CatalogEffect::Declare { table: created, change: Declaration::Schema(_) },
+            CatalogEffect::Declare { table: indexed, change: Declaration::Index(_) },
+        ] if *created == made && *indexed == made), "a table is created before the index that follows it: {ops:?}");
     }
 }

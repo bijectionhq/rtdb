@@ -19,7 +19,7 @@ use {
 };
 
 use rtdb_value::byte_sum::ByteSum;
-use crate::live::{IndexBatch, LiveTable, SqlIndexEdit, StagedWrite, TableWrite, document_type_bytes};
+use crate::live::{IndexBatch, LiveTable, SqlIndexEdit, SqlTable, StagedWrite, TableWrite, document_type_bytes};
 #[cfg(test)]
 use crate::live::{LiveIndex, identical_types};
 use rtdb_format::relation_types::{declare_column_types, merge_column_types};
@@ -66,6 +66,7 @@ pub struct TransactionBuffer<S> {
     tables: BTreeMap<TableRef, PendingTable>,
     /// The index edits of the transaction by table and name, in the order of its statements.
     index_changes: Vec<((TableRef, String), SqlIndexEdit)>,
+    sql_tables: Vec<SqlTable>,
     next_event_ordinal: u64,
     /// Each table's transaction segment as last read, with the events and declarations it holds; a read appends only what was written since.
     segments: std::sync::Mutex<BTreeMap<TableRef, (Arc<LiveTable>, WritePosition, StructFields<LogicalType>)>>,
@@ -80,6 +81,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
             budget,
             tables: BTreeMap::new(),
             index_changes: Vec::new(),
+            sql_tables: Vec::new(),
             next_event_ordinal: 0,
             segments: Default::default(),
         })
@@ -225,10 +227,23 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         }
         Ok(())
     }
-    /// The type that this transaction's SQL declarations give the column `name` of `table`.
-    pub fn sql_declared_type(&self, table: &TableRef, name: &str) -> Option<&LogicalType> {
-        self.tables.get(table)?.sql_declarations.get(name)
+    /// Holds a `CREATE TABLE` after the statements before it. The table is one that the transaction opened.
+    pub fn create_sql_table(&mut self, table: &TableRef, columns: &[(String, LogicalType)], placement: PlacementClass) -> Result<()> {
+        // The columns join the types that they are given, and the rows would be read under a type that no statement declares.
+        if let Some(held) = self.tables.get(table) && let Some((name, _)) = columns.iter()
+            .find(|(name, ty)| held.sql_declarations.get(name).is_some_and(|declared| declared != ty))
+        {
+            return Err(Anomaly::from_code(crate::errors::SCHEMA_TYPE_CHANGE,
+                format!("CREATE TABLE {table} follows one in the same transaction that gives column {name} another type")));
+        }
+        if !placement.is_home() { self.declare_placement(table.clone(), placement.clone())?; }
+        self.record_sql_declaration(table, columns)?;
+        self.sql_tables.push(SqlTable {
+            table: table.clone(), columns: columns.iter().cloned().collect(), placement, after: self.index_changes.len(),
+        });
+        Ok(())
     }
+
     pub fn record_sql_declaration(
         &mut self, table: &TableRef, fields: &[(String, LogicalType)],
     ) -> Result<()> {
@@ -522,7 +537,8 @@ impl<S: TransactionBase> TransactionBuffer<S> {
                 .with_declarations(pending.sql_declarations.clone()).with_placement(pending.placement.clone())))
         }).collect::<Result<_>>()?;
         Ok(StagedWrite::new(self.tx_key, self.base.tx_basis(), tables)?
-            .with_index_changes(self.index_changes.clone()))
+            .with_index_changes(self.index_changes.clone())
+            .with_sql_tables(self.sql_tables.clone()))
     }
 }
 

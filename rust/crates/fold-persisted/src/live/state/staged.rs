@@ -49,6 +49,15 @@ pub enum SqlIndexEdit {
     Drop,
 }
 
+/// What one `CREATE TABLE` of a SQL transaction declares. The writer runs it after the `after` index edits before it.
+#[derive(Clone, Debug)]
+pub struct SqlTable {
+    pub table: TableRef,
+    pub columns: StructFields<LogicalType>,
+    pub placement: rtdb_value::id::PlacementClass,
+    pub after: usize,
+}
+
 #[derive(Clone, Debug)]
 pub struct StagedWrite {
     pub(super) order: BatchOrder,
@@ -57,6 +66,8 @@ pub struct StagedWrite {
     pub(super) renewed: std::collections::BTreeSet<TableRef>,
     /// The SQL index edits of this batch by table and name, in the order that they were made.
     pub(super) index_changes: Vec<((TableRef, String), SqlIndexEdit)>,
+    /// The tables that a SQL transaction creates, in the order of its statements.
+    pub(super) sql_tables: Vec<SqlTable>,
     /// The signed index entries this write derives, which applying it adds to the head sections.
     pub(super) index: rtdb_index::section::IndexDelta,
     /// The automatic row deadline changes for this ordered write's head reservation.
@@ -86,6 +97,7 @@ impl StagedWrite {
             labels: Vec::new(),
             renewed: Default::default(),
             index_changes: Vec::new(),
+            sql_tables: Vec::new(),
             index: BTreeMap::new(),
             automatic_expiries: BTreeMap::new(),
             erased_series: Default::default(),
@@ -466,6 +478,13 @@ impl StagedWrite {
     pub fn index_changes(&self) -> &[((TableRef, String), SqlIndexEdit)] {
         &self.index_changes
     }
+
+    pub fn with_sql_tables(mut self, sql_tables: Vec<SqlTable>) -> Self {
+        self.sql_tables = sql_tables;
+        self
+    }
+
+    pub fn sql_tables(&self) -> &[SqlTable] { &self.sql_tables }
 
     /// Whether applying this batch renews a dropped table under a fresh oid.
     pub fn renews_tables(&self) -> bool { !self.renewed.is_empty() }

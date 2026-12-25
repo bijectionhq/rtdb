@@ -1,4 +1,4 @@
-//! What one definition of a table changes in the index declarations of the table catalog.
+//! What one definition of a table changes in the table catalog: its index declarations, and the oid of a table that was dropped.
 //!
 //! A record can define a table more than once, as one that drops an index and declares it again does. Each definition is
 //! then a change from the one before it, so the catalog holds the indexes of the last one. The Verus area `index_edit`
@@ -29,3 +29,8 @@ pub(super) fn change(was: bool, next: Option<bool>) -> Change {
         None => if was { Change::Drop } else { Change::Keep },
     }
 }
+
+/// Whether a definition gives its table a fresh oid: the one before it dropped the table, and this one declares it again. What
+/// named the dropped table by its oid then names no table.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (was_dropped && !dropped)))]
+pub(super) fn renews(was_dropped: bool, dropped: bool) -> bool { was_dropped && !dropped }

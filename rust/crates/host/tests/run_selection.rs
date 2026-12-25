@@ -159,12 +159,17 @@ async fn a_constraint_counts_no_row_of_a_dropped_table() {
         }
         assert!(matches!(commit(put(&name, 1)).await, Outcome::Then));
         if flushed { placed.flush("rtdb").await; }
+        let oid = async || placed.head_with_table("rtdb", &table(&name)).await.snapshot().table_catalog().entry(&table(&name)).unwrap().oid;
+        let before = oid().await;
         let again = [declare(&name, Declaration::Drop), declare(&name, columns())].into_iter().chain(capacity(&name));
         if one_commit {
             assert!(matches!(commit(again.collect::<Vec<_>>().into()).await, Outcome::Then));
         } else {
             for effect in again { assert!(matches!(commit(effect.into()).await, Outcome::Then)); }
         }
+        assert!(oid().await > before, "what named the dropped table by its oid names no table: {name}");
+        let head = placed.head_with_table("rtdb", &table(&name)).await;
+        assert_eq!(head.snapshot().index_declarations().filter(|held| held.table == table(&name)).count(), 1, "the catalog has the index of {name}");
         assert!(matches!(commit(put(&name, 2)).await, Outcome::Then), "the row of the dropped table takes no seat of {name}");
         assert!(matches!(commit(put(&name, 3)).await, Outcome::Refused { .. }), "the row of the new table takes the seat of {name}");
     }
