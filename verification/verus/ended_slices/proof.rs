@@ -1,7 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/index/src/derive/coverage.rs"]
-pub mod coverage;
+#[path = "../../../rust/crates/value/src/valid_coverage.rs"]
+pub mod valid_coverage;
 
 #[path = "../../../rust/crates/index/src/derive/ended.rs"]
 pub mod ended;

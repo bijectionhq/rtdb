@@ -11,7 +11,7 @@ use super::moves::{Change, Source, moved};
 use super::timeline::{Edit, Timeline};
 
 #[cfg(verus_keep_ghost)]
-use super::coverage::{held, inside, separate};
+use rtdb_value::valid_coverage::{held, inside, separate};
 #[cfg(verus_keep_ghost)]
 use super::moves::{an_unmet_slice_stays, basis_slice, disjoint, met, recorded, shows, whole_run, Slice};
 #[cfg(verus_keep_ghost)]

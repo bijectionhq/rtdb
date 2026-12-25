@@ -2,8 +2,8 @@
 
 extern crate self as rtdb_index;
 
-#[path = "../../../rust/crates/index/src/derive/coverage.rs"]
-pub mod coverage;
+#[path = "../../../rust/crates/value/src/valid_coverage.rs"]
+pub mod valid_coverage;
 
 #[path = "../../../rust/crates/index/src/derive/timeline.rs"]
 pub mod timeline;

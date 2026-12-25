@@ -15,6 +15,8 @@ mod ceiling;
 
 #[path = "../../../rust/crates/fold-core/src/temporal/repr/steps.rs"]
 mod representation;
+#[path = "../../../rust/crates/value/src/valid_coverage.rs"]
+pub mod valid_coverage;
 
 mod laws;
 mod link_projection;

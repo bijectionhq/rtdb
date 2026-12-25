@@ -29,7 +29,7 @@ proof fn ascend(spans: Seq<(i64, i64)>, i: int, j: int)
     if i < j { assert(spans[i].1 < spans[j].0); }
 }
 
-proof fn pushed(spans: Seq<(i64, i64)>, span: (i64, i64))
+pub proof fn pushed(spans: Seq<(i64, i64)>, span: (i64, i64))
     ensures forall|at: int| #[trigger] held(spans.push(span), at) == (held(spans, at) || inside(span, at)),
 {
     let all = spans.push(span);
@@ -75,13 +75,66 @@ impl ValidCoverage {
 
     /// A version taken so far defines the instant.
     pub closed spec fn defines(self, at: int) -> bool { held(self.runs@, at) }
+
+    pub closed spec fn count(self) -> nat { self.runs@.len() }
+
+    /// The runs from `place.0` up to `place.1` are those that `[lo, hi)` meets or touches.
+    pub closed spec fn joins_at(self, lo: i64, hi: i64, place: (usize, usize)) -> bool {
+        &&& place.0 <= place.1 <= self.runs@.len()
+        &&& forall|i: int| 0 <= i < place.0 ==> (#[trigger] self.runs@[i]).1 < lo
+        &&& forall|i: int| place.0 <= i < place.1 ==> lo <= (#[trigger] self.runs@[i]).1 && self.runs@[i].0 <= hi
+        &&& forall|i: int| place.1 <= i < self.runs@.len() ==> hi < (#[trigger] self.runs@[i]).0
+    }
 }
 
+}
+
+/// The span of two that meet or touch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires left.0 <= left.1, right.0 <= right.1, left.0 <= right.1, right.0 <= left.1,
+    ensures
+        out.0 == if left.0 < right.0 { left.0 } else { right.0 },
+        out.1 == if left.1 > right.1 { left.1 } else { right.1 },
+        forall|at: int| #[trigger] inside(out, at) == (inside(left, at) || inside(right, at)),
+))]
+pub fn join_connected(left: (i64, i64), right: (i64, i64)) -> (i64, i64) {
+    (left.0.min(right.0), left.1.max(right.1))
+}
+
+/// Takes the runs from `start` up to `end` out.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires start <= end <= old(runs)@.len(),
+    ensures final(runs)@ == old(runs)@.subrange(0, start as int) + old(runs)@.subrange(end as int, old(runs)@.len() as int),
+))]
+fn take_out(runs: &mut Vec<(i64, i64)>, start: usize, end: usize) {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost before = runs@; }
+    let gap = end - start;
+    let kept = runs.len() - gap;
+    let mut i = start;
+    if gap > 0 {
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                runs@.len() == before.len(), gap == end - start, 0 < gap, end <= before.len(), kept == before.len() - gap,
+                start <= i <= kept,
+                forall|k: int| 0 <= k < i ==> #[trigger] runs@[k] == before[if k < start { k } else { k + gap }],
+                forall|k: int| i <= k < before.len() ==> #[trigger] runs@[k] == before[k],
+            decreases kept - i,
+        ))]
+        while i < kept {
+            runs[i] = runs[i + gap];
+            i += 1;
+        }
+        runs.truncate(kept);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(runs@ =~= before.subrange(0, start as int) + before.subrange(end as int, before.len() as int)); }
 }
 
 /// Maximal disjoint half-open runs defined by newer versions of one row.
 /// Adjacent runs coalesce, including runs contributed by invisible edits.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ValidCoverage {
     runs: Vec<(i64, i64)>,
 }
@@ -92,6 +145,35 @@ impl ValidCoverage {
         ensures out.wf(), forall|at: int| !#[trigger] out.defines(at),
     ))]
     pub fn new() -> Self { Self { runs: Vec::new() } }
+
+    /// Forgets every version. The room for the runs stays.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        ensures final(self).wf(), final(self).count() == 0, forall|at: int| !#[trigger] final(self).defines(at),
+    ))]
+    pub fn clear(&mut self) { self.runs.clear(); }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.count()))]
+    pub fn count(&self) -> usize { self.runs.len() }
+
+    /// Moves the runs into `room`, whose own content is dropped.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires old(self).wf(),
+        ensures
+            final(self).wf(), final(self).count() == old(self).count(),
+            forall|at: int| #[trigger] final(self).defines(at) == old(self).defines(at),
+            forall|lo: i64, hi: i64, place: (usize, usize)|
+                #[trigger] final(self).joins_at(lo, hi, place) == old(self).joins_at(lo, hi, place),
+    ))]
+    pub fn move_into(&mut self, room: Vec<(i64, i64)>) {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = self.runs@; }
+        let mut runs = room;
+        runs.clear();
+        runs.append(&mut self.runs);
+        self.runs = runs;
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(self.runs@ =~= before); }
+    }
 
     /// How many runs start at or before `at`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -147,6 +229,47 @@ impl ValidCoverage {
             }
         }
         hi <= end
+    }
+
+    /// The first part of `[lo, hi)` that no version taken so far defines.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.wf(),
+        ensures match out {
+            Some((from, to)) => {
+                &&& lo <= from < to <= hi
+                &&& forall|at: int| lo <= at < from ==> #[trigger] self.defines(at)
+                &&& forall|at: int| from <= at < to ==> !#[trigger] self.defines(at)
+                &&& to < hi ==> self.defines(to as int)
+            },
+            None => forall|at: int| lo <= at < hi ==> #[trigger] self.defines(at),
+        },
+    ))]
+    pub fn first_uncovered(&self, lo: i64, hi: i64) -> Option<(i64, i64)> {
+        if lo >= hi { return None; }
+        let next = self.begun(lo);
+        let mut from = lo;
+        if next > 0 && self.runs[next - 1].1 > lo { from = self.runs[next - 1].1; }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|i: int| 0 <= i < next implies (#[trigger] self.runs@[i]).1 <= from by {
+                ascend(self.runs@, i, next - 1);
+            }
+            assert forall|at: int| lo <= at < from implies #[trigger] self.defines(at) by {
+                assert(inside(self.runs@[next - 1], at));
+            }
+        }
+        if from >= hi { return None; }
+        let mut to = hi;
+        if next < self.runs.len() && self.runs[next].0 < hi { to = self.runs[next].0; }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if next < self.runs@.len() && next > 0 { assert(self.runs@[next - 1].1 < self.runs@[next as int].0); }
+            assert forall|at: int| from <= at < to implies !#[trigger] self.defines(at) by {
+                gap(self.runs@, next as int, from as int, at);
+            }
+            if to < hi { assert(inside(self.runs@[next as int], to as int)); }
+        }
+        Some((from, to))
     }
 
     /// The parts of `[lo, hi)` no version taken so far defines: what the next older version still shows.
@@ -222,61 +345,71 @@ impl ValidCoverage {
     ))]
     pub fn cover(&mut self, lo: i64, hi: i64) {
         if lo >= hi { return; }
-        #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost before = self.runs@; }
+        let place = self.joins(lo, hi);
+        self.cover_at(lo, hi, place);
+    }
+
+    /// The runs that `[lo, hi)` meets or touches: from the first number up to the second.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.wf(), lo < hi,
+        ensures self.joins_at(lo, hi, out), out.0 <= out.1 <= self.count(),
+    ))]
+    pub fn joins(&self, lo: i64, hi: i64) -> (usize, usize) {
         let begun = self.begun(lo);
         let mut first = begun;
-        if begun != 0 && self.runs[begun - 1].1 >= lo {
-            if self.runs[begun - 1].1 >= hi {
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    assert forall|at: int| lo <= at < hi implies #[trigger] self.defines(at) by {
-                        assert(inside(self.runs@[begun - 1], at));
-                    }
-                }
-                return;
-            }
-            first = begun - 1;
-        }
-        // The runs from `first` to `after` meet or touch the version's own span and join it.
+        if begun > 0 && self.runs[begun - 1].1 >= lo { first = begun - 1; }
         let after = self.begun(hi);
         #[cfg(verus_keep_ghost)]
         proof! {
-            if after < begun { assert(before[after as int].0 <= lo); }
-            if first < begun && after == first { assert(before[first as int].0 <= hi); }
+            let runs = self.runs@;
+            if after < begun { assert(runs[after as int].0 <= lo); }
+            assert forall|i: int| 0 <= i < first implies (#[trigger] runs[i]).1 < lo by {
+                if first < begun { assert(runs[i].1 < runs[first as int].0); } else { ascend(runs, i, begun - 1); }
+            }
+            assert forall|i: int| first <= i < after implies lo <= (#[trigger] runs[i]).1 && runs[i].0 <= hi by {
+                if i >= begun { assert(lo < runs[i].0 && runs[i].0 < runs[i].1); }
+            }
         }
-        let mut from = lo;
-        let mut to = hi;
+        (first, after)
+    }
+
+    /// Takes the next older version, which defines `[lo, hi)`, where [`Self::joins`] placed it. It needs room for one run more
+    /// than stay, and takes no other.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires old(self).wf(), lo < hi, old(self).joins_at(lo, hi, place),
+        ensures
+            final(self).wf(),
+            final(self).count() == old(self).count() - (place.1 - place.0) + 1,
+            forall|at: int| #[trigger] final(self).defines(at) == (old(self).defines(at) || lo <= at < hi),
+    ))]
+    pub fn cover_at(&mut self, lo: i64, hi: i64, place: (usize, usize)) {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = self.runs@; }
+        let (first, after) = place;
+        let mut span = (lo, hi);
         if first < after {
-            if self.runs[first].0 < from { from = self.runs[first].0; }
-            if self.runs[after - 1].1 > to { to = self.runs[after - 1].1; }
-        }
-        let mut rest: Vec<(i64, i64)> = Vec::new();
-        let mut i = after;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant
-                self.runs@ == before,
-                after <= i <= before.len(),
-                rest@ == before.subrange(after as int, i as int),
-            decreases before.len() - i,
-        ))]
-        while i < self.runs.len() {
-            rest.push(self.runs[i]);
-            i += 1;
             #[cfg(verus_keep_ghost)]
-            proof! { assert(rest@ =~= before.subrange(after as int, i as int)); }
+            proof! {
+                ascend(before, first as int, after - 1);
+                assert(before[first as int].0 <= hi && lo <= before[after - 1].1);
+            }
+            span = join_connected(span, (self.runs[first].0, self.runs[after - 1].1));
+            self.runs[first] = span;
+            take_out(&mut self.runs, first + 1, after);
+        } else {
+            self.runs.insert(first, span);
         }
-        self.runs.truncate(first);
-        self.runs.push((from, to));
-        self.runs.append(&mut rest);
         #[cfg(verus_keep_ghost)]
         proof! {
             let joined = self.runs@;
-            assert(joined =~= before.subrange(0, first as int).push((from, to)) + before.subrange(after as int, before.len() as int));
-            assert forall|i: int| 0 <= i < first implies (#[trigger] before[i]).1 < lo by {
-                if first < begun { assert(before[i].1 < before[first as int].0); } else { ascend(before, i, begun - 1); }
+            assert(joined =~= before.subrange(0, first as int).push(span) + before.subrange(after as int, before.len() as int));
+            assert forall|i: int| first < i < after implies lo < (#[trigger] before[i]).0 by {
+                assert(before[first as int].1 < before[i].0);
             }
-            join(before, joined, (lo, hi), (from, to), first as int, after as int);
+            join(before, joined, (lo, hi), span, first as int, after as int);
+            assert forall|at: int| #[trigger] self.defines(at) == (held(before, at) || lo <= at < hi) by {
+                assert(inside((lo, hi), at) == (lo <= at < hi));
+            }
         }
     }
 }
@@ -343,37 +476,46 @@ proof fn join(before: Seq<(i64, i64)>, joined: Seq<(i64, i64)>, own: (i64, i64),
 
 }
 
-#[test]
-fn valid_coverage_keeps_gaps_until_the_bridging_edit() {
-    let mut coverage = ValidCoverage::new();
-    for i in (0..1024).rev() { coverage.cover(2 * i, 2 * i + 1); }
-    assert_eq!(coverage.uncovered(2042, 2048), [(2043, 2044), (2045, 2046), (2047, 2048)]);
-    coverage.cover(1, 2046);
-    assert_eq!(coverage.runs.len(), 1);
-    assert!(!coverage.covers(0, 2048));
-    coverage.cover(2047, i64::MAX);
-    coverage.cover(i64::MIN, 0);
-    assert!(coverage.covers(i64::MIN, i64::MAX));
-    assert!(coverage.uncovered(-1, 1).is_empty());
-}
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
 
-#[test]
-fn valid_coverage_answers_as_the_set_of_instants_it_took() {
-    let mut seed = 0x9e37_79b9_7f4a_7c15u64;
-    let mut next = |bound: u64| { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; (seed % bound) as i64 };
-    for _ in 0..2_000 {
+    #[test]
+    fn valid_coverage_keeps_gaps_until_the_bridging_edit() {
         let mut coverage = ValidCoverage::new();
-        let mut taken = std::collections::BTreeSet::new();
-        for _ in 0..8 {
-            let lo = next(24);
-            let hi = lo + next(6);
-            let parts = coverage.uncovered(lo, hi);
-            let shown: Vec<_> = parts.iter().flat_map(|&(from, to)| from..to).collect();
-            assert_eq!(shown, (lo..hi).filter(|at| !taken.contains(at)).collect::<Vec<_>>());
-            assert_eq!(coverage.covers(lo, hi), (lo..hi).all(|at| taken.contains(&at)));
-            coverage.cover(lo, hi);
-            taken.extend(lo..hi);
-            assert!(coverage.runs.windows(2).all(|pair| pair[0].1 < pair[1].0));
+        for i in (0..1024).rev() { coverage.cover(2 * i, 2 * i + 1); }
+        assert_eq!(coverage.uncovered(2042, 2048), [(2043, 2044), (2045, 2046), (2047, 2048)]);
+        coverage.cover(1, 2046);
+        assert_eq!(coverage.runs.len(), 1);
+        assert!(!coverage.covers(0, 2048));
+        coverage.cover(2047, i64::MAX);
+        coverage.cover(i64::MIN, 0);
+        assert!(coverage.covers(i64::MIN, i64::MAX));
+        assert!(coverage.uncovered(-1, 1).is_empty());
+    }
+
+    #[test]
+    fn valid_coverage_answers_as_the_set_of_instants_it_took() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = |bound: u64| { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; (seed % bound) as i64 };
+        for _ in 0..2_000 {
+            let mut coverage = ValidCoverage::new();
+            let mut taken = std::collections::BTreeSet::new();
+            for _ in 0..8 {
+                let lo = next(24);
+                let hi = lo + next(6);
+                let parts = coverage.uncovered(lo, hi);
+                let shown: Vec<_> = parts.iter().flat_map(|&(from, to)| from..to).collect();
+                assert_eq!(shown, (lo..hi).filter(|at| !taken.contains(at)).collect::<Vec<_>>());
+                assert_eq!(coverage.covers(lo, hi), (lo..hi).all(|at| taken.contains(&at)));
+                let mut walked = Vec::new();
+                let mut from = lo;
+                while let Some(part) = coverage.first_uncovered(from, hi) { walked.push(part); from = part.1; }
+                assert_eq!(walked, parts);
+                coverage.cover(lo, hi);
+                taken.extend(lo..hi);
+                assert!(coverage.runs.windows(2).all(|pair| pair[0].1 < pair[1].0));
+            }
         }
     }
 }

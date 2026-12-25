@@ -2288,7 +2288,7 @@ mod batch_tests {
                         continue;
                     }
                     // The slices a read answers: what no newer version covers, with its whole extent.
-                    let mut covered = rtdb_index::derive::ValidCoverage::new();
+                    let mut covered = rtdb_value::valid_coverage::ValidCoverage::new();
                     let mut matching = Vec::<(i64, i64, EventOp)>::new();
                     for ev in events {
                         let (lo, hi) = (ev.valid_time.lower().0, ev.valid_time.upper().0);

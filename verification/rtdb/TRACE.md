@@ -1629,7 +1629,7 @@ The table says what is registered. A run record says what passed.
 | [`tag_marks`](../verus/tag_marks/area.json) | 7 | 4 | `rust/crates/format/src/tag_marks.rs` |
 | [`tail_sketches`](../verus/tail_sketches/area.json) | 4 | 3 | `rust/crates/fold-persisted/src/head/tail_sketches.rs` |
 | [`take_once`](../verus/take_once/area.json) | 5 | 6 | `rust/crates/query-operators/src/take_once.rs` |
-| [`temporal`](../verus/temporal/area.json) | 59 | 45 | `rust/crates/fold-core/src/temporal/basis_step.rs`, `rust/crates/fold-core/src/temporal/ceiling_step.rs`, `rust/crates/fold-core/src/temporal/event_step.rs`, `rust/crates/fold-core/src/temporal/order_step.rs`, `rust/crates/fold-core/src/temporal/repr/steps.rs` |
+| [`temporal`](../verus/temporal/area.json) | 58 | 44 | `rust/crates/fold-core/src/temporal/basis_step.rs`, `rust/crates/fold-core/src/temporal/ceiling_step.rs`, `rust/crates/fold-core/src/temporal/event_step.rs`, `rust/crates/fold-core/src/temporal/order_step.rs`, `rust/crates/fold-core/src/temporal/repr/steps.rs`, `rust/crates/value/src/valid_coverage.rs` |
 | [`tenant_share`](../verus/tenant_share/area.json) | 3 | 3 | `rust/crates/budget/src/fair/share_step.rs` |
 | [`term_walk`](../verus/term_walk/area.json) | 4 | 4 | `rust/crates/sql-indexes/src/search/term_walk.rs` |
 | [`terminal_step`](../verus/terminal_step/area.json) | 7 | 5 | `rust/crates/cell/src/decide/terminal_step.rs` |
@@ -1695,7 +1695,7 @@ The table says what is registered. A run record says what passed.
 | [`varint`](../verus/varint/area.json) | 29 | 18 | `rust/crates/value/src/varint.rs` |
 | [`version_search`](../verus/version_search/area.json) | 5 | 5 | `rust/crates/log/src/search_window.rs` |
 | [`view_overlay`](../verus/view_overlay/area.json) | 23 | 13 | `rust/crates/unit-store/src/page_view/overlay.rs` |
-| [`visible_slices`](../verus/visible_slices/area.json) | 58 | 49 | `rust/crates/catalog/src/cold_manifest/standing.rs`, `rust/crates/fold-persisted/src/persisted/visible/gather.rs`, `rust/crates/fold-persisted/src/persisted/visible/start.rs`, `rust/crates/index/src/derive/coverage.rs`, `rust/crates/index/src/derive/timeline.rs`, `rust/crates/typed/src/changes/prior_slices.rs`, `rust/crates/typed/src/changes/window_step.rs`, `rust/crates/value/src/time/event_order.rs` |
+| [`visible_slices`](../verus/visible_slices/area.json) | 67 | 57 | `rust/crates/catalog/src/cold_manifest/standing.rs`, `rust/crates/fold-persisted/src/persisted/visible/gather.rs`, `rust/crates/fold-persisted/src/persisted/visible/start.rs`, `rust/crates/index/src/derive/timeline.rs`, `rust/crates/typed/src/changes/prior_slices.rs`, `rust/crates/typed/src/changes/window_step.rs`, `rust/crates/value/src/time/event_order.rs`, `rust/crates/value/src/valid_coverage.rs` |
 | [`visit_step`](../verus/visit_step/area.json) | 9 | 9 | `rust/crates/cell/src/residency/visit_step.rs` |
 | [`wake_run`](../verus/wake_run/area.json) | 11 | 13 | `rust/crates/cell/src/lifecycle/acts/wake_run.rs` |
 | [`wake_step`](../verus/wake_step/area.json) | 8 | 4 | `rust/crates/cell/src/lifecycle/wake_step.rs` |
@@ -3432,7 +3432,7 @@ The harness and the Lean file have not been executed.
 
 ## Visible slices of one row
 
-The `visible_slices` harness mounts `rtdb-index`'s [coverage](../../rust/crates/index/src/derive/coverage.rs) and [timeline](../../rust/crates/index/src/derive/timeline.rs), the reader's [start decision](../../rust/crates/fold-persisted/src/persisted/visible/start.rs) and the archive's [run test](../../rust/crates/catalog/src/cold_manifest/standing.rs).
+The `visible_slices` harness mounts `rtdb-value`'s [coverage](../../rust/crates/value/src/valid_coverage.rs), `rtdb-index`'s [timeline](../../rust/crates/index/src/derive/timeline.rs), the reader's [start decision](../../rust/crates/fold-persisted/src/persisted/visible/start.rs) and the archive's [run test](../../rust/crates/catalog/src/cold_manifest/standing.rs).
 It is the per-key half of a point read and a row page.
 
 | Law | Statement | Production |

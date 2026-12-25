@@ -3,8 +3,8 @@
 #[path = "../../../rust/crates/index/src/derive/moves.rs"]
 pub mod moves;
 
-#[path = "../../../rust/crates/index/src/derive/coverage.rs"]
-mod coverage;
+#[path = "../../../rust/crates/value/src/valid_coverage.rs"]
+pub mod valid_coverage;
 #[path = "../../../rust/crates/index/src/derive/timeline.rs"]
 mod timeline;
 #[path = "../../../rust/crates/index/src/derive/row_changes.rs"]

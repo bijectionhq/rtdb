@@ -10,8 +10,6 @@ use crate::{
 
 pub mod claim;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-mod coverage;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod ended;
 #[allow(clippy::indexing_slicing, clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 pub mod moves;
@@ -19,7 +17,6 @@ pub mod moves;
 pub mod row_changes;
 mod timeline;
 
-pub use coverage::ValidCoverage;
 pub use timeline::{Edit, Timeline};
 
 /// Adapts a stored row version for the shared valid-time index derivation.

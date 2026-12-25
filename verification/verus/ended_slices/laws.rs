@@ -1,6 +1,6 @@
 //! What a version holds after an edit, from what the edit ended and what survived.
 
-use super::coverage::{held, inside, separate};
+use super::valid_coverage::{held, inside, separate};
 use super::ended::{after, ended, met, one, Ended};
 use vstd::prelude::*;
 

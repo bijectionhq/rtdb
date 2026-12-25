@@ -21,7 +21,6 @@
     "proof::ceiling::clip_cell": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
     "proof::ceiling::cell_in": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
     "proof::representation::retain_uncovered": "rust/crates/fold-core/src/temporal/repr/steps.rs",
-    "proof::representation::join_connected": "rust/crates/fold-core/src/temporal/repr/steps.rs",
     "proof::laws::later_erasure_applies_only_through_the_admission_head": "verification/verus/temporal/laws.rs",
     "proof::laws::the_exclusive_cap_filters_writes_and_preserves_cut_erasure": "verification/verus/temporal/laws.rs",
     "proof::laws::a_repeated_coordinate_cannot_follow_itself": "verification/verus/temporal/laws.rs",
@@ -43,7 +42,6 @@
     "proof::ceiling::split_at": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
     "proof::ceiling::merge_equal_boundary": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
     "proof::ceiling::disjoint_cells": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
-    "proof::representation::separated": "rust/crates/fold-core/src/temporal/repr/steps.rs",
     "proof::laws::three_cell_recency_agrees_with_the_direct_maximum": "verification/verus/temporal/laws.rs",
     "proof::link_projection::point_cell_clip_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
     "proof::link_projection::joined_coverage_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
@@ -64,7 +62,8 @@
     "proof::basis::addresses": "rust/crates/fold-core/src/temporal/basis_step.rs",
     "proof::basis::limit": "rust/crates/fold-core/src/temporal/basis_step.rs",
     "proof::basis::from_to": "rust/crates/fold-core/src/temporal/basis_step.rs",
-    "proof::basis::between": "rust/crates/fold-core/src/temporal/basis_step.rs"
+    "proof::basis::between": "rust/crates/fold-core/src/temporal/basis_step.rs",
+    "proof::valid_coverage::join_connected": "rust/crates/value/src/valid_coverage.rs"
   },
   "controls": {
     "a_split_names_the_first_cell": {
@@ -384,22 +383,6 @@
         {
           "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
           "function": "retain_uncovered",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "leave_touching_spans_separate": {
-      "mutate": [
-        {
-          "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
-          "find": "    left_end < right_start",
-          "replace": "    left_end <= right_start"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
-          "function": "separated",
           "category": "postcondition not satisfied"
         }
       ]
@@ -762,23 +745,6 @@
         }
       ]
     },
-    "join_connected_asks_max_for_min": {
-      "defect": "`join_connected` calls `max` in place of `min` in `left.0.min(right.0)`.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
-          "find": "(left.0.min(right.0), left.1.max(right.1))",
-          "replace": "(left.0.max(right.0), left.1.max(right.1))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
-          "function": "join_connected",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_part_ends_with_the_next_bound": {
       "defect": "A part of a cell carries a valid-time bound in place of the time that ends it.",
       "mutate": [
@@ -877,6 +843,23 @@
         {
           "file": "rust/crates/fold-core/src/temporal/basis_step.rs",
           "function": "between",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_connected_asks_max_for_min": {
+      "defect": "`join_connected` calls `max` in place of `min` in `left.0.min(right.0)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/valid_coverage.rs",
+          "find": "(left.0.min(right.0), left.1.max(right.1))",
+          "replace": "(left.0.max(right.0), left.1.max(right.1))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/valid_coverage.rs",
+          "function": "join_connected",
           "category": "postcondition not satisfied"
         }
       ]

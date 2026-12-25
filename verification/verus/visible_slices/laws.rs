@@ -1,6 +1,6 @@
 //! What a reader shows of one row, over every fold of its versions.
 
-use super::coverage::held;
+use super::valid_coverage::{ValidCoverage, held, inside, pushed};
 use super::event_order;
 use super::gather::{covers, defined, descends, gathers, page_may_add, spare, wanted, Offer};
 use super::prior_slices::PriorSlices;
@@ -672,6 +672,38 @@ pub fn the_newest_event_covers_each_that_was_shown(
     let covers_first = seen.covers(first);
     let covers_second = seen.covers(second);
     assert(covers_first && covers_second);
+}
+
+/// VISIBLE-SLICES-16: the parts that a scan asks for one by one, each from the end of the last, are all that no newer version
+/// defines, and nothing else.
+fn the_parts_come_one_by_one(covered: &ValidCoverage, lo: i64, hi: i64) -> (out: Vec<(i64, i64)>)
+    requires covered.wf(),
+    ensures forall|at: int| #[trigger] held(out@, at) == (lo <= at < hi && !covered.defines(at)),
+{
+    let mut out: Vec<(i64, i64)> = Vec::new();
+    let mut from = lo;
+    while from < hi
+        invariant
+            covered.wf(),
+            lo <= from,
+            forall|at: int| #[trigger] held(out@, at) == (lo <= at < from && at < hi && !covered.defines(at)),
+        decreases hi - from,
+    {
+        match covered.first_uncovered(from, hi) {
+            Some(part) => {
+                proof {
+                    pushed(out@, part);
+                    assert forall|at: int| #[trigger] inside(part, at) == (from <= at < part.1 && !covered.defines(at)) by {
+                        let _ = covered.defines(at);
+                    }
+                }
+                out.push(part);
+                from = part.1;
+            }
+            None => { from = hi; }
+        }
+    }
+    out
 }
 
 }

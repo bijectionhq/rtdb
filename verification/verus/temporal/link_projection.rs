@@ -1,4 +1,4 @@
-use crate::{Timestamp, basis, ceiling, events, ordering, representation};
+use crate::{Timestamp, basis, ceiling, events, ordering, representation, valid_coverage};
 use vstd::prelude::*;
 
 verus! {
@@ -116,7 +116,7 @@ pub fn point_cell_clip_projects_to_the_link(
 pub fn joined_coverage_projects_to_the_link(left_lo: i64, left_hi: i64, right_lo: i64, right_hi: i64)
     requires left_lo <= left_hi, right_lo <= right_hi, left_lo <= right_hi, right_lo <= left_hi,
 {
-    let (lo, hi) = representation::join_connected((left_lo, left_hi), (right_lo, right_hi));
+    let (lo, hi) = valid_coverage::join_connected((left_lo, left_hi), (right_lo, right_hi));
     assert((lo as int, hi as int) == join_coverage(left_lo as int, left_hi as int,
         right_lo as int, right_hi as int));
 }

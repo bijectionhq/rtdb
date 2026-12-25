@@ -6,11 +6,11 @@
     "silent"
   ],
   "required_functions": {
-    "proof::coverage::ValidCoverage::new": "rust/crates/index/src/derive/coverage.rs",
-    "proof::coverage::ValidCoverage::begun": "rust/crates/index/src/derive/coverage.rs",
-    "proof::coverage::ValidCoverage::covers": "rust/crates/index/src/derive/coverage.rs",
-    "proof::coverage::ValidCoverage::uncovered": "rust/crates/index/src/derive/coverage.rs",
-    "proof::coverage::ValidCoverage::cover": "rust/crates/index/src/derive/coverage.rs",
+    "proof::valid_coverage::ValidCoverage::new": "rust/crates/value/src/valid_coverage.rs",
+    "proof::valid_coverage::ValidCoverage::begun": "rust/crates/value/src/valid_coverage.rs",
+    "proof::valid_coverage::ValidCoverage::covers": "rust/crates/value/src/valid_coverage.rs",
+    "proof::valid_coverage::ValidCoverage::uncovered": "rust/crates/value/src/valid_coverage.rs",
+    "proof::valid_coverage::ValidCoverage::cover": "rust/crates/value/src/valid_coverage.rs",
     "proof::timeline::Timeline::take": "rust/crates/index/src/derive/timeline.rs",
     "proof::timeline::Timeline::settled": "rust/crates/index/src/derive/timeline.rs",
     "proof::start::undecided": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
@@ -63,21 +63,30 @@
     "proof::laws::an_offered_instant_is_held": "verification/verus/visible_slices/laws.rs",
     "proof::laws::two_histories_of_a_row_answer_alike": "verification/verus/visible_slices/laws.rs",
     "proof::laws::a_history_answers_as_another": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::the_newest_event_covers_each_that_was_shown": "verification/verus/visible_slices/laws.rs"
+    "proof::laws::the_newest_event_covers_each_that_was_shown": "verification/verus/visible_slices/laws.rs",
+    "proof::valid_coverage::ValidCoverage::clear": "rust/crates/value/src/valid_coverage.rs",
+    "proof::valid_coverage::ValidCoverage::count": "rust/crates/value/src/valid_coverage.rs",
+    "proof::valid_coverage::ValidCoverage::move_into": "rust/crates/value/src/valid_coverage.rs",
+    "proof::valid_coverage::ValidCoverage::joins": "rust/crates/value/src/valid_coverage.rs",
+    "proof::valid_coverage::ValidCoverage::cover_at": "rust/crates/value/src/valid_coverage.rs",
+    "proof::valid_coverage::ValidCoverage::first_uncovered": "rust/crates/value/src/valid_coverage.rs",
+    "proof::valid_coverage::take_out": "rust/crates/value/src/valid_coverage.rs",
+    "proof::valid_coverage::join_connected": "rust/crates/value/src/valid_coverage.rs",
+    "proof::laws::the_parts_come_one_by_one": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
     "a_coverage_begins_with_a_run": {
       "defect": "a coverage of nothing defines an instant",
       "mutate": [
         {
-          "file": "rust/crates/index/src/derive/coverage.rs",
+          "file": "rust/crates/value/src/valid_coverage.rs",
           "find": "{ Self { runs: Vec::new() } }",
           "replace": "{ let mut runs = Vec::new(); runs.push((0, 1)); Self { runs } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/derive/coverage.rs",
+          "file": "rust/crates/value/src/valid_coverage.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -87,14 +96,14 @@
       "defect": "no run is told as begun",
       "mutate": [
         {
-          "file": "rust/crates/index/src/derive/coverage.rs",
+          "file": "rust/crates/value/src/valid_coverage.rs",
           "find": "        begun\n    }",
           "replace": "        0\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/derive/coverage.rs",
+          "file": "rust/crates/value/src/valid_coverage.rs",
           "function": "begun",
           "category": "postcondition not satisfied"
         }
@@ -104,14 +113,14 @@
       "defect": "a span that begins at zero is not covered",
       "mutate": [
         {
-          "file": "rust/crates/index/src/derive/coverage.rs",
+          "file": "rust/crates/value/src/valid_coverage.rs",
           "find": "if lo >= hi { return; }",
           "replace": "if lo >= hi || lo == 0 { return; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/derive/coverage.rs",
+          "file": "rust/crates/value/src/valid_coverage.rs",
           "function": "cover",
           "category": "postcondition not satisfied"
         }
@@ -342,14 +351,14 @@
       "defect": "The part after the last newer version is not shown.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/derive/coverage.rs",
+          "file": "rust/crates/value/src/valid_coverage.rs",
           "find": "        if from < hi { parts.push((from, hi)); }\n",
           "replace": "        if from < lo { parts.push((from, hi)); }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/derive/coverage.rs",
+          "file": "rust/crates/value/src/valid_coverage.rs",
           "function": "uncovered",
           "category": "postcondition not satisfied"
         }
@@ -359,14 +368,14 @@
       "defect": "A window settles once its first instant is defined.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/derive/coverage.rs",
+          "file": "rust/crates/value/src/valid_coverage.rs",
           "find": "        hi <= end\n",
           "replace": "        lo < end\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/derive/coverage.rs",
+          "file": "rust/crates/value/src/valid_coverage.rs",
           "function": "covers",
           "category": "postcondition not satisfied"
         }
@@ -906,6 +915,142 @@
           "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
           "function": "settles",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_keeps_the_coverage_of_the_last": {
+      "defect": "The coverage of one row hides versions of the next.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/valid_coverage.rs",
+          "find": "pub fn clear(&mut self) { self.runs.clear(); }",
+          "replace": "pub fn clear(&mut self) { }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/valid_coverage.rs",
+          "function": "clear",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "larger_room_loses_the_runs": {
+      "defect": "What was covered is forgotten when the runs move to a larger room.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/valid_coverage.rs",
+          "find": "        runs.append(&mut self.runs);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/valid_coverage.rs",
+          "function": "move_into",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_touching_run_stays_apart": {
+      "defect": "A run that ends where the new span begins is not joined, so two runs touch.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/valid_coverage.rs",
+          "find": "self.runs[begun - 1].1 >= lo {",
+          "replace": "self.runs[begun - 1].1 > lo {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/valid_coverage.rs",
+          "function": "joins",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_runs_beneath_stay": {
+      "defect": "The runs that the new span joined stay beside it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/valid_coverage.rs",
+          "find": "            take_out(&mut self.runs, first + 1, after);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/valid_coverage.rs",
+          "function": "cover_at",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_removed_run_takes_its_neighbour": {
+      "defect": "One run too many is taken out.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/valid_coverage.rs",
+          "find": "        runs.truncate(kept);\n",
+          "replace": "        runs.truncate(kept - 1);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/valid_coverage.rs",
+          "function": "take_out",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_part_begins_at_the_version": {
+      "defect": "A version shows an instant that a newer one defines.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/valid_coverage.rs",
+          "find": "self.runs[next - 1].1 > lo { from = self.runs[next - 1].1; }",
+          "replace": "self.runs[next - 1].1 > lo { from = lo; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/valid_coverage.rs",
+          "function": "first_uncovered",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_part_runs_over_the_next_run": {
+      "defect": "A part goes on over a newer version.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/valid_coverage.rs",
+          "find": "if next < self.runs.len() && self.runs[next].0 < hi { to = self.runs[next].0; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/valid_coverage.rs",
+          "function": "first_uncovered",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_steps_over_the_rest": {
+      "defect": "The law goes on from the end of the version after its first part.",
+      "mutate": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "find": "                from = part.1;\n",
+          "replace": "                from = hi;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "function": "the_parts_come_one_by_one",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

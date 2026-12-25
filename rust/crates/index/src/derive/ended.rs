@@ -6,7 +6,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use super::coverage::separate;
+use rtdb_value::valid_coverage::separate;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
