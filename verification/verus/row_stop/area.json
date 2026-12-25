@@ -118,6 +118,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_row_stop_law_inverts_counts": {
+      "defect": "The row-stop law negates counts.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_stop/laws.rs",
+          "find": "        assert(seq![stop, version][1] == version);\n    }\n    out\n}",
+          "replace": "        assert(seq![stop, version][1] == version);\n    }\n    !out\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_stop/laws.rs",
+          "function": "production_keeps_what_is_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

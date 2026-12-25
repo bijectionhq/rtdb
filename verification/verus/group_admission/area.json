@@ -116,6 +116,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "is_closed_is_inverted": {
+      "defect": "Admission::is_closed reports open states as closed and closed as open.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "find": "    pub fn is_closed(self) -> bool { matches!(self, Self::Closed) }",
+          "replace": "    pub fn is_closed(self) -> bool { !matches!(self, Self::Closed) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "function": "is_closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "holds_answers_false_on_match": {
+      "defect": "The helper holds returns false when the key is found.",
+      "mutate": [
+        {
+          "file": "verification/verus/group_admission/laws.rs",
+          "find": "        if held[at] == key {\n            assert(held@[at as int] == key);\n            return true;\n        }",
+          "replace": "        if held[at] == key {\n            assert(held@[at as int] == key);\n            return false;\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/group_admission/laws.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_returns_empty_decisions": {
+      "defect": "The one-place law returns an empty decision vector.",
+      "mutate": [
+        {
+          "file": "verification/verus/group_admission/laws.rs",
+          "find": "        out.push(keeps);\n        row += 1;\n    }\n    out\n}",
+          "replace": "        out.push(keeps);\n        row += 1;\n    }\n    let _ = out;\n    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/group_admission/laws.rs",
+          "function": "every_key_has_one_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

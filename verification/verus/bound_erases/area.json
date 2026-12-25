@@ -356,6 +356,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_empty_masks_record_an_erase": {
+      "defect": "nothing_is_erased inserts an entry into taken.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_erases/laws.rs",
+          "find": "    ErasedIids { erased: BTreeMap::new(), versions: BTreeMap::new(), taken: BTreeMap::new() }",
+          "replace": "    let mut taken = BTreeMap::new();\n    let _ = taken.insert(Iid([0; 16]), Timestamp(0));\n    ErasedIids { erased: BTreeMap::new(), versions: BTreeMap::new(), taken }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_erases/laws.rs",
+          "function": "nothing_is_erased",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -345,6 +345,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "whole_second_has_one_nanosecond": {
+      "defect": "Instant::whole sets nanos to 1 instead of 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/instant.rs",
+          "find": "    pub(crate) fn whole(seconds: i64) -> Self { Self { seconds, nanos: 0 } }",
+          "replace": "    pub(crate) fn whole(seconds: i64) -> Self { Self { seconds, nanos: 1 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/instant.rs",
+          "function": "whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

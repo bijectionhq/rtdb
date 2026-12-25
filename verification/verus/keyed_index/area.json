@@ -170,6 +170,23 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "relist_inverts_membership": {
+      "defect": "relist negates the membership predicate when updating groups.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "find": "        let now = stands(&group);\n        list_under(map, group, item, now);",
+          "replace": "        let now = !stands(&group);\n        list_under(map, group, item, now);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "function": "relist",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     }
   }
 }

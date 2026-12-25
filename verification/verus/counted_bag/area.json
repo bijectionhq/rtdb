@@ -197,6 +197,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "adjust_always_reports_inserted": {
+      "defect": "adjust reports MapMutation::Inserted regardless of the prior and next counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "find": "    proof! { if stands(&start) { the_change_is_added(&start, &*bag, value, had, delta, next); } }\n    Ok(moved(had, next))\n}",
+          "replace": "    proof! { if stands(&start) { the_change_is_added(&start, &*bag, value, had, delta, next); } }\n    let _ = (had, next);\n    Ok(MapMutation::Inserted)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "function": "adjust",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

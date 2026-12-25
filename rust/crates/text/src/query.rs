@@ -1,5 +1,6 @@
 //! Text query matching shared by predicates and ranked reads.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod expr;
 mod syntax;
 

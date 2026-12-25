@@ -141,6 +141,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_law_stops_before_stated": {
+      "defect": "The arrival-length law returns 0 instead of held.",
+      "mutate": [
+        {
+          "file": "verification/verus/decoder_counts/laws.rs",
+          "find": "        held = held + room;\n    }\n    held\n}",
+          "replace": "        held = held + room;\n    }\n    0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decoder_counts/laws.rs",
+          "function": "a_stated_length_is_reached_as_it_arrives",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

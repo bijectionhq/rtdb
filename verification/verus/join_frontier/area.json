@@ -162,6 +162,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_settle_law_answers_both_true": {
+      "defect": "The settle-once law reports a row as both settled and left open.",
+      "mutate": [
+        {
+          "file": "verification/verus/join_frontier/laws.rs",
+          "find": "    (now, later)\n}",
+          "replace": "    let _ = (now, later);\n    (true, true)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/join_frontier/laws.rs",
+          "function": "a_row_is_settled_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

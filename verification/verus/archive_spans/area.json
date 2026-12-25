@@ -115,6 +115,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_law_invents_a_span_on_archive": {
+      "defect": "The coverage law returns a span starting above begun.",
+      "mutate": [
+        {
+          "file": "verification/verus/archive_spans/laws.rs",
+          "find": "    ensures\n        out matches Some(spans) ==> spans.begun.0 <= begun <= spans.begun.1 && spans.first_end <= ended,\n{\n    archived(level, Some(ceiling), now, warm, known)\n}",
+          "replace": "    ensures\n        out matches Some(spans) ==> spans.begun.0 <= begun <= spans.begun.1 && spans.first_end <= ended,\n{\n    let _ = (level, ceiling, now, warm, known);\n    Some(Spans { begun: (1, 0), first_end: 0 })\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/archive_spans/laws.rs",
+          "function": "an_entry_covers_every_row_of_its_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_archives_a_warm_run": {
+      "defect": "The warm-window law returns a span instead of keeping the run.",
+      "mutate": [
+        {
+          "file": "verification/verus/archive_spans/laws.rs",
+          "find": "    ensures out is None,\n{\n    archived(level, Some(ceiling), now, warm, known)\n}",
+          "replace": "    ensures out is None,\n{\n    let _ = (level, ceiling, now, warm, known);\n    Some(Spans { begun: (0, 0), first_end: 0 })\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/archive_spans/laws.rs",
+          "function": "a_run_of_the_warm_window_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

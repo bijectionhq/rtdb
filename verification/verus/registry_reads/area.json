@@ -61,6 +61,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "same_bytes_is_inverted": {
+      "defect": "same treats unequal byte slices as equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/recorded_answer/registry_reads.rs",
+          "find": "fn same(a: &[u8], b: &[u8]) -> bool { matches!(lex::compare(a, b), Ordering::Equal) }",
+          "replace": "fn same(a: &[u8], b: &[u8]) -> bool { !matches!(lex::compare(a, b), Ordering::Equal) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/recorded_answer/registry_reads.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -23,6 +23,7 @@ use crate::common::{
     read_array, read_text, write_bytes,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod term_walk;
 use term_walk::{Posting, posting_of, terms_met};
 

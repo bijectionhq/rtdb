@@ -207,6 +207,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "numbers_starts_with_one_group": {
+      "defect": "Numbers::new starts with a count of one instead of zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "find": "    pub fn new() -> Self { Self { len: 0, null: None } }",
+          "replace": "    pub fn new() -> Self { Self { len: 1, null: None } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "numbers_len_answers_zero": {
+      "defect": "Numbers::len always reports zero groups.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "find": "    pub fn len(&self) -> usize { self.len }",
+          "replace": "    pub fn len(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "numbers_null_answers_none": {
+      "defect": "Numbers::null always reports no NULL group.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "find": "    pub fn null(&self) -> Option<usize> { self.null }",
+          "replace": "    pub fn null(&self) -> Option<usize> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "function": "null",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

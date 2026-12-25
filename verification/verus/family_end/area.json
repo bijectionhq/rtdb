@@ -286,6 +286,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_sibling_law_answers_gone": {
+      "defect": "The lost-birth-record sibling law answers true (condemned).",
+      "mutate": [
+        {
+          "file": "verification/verus/family_end/laws.rs",
+          "find": "    a_member_that_stands_or_cannot_be_judged_keeps_the_key(\n        x, founder, window, lower, upper, judged, array_as_slice(&members), true, listed, Ghost(0),\n    )",
+          "replace": "    let _ = (x, founder, window, lower, upper, judged, members, listed);\n    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/family_end/laws.rs",
+          "function": "the_key_stays_for_a_sibling_that_lost_its_birth_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

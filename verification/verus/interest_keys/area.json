@@ -132,6 +132,23 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "a_row_id_reads_as_null": {
+      "defect": "Reading a row id returns null in place of its identifier bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
+          "find": "    Value::Id(id)\n}",
+          "replace": "    let _ = id;\n    Value::Null\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
+          "function": "read_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

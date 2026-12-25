@@ -66,6 +66,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_walk_law_answers_false": {
+      "defect": "The walk law always answers false.",
+      "mutate": [
+        {
+          "file": "verification/verus/named_numbers/laws.rs",
+          "find": "    set.holds(asked)\n}",
+          "replace": "    let _ = (set, asked);\n    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_numbers/laws.rs",
+          "function": "a_walk_is_remembered_as_it_was",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_later_name_law_skips_add": {
+      "defect": "The later-name law skips adding the later number.",
+      "mutate": [
+        {
+          "file": "verification/verus/named_numbers/laws.rs",
+          "find": "    set.add(later);\n}",
+          "replace": "    let _ = (set, later);\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_numbers/laws.rs",
+          "function": "a_later_name_takes_none_away",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

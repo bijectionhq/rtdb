@@ -6,6 +6,26 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[package.metadata.verus]
+verify = true
+
+[features]
+verus = [
+    "rtdb-budget/verus",
+    "rtdb-catalog/verus",
+    "rtdb-columnar/verus",
+    "rtdb-domain/verus",
+    "rtdb-effects/verus",
+    "rtdb-fold-persisted/verus",
+    "rtdb-format/verus",
+    "rtdb-keys/verus",
+    "rtdb-plan/verus",
+    "rtdb-query/verus",
+    "rtdb-tx/verus",
+    "rtdb-unit-store/verus",
+    "rtdb-value/verus",
+]
+
 [dependencies]
 rtdb-domain.workspace = true
 rtdb-effects.workspace = true

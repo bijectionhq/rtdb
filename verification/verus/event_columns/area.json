@@ -151,6 +151,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "other_column_shares_event_ordinal_tag": {
+      "defect": "EventColumn::tag maps Other to the tag of EventOrdinal.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "find": "            Self::EventOrdinal => 14,\n            Self::Other => 15,\n        }\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl PartialEq for EventColumn {",
+          "replace": "            Self::EventOrdinal => 14,\n            Self::Other => 14,\n        }\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl PartialEq for EventColumn {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "function": "tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "event_column_eq_is_inverted": {
+      "defect": "EventColumn::eq treats equal columns as different.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "find": "    fn eq(&self, other: &Self) -> bool { self.tag() == other.tag() }",
+          "replace": "    fn eq(&self, other: &Self) -> bool { self.tag() != other.tag() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

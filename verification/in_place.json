@@ -2362,6 +2362,66 @@
         }
       }
     },
+    "rust/crates/cow-tree": {
+      "required": {
+        "rtdb_cow_tree::split_step::balanced_fill": "rust/crates/cow-tree/src/split_step.rs",
+        "rtdb_cow_tree::split_step::ceil_div": "rust/crates/cow-tree/src/split_step.rs",
+        "rtdb_cow_tree::split_step::cut_balanced": "rust/crates/cow-tree/src/split_step.rs",
+        "rtdb_cow_tree::split_step::full": "rust/crates/cow-tree/src/split_step.rs",
+        "rtdb_cow_tree::split_step::join_keeps_full": "rust/crates/cow-tree/src/split_step.rs",
+        "rtdb_cow_tree::split_step::join_runs": "rust/crates/cow-tree/src/split_step.rs",
+        "rtdb_cow_tree::split_step::join_step": "rust/crates/cow-tree/src/split_step.rs",
+        "rtdb_cow_tree::split_step::lift_shrinks": "rust/crates/cow-tree/src/split_step.rs",
+        "rtdb_cow_tree::split_step::one_root_page": "rust/crates/cow-tree/src/split_step.rs",
+        "rtdb_cow_tree::split_step::placement": "rust/crates/cow-tree/src/split_step.rs",
+        "rtdb_cow_tree::split_step::rounded_up_covers": "rust/crates/cow-tree/src/split_step.rs",
+        "rtdb_cow_tree::split_step::top": "rust/crates/cow-tree/src/split_step.rs"
+      },
+      "controls": {
+        "ceil_div_always_0": {
+          "function": "rtdb_cow_tree::split_step::ceil_div",
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "if count % max == 0 {\n        whole\n    } else {\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            assert(whole < count) by (nonlinear_arith)\n                requires max > 0, count % max != 0, whole == count / max;\n        }\n        whole + 1\n    }",
+          "replace": "0"
+        },
+        "higher_run_grafted_into_lower": {
+          "function": "rtdb_cow_tree::split_step::join_step",
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "    } else if left.level < right.level {\n        JoinStep::GraftLeft\n",
+          "replace": "    } else if left.level > right.level {\n        JoinStep::GraftLeft\n"
+        },
+        "one_row_stands_as_an_edge": {
+          "function": "rtdb_cow_tree::split_step::top",
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "    } else if run.len == 1 && run.level >= 1 {\n",
+          "replace": "    } else if run.len == 1 {\n"
+        },
+        "quarter_full_counts_as_half": {
+          "function": "rtdb_cow_tree::split_step::full",
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "    run.len > 0 && run.level == level && run.len >= max / 2\n}\n",
+          "replace": "    run.len > 0 && run.level == level && run.len >= max / 4\n}\n"
+        },
+        "short_run_handed_up_beside_pages": {
+          "function": "rtdb_cow_tree::split_step::placement",
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "    } else if left {\n        Placement::JoinLeft\n    } else {\n        Placement::Return\n",
+          "replace": "    } else if left {\n        Placement::Return\n    } else {\n        Placement::JoinLeft\n"
+        },
+        "sibling_joined_out_of_order": {
+          "function": "rtdb_cow_tree::split_step::join_runs",
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "    left.append(&mut right);\n    left\n",
+          "replace": "    right.append(&mut left);\n    right\n"
+        },
+        "width_without_the_page_floor": {
+          "function": "rtdb_cow_tree::split_step::cut_balanced",
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "    let pages = if pages <= 1 { 1 } else { pages };\n",
+          "replace": "    let pages = if pages <= 1 { 2 } else { pages };\n"
+        }
+      }
+    },
     "rust/crates/crypto": {
       "areas_only": [
         "rust/crates/crypto/src/keyed_message.rs"
@@ -3287,6 +3347,90 @@
           "file": "rust/crates/domain/src/principal_revocation.rs",
           "find": "Some(held) => Some(&held.0),",
           "replace": "Some(_) => None,"
+        }
+      }
+    },
+    "rust/crates/effects": {
+      "in_part": [
+        "rust/crates/effects/src/plaintext_hold.rs"
+      ],
+      "left_out": {
+        "rust/crates/effects/src/actor/contract.rs": 2,
+        "rust/crates/effects/src/actor/exclusive.rs": 2,
+        "rust/crates/effects/src/plan/contract.rs": 2
+      },
+      "required": {
+        "rtdb_effects::actor::contract::every_run_keeps_the_invariant": "rust/crates/effects/src/actor/contract.rs",
+        "rtdb_effects::actor::exclusive::every_turn_keeps_the_invariant": "rust/crates/effects/src/actor/exclusive.rs",
+        "rtdb_effects::actor::passes::Passes::is_ending": "rust/crates/effects/src/actor/passes.rs",
+        "rtdb_effects::actor::passes::Passes::step": "rust/crates/effects/src/actor/passes.rs",
+        "rtdb_effects::actor::passes::Passes::turn": "rust/crates/effects/src/actor/passes.rs",
+        "rtdb_effects::plan::driver::drive": "rust/crates/effects/src/plan/driver.rs",
+        "rtdb_effects::plan::lent::Lent::step": "rust/crates/effects/src/plan/lent.rs",
+        "rtdb_effects::plan::lent::lent": "rust/crates/effects/src/plan/lent.rs",
+        "rtdb_effects::plaintext_hold::longest_hold_seconds": "rust/crates/effects/src/plaintext_hold.rs",
+        "rtdb_effects::plaintext_hold::still_held": "rust/crates/effects/src/plaintext_hold.rs"
+      },
+      "controls": {
+        "a_lent_plan_hears_any_answer": {
+          "function": "rtdb_effects::plan::lent::Lent::step",
+          "file": "rust/crates/effects/src/plan/lent.rs",
+          "find": "{ <P as Law<Q, A, E>>::awaits(&self.0, request.0) }",
+          "replace": "{ true }"
+        },
+        "a_plan_that_is_done_goes_on": {
+          "function": "rtdb_effects::plan::lent::lent",
+          "file": "rust/crates/effects/src/plan/lent.rs",
+          "find": "first is Done ==> out is Done,",
+          "replace": "first is Done ==> out is Ask,"
+        },
+        "a_report_during_a_pass_is_lost": {
+          "function": "rtdb_effects::actor::passes::Passes::turn",
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "find": "PassNews::Due) => (Self::Passing { again: true }, false)",
+          "replace": "PassNews::Due) => (Self::Passing { again: false }, false)"
+        },
+        "a_writer_keeps_its_rows_for_a_day": {
+          "function": "rtdb_effects::plaintext_hold::longest_hold_seconds",
+          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "find": "        PlaintextPlace::WriterRows => 900,\n    }\n}\n\n#[cfg_attr",
+          "replace": "        PlaintextPlace::WriterRows => 86400,\n    }\n}\n\n#[cfg_attr"
+        },
+        "an_owner_keeps_its_rows_at_the_end": {
+          "function": "rtdb_effects::plaintext_hold::still_held",
+          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "find": "const fn still_held(age_us: u64, hold_us: u64) -> bool {\n    age_us < hold_us",
+          "replace": "const fn still_held(age_us: u64, hold_us: u64) -> bool {\n    age_us <= hold_us"
+        },
+        "an_untrue_port_is_believed": {
+          "function": "rtdb_effects::plan::driver::drive",
+          "file": "rust/crates/effects/src/plan/driver.rs",
+          "find": "        forall|goal: P::Goal| #[trigger] leads::<Q, A, E, P>(first, goal) && truthful::<Q, A, E, X, P, T, F>(port)\n            ==> (out",
+          "replace": "        forall|goal: P::Goal| #[trigger] leads::<Q, A, E, P>(first, goal)\n            ==> (out"
+        },
+        "every_turn_negates_invariant": {
+          "function": "rtdb_effects::actor::exclusive::every_turn_keeps_the_invariant",
+          "file": "rust/crates/effects/src/actor/exclusive.rs",
+          "find": "        ensures out.holds(),\n",
+          "replace": "        ensures !out.holds(),\n"
+        },
+        "passes_is_ending_answers_true": {
+          "function": "rtdb_effects::actor::passes::Passes::is_ending",
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "find": "Self::Resting | Self::Passing { again: _ } => false,",
+          "replace": "Self::Resting | Self::Passing { again: _ } => true,"
+        },
+        "passes_step_returns_stopped": {
+          "function": "rtdb_effects::actor::passes::Passes::step",
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "find": "        (next, started)\n",
+          "replace": "        let _ = next;\n        (Passes::Stopped, started)\n"
+        },
+        "the_started_effects_are_forgotten": {
+          "function": "rtdb_effects::actor::contract::every_run_keeps_the_invariant",
+          "file": "rust/crates/effects/src/actor/contract.rs",
+          "find": "    (core, Ghost(live))",
+          "replace": "    (core, Ghost(running@))"
         }
       }
     },
@@ -5662,6 +5806,18 @@
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs",
           "find": "{ self.at }",
           "replace": "{ self.floor }"
+        },
+        "spans_below_inverts_less": {
+          "function": "rtdb_fold_persisted::persisted::read_set::feed::spans::below",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "find": "fn below(left: &[u8], right: &[u8]) -> bool { matches!(lex_native::compare(left, right), Ordering::Less) }",
+          "replace": "fn below(left: &[u8], right: &[u8]) -> bool { !matches!(lex_native::compare(left, right), Ordering::Less) }"
+        },
+        "spans_corner_zeroes_fill_byte": {
+          "function": "rtdb_fold_persisted::persisted::read_set::feed::spans::corner",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "find": "        fill, fill, fill, fill, fill, fill, fill, fill,\n    ];",
+          "replace": "        fill, fill, fill, fill, fill, fill, fill, 0,\n    ];"
         }
       }
     },
@@ -7055,6 +7211,19 @@
           "file": "rust/crates/geometry/src/topology/exposed.rs",
           "find": "{ !(self.drawn || self.left && self.right) }",
           "replace": "{ !self.drawn }"
+        }
+      }
+    },
+    "rust/crates/grpc": {
+      "required": {
+        "rtdb_grpc::relayed_call::Opening::takes": "rust/crates/grpc/src/relayed_call.rs"
+      },
+      "controls": {
+        "a_session_carries_any_number_of_calls": {
+          "function": "rtdb_grpc::relayed_call::Opening::takes",
+          "file": "rust/crates/grpc/src/relayed_call.rs",
+          "find": "        *self = Self::Used;\n",
+          "replace": ""
         }
       }
     },
@@ -10992,6 +11161,33 @@
         }
       }
     },
+    "rust/crates/net": {
+      "required": {
+        "rtdb_net::listen::listen_step::admit": "rust/crates/net/src/listen/listen_step.rs",
+        "rtdb_net::listen::listen_step::overdue": "rust/crates/net/src/listen/listen_step.rs",
+        "rtdb_net::listen::listen_step::waiting": "rust/crates/net/src/listen/listen_step.rs"
+      },
+      "controls": {
+        "every_try_starts_the_wait_again": {
+          "function": "rtdb_net::listen::listen_step::waiting",
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "        Some(start) => Some(start),",
+          "replace": "        Some(_) => Some(now),"
+        },
+        "one_place_too_many": {
+          "function": "rtdb_net::listen::listen_step::admit",
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "    if serving < places {\n        Arrival::Serve",
+          "replace": "    if serving <= places {\n        Arrival::Serve"
+        },
+        "the_limit_is_passed_over": {
+          "function": "rtdb_net::listen::listen_step::overdue",
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "now >= start && now - start >= limit",
+          "replace": "now >= start && now - start > limit"
+        }
+      }
+    },
     "rust/crates/plan": {
       "left_out": {
         "rust/crates/plan/src/node_walk.rs": 2
@@ -11177,6 +11373,26 @@
           "file": "rust/crates/pool-feed/src/feed_step.rs",
           "find": "let from = if floor + 1 > low { floor + 1 } else { low };",
           "replace": "let from = if floor > low { floor } else { low };"
+        }
+      }
+    },
+    "rust/crates/query": {
+      "required": {
+        "rtdb_query::limit_bounds::checked_row_count": "rust/crates/query/src/limit_bounds.rs",
+        "rtdb_query::limit_bounds::sort_prefix_len": "rust/crates/query/src/limit_bounds.rs"
+      },
+      "controls": {
+        "admit_negative_count": {
+          "function": "rtdb_query::limit_bounds::checked_row_count",
+          "file": "rust/crates/query/src/limit_bounds.rs",
+          "find": "value < 0 || value > i64::MAX as i128",
+          "replace": "value > i64::MAX as i128"
+        },
+        "forget_offset_in_prefix": {
+          "function": "rtdb_query::limit_bounds::sort_prefix_len",
+          "file": "rust/crates/query/src/limit_bounds.rs",
+          "find": "offset.saturating_add(fetch.unwrap_or(cap)).min(cap)",
+          "replace": "fetch.unwrap_or(cap).min(cap)"
         }
       }
     },
@@ -11789,6 +12005,54 @@
         }
       }
     },
+    "rust/crates/read-tiers": {
+      "required": {
+        "rtdb_read_tiers::cache_step::Erases::another": "rust/crates/read-tiers/src/cache_step.rs",
+        "rtdb_read_tiers::cache_step::Erases::count": "rust/crates/read-tiers/src/cache_step.rs",
+        "rtdb_read_tiers::cache_step::Erases::none": "rust/crates/read-tiers/src/cache_step.rs",
+        "rtdb_read_tiers::cache_step::keeps": "rust/crates/read-tiers/src/cache_step.rs",
+        "rtdb_read_tiers::cache_step::outlives": "rust/crates/read-tiers/src/cache_step.rs",
+        "rtdb_read_tiers::cache_step::serves": "rust/crates/read-tiers/src/cache_step.rs"
+      },
+      "controls": {
+        "a_forgotten_copy_comes_back": {
+          "function": "rtdb_read_tiers::cache_step::outlives",
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "find": "Some(forgotten) => forgotten < at, None => true }\n}\n\n/// How often",
+          "replace": "Some(forgotten) => forgotten <= at, None => true }\n}\n\n/// How often"
+        },
+        "a_read_from_before_the_erase_is_kept": {
+          "function": "rtdb_read_tiers::cache_step::keeps",
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "find": "-> bool { brought.live && brought.unrevoked && brought.vacant }\n\n/// Whether the disk",
+          "replace": "-> bool { brought.live && brought.vacant }\n\n/// Whether the disk"
+        },
+        "an_ended_lease_is_served": {
+          "function": "rtdb_read_tiers::cache_step::serves",
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "find": "-> bool { found.live && found.here && found.asked && found.unrevoked }\n\n#[cfg_attr",
+          "replace": "-> bool { found.here && found.asked && found.unrevoked }\n\n#[cfg_attr"
+        },
+        "an_erase_does_not_count": {
+          "function": "rtdb_read_tiers::cache_step::Erases::another",
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "find": "self.0 = if self.0 == u64::MAX { 0 } else { self.0 + 1 };",
+          "replace": ""
+        },
+        "erases_count_reports_wrong_value": {
+          "function": "rtdb_read_tiers::cache_step::Erases::count",
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "find": "pub fn count(&self) -> u64 { self.0 }",
+          "replace": "pub fn count(&self) -> u64 { if self.0 == 0 { 1 } else { 0 } }"
+        },
+        "erases_none_starts_at_one": {
+          "function": "rtdb_read_tiers::cache_step::Erases::none",
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "find": "pub fn none() -> Self { Self(0) }",
+          "replace": "pub fn none() -> Self { Self(1) }"
+        }
+      }
+    },
     "rust/crates/reclaim": {
       "required": {
         "rtdb_reclaim::birth_release::BirthReleaseCheck::may_check_kept": "rust/crates/reclaim/src/birth_release.rs",
@@ -12168,6 +12432,66 @@
         }
       }
     },
+    "rust/crates/resolve": {
+      "required": {
+        "rtdb_resolve::resolver::patch_groups::grouped": "rust/crates/resolve/src/resolver/patch_groups.rs"
+      },
+      "controls": {
+        "a_document_is_dropped": {
+          "function": "rtdb_resolve::resolver::patch_groups::grouped",
+          "file": "rust/crates/resolve/src/resolver/patch_groups.rs",
+          "find": "taken[label].push(at);",
+          "replace": "if at > 0 { taken[label].push(at); }"
+        }
+      }
+    },
+    "rust/crates/row-deadlines": {
+      "required": {
+        "rtdb_row_deadlines::head_fence::fences_publication": "rust/crates/row-deadlines/src/head_fence.rs",
+        "rtdb_row_deadlines::sweep_run::SweepRun::on": "rust/crates/row-deadlines/src/sweep_run.rs",
+        "rtdb_row_deadlines::sweep_run::SweepRun::step": "rust/crates/row-deadlines/src/sweep_run.rs",
+        "rtdb_row_deadlines::sweep_run::begin": "rust/crates/row-deadlines/src/sweep_run.rs"
+      },
+      "controls": {
+        "accept_an_unmoved_head": {
+          "function": "rtdb_row_deadlines::head_fence::fences_publication",
+          "file": "rust/crates/row-deadlines/src/head_fence.rs",
+          "find": "-> bool { before < after }",
+          "replace": "-> bool { before <= after }"
+        },
+        "an_unmoved_head_is_enough": {
+          "function": "rtdb_row_deadlines::sweep_run::SweepRun::on",
+          "file": "rust/crates/row-deadlines/src/sweep_run.rs",
+          "find": "Next::Ask(Act::Move(head), SweepRun { seen, stage: Stage::Moving })",
+          "replace": "Next::Ask(Act::Names(head), SweepRun { seen, stage: Stage::Naming })"
+        },
+        "sweep_run_step_skips_on": {
+          "function": "rtdb_row_deadlines::sweep_run::SweepRun::step",
+          "file": "rust/crates/row-deadlines/src/sweep_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        let _ = answer;\n        Next::Done(Ok(Swept::Deleted))\n"
+        },
+        "the_position_that_was_seen_is_forgotten": {
+          "function": "rtdb_row_deadlines::sweep_run::begin",
+          "file": "rust/crates/row-deadlines/src/sweep_run.rs",
+          "find": "SweepRun { seen, stage: Stage::Looking }",
+          "replace": "{ let _ = seen; SweepRun { seen: 0, stage: Stage::Looking } }"
+        }
+      }
+    },
+    "rust/crates/s3": {
+      "required": {
+        "rtdb_s3::version_step::valid_object_version": "rust/crates/s3/src/version_step.rs"
+      },
+      "controls": {
+        "s3_allow_empty": {
+          "function": "rtdb_s3::version_step::valid_object_version",
+          "file": "rust/crates/s3/src/version_step.rs",
+          "find": "    !version.is_empty() && !(version.len() == 4 && version[0] == b'n' && version[1] == b'u' && version[2] == b'l' && version[3] == b'l')",
+          "replace": "    !(version.len() == 4 && version[0] == b'n' && version[1] == b'u' && version[2] == b'l' && version[3] == b'l')"
+        }
+      }
+    },
     "rust/crates/seal": {
       "required": {
         "rtdb_seal::chunk_nonce::ChunkNonces::draw": "rust/crates/seal/src/chunk_nonce.rs",
@@ -12467,6 +12791,26 @@
         }
       }
     },
+    "rust/crates/sql-indexes": {
+      "required": {
+        "rtdb_sql_indexes::search::term_walk::posting_of": "rust/crates/sql-indexes/src/search/term_walk.rs",
+        "rtdb_sql_indexes::search::term_walk::terms_met": "rust/crates/sql-indexes/src/search/term_walk.rs"
+      },
+      "controls": {
+        "a_second_slice_puts_a_version_out": {
+          "function": "rtdb_sql_indexes::search::term_walk::terms_met",
+          "file": "rust/crates/sql-indexes/src/search/term_walk.rs",
+          "find": "        Some(count) => Some(count),",
+          "replace": "        Some(_) => None,"
+        },
+        "a_slice_adds_its_term_again": {
+          "function": "rtdb_sql_indexes::search::term_walk::posting_of",
+          "file": "rust/crates/sql-indexes/src/search/term_walk.rs",
+          "find": "        Posting::Repeated\n",
+          "replace": "        Posting::New\n"
+        }
+      }
+    },
     "rust/crates/sql-syntax": {
       "required": {
         "rtdb_sql_syntax::precedence::binds_at": "rust/crates/sql-syntax/src/precedence.rs",
@@ -12707,6 +13051,19 @@
           "file": "rust/crates/store-fs/src/settled.rs",
           "find": "        generation[0], generation[1], generation[2], generation[3],",
           "replace": "        0, generation[1], generation[2], generation[3],"
+        }
+      }
+    },
+    "rust/crates/text": {
+      "required": {
+        "rtdb_text::query::expr::Expr::matches": "rust/crates/text/src/query/expr.rs"
+      },
+      "controls": {
+        "a_negation_is_ignored": {
+          "function": "rtdb_text::query::expr::Expr::matches",
+          "file": "rust/crates/text/src/query/expr.rs",
+          "find": "            Self::Not(operand) => !operand.matches(frequencies, phrases),",
+          "replace": "            Self::Not(operand) => operand.matches(frequencies, phrases),"
         }
       }
     },
@@ -15592,6 +15949,66 @@
           "file": "rust/crates/typed/src/fence/actor.rs",
           "find": "        self.0.cmp(&other.0)\n",
           "replace": "        Ordering::Equal\n"
+        },
+        "fence_actor_new_zeroes_digest": {
+          "function": "rtdb_typed::fence::actor::FenceActor::new",
+          "file": "rust/crates/typed/src/fence/actor.rs",
+          "find": "    pub const fn new(digest: Digest) -> Self { Self(digest) }",
+          "replace": "    pub const fn new(digest: Digest) -> Self { let _ = digest; Self([0; 32]) }"
+        },
+        "fence_actor_digest_zeroes_bytes": {
+          "function": "rtdb_typed::fence::actor::FenceActor::digest",
+          "file": "rust/crates/typed/src/fence/actor.rs",
+          "find": "    pub const fn digest(self) -> Digest { self.0 }",
+          "replace": "    pub const fn digest(self) -> Digest { [0; 32] }"
+        },
+        "fence_actor_eq_is_inverted": {
+          "function": "rtdb_typed::fence::actor::FenceActor::eq",
+          "file": "rust/crates/typed/src/fence/actor.rs",
+          "find": "        proof! { if same { assert(self.0@ =~= other.0@); } }\n        same",
+          "replace": "        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same"
+        },
+        "fence_actor_partial_cmp_answers_none": {
+          "function": "rtdb_typed::fence::actor::FenceActor::partial_cmp",
+          "file": "rust/crates/typed/src/fence/actor.rs",
+          "find": "    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }"
+        },
+        "tenure_eq_ignores_epoch": {
+          "function": "rtdb_typed::owner_counter::address::Tenure::eq",
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "find": "        same && self.owner == other.owner && self.epoch == other.epoch",
+          "replace": "        same && self.owner == other.owner"
+        },
+        "tenure_partial_cmp_answers_none": {
+          "function": "rtdb_typed::owner_counter::address::Tenure::partial_cmp",
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "find": "impl PartialOrd for Tenure {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(tenure_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }\n}",
+          "replace": "impl PartialOrd for Tenure {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(tenure_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }\n}"
+        },
+        "key_eq_is_inverted": {
+          "function": "rtdb_typed::owner_counter::address::Key::eq",
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "find": "        matches!(self.cmp(other), Ordering::Equal)",
+          "replace": "        !matches!(self.cmp(other), Ordering::Equal)"
+        },
+        "key_partial_cmp_answers_none": {
+          "function": "rtdb_typed::owner_counter::address::Key::partial_cmp",
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "find": "impl PartialOrd for Key {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(key_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }\n}",
+          "replace": "impl PartialOrd for Key {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(key_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }\n}"
+        },
+        "address_partial_cmp_answers_none": {
+          "function": "rtdb_typed::owner_counter::address::Address::partial_cmp",
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "find": "impl PartialOrd for Address {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(address_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }\n}",
+          "replace": "impl PartialOrd for Address {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(address_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }\n}"
+        },
+        "address_cmp_ignores_key": {
+          "function": "rtdb_typed::owner_counter::address::Address::cmp",
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "find": "                Ordering::Equal => self.key.cmp(&other.key),",
+          "replace": "                Ordering::Equal => Ordering::Equal,"
         }
       }
     },
@@ -18674,6 +19091,30 @@
           "file": "rust/crates/value/src/error.rs",
           "find": "self.with_key(Key::after(refusal.prior_use_unknown()))",
           "replace": "self.with_key(Key::Compared)"
+        },
+        "write_end_effect_always_not_applied": {
+          "function": "rtdb_value::error::write_end::WriteEnd::effect",
+          "file": "rust/crates/value/src/error/write_end.rs",
+          "find": "    pub fn effect(&self) -> OutcomeEffect { self.0.effect() }",
+          "replace": "    pub fn effect(&self) -> OutcomeEffect { OutcomeEffect::NotApplied }"
+        },
+        "write_end_into_anomaly_loses_prior_use_doubt": {
+          "function": "rtdb_value::error::write_end::WriteEnd::into_anomaly",
+          "file": "rust/crates/value/src/error/write_end.rs",
+          "find": "    pub fn into_anomaly(self) -> Anomaly { self.0 }",
+          "replace": "    pub fn into_anomaly(self) -> Anomaly { self.0.with_prior_use_unknown() }"
+        },
+        "witnessed_lower_as_timestamp_answers_zero": {
+          "function": "rtdb_value::lapse::WitnessedLower::as_timestamp",
+          "file": "rust/crates/value/src/lapse.rs",
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.at()))]\n    pub const fn as_timestamp(self) -> Timestamp {\n        self.0\n    }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.at()))]\n    pub const fn as_timestamp(self) -> Timestamp {\n        Timestamp(0)\n    }"
+        },
+        "beside_decimal_swaps_arguments": {
+          "function": "rtdb_value::order::number::beside_decimal",
+          "file": "rust/crates/value/src/order/number.rs",
+          "find": "        (Some(one), Some(other)) => decimal_order::decimals(one, left_places, other, right_places),",
+          "replace": "        (Some(one), Some(other)) => decimal_order::decimals(other, right_places, one, left_places),"
         }
       }
     },

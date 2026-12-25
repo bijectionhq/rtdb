@@ -231,6 +231,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_displaced_law_returns_none_none": {
+      "defect": "The displaced-range law drops both halves of the cut window.",
+      "mutate": [
+        {
+          "file": "verification/verus/time_spans/laws.rs",
+          "find": "    (past(lo, hi, mask, true), past(lo, hi, mask, false))",
+          "replace": "    let _ = (lo, hi, mask);\n    (None, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/time_spans/laws.rs",
+          "function": "a_displaced_range_cuts_a_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

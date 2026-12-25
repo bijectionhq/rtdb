@@ -121,6 +121,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "stated_new_zeroes_length": {
+      "defect": "Stated::new ignores the given length and stores zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/stated.rs",
+          "find": "    pub fn new(length: u64) -> Self { Self { length } }",
+          "replace": "    pub fn new(length: u64) -> Self { let _ = length; Self { length: 0 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/stated.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_stated_length_law_returns_none": {
+      "defect": "The arrival law returns None even when the length fits the grant.",
+      "mutate": [
+        {
+          "file": "verification/verus/stated_length/laws.rs",
+          "find": "    Some(held)\n}",
+          "replace": "    let _ = held;\n    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stated_length/laws.rs",
+          "function": "a_stated_length_takes_room_as_it_arrives",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

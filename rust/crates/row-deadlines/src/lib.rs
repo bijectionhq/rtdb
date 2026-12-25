@@ -18,11 +18,13 @@ pub use ended_copies::{StandingWakes, StoredIndex, Unreached};
 mod lost_page;
 mod stored;
 mod page_sweep;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sweep_run;
 pub use page_sweep::PageSweep;
 mod store;
 pub use store::{DeadlineStore, EventTimer, NamedSlot, TimerId, TimerNames};
 pub use rtdb_keys::lineage::{ErasedPlaces, ErasedRows};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_fence;
 pub use head_fence::fences_publication;
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, ops::Range, sync::{Arc, atomic::{AtomicU64, Ordering}}};

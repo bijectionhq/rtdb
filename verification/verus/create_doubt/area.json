@@ -85,6 +85,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_law_returns_zero_sends": {
+      "defect": "The unanswered-edit law returns 0 instead of sent.",
+      "mutate": [
+        {
+          "file": "verification/verus/create_doubt/laws.rs",
+          "find": "        if let Next::Unknown = doubt.read(false, true) {\n            return sent;\n        }",
+          "replace": "        if let Next::Unknown = doubt.read(false, true) {\n            return 0;\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/create_doubt/laws.rs",
+          "function": "an_edit_without_answers_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

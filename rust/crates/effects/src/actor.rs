@@ -8,8 +8,11 @@
 //! [`drive_exclusive`] one act runs at a time on what the actor alone holds, sources go in the order the state gives them,
 //! and a source may end an act early.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod contract;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod exclusive;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod passes;
 #[cfg(any(test, feature = "deterministic"))]
 pub mod tla;

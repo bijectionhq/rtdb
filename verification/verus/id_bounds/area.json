@@ -112,6 +112,57 @@
           "category": "precondition not satisfied"
         }
       ]
+    },
+    "bound_inverts_match": {
+      "defect": "bound returns an id when the comparison operator does not fit the direction.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/point_ids.rs",
+          "find": "            if fits { Some(id) } else { None }",
+          "replace": "            if !fits { Some(id) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/point_ids.rs",
+          "function": "bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "point_ids_returns_empty_when_unbounded": {
+      "defect": "point_ids returns Some(empty) when no single id bound is found.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/point_ids.rs",
+          "find": "            Some(ids)\n        }\n        None => None,\n    }\n}",
+          "replace": "            Some(ids)\n        }\n        None => Some(ids),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/point_ids.rs",
+          "function": "point_ids",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "through_drops_the_conjunction": {
+      "defect": "through returns an empty conjunction instead of the bounded filter.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/recorded_answer/early_page.rs",
+          "find": "    Filter::And(terms)\n}",
+          "replace": "    let _ = terms;\n    Filter::And(Vec::new())\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/recorded_answer/early_page.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

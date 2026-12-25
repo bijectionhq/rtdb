@@ -841,6 +841,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "write_many_answers_empty": {
+      "defect": "write_many drops every encoded row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "    let out = push_rows(Vec::new(), 1, rows);\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(out@ =~= many(rows@)); }\n    out",
+          "replace": "    let out = push_rows(Vec::new(), 1, rows);\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(out@ =~= many(rows@)); }\n    let _ = out;\n    Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "write_many",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_many_reads_under_field_two": {
+      "defect": "read_many reads repeated rows under field 2 instead of field 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "pub fn read_many<A: Field, B: Field>(bytes: &[u8]) -> Result<Vec<(A, B)>, FieldError> { last_rows(bytes, 1) }",
+          "replace": "pub fn read_many<A: Field, B: Field>(bytes: &[u8]) -> Result<Vec<(A, B)>, FieldError> { last_rows(bytes, 2) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "read_many",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

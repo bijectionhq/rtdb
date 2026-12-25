@@ -370,6 +370,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_trim_check_always_says_no": {
+      "defect": "trims answers false even when older entries would be dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "            assert(self.view().skip(0) =~= self.view());\n        }\n        count > 1\n    }",
+          "replace": "            assert(self.view().skip(0) =~= self.view());\n        }\n        let _ = count;\n        false\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "function": "trims",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

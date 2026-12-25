@@ -3970,6 +3970,125 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_publication_version_is_lost": {
+      "defect": "The version helper drops a present version.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "find": "fn version(at: Option<u64>) -> Option<Version> {\n    match at { Some(at) => Some(Version(at)), None => None }\n}",
+          "replace": "fn version(at: Option<u64>) -> Option<Version> {\n    match at { Some(_) => None, None => None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "function": "version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_publication_position_is_lost": {
+      "defect": "The position helper drops a present position.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "find": "fn position(at: Option<u64>) -> Option<Lsn> {\n    match at { Some(at) => Some(Lsn(at)), None => None }\n}",
+          "replace": "fn position(at: Option<u64>) -> Option<Lsn> {\n    match at { Some(_) => None, None => None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "function": "position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_publication_time_is_lost": {
+      "defect": "The time helper drops a present timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "find": "fn time(at: Option<i64>) -> Option<Timestamp> {\n    match at { Some(at) => Some(Timestamp(at)), None => None }\n}",
+          "replace": "fn time(at: Option<i64>) -> Option<Timestamp> {\n    match at { Some(_) => None, None => None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "function": "time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_publication_version_message_is_lost": {
+      "defect": "Writing a version field drops a present version.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "find": "fn version_message(at: Option<Version>) -> Option<u64> {\n    match at { Some(at) => Some(at.0), None => None }\n}",
+          "replace": "fn version_message(at: Option<Version>) -> Option<u64> {\n    match at { Some(_) => None, None => None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "function": "version_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_publication_time_message_is_lost": {
+      "defect": "Writing a time field drops a present timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "find": "fn time_message(at: Option<Timestamp>) -> Option<i64> {\n    match at { Some(at) => Some(at.0), None => None }\n}",
+          "replace": "fn time_message(at: Option<Timestamp>) -> Option<i64> {\n    match at { Some(_) => None, None => None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "function": "time_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cold_successor_message_drops_its_frontier": {
+      "defect": "Writing a cold successor message leaves out its frontier.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "find": "        frontier: Some(frontier.0), manifest_key: Some(manifest_key), manifest: Some(manifest), successor_key: Some(successor_key),",
+          "replace": "        frontier: None, manifest_key: Some(manifest_key), manifest: Some(manifest), successor_key: Some(successor_key),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "function": "successor_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cold_summary_time_is_lost": {
+      "defect": "The cold summary time helper drops a present timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/cold_summary_fields.rs",
+          "find": "fn time(at: Option<i64>) -> Option<Timestamp> {\n    match at { Some(at) => Some(Timestamp(at)), None => None }\n}",
+          "replace": "fn time(at: Option<i64>) -> Option<Timestamp> {\n    match at { Some(_) => None, None => None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/cold_summary_fields.rs",
+          "function": "time",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

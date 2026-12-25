@@ -193,6 +193,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "beside_ignores_second_key": {
+      "defect": "beside treats equal places as equal series regardless of id.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/pages.rs",
+          "find": "    match lex::compare(a.0, b.0) {\n        Ordering::Equal => lex::compare(a.1, b.1),\n        other => other,\n    }",
+          "replace": "    match lex::compare(a.0, b.0) {\n        Ordering::Equal => Ordering::Equal,\n        other => other,\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/pages.rs",
+          "function": "beside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "begun_inverts_cursor_found": {
+      "defect": "begun starts with found set to cursor instead of !cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/pages.rs",
+          "find": "pub(super) fn begun(cursor: bool) -> Turn { Turn { found: !cursor, shown: 0, more: false } }",
+          "replace": "pub(super) fn begun(cursor: bool) -> Turn { Turn { found: cursor, shown: 0, more: false } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/pages.rs",
+          "function": "begun",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_lifetime_is_not_expired": {
+      "defect": "ends_at allows a zero lifetime offset to remain visible.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/verdict.rs",
+          "find": "        if offset <= 0 { return Some(i64::MIN); }",
+          "replace": "        if offset < 0 { return Some(i64::MIN); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/verdict.rs",
+          "function": "ends_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "first_end_takes_the_later_deadline": {
+      "defect": "first_end picks the later of two deadlines instead of the earlier.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/verdict.rs",
+          "find": "        (Some(left), Some(right)) => Some(if left < right { left } else { right }),",
+          "replace": "        (Some(left), Some(right)) => Some(if left < right { right } else { left }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/verdict.rs",
+          "function": "first_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_series_page_law_inverts_more": {
+      "defect": "The series-page law negates the more flag.",
+      "mutate": [
+        {
+          "file": "verification/verus/series_page/laws.rs",
+          "find": "    (shown, turn.more)\n}",
+          "replace": "    (shown, !turn.more)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/series_page/laws.rs",
+          "function": "a_page_goes_on_where_the_last_one_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

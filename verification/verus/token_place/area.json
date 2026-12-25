@@ -105,6 +105,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "after_refuses_a_matching_prefix": {
+      "defect": "after returns None even when bytes begin with head.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/token_place.rs",
+          "find": "    Some(&bytes[head.len()..])\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/token_place.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

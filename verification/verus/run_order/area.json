@@ -84,6 +84,23 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "the_step_law_answers_false_after_push": {
+      "defect": "another_step returns false even after pushing a step.",
+      "mutate": [
+        {
+          "file": "verification/verus/run_order/laws.rs",
+          "find": "            true\n        }\n        None => false,",
+          "replace": "            false\n        }\n        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/run_order/laws.rs",
+          "function": "another_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

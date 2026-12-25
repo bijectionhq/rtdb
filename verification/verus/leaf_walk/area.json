@@ -123,6 +123,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "stands_ahead_compares_backwards": {
+      "defect": "stands_ahead compares b ahead of a instead of a ahead of b.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/leaf_walk.rs",
+          "find": "    leaf_ahead((a.0, a.1.as_slice(), a.2.as_slice()), (b.0, b.1.as_slice(), b.2.as_slice()))",
+          "replace": "    leaf_ahead((b.0, b.1.as_slice(), b.2.as_slice()), (a.0, a.1.as_slice(), a.2.as_slice()))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/leaf_walk.rs",
+          "function": "stands_ahead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "begin_walk_drops_given_runs": {
+      "defect": "begin_walk clears the given run heads before arranging the walk.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/leaf_walk.rs",
+          "find": "    // A walk without a run has ended.\n    if heads.is_empty() { heads.push(None); }",
+          "replace": "    heads.clear();\n    heads.push(None);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/leaf_walk.rs",
+          "function": "begin_walk",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "first_entry_answers_none": {
+      "defect": "first_entry reports no next entry even when a run has a head.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/leaf_walk.rs",
+          "find": "    match head {\n        Some(head) => Some((run, head)),\n        None => None,\n    }",
+          "replace": "    match head {\n        Some(_) => None,\n        None => None,\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/leaf_walk.rs",
+          "function": "first_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

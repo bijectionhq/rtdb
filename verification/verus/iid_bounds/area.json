@@ -771,6 +771,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_file_range_law_swaps_bounds": {
+      "defect": "The file-range law returns (upper, lower) swapped.",
+      "mutate": [
+        {
+          "file": "verification/verus/iid_bounds/laws.rs",
+          "find": "    Some(ends)\n}",
+          "replace": "    Some((ends.1, ends.0))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/iid_bounds/laws.rs",
+          "function": "a_file_holds_no_id_outside_its_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

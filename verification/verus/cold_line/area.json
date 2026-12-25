@@ -98,6 +98,40 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "the_law_answers_a_timestamp_always": {
+      "defect": "The told-file law returns Some(0) even when the file was not read.",
+      "mutate": [
+        {
+          "file": "verification/verus/cold_line/laws.rs",
+          "find": "    let out = asked_at(passed, covered, audit_owed, judged);\n    proof {\n        if out is Some && !walked.contains(file) {",
+          "replace": "    let _ = (passed, covered, audit_owed, judged);\n    let out = Some(0i64);\n    proof {\n        if out is Some && !walked.contains(file) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cold_line/laws.rs",
+          "function": "a_told_file_was_read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_dates_a_line_at_i64_min": {
+      "defect": "The last-audit law returns Some(i64::MIN) regardless of judged.",
+      "mutate": [
+        {
+          "file": "verification/verus/cold_line/laws.rs",
+          "find": "    assert(judged@[at]->0 == read);\n    out\n}",
+          "replace": "    assert(judged@[at]->0 == read);\n    let _ = out;\n    Some(i64::MIN)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cold_line/laws.rs",
+          "function": "a_line_is_not_dated_before_its_last_audit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

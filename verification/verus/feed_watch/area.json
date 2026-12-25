@@ -195,6 +195,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_translation_law_skips_follow": {
+      "defect": "The translation law updates counts without updating names.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_watch/laws.rs",
+          "find": "    if let Some(edge) = edge { follow(&mut names, by, name, edge); }",
+          "replace": "    let _ = (edge, by);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_watch/laws.rs",
+          "function": "the_translation_follows",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_watched_name_law_answers_false": {
+      "defect": "The watched-name wake law answers false.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_watch/laws.rs",
+          "find": "    first || second\n}",
+          "replace": "    let _ = (first, second);\n    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_watch/laws.rs",
+          "function": "a_watched_name_wakes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

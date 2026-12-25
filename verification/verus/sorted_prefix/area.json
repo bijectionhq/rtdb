@@ -115,6 +115,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "the_partition_law_answers_true": {
+      "defect": "The partition-together law answers true regardless of sorted_by.",
+      "mutate": [
+        {
+          "file": "verification/verus/sorted_prefix/laws.rs",
+          "find": "                assert(by_key(first, middle, sorted@[at]) == 0);\n            }\n        }\n    }\n    out\n}",
+          "replace": "                assert(by_key(first, middle, sorted@[at]) == 0);\n            }\n        }\n    }\n    let _ = out;\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sorted_prefix/laws.rs",
+          "function": "a_yes_keeps_each_partition_together",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

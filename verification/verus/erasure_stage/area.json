@@ -116,6 +116,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_law_keeps_throttled": {
+      "defect": "The first erasure-stage law returns before instead of after.",
+      "mutate": [
+        {
+          "file": "verification/verus/erasure_stage/laws.rs",
+          "find": "    (after, refused_alone(before, after, refused, true), refused_alone(before, after, refused, false))",
+          "replace": "    (before, refused_alone(before, after, refused, true), refused_alone(before, after, refused, false))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erasure_stage/laws.rs",
+          "function": "an_unread_table_refuses_no_write_to_another",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_inverts_unread_refusal": {
+      "defect": "The unread-table law negates refused_alone.",
+      "mutate": [
+        {
+          "file": "verification/verus/erasure_stage/laws.rs",
+          "find": "    refused_alone(before, after, true, unread)\n}",
+          "replace": "    !refused_alone(before, after, true, unread)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erasure_stage/laws.rs",
+          "function": "an_unread_table_stays_refused_until_it_is_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_returns_on_track_when_unread": {
+      "defect": "The late-stage law always reports OnTrack on the second step.",
+      "mutate": [
+        {
+          "file": "verification/verus/erasure_stage/laws.rs",
+          "find": "    (late, stage_after(late, true, all_read))",
+          "replace": "    let _ = all_read;\n    (late, ErasureStage::OnTrack)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erasure_stage/laws.rs",
+          "function": "late_is_first_met_by_order_and_forgotten_only_when_all_is_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

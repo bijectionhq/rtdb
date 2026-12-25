@@ -255,6 +255,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_law_skips_ending_a_turn": {
+      "defect": "The turn-advance law skips calling queue.end().",
+      "mutate": [
+        {
+          "file": "verification/verus/admission_queue/laws.rs",
+          "find": "    let _ = queue.end();\n    proof {\n        assert(queue.turns@ == turned(before));",
+          "replace": "    let _ = queue;\n    proof {\n        assert(queue.turns@ == turned(before));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/admission_queue/laws.rs",
+          "function": "each_turn_brings_the_others_nearer",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_ends_a_turn_instead_of_joining": {
+      "defect": "The newcomer law ends a turn instead of joining a newcomer.",
+      "mutate": [
+        {
+          "file": "verification/verus/admission_queue/laws.rs",
+          "find": "    let _ = queue.join(database);\n}",
+          "replace": "    let _ = database;\n    let _ = queue.end();\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/admission_queue/laws.rs",
+          "function": "a_newcomer_moves_nobody_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_skips_leaving": {
+      "defect": "The leave law leaves the waiter in the queue.",
+      "mutate": [
+        {
+          "file": "verification/verus/admission_queue/laws.rs",
+          "find": "    let _ = queue.leave(id);\n}",
+          "replace": "    let _ = (queue, id);\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/admission_queue/laws.rs",
+          "function": "no_turn_stays_with_one_that_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_admits_without_budget_check": {
+      "defect": "The slot-limit law admits unconditionally without checking decide.",
+      "mutate": [
+        {
+          "file": "verification/verus/admission_queue/laws.rs",
+          "find": "    if let Decision::Admit = decide(activation, &budgets) {\n        let _ = queue.admit(mine);\n    }",
+          "replace": "    let _ = decide(activation, &budgets);\n    let _ = queue.admit(mine);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/admission_queue/laws.rs",
+          "function": "no_more_slots_than_there_are",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_skips_passing_the_turn": {
+      "defect": "The paced-waiter law skips passing the held turn.",
+      "mutate": [
+        {
+          "file": "verification/verus/admission_queue/laws.rs",
+          "find": "    let _ = queue.pass(id);\n    !queue.is_anothers_turn(None)",
+          "replace": "    let _ = id;\n    !queue.is_anothers_turn(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/admission_queue/laws.rs",
+          "function": "a_paced_waiter_holds_nobody_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

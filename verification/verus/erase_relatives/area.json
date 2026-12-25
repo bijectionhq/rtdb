@@ -199,6 +199,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_look_law_answers_false": {
+      "defect": "The loss-look law answers false unconditionally.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_relatives/laws.rs",
+          "find": "    has_other_reader(children, own, editing, edges)\n}",
+          "replace": "    let _ = (children, own, editing, edges);\n    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_relatives/laws.rs",
+          "function": "a_look_beside_a_loss_misses_nobody",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_closed_register_law_answers_true": {
+      "defect": "The closed-register law answers true unconditionally.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_relatives/laws.rs",
+          "find": "    register.closes()\n}",
+          "replace": "    let _ = register;\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_relatives/laws.rs",
+          "function": "a_closed_register_that_is_free_misses_nobody",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_link_law_answers_true": {
+      "defect": "The link law answers true even when bearing is refused.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_relatives/laws.rs",
+          "find": "        Bearing::Other | Bearing::Spent => false,\n    }",
+          "replace": "        Bearing::Other | Bearing::Spent => true,\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_relatives/laws.rs",
+          "function": "a_link_keeps_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

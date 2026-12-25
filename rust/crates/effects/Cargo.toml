@@ -6,10 +6,14 @@ rust-version.workspace = true
 license = "MPL-2.0 AND LicenseRef-FSL-1.1-Apache-2.0"
 publish.workspace = true
 
+[package.metadata.verus]
+verify = true
+
 [features]
 deterministic = ["tokio/test-util"]
 buggify = []
 sancov = []
+verus = ["logkeeper-contract/verus", "rtdb-value/verus"]
 
 [dependencies]
 fault-sites.workspace = true

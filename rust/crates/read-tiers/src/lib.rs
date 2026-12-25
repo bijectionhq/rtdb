@@ -3,11 +3,14 @@
 //!
 //! Dependency direction: `rtdb-unit-store -> rtdb-read-tiers -> rtdb-blob`.
 //! Holds no keys, no plaintext, no `UnitOpener`, and no peer TLS server.
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod cache;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod cache_step;
 pub mod decoded_cache;
 pub mod disk_cache;

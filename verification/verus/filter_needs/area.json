@@ -106,6 +106,40 @@
           "category": "invariant not satisfied before loop"
         }
       ]
+    },
+    "conjuncts_returns_no_terms": {
+      "defect": "conjuncts skips taking the filter apart and returns an empty list.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/needs.rs",
+          "find": "    take_apart(filter, &mut out);\n    out",
+          "replace": "    let _ = filter;\n    out"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/needs.rs",
+          "function": "conjuncts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "take_apart_clears_its_terms": {
+      "defect": "take_apart clears the collected conjuncts before returning.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/needs.rs",
+          "find": "                one_term_more(earlier, filter, row);\n            }\n        }\n    }\n}",
+          "replace": "                one_term_more(earlier, filter, row);\n            }\n        }\n    }\n    out.clear();\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/needs.rs",
+          "function": "take_apart",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

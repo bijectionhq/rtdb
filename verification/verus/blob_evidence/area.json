@@ -271,6 +271,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_law_calls_every_object_same": {
+      "defect": "The metadata law answers ByHead::Same unconditionally.",
+      "mutate": [
+        {
+          "file": "verification/verus/blob_evidence/laws.rs",
+          "find": "    by_head(wanted, Some(length), stated, size)\n}",
+          "replace": "    let _ = (wanted, length, stated, size);\n    ByHead::Same\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/blob_evidence/laws.rs",
+          "function": "metadata_judges_the_content",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

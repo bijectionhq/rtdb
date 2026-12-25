@@ -62,6 +62,40 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "the_law_answers_no_deadline_for_unknown_file": {
+      "defect": "The unknown-file law returns None instead of the earliest deadline.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_units/laws.rs",
+          "find": "    earliest_due(due, unknown)\n}",
+          "replace": "    let _ = (due, unknown);\n    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_units/laws.rs",
+          "function": "a_file_without_evidence_is_owed_by_the_first_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_answers_no_deadline_for_owed_unit": {
+      "defect": "The single-unit law returns None instead of the unit's deadline.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_units/laws.rs",
+          "find": "    earliest_due(due, begins)\n}",
+          "replace": "    let _ = (due, begins);\n    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_units/laws.rs",
+          "function": "one_unit_keeps_a_file_owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

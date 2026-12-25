@@ -66,6 +66,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "the_scan_law_returns_after": {
+      "defect": "The scan law returns after without advancing.",
+      "mutate": [
+        {
+          "file": "verification/verus/registry_scan/laws.rs",
+          "find": "            None => return compared,",
+          "replace": "            None => return after,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/registry_scan/laws.rs",
+          "function": "each_position_is_compared",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

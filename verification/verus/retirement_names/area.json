@@ -318,6 +318,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "side_swaps_retired_and_added": {
+      "defect": "side swaps the retired and added slices.",
+      "mutate": [
+        {
+          "file": "verification/verus/retirement_names/laws.rs",
+          "find": "    Side { retired: of.0, added: of.1, reserved: of.2, seals: of.3 }",
+          "replace": "    Side { retired: of.1, added: of.0, reserved: of.2, seals: of.3 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retirement_names/laws.rs",
+          "function": "side",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

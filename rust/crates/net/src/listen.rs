@@ -18,6 +18,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{Acceptance, BoundListener, NetAddress, NetStream};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod listen_step;
 use listen_step::Arrival;
 

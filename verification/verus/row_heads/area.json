@@ -141,6 +141,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_newest_version_law_takes_last_head": {
+      "defect": "The newest-version law pops from the end instead of calling take.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_heads/laws.rs",
+          "find": "    let out = take(heads, next);",
+          "replace": "    let out = match heads.pop() { Some(h) => h, None => take(heads, next) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_heads/laws.rs",
+          "function": "the_newest_version_that_waits_is_read",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

@@ -587,6 +587,40 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "the_owners_law_skips_read_owner": {
+      "defect": "The unique-owner law skips reading the owner name.",
+      "mutate": [
+        {
+          "file": "verification/verus/table_name/laws.rs",
+          "find": "    let read = read_owner(name, 0);",
+          "replace": "    let _ = name;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/table_name/laws.rs",
+          "function": "two_owners_have_two_names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_artefacts_law_skips_read_artefact": {
+      "defect": "The unique-artefact law skips reading the artefact name.",
+      "mutate": [
+        {
+          "file": "verification/verus/table_name/laws.rs",
+          "find": "    let read = read_artefact(name);",
+          "replace": "    let _ = name;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/table_name/laws.rs",
+          "function": "two_artefacts_have_two_names",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

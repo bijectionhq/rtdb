@@ -152,6 +152,57 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "the_due_file_law_returns_empty": {
+      "defect": "The due-file law returns an empty list of chosen files.",
+      "mutate": [
+        {
+          "file": "verification/verus/job_choice/laws.rs",
+          "find": "    in_turn(files, at as u64, most, due)\n}",
+          "replace": "    let _ = (files, at, most, due);\n    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/job_choice/laws.rs",
+          "function": "every_due_file_is_first_at_its_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_older_file_law_omits_erase": {
+      "defect": "The older-file law drops the erase witness.",
+      "mutate": [
+        {
+          "file": "verification/verus/job_choice/laws.rs",
+          "find": "    if may_be_rewritten(level, taken, tainted, witness.is_some()) { Some(if tainted { witness } else { None }) } else { None }",
+          "replace": "    if may_be_rewritten(level, taken, tainted, witness.is_some()) { Some(None) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/job_choice/laws.rs",
+          "function": "a_job_on_an_older_file_names_the_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_merge_key_law_uses_base_epoch": {
+      "defect": "The merge-output law returns zero for the epoch bound.",
+      "mutate": [
+        {
+          "file": "verification/verus/job_choice/laws.rs",
+          "find": "            Some(after) => Some((after, place.ordinal)),",
+          "replace": "            Some(_) => Some((0, place.ordinal)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/job_choice/laws.rs",
+          "function": "the_outputs_of_a_merge_have_keys_of_their_own",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

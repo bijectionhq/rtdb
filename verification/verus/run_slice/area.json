@@ -135,6 +135,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_run_slice_law_returns_none": {
+      "defect": "The run-slice law returns None instead of the sliced runs.",
+      "mutate": [
+        {
+          "file": "verification/verus/run_slice/laws.rs",
+          "find": "    Some((first, kept))\n}",
+          "replace": "    let _ = (first, kept);\n    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/run_slice/laws.rs",
+          "function": "a_slice_keeps_the_run_of_each_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

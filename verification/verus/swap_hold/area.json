@@ -197,6 +197,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_pieces_law_returns_empty": {
+      "defect": "The pieces-once law returns an empty list of processed pieces.",
+      "mutate": [
+        {
+          "file": "verification/verus/swap_hold/laws.rs",
+          "find": "        }\n    }\n    out\n}",
+          "replace": "        }\n    }\n    let _ = out;\n    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/swap_hold/laws.rs",
+          "function": "a_step_comes_to_each_piece_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

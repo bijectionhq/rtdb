@@ -160,6 +160,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "write_header_drops_its_last_byte": {
+      "defect": "Writing a block header truncates its final byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_frame.rs",
+          "find": "        assert(out@ =~= old(out)@ + written_header(*header, Seq::empty()));\n    }\n}",
+          "replace": "        assert(out@ =~= old(out)@ + written_header(*header, Seq::empty()));\n    }\n    let _ = out.pop();\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_frame.rs",
+          "function": "write_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

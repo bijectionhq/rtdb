@@ -257,6 +257,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_four_merged_law_answers_true": {
+      "defect": "The four-merged law answers true regardless of file sizes.",
+      "mutate": [
+        {
+          "file": "verification/verus/merge_target/laws.rs",
+          "find": "    proof { if out { total_below(sizes@, target); } }\n    out",
+          "replace": "    proof { if out { total_below(sizes@, target); } }\n    let _ = out;\n    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/merge_target/laws.rs",
+          "function": "four_merged_stay_below_four_targets",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

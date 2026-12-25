@@ -269,6 +269,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_frame_range_law_swaps_bounds": {
+      "defect": "The frame-range law swaps the start and end counts.",
+      "mutate": [
+        {
+          "file": "verification/verus/series_axis/laws.rs",
+          "find": "    (before(at, samples, spacing, from), before(at, samples, spacing, to))",
+          "replace": "    (before(at, samples, spacing, to), before(at, samples, spacing, from))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/series_axis/laws.rs",
+          "function": "a_range_of_a_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

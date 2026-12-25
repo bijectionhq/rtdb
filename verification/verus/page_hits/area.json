@@ -119,6 +119,108 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "no_hits_starts_with_one_byte": {
+      "defect": "no_hits starts with a nonzero byte total.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "find": "pub(super) fn no_hits<K, T>() -> PageHits<K, T> { PageHits { kept: Vec::new(), next: None, bytes: 0 } }",
+          "replace": "pub(super) fn no_hits<K, T>() -> PageHits<K, T> { PageHits { kept: Vec::new(), next: None, bytes: 1 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "function": "no_hits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "may_enter_inverts_admission": {
+      "defect": "may_enter admits hits behind the cutoff and refuses hits before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "find": "                if let Some(next) = page.next { compares(before, position, next); }\n            }\n        }\n    }\n    out\n}",
+          "replace": "                if let Some(next) = page.next { compares(before, position, next); }\n            }\n        }\n    }\n    !out\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "function": "may_enter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "take_in_pops_the_inserted_hit": {
+      "defect": "take_in drops the last hit after inserting, losing one hit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "find": "                    assert(kept[if i < at { i } else { i + 1 }].position == p);\n                }\n            }\n        }\n    }\n}",
+          "replace": "                    assert(kept[if i < at { i } else { i + 1 }].position == p);\n                }\n            }\n        }\n    }\n    let _ = page.kept.pop();\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "function": "take_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "is_over_inverts_capacity_check": {
+      "defect": "is_over treats byte counts below capacity as over capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "find": "    page.kept.len() > limit || match capacity { Some(most) => page.bytes > most as u128, None => false }",
+          "replace": "    page.kept.len() > limit || match capacity { Some(most) => page.bytes < most as u128, None => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "function": "is_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "held_returns_empty_slice": {
+      "defect": "PageHits::held returns an empty slice instead of the held hits.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "find": "    pub(super) fn held(&self) -> &[Hit<K, T>] { self.kept.as_slice() }",
+          "replace": "    pub(super) fn held(&self) -> &[Hit<K, T>] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "function": "held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "next_returns_none": {
+      "defect": "PageHits::next forgets the first position turned away.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "find": "    pub(super) fn next(&self) -> Option<&K> { match &self.next { Some(next) => Some(next), None => None } }",
+          "replace": "    pub(super) fn next(&self) -> Option<&K> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

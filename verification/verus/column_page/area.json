@@ -499,6 +499,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_page_slice_answers_none": {
+      "defect": "Slicing a page in bounds answers none.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "        #[cfg(verus_keep_ghost)]\n        proof! { assert(out.rows() =~= self.rows().subrange(from as int, to as int)); }\n        Some(out)\n    }",
+          "replace": "        #[cfg(verus_keep_ghost)]\n        proof! { assert(out.rows() =~= self.rows().subrange(from as int, to as int)); }\n        let _ = out;\n        None\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "slice",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

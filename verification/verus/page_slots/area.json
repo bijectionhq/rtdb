@@ -80,6 +80,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_unnamed_law_marks_a_slot": {
+      "defect": "The unnamed-version law returns Some instead of None.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_slots/laws.rs",
+          "find": "    slot_for(op, None, evidence)\n}",
+          "replace": "    let _ = (op, evidence);\n    Some(Slot::Erased)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_slots/laws.rs",
+          "function": "a_version_that_no_erase_names_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_left_version_law_drops_the_slot": {
+      "defect": "The left-version law returns None for every version.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_slots/laws.rs",
+          "find": "    slot_for(op, named, evidence)\n}",
+          "replace": "    let _ = (op, named, evidence);\n    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_slots/laws.rs",
+          "function": "a_version_that_is_left_reads_as_the_erase_says",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_evidence_law_drops_the_slot": {
+      "defect": "The evidence law returns None instead of the named slot.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_slots/laws.rs",
+          "find": "    slot_for(op, Some(named), true)\n}",
+          "replace": "    let _ = (op, named);\n    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_slots/laws.rs",
+          "function": "evidence_does_not_outlast_the_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

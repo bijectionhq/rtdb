@@ -462,6 +462,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "f64_bits_flips_low_bit": {
+      "defect": "F64::bits flips the lowest bit of the stored representation.",
+      "mutate": [
+        {
+          "file": "verification/verus/value_bytes/model.rs",
+          "find": "    pub fn bits(self) -> (out: u64) ensures out == self.raw() { self.0 }",
+          "replace": "    pub fn bits(self) -> (out: u64) ensures out == self.raw() { self.0 ^ 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/value_bytes/model.rs",
+          "function": "bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "f64_order_key_returns_raw_bits": {
+      "defect": "F64::order_key returns raw bits instead of the order key.",
+      "mutate": [
+        {
+          "file": "verification/verus/value_bytes/model.rs",
+          "find": "    pub fn order_key(self) -> (out: u64)\n        ensures out == self.word(),\n    {\n        crate::float_bits::key(self.0)\n    }",
+          "replace": "    pub fn order_key(self) -> (out: u64)\n        ensures out == self.word(),\n    {\n        self.0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/value_bytes/model.rs",
+          "function": "order_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "f32_bits_flips_low_bit": {
+      "defect": "F32::bits flips the lowest bit of the stored representation.",
+      "mutate": [
+        {
+          "file": "verification/verus/value_bytes/model.rs",
+          "find": "    pub fn bits(self) -> (out: u32) ensures out == self.raw() { self.0 }",
+          "replace": "    pub fn bits(self) -> (out: u32) ensures out == self.raw() { self.0 ^ 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/value_bytes/model.rs",
+          "function": "bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

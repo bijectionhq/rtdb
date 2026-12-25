@@ -196,6 +196,23 @@
           "category": "invariant not satisfied before loop"
         }
       ]
+    },
+    "the_climb_law_answers_true_on_refusal": {
+      "defect": "The descendant-climb law answers true when climb is refused.",
+      "mutate": [
+        {
+          "file": "verification/verus/family_walk/laws.rs",
+          "find": "            Rise::Refused => return false,",
+          "replace": "            Rise::Refused => return true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/family_walk/laws.rs",
+          "function": "only_a_descendant_is_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

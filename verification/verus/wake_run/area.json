@@ -314,6 +314,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_waits_law_returns_quarantined": {
+      "defect": "The waits-end law ends as Quarantined instead of running the wait step.",
+      "mutate": [
+        {
+          "file": "verification/verus/wake_run/laws.rs",
+          "find": "    run.on(Told::Wait(wait, why))\n}",
+          "replace": "    let _ = (run, wait, why);\n    Next::Done(Err(Unfinished::Quarantined))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wake_run/laws.rs",
+          "function": "the_waits_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

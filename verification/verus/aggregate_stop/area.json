@@ -102,6 +102,23 @@
           "category": "precondition not satisfied"
         }
       ]
+    },
+    "copied_returns_empty_vec": {
+      "defect": "copied returns an empty byte vector instead of copying bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/aggregate_stop.rs",
+          "find": "    proof! { assert(copy@ =~= bytes@); }\n    copy",
+          "replace": "    proof! { assert(copy@ =~= bytes@); }\n    let _ = copy;\n    Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/aggregate_stop.rs",
+          "function": "copied",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

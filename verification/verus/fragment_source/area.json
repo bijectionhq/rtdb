@@ -61,6 +61,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_fragment_law_falls_back_on_nobody": {
+      "defect": "The fragment-source law returns Ok(own) even on Source::Nobody.",
+      "mutate": [
+        {
+          "file": "verification/verus/fragment_source/laws.rs",
+          "find": "        Source::Nobody(error) => Err(error),",
+          "replace": "        Source::Nobody(_) => Ok(own),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fragment_source/laws.rs",
+          "function": "a_fragment_gives_its_rows_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -163,6 +163,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "same_digest_is_inverted": {
+      "defect": "same_digest returns the negation of byte equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/binding.rs",
+          "find": "    proof! { if same { assert(held =~= asked); } }\n    same",
+          "replace": "    proof! { if same { assert(held =~= asked); } }\n    !same"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/binding.rs",
+          "function": "same_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

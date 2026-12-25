@@ -150,6 +150,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_passing_failure_law_answers_final": {
+      "defect": "The passing-failure law returns Verdict::Final.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_failure/laws.rs",
+          "find": "    assert(!(out is Final && passes));\n    out\n}",
+          "replace": "    assert(!(out is Final && passes));\n    let _ = out;\n    Verdict::Final\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_failure/laws.rs",
+          "function": "a_passing_failure_is_never_final",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_lasting_failure_law_answers_again": {
+      "defect": "The lasting-failure law returns Verdict::Again.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_failure/laws.rs",
+          "find": "    verdict(false, step, category)\n}",
+          "replace": "    let _ = (step, category);\n    Verdict::Again\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_failure/laws.rs",
+          "function": "a_failure_that_lasts_is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_manifest_law_answers_false": {
+      "defect": "The manifest-erase law reports that the settled manifest is not owed.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_failure/laws.rs",
+          "find": "    (owes_cold(false, settled, last_erase), owes_cold(false, last_erase, last_erase))",
+          "replace": "    (owes_cold(false, settled, last_erase), false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_failure/laws.rs",
+          "function": "a_manifest_waits_only_for_its_erases",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

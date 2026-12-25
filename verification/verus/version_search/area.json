@@ -120,6 +120,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_version_search_law_returns_none_on_found": {
+      "defect": "The version-search law returns None when the version is found.",
+      "mutate": [
+        {
+          "file": "verification/verus/version_search/laws.rs",
+          "find": "            Round::Found => return Some(at),",
+          "replace": "            Round::Found => return None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/version_search/laws.rs",
+          "function": "the_frame_of_a_version_is_found",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

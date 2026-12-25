@@ -63,6 +63,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "cursor_cut_zeroes_version": {
+      "defect": "CursorCut::cut zeroes the cut version.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/batch_cut.rs",
+          "find": "            Self::Section(cut) | Self::Ranked(cut) => cut,",
+          "replace": "            Self::Section(cut) | Self::Ranked(cut) => Cut { database: cut.database, version: Version(0) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/batch_cut.rs",
+          "function": "cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

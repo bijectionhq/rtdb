@@ -59,6 +59,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_later_time_law_keeps_the_version_open": {
+      "defect": "The later-time law ignores the raised floor and answers true.",
+      "mutate": [
+        {
+          "file": "verification/verus/pin_opens/laws.rs",
+          "find": "    !before_time_floor(Some(recorded), Timestamp(floor.at()))\n}",
+          "replace": "    let _ = recorded;\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pin_opens/laws.rs",
+          "function": "a_later_time_loses_the_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

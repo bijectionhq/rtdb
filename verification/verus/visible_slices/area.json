@@ -1058,6 +1058,23 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "valid_coverage_count_answers_zero": {
+      "defect": "ValidCoverage::count always reports zero runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/valid_coverage.rs",
+          "find": "    pub fn count(&self) -> usize { self.runs.len() }",
+          "replace": "    pub fn count(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/valid_coverage.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

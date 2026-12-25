@@ -172,6 +172,125 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "reached_compares_ticks_backwards": {
+      "defect": "reached checks whether at is after now instead of now after at.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+          "find": "fn reached(at: Tick, now: Tick) -> bool { now.checked_duration_since(at).is_some() }",
+          "replace": "fn reached(at: Tick, now: Tick) -> bool { at.checked_duration_since(now).is_some() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+          "function": "reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tick_duration_refuses_equal_ticks": {
+      "defect": "Tick::checked_duration_since refuses an equal earlier tick.",
+      "mutate": [
+        {
+          "file": "verification/verus/refused_files/proof.rs",
+          "find": "            if earlier.0 <= self.0 { Some(Elapsed(self.0 - earlier.0)) } else { None }",
+          "replace": "            if earlier.0 < self.0 { Some(Elapsed(self.0 - earlier.0)) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refused_files/proof.rs",
+          "function": "checked_duration_since",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_one_root_law_blames_table": {
+      "defect": "The one-root law returns Blame::Table on the third refusal.",
+      "mutate": [
+        {
+          "file": "verification/verus/refused_files/laws.rs",
+          "find": "    (first, second, blame(files, false, false, held, root))",
+          "replace": "    let _ = held;\n    (first, second, Blame::Table)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refused_files/laws.rs",
+          "function": "refusals_of_one_root_take_no_table_apart",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_later_refusal_law_blames_files": {
+      "defect": "The later-refusal law blames Files instead of Table.",
+      "mutate": [
+        {
+          "file": "verification/verus/refused_files/laws.rs",
+          "find": "    blame(files, false, false, held, second)\n}",
+          "replace": "    let _ = (files, held, second);\n    Blame::Files\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refused_files/laws.rs",
+          "function": "a_later_refusal_takes_the_table_apart",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_report_wait_law_asks_at_between": {
+      "defect": "The report-wait law asks at between instead of now.",
+      "mutate": [
+        {
+          "file": "verification/verus/refused_files/laws.rs",
+          "find": "    let _ = wait.asked(between, again);\n    wait.asked(now, again)\n}",
+          "replace": "    let _ = now;\n    let _ = wait.asked(between, again);\n    wait.asked(between, again)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refused_files/laws.rs",
+          "function": "a_report_does_not_prolong_a_wait",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_interval_law_resets_wait": {
+      "defect": "The report-interval law constructs a fresh Wait before the second ask, reporting twice.",
+      "mutate": [
+        {
+          "file": "verification/verus/refused_files/laws.rs",
+          "find": "    (one, wait.asked(second, again))\n}",
+          "replace": "    let mut other = Wait::new(retry_at, report_at);\n    (one, other.asked(second, again))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refused_files/laws.rs",
+          "function": "a_refusal_is_told_once_in_an_interval",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rare_passes_law_defers_report": {
+      "defect": "The rare-passes law sets the initial report time to again instead of lasts.",
+      "mutate": [
+        {
+          "file": "verification/verus/refused_files/laws.rs",
+          "find": "    let mut wait = Wait::new(lasts, lasts);\n    wait.asked(now, again)\n}",
+          "replace": "    let mut wait = Wait::new(lasts, again);\n    wait.asked(now, again)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refused_files/laws.rs",
+          "function": "a_failure_that_lasts_is_told_however_rare_the_passes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

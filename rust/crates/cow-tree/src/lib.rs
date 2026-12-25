@@ -5,6 +5,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod errors;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod split_step;
 
 use std::{

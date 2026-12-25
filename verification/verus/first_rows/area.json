@@ -85,6 +85,91 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "no_rows_sets_zero_room": {
+      "defect": "no_rows zeroes the room bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_rows.rs",
+          "find": "        assert(parted(before, out.rows@, gone, gone));\n    }\n    out",
+          "replace": "        assert(parted(before, out.rows@, gone, gone));\n    }\n    FirstRows { room: 0, ..out }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_rows.rs",
+          "function": "no_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "latest_row_reports_index_zero": {
+      "defect": "latest_row returns index 0 instead of the root's place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_rows.rs",
+          "find": "    proof! { the_root_is_the_latest(first.rows@, first.heap@, before); }\n    (latest, &first.rows[latest])",
+          "replace": "    proof! { the_root_is_the_latest(first.rows@, first.heap@, before); }\n    (0, &first.rows[latest])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_rows.rs",
+          "function": "latest_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replace_latest_skips_settling": {
+      "defect": "replace_latest skips sifting the new root down.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_rows.rs",
+          "find": "    #[cfg(verus_keep_ghost)]\n    proof_with! { Ghost(before) }\n    settled(first, later);\n    gone",
+          "replace": "    let _ = later;\n    gone"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_rows.rs",
+          "function": "replace_latest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "arranged_skips_heap_arrange": {
+      "defect": "arranged leaves the heap unordered.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_rows.rs",
+          "find": "    #[cfg(verus_keep_ghost)]\n    proof_with! { Ghost(by_latest(rows@, before)) }\n    heap::arrange(&mut first.heap, row_at, later);",
+          "replace": "    let _ = (row_at, later);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_rows.rs",
+          "function": "arranged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "into_rows_drops_all_rows": {
+      "defect": "FirstRows::into_rows returns an empty vector.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_rows.rs",
+          "find": "    pub(super) fn into_rows(self) -> Vec<T> { self.rows }",
+          "replace": "    pub(super) fn into_rows(self) -> Vec<T> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_rows.rs",
+          "function": "into_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

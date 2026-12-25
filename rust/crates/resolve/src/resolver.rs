@@ -25,6 +25,7 @@ use rtdb_tx::{ArrowDocumentWrite, TxOp, overflow};
 mod mutation_encoding;
 mod mutation_plans;
 use mutation_plans::MutationPlans;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod patch_groups;
 mod transaction_documents;
 use transaction_documents::{DocumentWrite, TransactionDocuments, validate_document_operation};

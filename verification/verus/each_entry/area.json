@@ -88,6 +88,23 @@
           "category": "unable to prove post-condition of closure"
         }
       ]
+    },
+    "the_law_returns_start_without_walking": {
+      "defect": "The every-entry law returns Ok(start) without calling each_entry.",
+      "mutate": [
+        {
+          "file": "verification/verus/each_entry/laws.rs",
+          "find": "    let out = each_entry(map, start, step);\n    proof {\n        if out is Ok {\n            let end = out->Ok_0;\n            let items = choose|items: Seq<(&'a K, &'a V)>|",
+          "replace": "    let _ = (map, step);\n    let out = Ok(start);\n    proof {\n        if out is Ok {\n            let end = out->Ok_0;\n            let items = choose|items: Seq<(&'a K, &'a V)>|"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/each_entry/laws.rs",
+          "function": "a_rule_for_one_entry_holds_for_every_one",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

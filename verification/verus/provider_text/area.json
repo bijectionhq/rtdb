@@ -249,6 +249,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_range_law_answers_true_on_none": {
+      "defect": "The partial-response law accepts a response without a range header.",
+      "mutate": [
+        {
+          "file": "verification/verus/provider_text/laws.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/provider_text/laws.rs",
+          "function": "a_part_is_taken_for_what_it_says",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_silent_page_law_returns_zero_told": {
+      "defect": "The silent-page law reports zero names told.",
+      "mutate": [
+        {
+          "file": "verification/verus/provider_text/laws.rs",
+          "find": "    (unsaid, told)\n}",
+          "replace": "    let _ = told;\n    (unsaid, 0)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/provider_text/laws.rs",
+          "function": "a_silent_page_told_every_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_open_body_law_answers_true": {
+      "defect": "The open-body law answers true for every coding list.",
+      "mutate": [
+        {
+          "file": "verification/verus/provider_text/laws.rs",
+          "find": "            assert(is_letter(codings@[at], 99));\n        }\n    }\n    whole\n}",
+          "replace": "            assert(is_letter(codings@[at], 99));\n        }\n    }\n    let _ = whole;\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/provider_text/laws.rs",
+          "function": "an_open_body_is_not_taken_as_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

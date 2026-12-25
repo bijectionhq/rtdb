@@ -161,6 +161,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "erases_starts_at_one": {
+      "defect": "Erases::none starts at one instead of zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "find": "    pub fn none() -> Self { Self(0) }",
+          "replace": "    pub fn none() -> Self { Self(1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erases_count_answers_zero": {
+      "defect": "Erases::count always reports zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "find": "    pub fn count(&self) -> u64 { self.0 }",
+          "replace": "    pub fn count(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

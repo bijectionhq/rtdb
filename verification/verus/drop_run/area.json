@@ -219,6 +219,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_law_forgets_the_restore_doubt": {
+      "defect": "The restore-doubt law returns the first failure instead of the doubt.",
+      "mutate": [
+        {
+          "file": "verification/verus/drop_run/laws.rs",
+          "find": "    match asked { Next::Ask(_, run) => run.on(Told::Failed(doubt)), other => other }\n}",
+          "replace": "    let _ = doubt;\n    asked\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/drop_run/laws.rs",
+          "function": "a_restore_that_may_still_finish_stops_the_drop",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -7,9 +7,13 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[package.metadata.verus]
+verify = true
+
 [features]
 # The fault decorator `faulty::Faulty`, over the one deterministic pipe (`logkeeper_net::SimWire`).
 test-support = ["logkeeper-net/sim-wire"]
+verus = ["logkeeper-contract/verus", "rtdb-crypto/verus", "rtdb-effects/verus", "rtdb-value/verus"]
 
 [dependencies]
 logkeeper-contract.workspace = true

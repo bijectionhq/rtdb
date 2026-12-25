@@ -68,6 +68,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "section_key_partial_cmp_answers_none": {
+      "defect": "SectionKey::partial_cmp answers None instead of the total order.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/key_order.rs",
+          "find": "    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/key_order.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_section_lookup_law_returns_none": {
+      "defect": "The section-lookup law returns None even when keys match.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_order/laws.rs",
+          "find": "        Some(value) => Some(*value),\n        None => None,",
+          "replace": "        Some(_) => None,\n        None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_order/laws.rs",
+          "function": "one_section_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -26,8 +26,11 @@
 
 use core::convert::Infallible;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod contract;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod driver;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lent;
 mod outcome;
 

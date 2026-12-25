@@ -11,13 +11,13 @@
 //! Verus area `plaintext_hold` checks [`longest_hold_seconds`] against `hold_seconds`. Link area `plaintext_hold` proves
 //! that equal to Lean `PlaintextPlaces.seconds`, for every place that Lean gives a bound.
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use std::time::Duration;
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use logkeeper_contract::effects::{Monotonic, Tick};
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::HeldSince;
 
 #[cfg(verus_keep_ghost)]
@@ -25,7 +25,8 @@ use vstd::prelude::*;
 
 /// A place that has values, or a key that opens them, for a bounded time.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: plaintext_hold
 pub enum PlaintextPlace {
     /// A page keyring, and the opened units and sections that live under its lease.
@@ -93,14 +94,14 @@ const fn still_held(age_us: u64, hold_us: u64) -> bool {
 /// The instant is the start of the read: an erase that ends later can be missing from its answer. The age counts the time
 /// that the host was suspended. Lean `PlaintextPlaces.dated_copy_is_gone` bounds the rows of an owner that drops them once
 /// this holds no more.
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[derive(Clone, Copy, Debug)]
 pub struct LastSeen {
     at: HeldSince,
     hold: Duration,
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl LastSeen {
     /// The longest that [`Self::over`] sleeps. A timer does not see a suspend, so it looks again this often, and an owner
     /// keeps its rows for at most this long after a wake that finds their hold over.
@@ -140,17 +141,17 @@ impl LastSeen {
     }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 fn micros(span: Duration) -> u64 {
     u64::try_from(span.as_micros()).unwrap_or(u64::MAX)
 }
 
 /// After the in-flight deadline of an erase and this long, no process has the value or a key that opens it.
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub const LONGEST_PLAINTEXT_HOLD: Duration = Duration::from_secs(longest_hold_seconds(PlaintextPlace::WriterRows));
 
 /// Whether `period` fits what `place` may keep. An owner asserts this in a constant.
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub const fn fits(period: Duration, place: PlaintextPlace) -> bool {
     period.as_nanos() <= Duration::from_secs(longest_hold_seconds(place)).as_nanos()
 }

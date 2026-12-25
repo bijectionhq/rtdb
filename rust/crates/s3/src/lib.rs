@@ -15,6 +15,7 @@ pub mod credential_port;
 pub mod errors;
 pub mod key_bucket;
 pub mod witness_registers;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod version_step;
 

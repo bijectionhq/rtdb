@@ -213,6 +213,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_judged_witness_loses_its_deadline": {
+      "defect": "Judging a live witness drops its next scheduled wake time.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "find": "    let due = if r.live.contains(&id) { due } else { None };\n    scheduled(r, id, due);",
+          "replace": "    let _ = due;\n    scheduled(r, id, None);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

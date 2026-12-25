@@ -1,3 +1,5 @@
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 
 //! Shared gRPC carriage for the RTDB protocol servers.
@@ -12,6 +14,7 @@ pub mod egress;
 mod errors;
 pub mod login;
 pub mod origin;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod relayed_call;
 pub mod request_body;
 pub mod router;

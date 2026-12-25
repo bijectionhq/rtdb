@@ -210,6 +210,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "never_answers_true": {
+      "defect": "The never predicate answers true.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "find": "fn never(_ours: (), _held: ()) -> bool { false }",
+          "replace": "fn never(_ours: (), _held: ()) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "function": "never",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "each_answers_false": {
+      "defect": "The each predicate answers false.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "find": "fn each(_time: &Timestamp, _until: &Timestamp) -> bool { true }",
+          "replace": "fn each(_time: &Timestamp, _until: &Timestamp) -> bool { false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "function": "each",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
