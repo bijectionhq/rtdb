@@ -471,7 +471,7 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
         Version(42),
         Some(head.live().freeze(key).unwrap()),
         &head,
-        Arc::clone(writer.erasure_reader.reading().unwrap().erasures()),
+        &writer.erasure_reader.reading().unwrap(),
         writer.flush_read().publications().unwrap(),
         rtdb_budget::memory::MemoryBudget::new(1 << 20),
         Arc::clone(&writer.store),

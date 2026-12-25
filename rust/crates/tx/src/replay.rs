@@ -23,6 +23,7 @@ use futures::StreamExt;
 use rtdb_format::log_record::{ContinuingRecord as Record};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, BoundedCatalogDecision, CatalogRefusal};
 use rtdb_catalog::CatalogEvent;
+use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::history::{KeptFork, Restore};
@@ -225,8 +226,8 @@ pub struct Committed {
     /// `RootPublish`.
     opened_before_publish: bool,
     /// Whether a catalog publication or a sketch drop was applied that neither the opened root nor a later `RootPublish`
-    /// covers.
-    unrooted_publication: bool,
+    /// covers, and the erase ledgers that all of them were masked under. None where there is no such record.
+    unrooted_publication: Option<LedgerMark>,
     /// The checkpoint basis and metadata still outside it.
     since_root: SinceRoot,
     /// The newest already-widened durable time fact an applied entry's header folded, from which a writer seated on
@@ -608,7 +609,7 @@ struct PreparedFold {
     root_publishes: Option<(Option<RootPublished>, RootPublished)>,
     cut: Option<PendingCut>,
     opened_before_publish: bool,
-    unrooted_publication: bool,
+    unrooted_publication: Option<LedgerMark>,
     since_root: SinceRoot,
     witnessed: Option<logkeeper_contract::DurableTimeFact>,
 }
@@ -622,7 +623,7 @@ impl<'a> ApplyCandidate<'a> {
             pending_fork: prefix.pending_fork,
             root_publishes: prefix.root_publishes.clone(),
             cut: prefix.cut.clone(), opened_before_publish: prefix.opened_before_publish,
-            unrooted_publication: prefix.unrooted_publication, since_root: prefix.since_root.clone(),
+            unrooted_publication: prefix.unrooted_publication.clone(), since_root: prefix.since_root.clone(),
             witnessed: prefix.witnessed,
         };
         Self { prefix, previous: Some(previous) }
@@ -991,7 +992,7 @@ impl Committed {
             self.transactions.rebase(installed)?;
         }
         self.cut = None;
-        self.unrooted_publication = false;
+        self.unrooted_publication = None;
         self.since_root = SinceRoot {
             delta_base: Some(Arc::clone(self.transactions.head().catalog())),
             metadata: self.since_root.metadata.filter(|at| *at > publish.frontier),
@@ -1125,7 +1126,7 @@ impl Committed {
             root_history: Default::default(),
             cut: None,
             opened_before_publish: false,
-            unrooted_publication: false,
+            unrooted_publication: None,
             since_root: SinceRoot { delta_base, metadata: None },
             witnessed: None,
             tail: None,
@@ -1588,7 +1589,20 @@ impl Committed {
 
     /// Whether the log above the newest root published files that root does not name, or dropped sketches, so that the
     /// next root names pages no erase job reached. Each job walks the files of registered roots.
-    pub fn holds_unrooted_publication(&self) -> bool { self.unrooted_publication }
+    pub fn holds_unrooted_publication(&self) -> bool { self.unrooted_publication.is_some() }
+
+    /// The erases that every such file was masked under. An erase past this mark still owes the next root its job.
+    pub fn unrooted_mark(&self) -> Option<&LedgerMark> { self.unrooted_publication.as_ref() }
+
+    /// Takes in a record that no root names yet, whose files were masked under `masked`. A record that does not say so counts as
+    /// masked under none.
+    fn holds_unrooted(&mut self, masked: Option<LedgerMark>) {
+        let masked = masked.unwrap_or_else(LedgerMark::empty);
+        self.unrooted_publication = Some(match self.unrooted_publication.take() {
+            Some(held) => held.earliest(&masked),
+            None => masked,
+        });
+    }
 
     /// The position through which the opened root already holds every record's effect.
     fn rooted_through(&self) -> Option<Version> {
@@ -2305,8 +2319,9 @@ impl Committed {
                         if !rtdb_fold_persisted::catalog::drops_only_dead(head.catalog(), &head.meta, &publication, self.compaction_horizon()) {
                             return Err(invalid("A publication drops rows of a table that a read before its last drop can still show"));
                         }
+                        let masked = publication.masked().cloned();
                         self.step_catalog(frame_version, CatalogEvent::Publish(publication))?;
-                        self.unrooted_publication = true;
+                        self.holds_unrooted(masked);
                     }
                 }
                 SectionFamily::Removed => {
@@ -2321,7 +2336,8 @@ impl Committed {
                     let event = CatalogEvent::DropSketches(dropped.tables);
                     if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(frame_version, &event)? {
                         self.step_catalog(frame_version, event)?;
-                        self.unrooted_publication = true;
+                        // The sketches after a drop hold no erased value, but every job passes over their pages once more.
+                        self.holds_unrooted(None);
                     }
                 }
                 SectionFamily::FlushCut => {

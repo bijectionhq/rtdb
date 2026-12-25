@@ -622,16 +622,17 @@ Every path that writes rows into files of its own follows one rule, because no e
 | --- | --- |
 | Flush and checkpoint | Resolves family erases, checks `root_erasure_current` before `RootPublish` and runs `cover_unrooted` after it |
 | Compaction and other derived files | Plan under each ancestor's ledger through its masking mark, as reads do. `publish_derived` first resolves every pending family erase, because a file built under the masks leaves out the closed rows and their units, and a later resolution would name none of them. It refuses `rtdb/publish-ledger-overtaken` when that is no longer exactly what counts, and the next root covers the entry |
-| Writer opening over a log tail | Where the tail published files no root names, owes the chain's jobs from the start of every ledger to its next root |
+| Writer opening over a log tail | Where the tail published files no root names, owes the chain's jobs past the mark that these files state to its next root |
 | Writerless boundary root | Masks all but the rows that a pending family erase still has to name, registers the root pending, checks `masking_current`, writes the object, runs the jobs, then publishes |
 | Filtered fork | Masks, checks `masking_current`, and arms the jobs once the birth object is listed and before the child's head is adopted |
 | Regional import | Projects the certified image and carries the erases applied to it as `ImportedRoot::owed`, which every reader of the birth root masks by, as readers of a recovered root do by `RootRef::owed` |
 | Shared fork and loss successor | Write no row files, so the erase reaches the parent's |
 | Recovery export | Copies sealed objects and records as they are; the import above owes their erases |
 
-The mark a writer's published files were masked under is kept in memory until a root names them, so it is lost when the writer stops first.
+Each publication in the log states the mark that its files were masked under (`Publication.masked`). The writer also keeps the oldest one in memory until a root names the files.
 A job that ran in between passed those files over.
-The next writer sees such a publication when it replays the log, and runs every erase of the chain over the root that names it.
+The next writer sees such a publication when it replays the log, and runs the erases past that mark over the root that names it. A file that says nothing owes every erase, and so does the first root after a drop of sketches.
+The masking mark of a ledger rises only over erases that stand in its log, in their order, so a mark that a writer read holds for each later reader of that ledger.
 
 The position of a root and the history it reflects say nothing about the masks its files were written under, so three questions ask one fact, whether an audit judged that root:
 

@@ -367,15 +367,12 @@ impl WriterCore {
     }
 
     /// Owes the chain's erase jobs over files the replayed log published and no root names, and over the sketch pages of a
-    /// root that follows a replayed sketch drop. The writer that published them
-    /// kept the mark they were masked under in memory alone, and a job that ran before it stopped passed them over, since
-    /// a job walks the files of registered roots. The mark is lost, so they are owed from the start of every ledger and
-    /// run for the next root, which names the files. A publication the opened root already holds owes nothing here, so a
-    /// failover between a root and the next publication runs no job.
+    /// root that follows a replayed sketch drop. A job that ran before their writer stopped passed them over, since a job walks
+    /// the files of registered roots. Each publication states the ledgers that its files were masked under, so only the erases
+    /// past the oldest of these marks are owed. They run for the next root, which names the files. A publication the opened root
+    /// already holds owes nothing here, so a failover between a root and the next publication runs no job.
     fn owe_erases_over_replayed_files(&mut self) -> Result<()> {
-        if self.require_prefix()?.holds_unrooted_publication() {
-            self.erasure_work().masked_under(&rtdb_fold_core::erasure::LedgerMark::empty());
-        }
+        if let Some(mark) = self.require_prefix()?.unrooted_mark().cloned() { self.erasure_work().masked_under(&mark); }
         Ok(())
     }
 

@@ -6210,6 +6210,40 @@ async fn a_successor_owes_the_erase_jobs_over_files_its_predecessor_published_an
     }
 }
 
+/// Unrun. A writer masks a flush under an erase, publishes its files and dies before a root names them. The publication says so, so
+/// the successor owes that erase nothing: its first root is published although no job can run.
+#[tokio::test]
+async fn a_successor_owes_no_job_for_an_erase_that_the_replayed_files_were_masked_under() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.apply_transaction(&super::put_subject(1, 1)).await.unwrap();
+    first.flush_writer().flush().await.unwrap().expect("live rows are due");
+    cell.erase(&mut first, &erase_subject(2)).await.unwrap();
+    first.apply_transaction(&put(3, 2, "after the erase")).await.unwrap();
+    let epoch = first.authority().unwrap();
+    let upload = first.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    first.flush_writer().append_tables(epoch, upload.upload().await.unwrap()).await.unwrap().expect("the tables publish");
+    let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    assert_eq!(first.state().unrooted_mark().and_then(|mark| mark.newest(*DATABASE.as_bytes())), Some(position));
+    let Head::Hot { writer: failed, .. } = handle.head().await.unwrap().value else { panic!("an awake head") };
+    drop(first);
+
+    log.silence(failed);
+    let next = log.log(&cell, [2; 32], DATABASE);
+    let current = next.head().await.unwrap();
+    let (won, writer) = seal_hot(&next, current.version).await;
+    let won = Won::failover(next, writer, cell.store.as_ref(), won).await.unwrap();
+    let mut second = writer_database(&cell).await;
+    second.options.reclaim = Arc::new(RefusedJobs(Arc::clone(&second.options.reclaim)));
+    second.options.due_reporter = None;
+    second.seat_lifecycle().open_writer(won).await.unwrap();
+    second.flush_writer().flush().await.unwrap();
+    assert!(second.withheld_root().is_none(), "no erase came after the mark of the files, so no job is owed");
+    assert!(second.flush_cut.unrooted.is_none());
+}
+
 /// Those of `names` that still open on the erased row. A unit an erase job punctured does not open.
 async fn still_holding_subject(cell: &Cell, names: &[String]) -> Vec<String> {
     let mut holding = Vec::new();

@@ -1,6 +1,7 @@
 use prost::Message;
 use rtdb_format::{IID_PREFIX_BYTES, IidPrefixRange, trie::{FileClass, FileMeta}};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::hash::Digest};
+use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_keys::names::{LineageId, UnitSeal};
 use rtdb_unit_store::recovery_point::{Reached, Recorded};
 use sha2::{Digest as _, Sha256};
@@ -300,6 +301,7 @@ pub struct PublishRecord {
     rows: Vec<Tally>,
     derivations: Vec<Derivation>,
     retirements: Vec<Retirement>,
+    masked: Option<LedgerMark>,
 }
 
 /// What a rewrite was planned as. Its inputs, and what became of their rows, come from [`KeptRows`].
@@ -1100,7 +1102,11 @@ impl PublishRecord {
         Self::try_from(wire)
     }
 
-    /// This record with every derived file it adds marked as planned under `ledgers`, the newest entry of each erase
+    /// The erase ledgers under which the files of this record were masked, as their writer read them. None where the record does
+    /// not say, and then an erase of any age can lack its mask there.
+    pub fn masked(&self) -> Option<&LedgerMark> { self.masked.as_ref() }
+
+    /// This record and every derived file it adds marked as planned under `ledgers`, the newest entry of each erase
     /// ledger by issuer, in place of any mark it carried.
     pub fn planned_under(self, ledgers: &[([u8; 16], Option<u64>)]) -> Result<Self> {
         let planned = publication::PlannedMark {
@@ -1124,6 +1130,7 @@ impl PublishRecord {
                 backfill.planned = Some(planned.clone());
             }
         }
+        wire.masked = Some(planned);
         Self::try_from(wire)
     }
 
@@ -1216,8 +1223,22 @@ impl TryFrom<proto::Publication> for PublishRecord {
             (Some(_), Some(_)) => return Err(invalid_publication("A publication both offloads and succeeds a cold manifest")),
         };
         let rows = accounts(&wire, &publication, cold.is_some() || !(derivations.is_empty() && retirements.is_empty()))?;
-        Ok(Self { wire, cold, publication, files, rows, derivations, retirements })
+        let masked = wire.masked.as_ref().map(ledger_mark).transpose()?;
+        Ok(Self { wire, cold, publication, files, rows, derivations, retirements, masked })
     }
+}
+
+/// The mark that a record states: each issuer once, in ascending order.
+fn ledger_mark(stated: &publication::PlannedMark) -> Result<LedgerMark> {
+    let mark = stated.ledgers.iter().map(|ledger| -> Result<([u8; 16], Option<u64>)> {
+        let issuer = ledger.issuer.as_deref().ok_or_else(|| missing("masked ledger issuer"))?;
+        let issuer = issuer.try_into().map_err(|_| invalid_publication("A masked ledger names no database"))?;
+        Ok((issuer, ledger.newest))
+    }).collect::<Result<Vec<_>>>()?;
+    if !mark.is_sorted_by(|(before, _), (after, _)| before < after) {
+        return Err(invalid_publication("The masked ledgers of a publication are not in ascending order"));
+    }
+    Ok(LedgerMark(mark))
 }
 
 impl TryFrom<&proto::Publication> for Publication {
@@ -1686,6 +1707,26 @@ mod tests {
         let (_, backfill) = witnessed.derivations()[0].backfill().unwrap();
         assert!(!backfill.planned_before([3; 16], 5));
         assert!(backfill.planned_before([3; 16], 6));
+    }
+
+    #[test]
+    fn a_record_says_under_which_erases_its_files_were_masked() {
+        let record = crate::derived_publication(1, Version(6), vec![(name(7), vec![derived_file(40)])]).unwrap();
+        assert_eq!(record.masked(), None, "a record without a mark states none");
+        let ledgers = [([3; 16], Some(5)), ([4; 16], None)];
+        let record = record.planned_under(&ledgers).unwrap();
+        let decoded = PublishRecord::try_from(proto::Publication::decode(record.wire().encode_to_vec().as_slice()).unwrap()).unwrap();
+        assert_eq!(decoded.masked(), Some(&LedgerMark(ledgers.to_vec())));
+
+        let stated = |change: &dyn Fn(&mut publication::PlannedMark)| {
+            let mut wire = record.wire().clone();
+            change(wire.masked.as_mut().unwrap());
+            PublishRecord::try_from(wire)
+        };
+        assert!(stated(&|mark| mark.ledgers.reverse()).is_err());
+        assert!(stated(&|mark| mark.ledgers[1].issuer = Some(vec![3; 16])).is_err(), "one ledger twice");
+        assert!(stated(&|mark| mark.ledgers[0].issuer = None).is_err());
+        assert!(stated(&|mark| mark.ledgers[0].issuer = Some(vec![3; 15])).is_err());
     }
 
     #[test]

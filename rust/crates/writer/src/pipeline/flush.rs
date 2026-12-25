@@ -792,6 +792,8 @@ pub(crate) struct CutUpload {
     allocations: Arc<rtdb_catalog::TableCatalog>,
     meta: Arc<DbHead>,
     erased: Arc<rtdb_fold_core::erasure::LineageErasures>,
+    /// The ledgers that `erased` were read from. Each publication states them, for a writer that replays it.
+    masked: rtdb_fold_core::erasure::LedgerMark,
     seed: StatsSeed,
     publications: Publications,
     memory: Arc<MemoryBudget>,
@@ -814,7 +816,7 @@ pub(crate) struct UploadedCut {
 
 impl CutUpload {
     pub(super) fn new(
-        stream: FrameCoordinates, frontier: Version, frozen: Option<FrozenLive>, head: &HeadState, erased: Arc<rtdb_fold_core::erasure::LineageErasures>,
+        stream: FrameCoordinates, frontier: Version, frozen: Option<FrozenLive>, head: &HeadState, read: &rtdb_erase_ledger::erase_ledger::Reading,
         publications: Publications, memory: Arc<MemoryBudget>,
         store: Arc<UnitStore>, database: uuid::Uuid,
     ) -> Result<Self> {
@@ -822,7 +824,7 @@ impl CutUpload {
         Ok(Self {
             frontier, through, frozen, catalog: Arc::clone(head.catalog()), seed: head.snapshot().stats_seed(),
             allocations: Arc::clone(head.snapshot().shared_table_catalog()),
-            meta: Arc::clone(&head.meta), erased,
+            meta: Arc::clone(&head.meta), erased: Arc::clone(read.erasures()), masked: read.mark().clone(),
             publications, memory, store, database,
             #[cfg(test)]
             gate: None,
@@ -848,7 +850,8 @@ impl CutUpload {
             Some(frozen) => {
                 let tx_through = frozen.hi().version()
                     .ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?;
-                let records = flush_cut(self.database.into(), &frozen, tx_through, &catalog, &stores, &self.memory, self.seed).await?;
+                let records = flush_cut(self.database.into(), &frozen, tx_through, &catalog, &stores, &self.memory, self.seed).await?
+                    .into_iter().map(|(record, objects)| Ok((record.planned_under(&self.masked.0)?, objects))).collect::<Result<Vec<_>>>()?;
                 let keys = records.iter().map(|(record, _)| published_keys(record)).collect::<Result<Vec<_>>>()?.concat();
                 CollectionRecords::new(self.store.as_ref()).claim_log_tail(self.database, self.through, &keys).await?;
                 records
@@ -1420,7 +1423,7 @@ impl FlushWriter<'_> {
             Version(cut.through()),
             frozen,
             head,
-            Arc::clone(read.erasures()),
+            &read,
             self.database.flush_read().publications_leased(upload_expires)?,
             Arc::clone(&self.database.flush_cut.memory),
             Arc::clone(&self.database.store),
