@@ -13627,20 +13627,6 @@ verification/verus/bound_reach/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.Plan.R
 verification/verus/bound_reach/laws.rs	bound_reach	verus	keep	r-w4-query	RTDB.Query.Plan.Rule.sliceBelowProject: a page reads the first rows alone, and none are left out beneath a filter, BOUND-REACH-1	design	active
 verification/verus/bound_reach/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Plan.Rule.sliceBelowProject: a page reads the first rows alone, and none are left out beneath a filter, BOUND-REACH-1	design	active
 verification/verus/bound_reach/proof.rs	bound_reach	verus	keep	r-w4-query	RTDB.Query.Plan.Rule.sliceBelowProject: a page reads the first rows alone, and none are left out beneath a filter, BOUND-REACH-1	design	active
-rust/crates/geometry/src/predicates/answers.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
-rust/crates/geometry/src/float.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
-rust/crates/geometry/src/boxes.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
-rust/crates/geometry/src/predicates/places.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
-rust/crates/geometry/src/predicates/reach.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
-rust/crates/geometry/src/bounds_generated.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
-rust/crates/geometry/src/predicates.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	inferred	active
-rust/crates/geometry/src/predicates/prepared.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	inferred	active
-verification/verus/shape_answers/area.json	-	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
-verification/verus/shape_answers/area.json	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
-verification/verus/shape_answers/laws.rs	-	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
-verification/verus/shape_answers/laws.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
-verification/verus/shape_answers/proof.rs	-	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
-verification/verus/shape_answers/proof.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
 verification/verus/expose_run/area.json	-	verus	keep	r-w1-core	In which order a restore's parked head is shown (expose_run)	design	active
 verification/verus/expose_run/area.json	expose_run	verus	keep	r-w1-core	In which order a restore's parked head is shown (expose_run)	design	active
 verification/verus/expose_run/laws.rs	-	verus	keep	r-w1-core	In which order a restore's parked head is shown (expose_run)	design	active
@@ -15969,3 +15955,18 @@ verification/verus/tree_size/laws.rs	-	verus	keep	r-w4-query	A tree built from a
 verification/verus/tree_size/laws.rs	tree_size	verus	keep	r-w4-query	A tree built from a client's text has no more levels than a stack takes, and its counted height is its height (tree_size)	design	active
 verification/verus/tree_size/proof.rs	-	verus	keep	r-w4-query	A tree built from a client's text has no more levels than a stack takes, and its counted height is its height (tree_size)	design	active
 verification/verus/tree_size/proof.rs	tree_size	verus	keep	r-w4-query	A tree built from a client's text has no more levels than a stack takes, and its counted height is its height (tree_size)	design	active
+rust/crates/geometry/src/predicates/answers.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
+rust/crates/geometry/src/predicates/edges.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
+rust/crates/geometry/src/float.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
+rust/crates/geometry/src/boxes.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
+rust/crates/geometry/src/predicates/places.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
+rust/crates/geometry/src/predicates/reach.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
+rust/crates/geometry/src/bounds_generated.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
+rust/crates/geometry/src/predicates.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	inferred	active
+rust/crates/geometry/src/predicates/prepared.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	inferred	active
+verification/verus/shape_answers/area.json	-	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
+verification/verus/shape_answers/area.json	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
+verification/verus/shape_answers/laws.rs	-	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
+verification/verus/shape_answers/laws.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
+verification/verus/shape_answers/proof.rs	-	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
+verification/verus/shape_answers/proof.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active

@@ -14,6 +14,8 @@ mod places;
 mod reach;
 #[path = "../../../rust/crates/geometry/src/predicates/answers.rs"]
 mod answers;
+#[path = "../../../rust/crates/geometry/src/predicates/edges.rs"]
+mod edges;
 
 mod laws;
 

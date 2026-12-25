@@ -7849,6 +7849,7 @@
         "rtdb_geometry::predicates::box_sides::clip": "rust/crates/geometry/src/predicates/box_sides.rs",
         "rtdb_geometry::predicates::box_sides::keeps": "rust/crates/geometry/src/predicates/box_sides.rs",
         "rtdb_geometry::predicates::box_sides::on_every_turn": "rust/crates/geometry/src/predicates/box_sides.rs",
+        "rtdb_geometry::predicates::edges::nearest_of": "rust/crates/geometry/src/predicates/edges.rs",
         "rtdb_geometry::predicates::latitudes::every_longitude": "rust/crates/geometry/src/predicates/latitudes.rs",
         "rtdb_geometry::predicates::latitudes::higher": "rust/crates/geometry/src/predicates/latitudes.rs",
         "rtdb_geometry::predicates::latitudes::holds": "rust/crates/geometry/src/predicates/latitudes.rs",

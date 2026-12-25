@@ -17,6 +17,8 @@
     "proof::answers::beyond": "rust/crates/geometry/src/predicates/answers.rs",
     "proof::answers::may_be_within": "rust/crates/geometry/src/predicates/answers.rs",
     "proof::answers::widened": "rust/crates/geometry/src/predicates/answers.rs",
+    "proof::edges::nearest_of": "rust/crates/geometry/src/predicates/edges.rs",
+    "proof::laws::no_edge_is_passed_over": "verification/verus/shape_answers/laws.rs",
     "proof::laws::what_is_certain_is_so_at_the_place": "verification/verus/shape_answers/laws.rs",
     "proof::laws::an_edge_in_reach_is_found": "verification/verus/shape_answers/laws.rs"
   },
@@ -102,6 +104,74 @@
         {
           "file": "rust/crates/geometry/src/predicates/answers.rs",
           "function": "widened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_nearer_edge_is_not_kept": {
+      "defect": "An edge that is nearer than those before it changes nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/edges.rs",
+          "find": "            nearest.boundary = less;\n",
+          "replace": "            nearest.boundary = best;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/edges.rs",
+          "function": "nearest_of",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_cut_counts_as_a_boundary": {
+      "defect": "The distance to an edge that may be a cut is kept as that of the boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/edges.rs",
+          "find": "            nearest.seam = less;\n",
+          "replace": "            nearest.boundary = less;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/edges.rs",
+          "function": "nearest_of",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "no_edge_is_measured": {
+      "defect": "The search ends before it has measured an edge.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/edges.rs",
+          "find": "    let mut edge: usize = 0;\n",
+          "replace": "    if count > 0 { return Ok(nearest); }\n    let mut edge: usize = 0;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/edges.rs",
+          "function": "nearest_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_kinds_change_places": {
+      "defect": "The nearest edge that may be a cut is taken for the boundary.",
+      "mutate": [
+        {
+          "file": "verification/verus/shape_answers/laws.rs",
+          "find": "nearest_edges(nearest.boundary, nearest.seam, accuracy)",
+          "replace": "nearest_edges(nearest.seam, nearest.boundary, accuracy)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shape_answers/laws.rs",
+          "function": "no_edge_is_passed_over",
           "category": "postcondition not satisfied"
         }
       ]

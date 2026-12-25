@@ -14,12 +14,15 @@ pub mod prepared;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod box_sides;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod edges;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod latitudes;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod reach;
 pub use places::Classification;
 pub use reach::{distance_reach, distance_slack, CoverPredicate, MAX_POINT_DISTANCE_METRES};
 use answers::{asked, nearest_edges, Asked, Edges};
+use edges::{nearest_of, Edged};
 use reach::within_slack;
 pub use crate::topology::relation::Predicate as TopologyPredicate;
 use crate::topology::relation::PreparedTopology;
@@ -400,6 +403,24 @@ fn classified(
 
 fn bad_accuracy() -> GeometryRefusal { crate::invalid("Accuracy must be finite non-negative metres") }
 
+/// The edges of a shape as a position sees them.
+struct Beside<'a> {
+    space: &'a crate::GeometrySpace,
+    point: Pos,
+    edges: &'a [(Pos, Pos)],
+    on_seam: &'a dyn Fn((Pos, Pos)) -> bool,
+    work: &'a mut GeometryWork,
+}
+
+#[allow(clippy::indexing_slicing, reason = "`nearest_of` asks for edges below the count that it is given.")]
+impl Edged<GeometryRefusal> for Beside<'_> {
+    fn may_be_a_cut(&mut self, edge: usize) -> bool { (self.on_seam)(self.edges[edge]) }
+
+    fn measure(&mut self, edge: usize, best: f64) -> Result<f64, GeometryRefusal> {
+        space_segment_distance(self.space, (self.point, self.point), self.edges[edge], best, self.work)
+    }
+}
+
 /// The classification of a position at a known accuracy above zero, from its
 /// own relation and its distances to the edges of its topology. Every edge of
 /// an area bounds it, but for those along the antimeridian: where another
@@ -411,12 +432,9 @@ fn by_edges(
     let ends = crate::arcs::seam::Ends::new();
     let may_be_cut = area.space.frame.is_geographic() && is_area(area);
     let on_seam = |(p, q): (Pos, Pos)| may_be_cut && ends.seam(p) && ends.seam(q);
-    let (mut boundary, mut seam) = (f64::INFINITY, f64::INFINITY);
-    for &edge in edges {
-        let nearest = if on_seam(edge) { &mut seam } else { &mut boundary };
-        *nearest = space_segment_distance(&area.space, (point, point), edge, *nearest, work)?;
-    }
-    let near = match nearest_edges(boundary, seam, accuracy) {
+    let mut beside = Beside { space: &area.space, point, edges, on_seam: &on_seam, work };
+    let nearest = nearest_of(edges.len(), f64::INFINITY, &mut beside)?;
+    let near = match nearest_edges(nearest.boundary, nearest.seam, accuracy) {
         Edges::Near => true,
         Edges::Apart => false,
         Edges::NearTheSeam => collection::reaches_boundary(point, accuracy, area, &[area], &on_seam, work)?,
