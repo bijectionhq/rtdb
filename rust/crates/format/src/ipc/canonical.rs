@@ -103,9 +103,7 @@ pub(super) fn write_pages<W: Write, P: Borrow<RecordBatch>>(
         if page.schema_ref().as_ref() != schema {
             return Err(Anomaly::from_code(crate::errors::ARROW_SCHEMA, "Arrow page schema differs from its declared stream schema"));
         }
-        for (field, column) in schema.fields().iter().zip(page.columns()) {
-            body.column(field, &column.to_data(), column.null_count())?;
-        }
+        body.page(schema, page)?;
         let metadata = body.message(page.num_rows())?;
         frame(&mut sink, &metadata, true).map_err(io_error)?;
         body.write(&mut sink).map_err(io_error)?;
@@ -220,9 +218,7 @@ pub(super) fn encode_record_batch(
 /// block of those lengths.
 pub(super) fn encode_padded_record_batch(schema: &Schema, page: &RecordBatch, metadata_length: i32, body_length: i64) -> Result<Vec<u8>> {
     let mut body = Body::default();
-    for (field, column) in schema.fields().iter().zip(page.columns()) {
-        body.column(field, &column.to_data(), column.null_count())?;
-    }
+    body.page(schema, page)?;
     let metadata = body.message_of_length(page.num_rows(), body_length)?;
     let (metadata_end, body_end) = (
         usize::try_from(metadata_length).map_err(invalid)?,
@@ -247,9 +243,7 @@ fn write_record_batch(
     sink: &mut impl Write,
 ) -> Result<(i32, i64)> {
     body.clear();
-    for (field, column) in schema.fields().iter().zip(page.columns()) {
-        body.column(field, &column.to_data(), column.null_count())?;
-    }
+    body.page(schema, page)?;
     let metadata = body.message(page.num_rows())?;
     let framed = frame(sink, &metadata, true).map_err(io_error)?;
     body.write(sink).map_err(io_error)?;
@@ -599,6 +593,15 @@ struct Body {
 }
 
 impl Body {
+    /// Takes the columns of `page`, with nothing in them but the rows of the page.
+    fn page(&mut self, schema: &Schema, page: &RecordBatch) -> Result<()> {
+        let page = rtdb_columnar::rows_only(page)?;
+        for (field, column) in schema.fields().iter().zip(page.columns()) {
+            self.column(field, &column.to_data(), column.null_count())?;
+        }
+        Ok(())
+    }
+
     fn clear(&mut self) {
         self.nodes.clear();
         self.buffers.clear();

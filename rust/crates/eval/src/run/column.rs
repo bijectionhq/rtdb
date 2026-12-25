@@ -980,8 +980,10 @@ fn numeric_binary(
     {
         return Ok(None);
     }
+    // Arrow computes a float for each row, also under a null, and that value is cleared in a second column.
+    let floats = scalar == Some(ScalarType::F64);
     let _scratch = ctx.budget.reserve(rtdb_budget::allocation::checked_add(
-        rtdb_budget::allocation::checked_mul(len, 9)?,
+        rtdb_budget::allocation::checked_mul(len, if floats { 18 } else { 9 })?,
         512,
     )?)?;
     let left = left.datum(ctx)?;
@@ -994,6 +996,7 @@ fn numeric_binary(
         _ => rtdb_columnar::arrow_error(error),
     })?;
     ctx.check_cancelled()?;
+    let result = rtdb_columnar::column_rows_only(result)?;
     Ok(Some(BatchValue::Array(Vector::from_arrow(result, ctx)?)))
 }
 

@@ -283,6 +283,7 @@ pub fn encode(page: &Page, height: u8) -> Result<(PageDescriptor, Bytes)> {
     };
     let schema = Arc::clone(schema(height));
     let batch = RecordBatch::try_new(schema.clone(), columns).map_err(|error| invalid(error.to_string()))?;
+    let batch = rtdb_columnar::rows_only(&batch)?;
     let mut bytes = Vec::new();
     {
         let mut writer = FileWriter::try_new(&mut bytes, &schema).map_err(|error| invalid(error.to_string()))?;

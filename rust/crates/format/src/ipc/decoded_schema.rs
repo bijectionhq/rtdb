@@ -65,7 +65,15 @@ pub(super) fn native_stream_ready(batch: &RecordBatch) -> bool {
     })
 }
 
+/// The batch as a stream carries it: its slices stand alone, and nothing lies in them but their rows.
 pub(super) fn normalize_stream_slices(batch: &RecordBatch) -> Result<Cow<'_, RecordBatch>> {
+    match rtdb_columnar::rows_only(batch)? {
+        Cow::Borrowed(batch) => rebased_slices(batch),
+        Cow::Owned(batch) => Ok(Cow::Owned(rebased_slices(&batch)?.into_owned())),
+    }
+}
+
+fn rebased_slices(batch: &RecordBatch) -> Result<Cow<'_, RecordBatch>> {
     let mut columns = None;
     for (index, column) in batch.columns().iter().enumerate() {
         if needs_stream_rebase(column.data_type(), false, column.is_empty()) {

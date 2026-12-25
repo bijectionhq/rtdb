@@ -11571,3 +11571,14 @@ verification/verus/unseen_records/proof.rs	unseen_records	verus	keep	r-w1-core	E
 rust/crates/tx/src/replay.rs	unseen_records	verus	keep	r-w1-core	Every record between the last decision and the head is looked at before a cut is named there (unseen_records)	design	active
 rust/crates/tx/src/transact/index_change.rs	index_edit	verus	keep	r-w2-fold	INDEX-EDIT-1: a transaction that keeps the last edit of an index leaves what all its edits would; INDEX-EDIT-2: the catalog holds the indexes of a record's last definition	design	active
 rust/crates/tx/src/transact/system_tables.rs	index_edit	verus	keep	r-w2-fold	INDEX-EDIT-1: a transaction that keeps the last edit of an index leaves what all its edits would; INDEX-EDIT-2: the catalog holds the indexes of a record's last definition	design	active
+verification/rtdb/shells/rows-only.json	-	shell	keep	r-w1-core	Every writer of Arrow bytes copies a column with anything beside its rows, by the proved check (under_null) [rtdb-columnar, rtdb-format, rtdb-query-operators]	design	active
+rust/crates/columnar/src/builders/bit_run.rs	under_null	verus	keep	r-w1-core	A column that a writer lends holds nothing but its rows, and two columns with equal rows have equal bytes	design	active
+rust/crates/columnar/src/page.rs	under_null	verus	keep	r-w1-core	A column that a writer lends holds nothing but its rows, and two columns with equal rows have equal bytes	design	active
+rust/crates/columnar/src/rows_only.rs	under_null	verus	keep	r-w1-core	A column that a writer lends holds nothing but its rows, and two columns with equal rows have equal bytes	design	active
+rust/crates/columnar/src/under_null.rs	under_null	verus	keep	r-w1-core	A column that a writer lends holds nothing but its rows, and two columns with equal rows have equal bytes	design	active
+verification/verus/under_null/area.json	-	verus	keep	r-w1-core	A column that a writer lends holds nothing but its rows, and two columns with equal rows have equal bytes	design	active
+verification/verus/under_null/area.json	under_null	verus	keep	r-w1-core	A column that a writer lends holds nothing but its rows, and two columns with equal rows have equal bytes	design	active
+verification/verus/under_null/laws.rs	-	verus	keep	r-w1-core	A column that a writer lends holds nothing but its rows, and two columns with equal rows have equal bytes	design	active
+verification/verus/under_null/laws.rs	under_null	verus	keep	r-w1-core	A column that a writer lends holds nothing but its rows, and two columns with equal rows have equal bytes	design	active
+verification/verus/under_null/proof.rs	-	verus	keep	r-w1-core	A column that a writer lends holds nothing but its rows, and two columns with equal rows have equal bytes	design	active
+verification/verus/under_null/proof.rs	under_null	verus	keep	r-w1-core	A column that a writer lends holds nothing but its rows, and two columns with equal rows have equal bytes	design	active

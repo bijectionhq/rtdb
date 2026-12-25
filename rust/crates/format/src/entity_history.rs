@@ -318,10 +318,11 @@ impl<W: Write> HistoryWriter<W> {
         if directory_end > self.directory.capacity() {
             self.directory.hold((self.directory.capacity() * 2).min(MAX_ROOT_BYTES))?;
         }
+        let batch = rtdb_columnar::rows_only(batch)?;
         let mut sink = RangeSink { sink: &mut self.sink, length: 0, digest: Sha256::new(), exceeded: false };
         let written = (|| {
             let mut writer = arrow_ipc::writer::FileWriter::try_new(&mut sink, batch.schema_ref())?;
-            writer.write(batch)?;
+            writer.write(&batch)?;
             writer.finish()
         })();
         if sink.exceeded { return Err(invalid("History exceeds its page or directory allowance")); }

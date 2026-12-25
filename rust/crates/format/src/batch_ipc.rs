@@ -512,7 +512,9 @@ fn encode_batch_with_registered_schema_inner(
             arrays,
             &RecordBatchOptions::new().with_row_count(Some(batch.len)),
         ).map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?;
-        let slice_bodies = vec![None; batch.columns.len()];
+        let mut slice_bodies = vec![None; batch.columns.len()];
+        let mut reservations = Vec::new();
+        let record = clear_record(record, &mut slice_bodies, &mut reservations, memory)?;
         write_compact_record(&record, &slice_bodies, registered, inline_schema, memory, out)
     })();
     if result.is_err() { out.bytes.truncate(prefix); }
@@ -670,7 +672,19 @@ fn prepare_frame_record(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<Me
     }
     let schema = Arc::new(ArrowSchema::new(fields));
     let record = RecordBatch::try_new_with_options(Arc::clone(&schema), arrays, &RecordBatchOptions::new().with_row_count(Some(rows.len()))).map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?;
+    let record = clear_record(record, &mut slice_bodies, &mut reservations, memory)?;
     Ok(PreparedFrame { record, slice_bodies, _reservations: reservations })
+}
+
+/// The record with nothing in its buffers but its rows. The size that was known of a slice is not that of its copy.
+fn clear_record(record: RecordBatch, slice_bodies: &mut [Option<usize>], reservations: &mut Vec<Arc<MemoryReservation>>,
+    memory: &Arc<MemoryBudget>) -> Result<RecordBatch> {
+    let Some((clear, charges)) = rtdb_columnar::rows_only_within(&record, memory)? else { return Ok(record); };
+    for ((before, after), body) in record.columns().iter().zip(clear.columns()).zip(slice_bodies) {
+        if !Arc::ptr_eq(before, after) { *body = None; }
+    }
+    reservations.extend(charges);
+    Ok(clear)
 }
 
 fn encode_frame(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryBudget>, out: &mut FragmentBytes) -> Result<()> {

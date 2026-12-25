@@ -20,19 +20,24 @@ pub struct RecordSpans {
     nodes: Vec<arrow_ipc::FieldNode>,
     buffers: Vec<Vec<Buffer>>,
     charge: Arc<MemoryReservation>,
+    /// Pays for the columns that were copied because something lay beside their rows.
+    _copies: Vec<Arc<MemoryReservation>>,
 }
 
 impl RecordSpans {
-    /// Plans a single record when its spans match Arrow's uncompressed V5 encoding byte for byte.
+    /// Plans a single record when its spans match Arrow's uncompressed V5 encoding of its rows byte for byte.
+    /// A column with anything beside its rows is copied first.
     /// Uses the same 8- or 64-byte alignment as [`Self::concat`].
     /// The caller retains the input and its allocation charges through emission.
     pub fn exact(batch: &RecordBatch, alignment: usize, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         let layout = memory.reserve(schema_translation_bound(batch.schema_ref())?)?;
+        let clear = rtdb_columnar::rows_only_within(batch, memory)?;
+        let (batch, copies) = clear.as_ref().map_or((batch, Vec::new()), |(clear, charges)| (clear, charges.clone()));
         if !batch.columns().iter().all(|array| exact_span_layout(&array.to_data(), 0, array.len())) {
             return Ok(None);
         }
         drop(layout);
-        Self::plan(&[batch], alignment, memory, true)
+        Self::plan(&[batch], copies, alignment, memory, true)
     }
 
     /// Plans one record with the same logical buffers as concatenating the input pages.
@@ -40,10 +45,19 @@ impl RecordSpans {
     pub fn concat(
         pages: &[&RecordBatch], alignment: usize, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<Self>> {
-        Self::plan(pages, alignment, memory, false)
+        let mut copies = Vec::new();
+        let mut clear = Vec::with_capacity(pages.len());
+        for page in pages {
+            clear.push(rtdb_columnar::rows_only_within(page, memory)?.map(|(clear, charges)| {
+                copies.extend(charges);
+                clear
+            }));
+        }
+        let pages = pages.iter().zip(&clear).map(|(page, clear)| clear.as_ref().unwrap_or(page)).collect::<Vec<_>>();
+        Self::plan(&pages, copies, alignment, memory, false)
     }
 
-    fn plan(pages: &[&RecordBatch], alignment: usize, memory: &Arc<MemoryBudget>, exact: bool) -> Result<Option<Self>> {
+    fn plan(pages: &[&RecordBatch], copies: Vec<Arc<MemoryReservation>>, alignment: usize, memory: &Arc<MemoryBudget>, exact: bool) -> Result<Option<Self>> {
         let Some(first) = pages.first() else { return Ok(None) };
         if !matches!(alignment, 8 | 64) {
             return Err(invalid("Unsupported Arrow record span alignment"));
@@ -62,6 +76,7 @@ impl RecordSpans {
             nodes: Vec::new(),
             buffers: Vec::new(),
             charge: memory.reserve(allocation_add(schema_bound, page_bound)?)?,
+            _copies: copies,
         };
         for index in 0..first.num_columns() {
             let sources = pages.iter().map(|page| page.column(index).to_data()).collect::<Vec<_>>();

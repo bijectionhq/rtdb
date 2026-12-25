@@ -787,7 +787,24 @@ impl FundedBatch {
         if schema.fields().is_empty() {
             return Self::zero_columns(Arc::clone(schema), rows.len());
         }
-        crate::kernel::interleave_batches(sources, rows, memory)
+        // Arrow copies a slot as it lies, also where a null hides a value.
+        crate::kernel::interleave_batches(sources, rows, memory)?.rows_only(memory)
+    }
+
+    /// This batch with nothing in its buffers but its rows. Columns that are clear already keep their owners.
+    pub fn rows_only(self, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let mut columns = Vec::with_capacity(self.columns.len());
+        let mut copied = false;
+        for (field, column) in self.schema.fields().iter().zip(&self.columns) {
+            columns.push(match crate::rows_only::column_rows_only_within(field, column.array(), memory)? {
+                Some((copy, charge)) => { copied = true; FundedColumn::admit_transport(copy, charge, None)? }
+                None => column.clone(),
+            });
+        }
+        if !copied { return Ok(self); }
+        let mut batch = Self::from_columns(Arc::clone(&self.schema), columns, self.record_batch.num_rows())?;
+        batch.schema_reservation = self.schema_reservation;
+        Ok(batch)
     }
 
     /// Admits a transport- or FFI-decoded [`RecordBatch`] whose backing bytes were reserved in `reservation`.

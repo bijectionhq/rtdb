@@ -99,6 +99,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_slice_keeps_the_ends_of_the_column": {
+      "defect": "The ends of the runs are kept as they are in the column.",
+      "mutate": [
+        {
+          "file": "verification/verus/run_slice/laws.rs",
+          "find": "kept.push(run_end_within(ends[at], start, end));",
+          "replace": "kept.push(ends[at]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/run_slice/laws.rs",
+          "function": "a_slice_keeps_the_run_of_each_row",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     }
   }
 }

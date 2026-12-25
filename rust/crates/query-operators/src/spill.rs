@@ -202,6 +202,8 @@ impl BlockingWriter {
 
     /// Writes a batch whose fixed schema the caller retains through spill and replay.
     pub(crate) fn write_encoded_join_record(&mut self, batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
+        let clear = rtdb_columnar::rows_only_within(batch, memory)?;
+        let batch = clear.as_ref().map_or(batch, |(clear, _)| clear);
         let overflow = || invalid(crate::errors::JOIN_SPILL, "Arrow spill encoding exceeds addressable memory");
         let bytes = batch.schema_ref().fields().iter().try_fold(8192usize, |bytes, field| {
             field.size().checked_mul(8).and_then(|size| bytes.checked_add(size)).ok_or_else(overflow)
@@ -236,6 +238,8 @@ impl BlockingWriter {
             ArrowError::IoError(_, cause) => io_error(cause),
             cause => invalid(error.clone(), cause.to_string()),
         };
+        let clear = rtdb_columnar::rows_only_within(batch, memory)?;
+        let batch = clear.as_ref().map_or(batch, |(clear, _)| clear);
         let options = IpcWriteOptions::try_new(IPC_ALIGNMENT, false, MetadataVersion::V5).map_err(ipc_error)?;
         let generator = IpcDataGenerator::default();
         let spans = RecordSpans::exact(batch, IPC_ALIGNMENT, memory)?;
@@ -974,23 +978,25 @@ fn homogeneous_spill_streams_exact_ipc_with_only_span_scratch() {
 }
 
 #[test]
-fn homogeneous_spill_preserves_unused_bits_in_aligned_bitmap_slices() {
+fn homogeneous_spill_clears_unused_bits_in_aligned_bitmap_slices() {
     use arrow_array::{ArrayRef, BooleanArray, Int32Array};
     use arrow_ipc::writer::StreamWriter;
 
     let memory = MemoryBudget::new(1 << 20);
     let spill = Arc::new(SpillRegion::new(1 << 16).unwrap());
     let arrays = [
-        Arc::new(BooleanArray::from(vec![true; 8]).slice(0, 3)) as ArrayRef,
-        Arc::new(Int32Array::from(vec![None, Some(1), None, Some(2), Some(3)]).slice(0, 3)) as ArrayRef,
+        (Arc::new(BooleanArray::from(vec![true; 8]).slice(0, 3)) as ArrayRef, Arc::new(BooleanArray::from(vec![true; 3])) as ArrayRef),
+        (Arc::new(Int32Array::from(vec![None, Some(1), None, Some(2), Some(3)]).slice(0, 3)) as ArrayRef,
+            Arc::new(Int32Array::from(vec![None, Some(1), None])) as ArrayRef),
     ];
     let mut writer = spill.create_blocking(&MemoryBudget::new(1 << 20)).unwrap();
-    let expected = arrays.into_iter().map(|array| {
-        let record = RecordBatch::try_from_iter([("value", array)]).unwrap();
-        assert!(RecordSpans::exact(&record, IPC_ALIGNMENT, &memory).unwrap().is_none());
+    let expected = arrays.into_iter().map(|(array, rows)| {
+        let rows = RecordBatch::try_from_iter_with_nullable([("value", rows, true)]).unwrap();
+        let record = RecordBatch::try_new(rows.schema(), vec![array]).unwrap();
+        assert!(RecordSpans::exact(&record, IPC_ALIGNMENT, &memory).unwrap().is_some());
         let batch = FundedBatch::admit_raw(record, &memory).unwrap();
-        let mut reference = StreamWriter::try_new(Vec::new(), batch.as_record_batch().schema_ref()).unwrap();
-        reference.write(batch.as_record_batch()).unwrap();
+        let mut reference = StreamWriter::try_new(Vec::new(), rows.schema_ref()).unwrap();
+        reference.write(&rows).unwrap();
         writer.write_arrow(None, batch.as_record_batch(), 0, &memory, crate::errors::SPILL_COLUMNS).unwrap();
         reference.into_inner().unwrap()
     }).collect::<Vec<_>>();

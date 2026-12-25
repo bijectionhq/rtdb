@@ -737,42 +737,33 @@ fn canonical_nullable_uuid(array: &ArrayRef, memory: &Arc<MemoryBudget>) -> Resu
 fn canonical_mutation_scalar(array: &dyn Array) -> bool {
     if array.data_type() == &DataType::Null { return true; }
     let nulls = array.nulls();
-    if nulls.is_some_and(|nulls| nulls.null_count() == 0 || !canonical_bitmap(nulls.inner())) {
+    if nulls.is_some_and(|nulls| nulls.null_count() == 0 || !whole_bitmap(nulls.inner())) {
         return false;
     }
-    let null_rows = || nulls.into_iter().flat_map(|nulls| nulls.iter().enumerate())
-        .filter_map(|(row, valid)| (!valid).then_some(row));
     let data = array.to_data();
-    if data.offset() != 0 { return false; }
+    if data.offset() != 0 || !crate::holds_only_rows(&data).unwrap_or(false) { return false; }
     let len = array.len();
     match (array.data_type(), data.buffers()) {
-        (DataType::Boolean, [_]) => {
-            let values = array.as_boolean().values();
-            canonical_bitmap(values) && null_rows().all(|row| !values.value(row))
-        }
+        (DataType::Boolean, [_]) => whole_bitmap(array.as_boolean().values()),
         (DataType::Utf8 | DataType::Binary, [offsets, values]) => {
             let offsets = offsets.typed_data::<i32>();
             offsets.len().checked_sub(1) == Some(len) && offsets.first() == Some(&0)
                 && offsets.last().and_then(|&end| usize::try_from(end).ok()) == Some(values.len())
-                && null_rows().all(|row| crate::page::row_span(offsets, row, values.len()).is_some_and(|span| span.is_empty()))
         }
         (ty, [values]) => {
             let width = match ty {
                 DataType::FixedSizeBinary(width) => usize::try_from(*width).ok(),
                 ty => ty.primitive_width(),
             };
-            width.is_some_and(|width| len.checked_mul(width) == Some(values.len())
-                && null_rows().all(|row| values.get(row * width..(row + 1) * width).is_some_and(|cell| cell.iter().all(|&byte| byte == 0))))
+            width.is_some_and(|width| len.checked_mul(width) == Some(values.len()))
         }
         _ => false,
     }
 }
 
-fn canonical_bitmap(bitmap: &arrow_buffer::BooleanBuffer) -> bool {
-    let values = bitmap.inner();
-    let bits = bitmap.len() % 8;
-    bitmap.offset() == 0 && values.len() == bitmap.len().div_ceil(8)
-        && (bits == 0 || values.last().is_some_and(|byte| *byte >> bits == 0))
+/// The bitmap begins and ends with its buffer.
+fn whole_bitmap(bitmap: &arrow_buffer::BooleanBuffer) -> bool {
+    bitmap.offset() == 0 && bitmap.inner().len() == bitmap.len().div_ceil(8)
 }
 
 fn canonical_argument_column(pages: &[&RecordBatch], index: usize, memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {

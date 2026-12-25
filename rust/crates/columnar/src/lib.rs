@@ -32,6 +32,7 @@ pub mod parts;
 mod unnest_runs;
 mod read_allocation;
 mod read_check;
+mod rows_only;
 mod run_ends;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod run_slice;
@@ -42,6 +43,8 @@ mod schema;
 mod text;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod union_places;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod under_null;
 mod values;
 mod values_funded;
 
@@ -54,6 +57,7 @@ pub use execution::{admit_execution_value, execution_field_type, execution_type,
 pub use read_allocation::{estimate_copy_cell_bytes, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, estimate_null_copy_cell_bytes,
     estimate_read_cell_bytes, estimate_read_schema_bytes, estimate_read_value_bytes};
 pub use read_check::{CellReadCheck, ColumnPresence, validate_readable_cell, validate_readable_column};
+pub use rows_only::{column_rows_only, holds_only_rows, rows_only, rows_only_within};
 pub use run_ends::RunEnds;
 pub use run_slice::{run_end_within, runs_of_rows};
 pub use union_places::UnionPlaces;

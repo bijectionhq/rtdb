@@ -760,3 +760,46 @@ async fn an_update_moving_a_placed_row_deletes_it_at_its_old_place() -> Result<(
     assert_eq!(count(at(2, "acme"), EventOp::Put), 2, "{events:?}");
     Ok(())
 }
+
+/// A sum with a null computes the addend under the null. The copy of the rows is another table, which an erase of the
+/// source doesn't reach, so the addend must not be in what is written of it.
+#[tokio::test]
+async fn an_inserted_sum_with_a_null_leaves_no_addend_in_the_written_bytes() -> Result<()> {
+    const SECRET: f64 = 731_904.265_625;
+    let memory = MemoryBudget::new(1 << 26);
+    let resolve = ResolveContext {
+        database: "xtdb".into(), storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
+        memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+        side_indexes: Default::default(),
+        cancellation: CancellationToken::new(), default_tz: "UTC".into(),
+        execution_observer: None, tracer: None,
+    };
+    let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
+    let options = SubmitOptions::default();
+    let system_time = Timestamp(1_000_000);
+    let mut tx = OpenTransaction::new(over_bare_snapshot(state.value().snapshot()), TransactionKey { tx_id: TxId(0), system_time }, &options, &resolve)?;
+    let source = TableRef::new("public", "src");
+    let copies = TableRef::new("public", "copies");
+    for (id, a, b) in [(1, Value::F64(SECRET), Value::Null), (2, Value::F64(1.0), Value::F64(2.0))] {
+        let document = StructFields::from([("_id".into(), Value::I64(id)), ("a".into(), a), ("b".into(), b)]);
+        tx.writes.buffer.put(source.clone(), document, Interval::new(Timestamp(0), Timestamp::MAX)?)?;
+    }
+    let context = resolve.query_context(tx.reads.read(&tx.writes)?, system_time, "UTC", None).await?;
+    let bound = rtdb_sql::prepare_in("INSERT INTO copies SELECT _id, a + b AS c FROM src", &context.catalog, &Default::default(), &memory)?.statement;
+    let crate::lower::dml::Lowered::Rows(crate::lower::dml::RowWrite { input, .. }) = crate::lower::dml::statement(bound)? else {
+        panic!("an insert of a query writes its rows")
+    };
+    let mut cursor = PreparedQuery::new_in(input, &memory)?.execute_columns(context, vec![]).await?;
+    let rows = RowIids::new(tx.writes.buffer.iids(&copies), rtdb_value::id::PlacementClass::Home);
+    let mut pages = Vec::new();
+    while let Some(batch) = cursor.next_batch().await? { pages.push(with_put_iids_funded(&batch, &rows, &memory)?); }
+    drop(cursor);
+    for page in &pages { stage_put_with_iids(&mut tx.writes.buffer, &copies, page, &memory)?; }
+    let writes = tx.writes.buffer.stage()?;
+    let batch = writes.tables()[&copies].batch().expect("the insert stages puts").arrow();
+    assert_eq!(batch.num_rows(), 2);
+    let holds = |bytes: &[u8]| bytes.windows(8).any(|window| window == SECRET.to_le_bytes());
+    assert!(!holds(rtdb_format::ipc::funded::encode(batch.schema_ref(), [batch], &memory)?.as_slice()));
+    assert!(!holds(&rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(batch))?));
+    Ok(())
+}

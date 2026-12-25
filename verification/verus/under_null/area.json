@@ -1,0 +1,267 @@
+{
+  "summary": "A buffer that a writer lends has zero, and no length, wherever no row shows anything: under a null, under a parent that is null, behind the last row of a bitmap and in a leg that no row names. Two such columns with equal rows have equal bytes. Every writer of Arrow bytes copies a column that does not pass.",
+  "caller_sources": [
+    "rust/crates/columnar/src/rows_only.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::under_null::one_for_each": "rust/crates/columnar/src/under_null.rs",
+    "proof::under_null::flag": "rust/crates/columnar/src/under_null.rs",
+    "proof::under_null::ends_clean": "rust/crates/columnar/src/under_null.rs",
+    "proof::under_null::cells_are_clear": "rust/crates/columnar/src/under_null.rs",
+    "proof::under_null::marks_are_clear": "rust/crates/columnar/src/under_null.rs",
+    "proof::under_null::offsets_are_clear": "rust/crates/columnar/src/under_null.rs",
+    "proof::under_null::leg_rows": "rust/crates/columnar/src/under_null.rs",
+    "proof::under_null::shown_runs": "rust/crates/columnar/src/under_null.rs",
+    "proof::laws::clear_cells_follow_from_the_rows": "verification/verus/under_null/laws.rs",
+    "proof::laws::equal_rows_have_equal_cells": "verification/verus/under_null/laws.rs",
+    "proof::laws::clear_marks_follow_from_the_rows": "verification/verus/under_null/laws.rs",
+    "proof::laws::equal_rows_have_equal_marks": "verification/verus/under_null/laws.rs",
+    "proof::laws::clear_offsets_follow_from_the_rows": "verification/verus/under_null/laws.rs",
+    "proof::laws::equal_rows_have_equal_offsets": "verification/verus/under_null/laws.rs",
+    "proof::laws::packed_places_follow_from_the_tags": "verification/verus/under_null/laws.rs",
+    "proof::laws::equal_tags_have_equal_places": "verification/verus/under_null/laws.rs"
+  },
+  "controls": {
+    "a_bitmap_with_more_rows_is_taken": {
+      "defect": "A bitmap that has more rows than the column passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "find": "if bits.get(rows).is_some() { return false; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "function": "one_for_each",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_null_is_read_as_a_value": {
+      "defect": "The flag of a row is read the wrong way round.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "find": "Some(flag) => flag, None => false",
+          "replace": "Some(flag) => !flag, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "function": "flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_bit_of_a_bitmap_is_not_looked_at": {
+      "defect": "A bit behind the rows passes in the last place.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "find": "while bit < 8 {",
+          "replace": "while bit < 7 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "function": "ends_clean",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cell_under_a_null_passes": {
+      "defect": "The writer copies the slot as it lies: a value under a null passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "find": "if cells[at] != 0 { return false; }",
+          "replace": "if cells[at] == 1 { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "function": "cells_are_clear",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "bytes_behind_the_rows_pass": {
+      "defect": "A column that is longer than its rows passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "find": "    start == cells.len()\n}",
+          "replace": "    start <= cells.len()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "function": "cells_are_clear",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bit_under_a_null_passes": {
+      "defect": "A bit under a null passes, so a child can show what its parent hides.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "find": "if !flag(shown, row) && flag(marks, row) { return false; }",
+          "replace": "if !flag(shown, row) && flag(marks, row) && row > 0 { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "function": "marks_are_clear",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_text_under_a_null_passes": {
+      "defect": "A null that has a length passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "find": "read(&offsets[row]) != read(&offsets[row + 1])",
+          "replace": "read(&offsets[row]) > read(&offsets[row + 1])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "function": "offsets_are_clear",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_leg_keeps_a_cell_that_no_row_names": {
+      "defect": "A place that leaves a gap or repeats a cell passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "find": "place as usize != rows.len()",
+          "replace": "place as usize > rows.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "function": "leg_rows",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_hidden_row_names_any_leg": {
+      "defect": "A row that is not shown can tell by its leg what it held.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "find": "!(seen || takes_hidden)",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "function": "leg_rows",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_run_shows_what_its_rows_hide": {
+      "defect": "A run with a hidden row counts as shown.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "find": "if !flag(shown, row) { all = false; }",
+          "replace": "if !flag(shown, row) && row > 0 { all = false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "function": "shown_runs",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "only_one_of_two_columns_is_clear": {
+      "defect": "The second column is not checked.",
+      "mutate": [
+        {
+          "file": "verification/verus/under_null/laws.rs",
+          "find": "    if !cells_are_clear(b, width, rows, shown) { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/under_null/laws.rs",
+          "function": "equal_rows_have_equal_cells",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "only_one_of_two_bitmaps_is_clear": {
+      "defect": "The second bitmap is not checked.",
+      "mutate": [
+        {
+          "file": "verification/verus/under_null/laws.rs",
+          "find": "    if !marks_are_clear(b, rows, shown) { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/under_null/laws.rs",
+          "function": "equal_rows_have_equal_marks",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "only_one_of_two_offsets_is_clear": {
+      "defect": "The second list of offsets passes without the check.",
+      "mutate": [
+        {
+          "file": "verification/verus/under_null/laws.rs",
+          "find": "    let clear = offsets_are_clear(b, shown, own);\n    if !clear { return false; }\n",
+          "replace": "    let clear = offsets_are_clear(b, shown, own);\n    if !clear { return true; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/under_null/laws.rs",
+          "function": "equal_rows_have_equal_offsets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_one_of_two_unions_is_packed": {
+      "defect": "The places of the second union are not checked.",
+      "mutate": [
+        {
+          "file": "verification/verus/under_null/laws.rs",
+          "find": "    if leg_rows(tags, b, leg, shown, takes_hidden).is_none() { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/under_null/laws.rs",
+          "function": "equal_tags_have_equal_places",
+          "category": "precondition not satisfied"
+        }
+      ]
+    }
+  }
+}

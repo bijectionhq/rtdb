@@ -846,16 +846,18 @@ fn put_batch(
     let retained = documents.get_array_memory_size().max(source_bytes.unwrap_or_default());
     let field = Field::new("put", documents.data_type().clone(), false);
     let document_layout_bytes = if funded { field.size() } else { 0 };
+    // A value that became null can still lie in its slot, and a slice brings the rows beside it along.
+    let hidden = !rtdb_columnar::holds_only_rows(&documents.to_data())?;
     let mut selected = documents.len().checked_mul(64).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(event_size)?;
-    if selected < retained {
+    if hidden || selected < retained {
         for row in 0..documents.len() {
             selected = selected.checked_add(rtdb_columnar::estimate_event_copy_cell_bytes(&field, documents.as_ref(), row)?).ok_or_else(event_size)?;
-            if selected >= retained { break; }
+            if !hidden && selected >= retained { break; }
         }
     }
     // A source record can share one large document buffer across thousands of small puts, so they are compacted;
     // keeping the shared buffer when the copy cannot be funded would hold more memory exactly when there is least.
-    let (documents, copy) = if selected < retained {
+    let (documents, copy) = if hidden || selected < retained {
         let layout = rtdb_columnar::ipc::schema_translation_bound(&Schema::new(vec![field]))?;
         let scratch = memory.reserve(selected.checked_add(layout).ok_or_else(event_size)?)?;
         let cells = (0..documents.len()).map(|row| Some((0, row))).collect::<Vec<_>>();

@@ -1,0 +1,104 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/format/src/ipc/canonical.rs"
+      ],
+      "require": {
+        "files, streams and patched pages take only the rows of a page": "fn\\s+page\\(\\&mut\\s+self,\\s+schema:\\s+\\&Schema,\\s+page:\\s+\\&RecordBatch\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+page\\s+=\\s+rtdb_columnar::rows_only\\(page\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/ipc/decoded_schema.rs"
+      ],
+      "require": {
+        "Arrow streams, COPY out and Flight take only the rows of a page": "match\\s+rtdb_columnar::rows_only\\(batch\\)\\?\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/ipc/record_spans.rs"
+      ],
+      "require": {
+        "one record that is lent holds only its rows": "let\\s+clear\\s+=\\s+rtdb_columnar::rows_only_within\\(batch,\\s+memory\\)\\?;",
+        "records that are lent together hold only their rows": "clear\\.push\\(rtdb_columnar::rows_only_within\\(page,\\s+memory\\)\\?\\.map\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/batch_ipc.rs"
+      ],
+      "require": {
+        "a frame of the log holds only its rows": "let\\s+record\\s+=\\s+clear_record\\(record,\\s+\\&mut\\s+slice_bodies,\\s+\\&mut\\s+reservations,\\s+memory\\)\\?;\\s+Ok\\(PreparedFrame\\s+\\{",
+        "a frame of a registered schema holds only its rows": "let\\s+record\\s+=\\s+clear_record\\(record,\\s+\\&mut\\s+slice_bodies,\\s+\\&mut\\s+reservations,\\s+memory\\)\\?;\\s+write_compact_record\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/batch.rs"
+      ],
+      "require": {
+        "a put copies documents with anything beside their rows": "let\\s+hidden\\s+=\\s+!rtdb_columnar::holds_only_rows\\(\\&documents\\.to_data\\(\\)\\)\\?;",
+        "a copy of documents does not depend on their size alone": "let\\s+\\(documents,\\s+copy\\)\\s+=\\s+if\\s+hidden\\s+\\|\\|\\s+selected\\s+<\\s+retained\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/cow_page.rs"
+      ],
+      "require": {
+        "a page of a tree holds only its rows": "let\\s+batch\\s+=\\s+rtdb_columnar::rows_only\\(\\&batch\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/entity_history.rs"
+      ],
+      "require": {
+        "a range of a history holds only its rows": "let\\s+batch\\s+=\\s+rtdb_columnar::rows_only\\(batch\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/columnar/src/funded.rs"
+      ],
+      "require": {
+        "rows that are gathered for a flush bring nothing else along": "crate::kernel::interleave_batches\\(sources,\\s+rows,\\s+memory\\)\\?\\.rows_only\\(memory\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/typed/rows.rs"
+      ],
+      "require": {
+        "typed answers hold only their rows": "let\\s+batch\\s+=\\s+rtdb_columnar::rows_only\\(batch\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/eval/src/run/column.rs"
+      ],
+      "require": {
+        "a sum with a null keeps no addend": "let\\s+result\\s+=\\s+rtdb_columnar::column_rows_only\\(result\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query-operators/src/spill.rs"
+      ],
+      "require": {
+        "a join record that is spilled holds only its rows": "let\\s+clear\\s+=\\s+rtdb_columnar::rows_only_within\\(batch,\\s+memory\\)\\?;\\s+let\\s+batch\\s+=\\s+clear\\.as_ref\\(\\)\\.map_or\\(batch,\\s+\\|\\(clear,\\s+_\\)\\|\\s+clear\\);\\s+let\\s+overflow",
+        "a page that is spilled holds only its rows": "let\\s+clear\\s+=\\s+rtdb_columnar::rows_only_within\\(batch,\\s+memory\\)\\?;\\s+let\\s+batch\\s+=\\s+clear\\.as_ref\\(\\)\\.map_or\\(batch,\\s+\\|\\(clear,\\s+_\\)\\|\\s+clear\\);\\s+let\\s+options"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/columnar/src/rows_only.rs"
+      ],
+      "require": {
+        "a copy that is still not clear is refused": "let\\s+copy\\s+=\\s+copy_rows\\(column\\)\\?;\\s+if\\s+holds_only_rows\\(\\&copy\\.to_data\\(\\)\\)\\?\\s+\\{\\s+Ok\\(copy\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(layout_error\\(\\)\\)\\s+\\}"
+      }
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 use std::{fmt::Display, sync::Arc};
-use arrow_array::{Array, ArrayRef, BooleanArray, MapArray, PrimitiveArray, RunArray, UnionArray, make_array, new_null_array, types::{Int16Type, Int32Type, Int64Type, RunEndIndexType}};
+use arrow_array::{Array, ArrayRef, BinaryViewArray, BooleanArray, MapArray, OffsetSizeTrait, PrimitiveArray, RunArray, StringViewArray, UnionArray, make_array, new_null_array, types::{Int16Type, Int32Type, Int64Type, RunEndIndexType}};
 use arrow_buffer::{ArrowNativeType, BooleanBufferBuilder, NullBuffer, NullBufferBuilder, OffsetBuffer, ScalarBuffer, bit_iterator::BitSliceIterator};
 use arrow_data::{ArrayData, transform::{Capacities, MutableArrayData}};
 use arrow_schema::{DataType, Field, UnionFields};
@@ -36,6 +36,14 @@ pub fn copy_nullable_cells(arrays: &[&dyn Array], cells: &[Option<(usize, usize)
 /// Copies cells into persisted event columns, keeping the legacy undefined slots beneath null parents.
 pub fn copy_event_cells(arrays: &[&dyn Array], cells: &[Option<(usize, usize)>]) -> Result<ArrayRef> {
     copy_cells(arrays, Selection::Nullable(cells), Padding::Event)
+}
+
+/// Copies every row of one column into buffers that hold nothing else.
+pub(crate) fn copy_rows(array: &dyn Array) -> Result<ArrayRef> {
+    if array.is_empty() { return Ok(arrow_array::new_empty_array(array.data_type())); }
+    let mut ranges = CellRanges::new();
+    add(&mut ranges, CellRange::Source { source: 0, start: 0, end: array.len() })?;
+    copy_nested_cells(&[array], Selection::Ranges(&ranges), Padding::Event)
 }
 
 pub(crate) fn undefined_cells(data_type: &DataType, rows: usize) -> Result<ArrayRef> {
@@ -175,6 +183,7 @@ fn copy_nested_cells(arrays: &[&dyn Array], cells: Selection<'_>, padding: Paddi
             _ => interleave_union(fields, arrays, cells.iter(), cells.len(), padding,
                 |children, picks| copy_nested_cells(children, Selection::Nullable(picks), padding)),
         },
+        DataType::Union(fields, arrow_schema::UnionMode::Sparse) => copy_sparse_union(fields, arrays, cells, padding),
         DataType::Struct(fields) => {
             let structs: Vec<_> = arrays.iter().map(|array| array.as_struct()).collect();
             let copy = |visible: Selection<'_>| {
@@ -200,14 +209,10 @@ fn copy_nested_cells(arrays: &[&dyn Array], cells: Selection<'_>, padding: Paddi
                 _ => copy(cells),
             }
         }
-        DataType::List(_) => {
-            let lists = arrays.iter().map(|array| array.as_list::<i32>()).map(|array| (array.value_offsets(), array.values().as_ref()));
-            let (offsets, values, validity) = interleave_list_values(lists, arrays, cells, padding)?;
-            // A union's explicit null leg does not require a physical null bitmap on the list child.
-            let data = ArrayData::builder(layout.clone()).len(cells.len()).nulls(validity)
-                .add_buffer(offsets.into_inner().into_inner()).add_child_data(values.to_data()).build().map_err(invalid)?;
-            Ok(make_array(data))
-        }
+        DataType::List(_) => copy_lists::<i32>(arrays, cells, padding),
+        DataType::LargeList(_) => copy_lists::<i64>(arrays, cells, padding),
+        DataType::ListView(_) => copy_list_views::<i32>(arrays, cells, padding),
+        DataType::LargeListView(_) => copy_list_views::<i64>(arrays, cells, padding),
         DataType::FixedSizeList(_, width) => {
             let width = usize::try_from(*width).map_err(|_| invalid("Negative fixed-size list width"))?;
             let lists = arrays.iter().map(|array| array.as_fixed_size_list().values().as_ref()).collect::<Vec<_>>();
@@ -242,8 +247,83 @@ fn copy_nested_cells(arrays: &[&dyn Array], cells: Selection<'_>, padding: Paddi
             DataType::Int64 => copy_runs::<Int64Type>(arrays, cells, padding),
             _ => Err(invalid("A run-end array requires signed 16-, 32- or 64-bit run ends")),
         },
+        DataType::Dictionary(..) => copy_dictionary(arrays, cells, padding),
+        // The views of a selection point into the buffers of its sources, so the texts are written anew.
+        DataType::Utf8View => Ok(Arc::new(copy_flat_cells(arrays, cells)?.as_string_view().iter().collect::<StringViewArray>())),
+        DataType::BinaryView => Ok(Arc::new(copy_flat_cells(arrays, cells)?.as_binary_view().iter().collect::<BinaryViewArray>())),
         _ => copy_flat_cells(arrays, cells),
     }
+}
+
+fn copy_lists<O: OffsetSizeTrait>(arrays: &[&dyn Array], cells: Selection<'_>, padding: Padding) -> Result<ArrayRef> {
+    use arrow_array::cast::AsArray;
+    let lists = arrays.iter().map(|array| array.as_list::<O>()).map(|array| (array.value_offsets(), array.values().as_ref()));
+    let (offsets, values, validity) = interleave_list_values(lists, arrays, cells, padding)?;
+    // A union's explicit null leg does not require a physical null bitmap on the list child.
+    let data = ArrayData::builder(arrays[0].data_type().clone()).len(cells.len()).nulls(validity)
+        .add_buffer(offsets.into_inner().into_inner()).add_child_data(values.to_data()).build().map_err(invalid)?;
+    Ok(make_array(data))
+}
+
+/// The lists lie in the copy in the order of the rows.
+fn copy_list_views<O: OffsetSizeTrait>(arrays: &[&dyn Array], cells: Selection<'_>, padding: Padding) -> Result<ArrayRef> {
+    use arrow_array::cast::AsArray;
+    let lists = arrays.iter().map(|array| array.as_list_view::<O>()).collect::<Vec<_>>();
+    let mut ranges = CellRanges::new();
+    let mut validity = NullBufferBuilder::new(cells.len());
+    let (mut offsets, mut sizes) = (Vec::with_capacity(cells.len()), Vec::with_capacity(cells.len()));
+    for cell in visible_cells(arrays, cells) {
+        validity.append(cell.is_some());
+        offsets.push(O::from_usize(ranges.len()).ok_or_else(size_error)?);
+        let size = cell.map_or(0, |(source, row)| lists[source].value_size(row).as_usize());
+        sizes.push(O::from_usize(size).ok_or_else(size_error)?);
+        if let Some((source, row)) = cell && size != 0 {
+            let start = lists[source].value_offset(row).as_usize();
+            add(&mut ranges, CellRange::Source { source, start, end: start.checked_add(size).ok_or_else(size_error)? })?;
+        }
+    }
+    let values = lists.iter().map(|list| list.values().as_ref()).collect::<Vec<_>>();
+    let values = copy_nested_cells(&values, Selection::Ranges(&ranges), padding)?;
+    let data = ArrayData::builder(arrays[0].data_type().clone()).len(cells.len()).nulls(validity.finish())
+        .add_buffer(ScalarBuffer::from(offsets).into_inner()).add_buffer(ScalarBuffer::from(sizes).into_inner())
+        .add_child_data(values.to_data()).build().map_err(invalid)?;
+    Ok(make_array(data))
+}
+
+/// Copies the cells with the entries that they name, and no others.
+fn copy_dictionary(arrays: &[&dyn Array], cells: Selection<'_>, padding: Padding) -> Result<ArrayRef> {
+    use arrow_array::cast::AsArray;
+    let copied = copy_flat_cells(arrays, cells)?;
+    let used = arrow_select::dictionary::garbage_collect_any_dictionary(copied.as_any_dictionary()).map_err(invalid)?;
+    let dictionary = used.as_any_dictionary();
+    let whole = |rows: usize| {
+        let mut ranges = CellRanges::new();
+        if rows != 0 { add(&mut ranges, CellRange::Source { source: 0, start: 0, end: rows })?; }
+        Ok::<_, Anomaly>(ranges)
+    };
+    let keys = copy_nested_cells(&[dictionary.keys()], Selection::Ranges(&whole(used.len())?), padding)?.to_data();
+    let entries = dictionary.values();
+    let entries = copy_nested_cells(&[entries.as_ref()], Selection::Ranges(&whole(entries.len())?), padding)?;
+    let data = ArrayData::builder(used.data_type().clone()).len(used.len()).nulls(keys.nulls().cloned())
+        .buffers(keys.buffers().to_vec()).add_child_data(entries.to_data()).build().map_err(invalid)?;
+    Ok(make_array(data))
+}
+
+/// Each leg of a sparse union has a slot for each row, and the slots of the rows that name another leg are null.
+fn copy_sparse_union(fields: &UnionFields, arrays: &[&dyn Array], cells: Selection<'_>, padding: Padding) -> Result<ArrayRef> {
+    use arrow_array::cast::AsArray;
+    let unions = arrays.iter().map(|array| array.as_union()).collect::<Vec<_>>();
+    let masked_leg = || padding.union_leg(fields).map(|(id, _)| id).ok_or_else(|| invalid("A masked union cell needs a leg"));
+    let ids = cells.iter().map(|cell| match cell {
+        Some((source, row)) => Ok(unions[source].type_id(row)),
+        None => masked_leg(),
+    }).collect::<Result<Vec<_>>>()?;
+    let children = fields.iter().map(|(id, _)| {
+        let legs = unions.iter().map(|union| union.child(id).as_ref()).collect::<Vec<_>>();
+        let picks = cells.iter().zip(&ids).map(|(cell, named)| cell.filter(|_| *named == id)).collect::<Vec<_>>();
+        copy_nested_cells(&legs, Selection::Nullable(&picks), padding.under_null_parent())
+    }).collect::<Result<Vec<_>>>()?;
+    Ok(Arc::new(UnionArray::try_new(fields.clone(), ScalarBuffer::from(ids), None, children).map_err(invalid)?))
 }
 
 pub(crate) fn run_selection_end<R: RunEndIndexType>(length: usize) -> Result<R::Native> {
@@ -418,21 +498,21 @@ fn visible_cells<'a>(arrays: &'a [&'a dyn Array], cells: Selection<'a>) -> impl 
     cells.iter().map(move |cell| cell.filter(|&(source, row)| arrays[source].is_valid(row)))
 }
 
-fn interleave_list_values<'a>(lists: impl Iterator<Item = (&'a [i32], &'a dyn Array)>, arrays: &[&dyn Array], cells: Selection<'_>,
-    padding: Padding) -> Result<(OffsetBuffer<i32>, ArrayRef, Option<NullBuffer>)> {
+fn interleave_list_values<'a, O: OffsetSizeTrait>(lists: impl Iterator<Item = (&'a [O], &'a dyn Array)>, arrays: &[&dyn Array],
+    cells: Selection<'_>, padding: Padding) -> Result<(OffsetBuffer<O>, ArrayRef, Option<NullBuffer>)> {
     let (offsets, values): (Vec<_>, Vec<_>) = lists.unzip();
     let mut ranges = CellRanges::new();
     let mut validity = NullBufferBuilder::new(cells.len());
     let mut selected = Vec::with_capacity(cells.len().checked_add(1).ok_or_else(size_error)?);
-    selected.push(0);
+    selected.push(O::usize_as(0));
     for cell in visible_cells(arrays, cells) {
         validity.append(cell.is_some());
         if let Some((source, row)) = cell {
-            let start = usize::try_from(offsets[source][row]).map_err(|_| size_error())?;
-            let end = usize::try_from(offsets[source][row + 1]).map_err(|_| size_error())?;
+            let start = offsets[source][row].to_usize().ok_or_else(size_error)?;
+            let end = offsets[source][row + 1].to_usize().ok_or_else(size_error)?;
             add(&mut ranges, CellRange::Source { source, start, end })?;
         }
-        selected.push(i32::try_from(ranges.len()).map_err(|_| size_error())?);
+        selected.push(O::from_usize(ranges.len()).ok_or_else(size_error)?);
     }
     let values = copy_nested_cells(&values, Selection::Ranges(&ranges), padding)?;
     Ok((OffsetBuffer::new(ScalarBuffer::from(selected)), values, validity.finish()))

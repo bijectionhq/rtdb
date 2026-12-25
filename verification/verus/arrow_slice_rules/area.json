@@ -83,6 +83,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_slice_does_not_begin_at_zero": {
+      "defect": "A slice that stands alone begins at its last offset.",
+      "mutate": [
+        {
+          "file": "verification/verus/arrow_slice_rules/laws.rs",
+          "find": "let own = moved_offset(first, first, 0);",
+          "replace": "let own = moved_offset(to, first, 0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/arrow_slice_rules/laws.rs",
+          "function": "a_list_keeps_its_length",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_byte_stays_as_it_lies": {
+      "defect": "The byte that is written is said to be the one that lay there.",
+      "mutate": [
+        {
+          "file": "verification/verus/arrow_slice_rules/laws.rs",
+          "find": "    assert(x == y);\n}",
+          "replace": "    assert(x == a);\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/arrow_slice_rules/laws.rs",
+          "function": "equal_rows_have_equal_last_bytes",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

@@ -818,12 +818,12 @@ fn owned_stream_delta_dictionaries_leave_earlier_pages_unchanged() {
     use arrow_array::{DictionaryArray, Int32Array, StringArray, types::Int32Type};
     use arrow_ipc::writer::DictionaryHandling;
 
-    let dictionary_page = |key: i32, values: Vec<&str>| {
-        let dictionary = DictionaryArray::<Int32Type>::try_new(Int32Array::from(vec![key]), Arc::new(StringArray::from(values))).unwrap();
+    let dictionary_page = |keys: Vec<i32>, values: Vec<&str>| {
+        let dictionary = DictionaryArray::<Int32Type>::try_new(Int32Array::from(keys), Arc::new(StringArray::from(values))).unwrap();
         RecordBatch::try_from_iter([("value", Arc::new(dictionary) as ArrayRef)]).unwrap()
     };
-    let first = dictionary_page(0, vec!["first"]);
-    let second = dictionary_page(1, vec!["first", "second"]);
+    let first = dictionary_page(vec![0], vec!["first"]);
+    let second = dictionary_page(vec![1, 0], vec!["first", "second"]);
     let options = IpcWriteOptions::default().with_dictionary_handling(DictionaryHandling::Delta);
     let bytes = write_arrow_stream(first.schema_ref(), &[first.clone(), second.clone()], options).unwrap();
     let mut has_delta = false;
