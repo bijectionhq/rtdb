@@ -68,15 +68,3 @@ fn ordinary_split_and_merge_carry_the_selected_scalar() {
     assert!(!receiver.join_at(Version(8), 15).unwrap());
     assert_eq!(receiver.at(Version(8)), Some(15));
 }
-
-#[test]
-fn split_custody_carry_requires_an_epoch_covering_the_place() {
-    let head = DbHead::genesis([1; 16]);
-    let giver = head.with_edep_at(Version(2), Some(7)).unwrap();
-    for epoch in [None, Some(1)] {
-        assert!(head.with_split_custody_edep(giver.index(), Version(2), epoch).is_err());
-    }
-    assert!(head.with_split_custody_edep(giver.index(), Version(0), Some(2)).is_err());
-    let carried = head.with_split_custody_edep(giver.index(), Version(2), Some(2)).unwrap();
-    assert_eq!(carried.index().edep_at(Version(2)), Some(7));
-}

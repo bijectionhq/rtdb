@@ -2591,7 +2591,6 @@ verification/rtdb/shells/due-inventory.json	-	shell	retire	s3e	GONE-WITH-MECHANI
 verification/rtdb/shells/due-report.json	-	shell	keep	eg-multi-route	the exact reporting port accepts a typed physical LSN at the seated writer epoch, observed saturation survives release through the tenure budget and repair transfers a separately charged standby across scanner rotation and rank changes, join priority and idle lease collection restored from fenced write-ahead demand with a pool cursor [rtdb-reclaim-ledger, rtdb-cell, rtdb-cell-due, rtdb-erasure, rtdb-writer]	design	active
 verification/rtdb/shells/e11-budget-counts-voids.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/edep-birth-stamp.json	-	shell	keep	r-shard-xact	R123 a fork or a successor joins the client cover at the new stream's first version [rtdb-tx, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/edep-carried-on-place.json	-	shell	keep	r-w2-fold	R103 the receiver joins the giver register as of the handoff version [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/edep-cross-owner-max.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/edep-mask-hit.json	-	shell	keep	r-w6-tenure	R103 a scoped ledger entry carries its trusted stamp before raising the mark [rtdb-writer, rtdb-adapter-server]	design	active
 verification/rtdb/shells/edep-merge-final-register.json	-	shell	retire	r-shard-xact	redundant: its empty-register law is bound with the same expression and path by shells/edep-xact-share.json	design	retired

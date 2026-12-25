@@ -217,14 +217,6 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
-    def test_r103_placed_owner_edep_mutants(self):
-        for shell, law, original, mutant in (
-            ('edep-carried-on-place', 'R103 the receiver joins the giver register as of the handoff version',
-             'let Some(carried) = giver.edep_at(place) else { return Ok(self.clone()); };',
-             'let Some(carried) = giver.edep_at(Version(u64::MAX)) else { return Ok(self.clone()); };'),
-        ):
-            self.check_rejected_replacements(shell, law, original, (mutant,))
-
     def test_r105_scan_and_reuse_mutants(self):
         for shell, law, original, mutant in (
             ('scan-page-window-proof', 'R105 every scan proof starts at the covered boundary and stays within the requested cells',

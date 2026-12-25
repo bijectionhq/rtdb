@@ -1140,7 +1140,6 @@ rust/crates/fold-persisted/src/history/restore.rs	check_not_undone	shell	refuses
 rust/crates/fold-persisted/src/history/restore.rs	undone_cap	shell	gives the cap of what `undone_restore` or else `undone_before_birth` finds
 rust/crates/fold-persisted/src/history/restore.rs	undone_in_history	shell	gives the refusal of `check_not_undone`, or else the inherited span that holds the position
 rust/crates/fold-persisted/src/history/scoped_hold.rs	scoped_hold	shell	gives back what `get` answers for its own arguments and fields
-rust/crates/fold-persisted/src/history/scoped_hold.rs	scoped_hold_address	shell	gives back what `oid`, `iid` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history/settlement.rs	birth	shell	gives back what `fork_edge` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/settlement.rs	held_archive	shell	gives back what `cold_index`, `archived` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history/settlement.rs	record	shell	encodes the one record of the settlement

@@ -139,7 +139,6 @@ pub const SCHEMA_SIZE: Code =
 pub const SCHEMA_TYPE: Code = Code::new("rtdb/schema-type", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SCHEMA_TYPE_CHANGE: Code = Code::new("rtdb/schema-type-change", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SCOPED_HOLD: Code = Code::new("rtdb/scoped-hold", Kind::NotFound(NotFoundKind::NotFound));
-pub const SCOPED_HOLD_QUOTA: Code = Code::new("rtdb/scoped-hold-quota", Kind::Busy(BusyKind::Busy));
 /// A read at a cut older than the structural epoch history keeps.
 pub const STRUCTURAL_EPOCHS_RETIRED: Code = Code::new("rtdb.epochs/retired", Kind::NotFound(NotFoundKind::CutRetired));
 pub const SKETCH_READ_BOUND: Code =

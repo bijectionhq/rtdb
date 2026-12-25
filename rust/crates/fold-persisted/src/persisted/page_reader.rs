@@ -65,11 +65,6 @@ impl PrefetchConfig {
         }
     }
 
-    pub const fn with_lookahead_pages(mut self, lookahead_pages: usize) -> Self {
-        self.lookahead_pages = lookahead_pages;
-        self
-    }
-
     pub const fn with_max_in_flight_bytes(mut self, max_in_flight_bytes: usize) -> Self {
         self.max_in_flight_bytes = max_in_flight_bytes;
         self
