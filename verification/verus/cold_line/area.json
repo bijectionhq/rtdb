@@ -1,5 +1,5 @@
 {
-  "summary": "When an erase counts as asked about every file of its own database, which lets an older file leave for the cold archive and a cold manifest settle: a pass covered the database, its audit stands, and no root that owes the erase a job is left unjudged. A file that was only in the log when the erase was asked is named first by such a root. That the writer records the debt before it publishes the root, and that an audit reads each file of the roots that it opened, are premises.",
+  "summary": "When an erase counts as asked about every file of its own database, which lets an older file leave for the cold archive and a cold manifest settle: a pass covered the database, its audit stands, and no root that owes the erase a job is left unjudged. A file that was only in the log when the erase was asked is named first by such a root. The line is dated by the last audit that it rests on. That the writer records the debt before it publishes the root, and that an audit reads each file of the roots that it opened, are premises.",
   "caller_sources": [
     "rust/crates/erasure/src/settlement.rs"
   ],
@@ -8,10 +8,10 @@
   ],
   "required_functions": {
     "proof::asked_step::asked_at": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
-    "proof::joins::all_judged": "rust/crates/erasure/src/passes/erasure/joins.rs",
     "proof::laws::a_told_file_was_read": "verification/verus/cold_line/laws.rs",
     "proof::laws::a_file_that_was_only_in_the_log_is_not_told": "verification/verus/cold_line/laws.rs",
-    "proof::laws::a_covered_database_without_a_debt_is_told": "verification/verus/cold_line/laws.rs"
+    "proof::laws::a_covered_database_without_a_debt_is_told": "verification/verus/cold_line/laws.rs",
+    "proof::laws::a_line_is_not_dated_before_its_last_audit": "verification/verus/cold_line/laws.rs"
   },
   "controls": {
     "a_file_only_in_the_log_is_told_as_asked": {
@@ -19,15 +19,15 @@
       "mutate": [
         {
           "file": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
-          "find": "    if !all_judged(judged) { return None; }\n",
-          "replace": ""
+          "find": "proof! { assert(judged@[read as int] is None); }\n                return None;",
+          "replace": "proof! { assert(judged@[read as int] is None); }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
           "function": "asked_at",
-          "category": "postcondition not satisfied"
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },
@@ -70,7 +70,7 @@
       "mutate": [
         {
           "file": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
-          "find": "    passed\n}",
+          "find": "    Some(at)\n}",
           "replace": "    None\n}"
         }
       ],
@@ -79,6 +79,23 @@
           "file": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
           "function": "asked_at",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_date_is_that_of_the_older_audit": {
+      "defect": "The line keeps the date of the settlement, although the audit of its last file came later.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
+          "find": "                if at < seen { at = seen; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
+          "function": "asked_at",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

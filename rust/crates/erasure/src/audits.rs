@@ -13,7 +13,7 @@ use vstd::prelude::*;
 
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default, PartialEq, Eq))]
 pub struct Audits {
-    /// The latest keeper-witnessed time by which a pass whose audit passed settled the erase, where one was witnessed.
+    /// The latest keeper-witnessed time by which a pass whose audit passed settled the erase. `None` until one did.
     settled: Option<i64>,
     /// Committed family masks under which the retained-object audit passed.
     masks: Vec<[u8; 32]>,
@@ -154,21 +154,20 @@ pub(crate) fn answers_each(passes: &[[u8; 16]], answers: &[[u8; 16]]) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Audits {
     /// Records a pass whose audit passed. `answers` names what it answers: the passes whose writes and failed audits it had
-    /// read before it began, and itself.
+    /// read before it began, and itself. Without a witnessed time nothing is recorded, so no answer is older than its date.
     #[cfg_attr(verus_keep_ghost, verus_spec(
         ensures
-            final(self).settled_by() == later(old(self).settled_by(), at_micros),
+            final(self).settled_by() == later(old(self).settled_by(), Some(at_micros)),
             forall|held: [u8; 32]| #[trigger] final(self).passed_mask(held) == (old(self).passed_mask(held) || mask == Some(held)),
             forall|pass: [u8; 16]| #[trigger] final(self).has_failed(pass) == old(self).has_failed(pass),
             forall|pass: [u8; 16]| #[trigger] final(self).has_answered(pass)
                 == (old(self).has_answered(pass) || answers@.contains(pass)),
     ))]
-    pub(crate) fn record_passed(&mut self, at_micros: Option<i64>, mask: Option<[u8; 32]>, answers: &[[u8; 16]]) {
-        self.settled = match (self.settled, at_micros) {
-            (Some(held), Some(at)) => Some(if held < at { at } else { held }),
-            (None, at) => at,
-            (held, None) => held,
-        };
+    pub(crate) fn record_passed(&mut self, at_micros: i64, mask: Option<[u8; 32]>, answers: &[[u8; 16]]) {
+        self.settled = Some(match self.settled {
+            Some(held) => if held < at_micros { at_micros } else { held },
+            None => at_micros,
+        });
         if let Some(mask) = mask {
             #[cfg(verus_keep_ghost)]
             proof! { pushed(self.masks@, mask); }

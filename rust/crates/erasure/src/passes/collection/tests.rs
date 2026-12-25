@@ -3111,7 +3111,7 @@ mod erase_retirement {
             EraseProgress::Covered { db: DATABASE.into_bytes(), through: position },
             EraseProgress::Searched { through: position },
             EraseProgress::Settled {
-                at_micros: Some(25), family_mask_digest: historical.evidence.family_mask_digest, answers: BTreeSet::new(),
+                at_micros: 25, family_mask_digest: historical.evidence.family_mask_digest, answers: BTreeSet::new(),
             },
             EraseProgress::FramesDestroyed { db: DATABASE.into_bytes(), through: position, at_micros: 30 },
             EraseProgress::ImagesRetired { db: DATABASE.into_bytes(), through: position, inventory: [8; 32], keyrings: original, lower: 25, at_micros: 26 },
@@ -3169,7 +3169,7 @@ mod erase_retirement {
         let erased = Cut::new(DATABASE.into_bytes(), 8);
         let live = async || records.state(erased, &committed, |_| 0).await.unwrap();
         let failed = |pass| EraseProgress::AuditFailed { pass, family_mask_digest: mask.unwrap() };
-        let passed = |answers: BTreeSet<[u8; 16]>| EraseProgress::Settled { at_micros: Some(27), family_mask_digest: mask, answers };
+        let passed = |answers: BTreeSet<[u8; 16]>| EraseProgress::Settled { at_micros: 27, family_mask_digest: mask, answers };
 
         // The audit of a later pass fails between the reading of the settlement and the publication.
         let settled = live().await;
@@ -3242,7 +3242,7 @@ mod erase_retirement {
         let late = before.0 + 40;
         for fact in [
             EraseProgress::Covered { db: CHILD.into_bytes(), through: 5 },
-            EraseProgress::Settled { at_micros: Some(late), family_mask_digest: Some(mask), answers: BTreeSet::new() },
+            EraseProgress::Settled { at_micros: late, family_mask_digest: Some(mask), answers: BTreeSet::new() },
             EraseProgress::FramesDestroyed { db: CHILD.into_bytes(), through: 5, at_micros: late },
             EraseProgress::ImagesRetired { db: CHILD.into_bytes(), through: 5, inventory: [8; 32], keyrings, lower: late, at_micros: late + 1 },
         ] {
@@ -3719,7 +3719,7 @@ mod erase_retirement {
         cell.erasure.owe_root(DATABASE, CHILD, (9, [9; 32]), None).await.unwrap();
         assert_eq!(may_remain().await, [DatabaseId::from_uuid(CHILD)]);
 
-        record_found(&cell, 4, &[EraseProgress::RootsJudged { db: CHILD.into_bytes(), roots: [(6, [6; 32]), (9, [9; 32])].into() }]).await;
+        record_found(&cell, 4, &[EraseProgress::RootsJudged { db: CHILD.into_bytes(), roots: [(6, [6; 32]), (9, [9; 32])].into(), at_micros: 27 }]).await;
         assert!(may_remain().await.is_empty(), "an audit found the roots clean");
     }
 
@@ -3755,7 +3755,7 @@ mod erase_retirement {
             if owed_since {
                 assert_eq!(erase_ledger::stored_positions(store, DOMAIN, DATABASE).await.unwrap(), [4]);
                 assert!(!records.has_last_word(4).await.unwrap(), "the relative can hold what the erase covers");
-                record_found(&cell, 4, &[EraseProgress::RootsJudged { db: CHILD.into_bytes(), roots: [(6, [6; 32])].into() }]).await;
+                record_found(&cell, 4, &[EraseProgress::RootsJudged { db: CHILD.into_bytes(), roots: [(6, [6; 32])].into(), at_micros: 27 }]).await;
                 for _ in 0..3 { reclamation.sweep_disposed(&mut family, DATABASE, None).await.unwrap(); }
             }
             assert_eq!(erase_ledger::stored_positions(store, DOMAIN, DATABASE).await.unwrap(), Vec::<u64>::new());

@@ -22,7 +22,7 @@ pub fn a_failure_hides_every_earlier_proof(audits: Audits, mask: [u8; 32], faile
 /// An audit that passes in a pass which began before the failure was recorded brings nothing back. `began` is what that
 /// pass had read.
 pub fn an_audit_from_before_a_failure_answers_nothing(
-    audits: Audits, mask: [u8; 32], failed: [u8; 16], at: Option<i64>, began: &[[u8; 16]],
+    audits: Audits, mask: [u8; 32], failed: [u8; 16], at: i64, began: &[[u8; 16]],
 )
     requires !audits.has_answered(failed), !began@.contains(failed),
 {
@@ -35,20 +35,21 @@ pub fn an_audit_from_before_a_failure_answers_nothing(
     assert(!under && settled is None);
 }
 
-/// An audit that passes after it read every failure counts, so a failure cannot hold an erase for ever.
+/// An audit that passes after it read every failure counts, so a failure cannot hold an erase for ever. The date is then no earlier
+/// than that audit: an older one, from before the failure, never dates the erase again.
 pub fn an_audit_that_read_every_failure_counts(audits: Audits, mask: [u8; 32], at: i64, began: &[[u8; 16]])
     requires forall|pass: [u8; 16]| #[trigger] audits.has_failed(pass) ==> began@.contains(pass),
 {
     let mut audits = audits;
-    audits.record_passed(Some(at), Some(mask), began);
+    audits.record_passed(at, Some(mask), began);
     let under = audits.passed_under(&mask);
     let settled = audits.passed_at();
-    assert(under && settled is Some);
+    assert(under && settled is Some && settled->0 >= at);
 }
 
 /// The records of an erase are read in the order of their digests. What stands does not depend on that order.
 pub fn the_order_of_the_records_is_irrelevant(
-    left: Audits, right: Audits, failed: [u8; 16], at: Option<i64>, mask: [u8; 32], began: &[[u8; 16]],
+    left: Audits, right: Audits, failed: [u8; 16], at: i64, mask: [u8; 32], began: &[[u8; 16]],
 )
     requires
         forall|pass: [u8; 16]| #[trigger] left.has_failed(pass) == right.has_failed(pass),

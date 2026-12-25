@@ -22,7 +22,7 @@ pub(super) struct ScopeClosed(());
 
 impl ScopeClosed {
     pub(super) fn settled(
-        self, at_micros: Option<i64>, family_mask_digest: Option<[u8; 32]>, answers: BTreeSet<[u8; 16]>,
+        self, at_micros: i64, family_mask_digest: Option<[u8; 32]>, answers: BTreeSet<[u8; 16]>,
     ) -> EraseProgress {
         EraseProgress::Settled { at_micros, family_mask_digest, answers }
     }

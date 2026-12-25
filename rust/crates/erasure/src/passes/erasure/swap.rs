@@ -141,6 +141,11 @@ impl RingSwap {
 /// Maximum send window. A closed generation may require longer claim retention (F13-6).
 const ERASE_ATTEMPT_LEASE: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
+/// The send window of an attempt that follows one whose lease was too short. Every pass meets the same slow file, so with the
+/// short lease alone the erase would repeat without end. The price is that a disposal waits up to this long for the claims and
+/// the swaps of an attempt that died. That ends by itself, and an operator sees both by name.
+const LONG_ATTEMPT_LEASE: std::time::Duration = std::time::Duration::from_secs(4 * 60 * 60);
+
 /// Admission margin only. An admitted write may still land until its generation is closed.
 const SWAP_LEASE_MARGIN: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
@@ -229,6 +234,8 @@ struct Attempt {
     uploads: UploadTag,
     /// A peer's higher closure floor can extend claim retention, never the time allowed to send.
     held: Hold<WitnessedDeadline>,
+    /// How long the attempt may take for one piece: every end that it asks for lies so far ahead.
+    lease: std::time::Duration,
     /// When the rewrite asks for a later end. It only paces the renewals: keeper time judges every end.
     renew_at: Tick,
     /// The file or edit that the rewrite came to last, which it names if it took too long.
@@ -328,18 +335,19 @@ impl<'a> EraseSwap<'a> {
     ) -> Result<EraseOutcome> {
         let mut rebuilds = 0;
         let mut closed_retries = 0;
-        let mut margin_retries = 0;
+        let mut outlasted = false;
         Ok(loop {
             let now = self.time.witness_scope().await?;
+            let lease = if outlasted { LONG_ATTEMPT_LEASE } else { ERASE_ATTEMPT_LEASE };
             let lease_duration = if rtdb_effects::buggify!("erasure.swap.tight_lease_margin", 150_000) {
-                (SWAP_LEASE_MARGIN + std::time::Duration::from_secs(30)).min(ERASE_ATTEMPT_LEASE)
+                (SWAP_LEASE_MARGIN + std::time::Duration::from_secs(30)).min(lease)
             } else {
-                ERASE_ATTEMPT_LEASE
+                lease
             };
             let renew_at = self.storage.options().monotonic.now().saturating_add(RENEW_EVERY);
             let (send_deadline, lease_until) = self.lease_from(now, lease_duration)?;
             let uploads = UploadTag::erase_job_leased(Arc::clone(self.storage.store()), erased.issuer, erased.position, lease_until);
-            let mut attempt = Attempt { uploads, held: Hold::taken(send_deadline), renew_at, at: None, swapped: false };
+            let mut attempt = Attempt { uploads, held: Hold::taken(send_deadline), lease, renew_at, at: None, swapped: false };
             let done = self.erase(erased, wait, family, writer_epoch, members, covered, erase_by, content, intent, &mut attempt).await;
             if !matches!(done, Ok(SwapAttempt::Done(_))) && !attempt.swapped
                 && let Err(error) = self.discard(erased.issuer, &attempt.uploads).await
@@ -350,7 +358,7 @@ impl<'a> EraseSwap<'a> {
             }
             match done {
                 Ok(SwapAttempt::Done(outcome)) => break outcome,
-                Ok(SwapAttempt::MarginSpent) if margin_retries == 0 => margin_retries += 1,
+                Ok(SwapAttempt::MarginSpent) if !outlasted => outlasted = true,
                 Ok(SwapAttempt::MarginSpent) => return Err(outlasts_lease(erased.issuer, erased.position, attempt.at.as_deref())),
                 // A decided refusal with a typed floor, not contention: the same generation is refused again, so the
                 // next attempt leases strictly above the floor. Its own retry budget, so a lost successor race and a
@@ -387,7 +395,7 @@ impl<'a> EraseSwap<'a> {
             attempt.at = Some(format!("{piece:?}"));
             return Ok(true);
         }
-        let (send_deadline, lease_until) = self.lease_from(self.time.witness_scope().await?, ERASE_ATTEMPT_LEASE)?;
+        let (send_deadline, lease_until) = self.lease_from(self.time.witness_scope().await?, attempt.lease)?;
         // Under a floor far ahead the claims already end late enough, and only the time to send moves.
         if attempt.uploads.lease_expires() < lease_until { attempt.uploads.renew(lease_until).await?; }
         let claimed = self.time.witness_scope().await?;
@@ -1153,22 +1161,19 @@ enum SwapAdmission {
     Rebuild,
 }
 
-fn lease_refusal() -> Anomaly {
-    Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE, "Erase upload lease cannot cover the swap")
-}
-
-/// Both attempts of a pass were spent. The next pass meets the same file, so this stays until the store or the machine reads it
-/// faster, or a merge or a split replaces it.
+/// The long attempt of a pass was spent as well. The next pass meets the same file, so this stays until the store or the machine
+/// reads it faster, or a merge or a split replaces it.
 fn outlasts_lease(issuer: Uuid, position: u64, last: Option<&str>) -> Anomaly {
     let last = last.unwrap_or("none");
-    tracing::error!(%issuer, position, last, lease = ?ERASE_ATTEMPT_LEASE, "An erase rewrite was spent twice, because one file or read took longer than its lease");
+    tracing::error!(%issuer, position, last, lease = ?LONG_ATTEMPT_LEASE, "An erase rewrite was spent twice, because one file or read took longer than its lease");
     Anomaly::from_code(crate::errors::ERASE_OUTLASTS_LEASE, format!(
         "The rewrite of {issuer}'s erase at {position} outlasted its upload lease twice. The last file or edit that it came to: {last}"))
 }
 
+/// Whether a swap may be sent under `deadline`. One that passed is no different from one that is near: the attempt is spent and
+/// the next one has the longer lease.
 fn admit_swap(deadline: WitnessedDeadline, upper: WitnessedUpper) -> Result<SwapAdmission> {
     use rtdb_value::lapse::{arm, before};
-    if !before(deadline.as_timestamp(), upper) { return Err(lease_refusal()); }
     let minimum = arm(upper.as_timestamp(), SWAP_LEASE_MARGIN).ok_or_else(|| {
         Anomaly::from_code(rtdb_log::errors::DEADLINE_OVERFLOW, "The swap margin exceeds the timestamp range")
     })?;
@@ -1203,11 +1208,8 @@ fn swap_needs_a_strict_remaining_upload_margin() {
     let deadline = WitnessedDeadline::from_micros(margin + 100);
     let at = |micros| WitnessedUpper::from_widened(Timestamp(micros));
     assert_eq!(admit_swap(deadline, at(99)).unwrap(), SwapAdmission::Send);
-    for upper in [100, 101, margin + 99] {
+    for upper in [100, 101, margin + 99, margin + 100, margin + 101, 9 * margin] {
         assert_eq!(admit_swap(deadline, at(upper)).unwrap(), SwapAdmission::Rebuild);
-    }
-    for upper in [margin + 100, margin + 101, i64::MAX] {
-        assert_eq!(admit_swap(deadline, at(upper)).unwrap_err().code, rtdb_log::errors::LOG_UNAVAILABLE);
     }
     let overflow = admit_swap(WitnessedDeadline::from_micros(i64::MAX), at(i64::MAX - 1)).unwrap_err();
     assert_eq!(overflow.code, rtdb_log::errors::DEADLINE_OVERFLOW);

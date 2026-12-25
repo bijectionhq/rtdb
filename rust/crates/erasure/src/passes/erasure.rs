@@ -1485,9 +1485,11 @@ impl Collector {
                 unresolved.insert(position, waits_for);
                 outcome.awaited = awaited;
             } else if outcome.audit.as_ref().is_none_or(EraseAudit::passed) {
-                // Proved for every later root of each database, so it is kept even where this pass settles nothing.
+                // Proved for every later root of each database, so it is kept even where this pass settles nothing. What an audit
+                // proved is recorded only with its time. Without a witness the pass fails, and the next one audits again.
                 if let Some(audited) = &audited {
-                    self.record_judged(&facts, &erased, audited, &outcome.reached, &prior).await?;
+                    let at_micros = self.time.witness_scope().await?.upper().0;
+                    self.record_judged(&facts, &erased, audited, &outcome.reached, &prior, at_micros).await?;
                     self.record_walks(&facts, &erased, pass, &members, audited, &outcome.reached, &prior, &mut walks).await?;
                 }
                 // The last read of the scope judges births by these records.
@@ -1495,7 +1497,7 @@ impl Collector {
                 if let Some(retired) = self.settled_family_disposals(&window_retired).await? {
                     if let Some(closed) = self.close_scope(&facts, &scope, &members, &source_cuts, &erased, &mut walks).await? {
                         // The purge receipt dates each settled surface from this record.
-                        let at_micros = self.time.witness_scope().await.ok().map(|now| now.upper().0);
+                        let at_micros = self.time.witness_scope().await?.upper().0;
                         let passed = outcome.audit.as_ref().is_some_and(EraseAudit::passed);
                         let attested = audited_mask || passed;
                         let answers = if passed { prior.answered_by(pass) } else { BTreeSet::new() };

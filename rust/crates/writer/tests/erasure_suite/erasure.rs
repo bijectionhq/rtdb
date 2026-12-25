@@ -191,11 +191,14 @@ async fn a_puncture_is_late_by_keeper_witnessed_time_and_never_by_the_nodes_cloc
 }
 
 #[tokio::test]
-async fn punctures_no_witness_could_judge_are_judged_late_by_the_next_pass_that_gets_one() {
+async fn punctures_that_a_witness_could_not_judge_are_judged_late_by_the_next_pass() {
     let (cell, _parent, _child) = erased_in_a_family().await;
     let deadline = puncture_deadline(&cell).await;
+    let unwitnessed = Collector::over(&cell.erasure(), cell.unwitnessed_keeper_time(DATABASE)).run_erasures(DATABASE).await.expect_err("nothing is rewritten or dated without a witness");
+    assert_eq!(unwitnessed.code, rtdb_log::errors::LOG_UNAVAILABLE);
+    cell.set_keeper_interval(deadline - 10, deadline + 5);
     let unjudged = cell.incidents.count(rtdb_erasure::incidents::PUNCTURE_UNJUDGED_TOTAL);
-    let outcomes = Collector::over(&cell.erasure(), cell.unwitnessed_keeper_time(DATABASE)).run_erasures(DATABASE).await.expect("a pass with no witness raises nothing");
+    let outcomes = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.expect("an interval that spans the deadline raises nothing");
     let outcome = outcomes.values().next().expect("the erase has a ledger entry");
     assert!(outcome.punctured > 0 && outcome.late.is_none(), "{outcome:?}");
     assert!(cell.incidents.count(rtdb_erasure::incidents::PUNCTURE_UNJUDGED_TOTAL) > unjudged, "the unjudged landing is counted");
@@ -712,7 +715,7 @@ async fn an_erase_whose_audit_finds_a_leftover_readable_page_does_not_complete()
         rtdb_unit_store::publication::UploadTag::erase_job(raw, DATABASE, position));
     let records = EraseProgressRecords::new(sealing.as_ref(), "test");
     records.write(DATABASE, position, &EraseProgress::Covered { db: *CHILD.as_bytes(), through: u64::MAX }).await.unwrap();
-    records.write(DATABASE, position, &EraseProgress::Settled { at_micros: None, family_mask_digest: Some(mask), answers: Default::default() }).await.unwrap();
+    records.write(DATABASE, position, &EraseProgress::Settled { at_micros: 1, family_mask_digest: Some(mask), answers: Default::default() }).await.unwrap();
     keys.publish().await.unwrap();
 
     let failed = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
@@ -1566,6 +1569,54 @@ async fn erased_from_a_small_file(cell: &Cell) -> (WriterHandle, Stored) {
 
 fn ring_name(object: &Stored) -> String {
     object.seal.ring().keyring.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Runs the erase of row 1, which `files` files of the database hold, while each patch takes `each` to store. Answers how long
+/// the pass took by keeper time, and how much of its lease the attempt that swapped had left at the end.
+async fn erased_through_a_slow_store(files: u8, each: std::time::Duration) -> (std::time::Duration, std::time::Duration) {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    for key in 1..=files {
+        writer.transact(put(key, 1, "erased")).await.unwrap();
+        writer.transact(put(key + files, i64::from(key) + 1, "kept")).await.unwrap();
+        writer.retained_root(None).await.unwrap();
+    }
+    assert_eq!(published_data(&writer).await.len(), usize::from(files), "each flush wrote a file");
+    cell.at(2_000);
+    cell.erase(&writer, erase(2 * files + 1, 1)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+
+    let patches = rtdb_blob::key::ObjectKey::new(format!("data/test/patches/{}", DATABASE.simple())).unwrap();
+    let slow = cell.slow_creates(rtdb_unit_store::unit_name::stored_key(&patches).unwrap().as_str(), each);
+    let before = cell.time.load(Ordering::SeqCst);
+    let outcome = Collector::over(&slow, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
+    assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, u64::from(files), "the kept rows read through the successors");
+
+    let evidence = rtdb_erasure::progress::EraseProgressRecords::new(cell.units().as_ref(), "test").evidence(DATABASE, position).await.unwrap();
+    let after = cell.time.load(Ordering::SeqCst);
+    let [intent] = evidence.attempts.values().collect::<Vec<_>>()[..] else { panic!("only the attempt that swapped announced its rings: {:?}", evidence.attempts) };
+    let left = i64::try_from(intent.send_until.get()).unwrap() - after;
+    (std::time::Duration::from_micros(u64::try_from(after - before).unwrap()), std::time::Duration::from_micros(u64::try_from(left).unwrap()))
+}
+
+#[tokio::test]
+async fn a_rewrite_that_takes_longer_than_its_lease_moves_the_end_and_needs_one_attempt() {
+    let minutes = |minutes: u64| std::time::Duration::from_secs(60 * minutes);
+    let (took, left) = erased_through_a_slow_store(8, minutes(3)).await;
+    assert!(took > minutes(15), "the rewrite outlasted its first end: {took:?}");
+    assert!(left <= minutes(15), "a second attempt would have the long lease: {left:?}");
+}
+
+#[tokio::test]
+async fn a_file_that_takes_longer_than_the_lease_goes_through_in_the_second_attempt() {
+    let minutes = |minutes: u64| std::time::Duration::from_secs(60 * minutes);
+    let (took, left) = erased_through_a_slow_store(1, minutes(16)).await;
+    assert!(took >= minutes(32), "each attempt stored its own patch: {took:?}");
+    assert!(left > minutes(180), "the second attempt has four hours: {left:?}");
 }
 
 #[tokio::test]

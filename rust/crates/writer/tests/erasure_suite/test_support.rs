@@ -2,7 +2,7 @@
 
 use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 
-use logkeeper_contract::Lsn;
+use logkeeper_contract::{Lsn, effects::{Monotonic, Pause, Tick}};
 use rtdb_keys::StorageDomain;
 use rtdb_catalog::Limits;
 use rtdb_unit_store::keyrings::UnitKeyrings;
@@ -38,11 +38,12 @@ impl rtdb_erasure::ParkedFloorReader for TestParkedFloor {
 /// The domain's passes over `floor`'s units, reading at most `erase_audit_pages` pages for one erase audit and retiring
 /// objects through the leaf's retirement.
 fn erasure_storage(floor: &ParkedFloor, collection: &TestCollection, erase_audit_pages: usize) -> rtdb_erasure::ErasureStorage {
-    erasure_storage_at(floor, collection, erase_audit_pages, Arc::clone(floor.store()), floor.units().clone())
+    erasure_storage_at(floor, collection, erase_audit_pages, Arc::clone(floor.store()), floor.units().clone(), Arc::clone(floor.monotonic()))
 }
 
 fn erasure_storage_at(
     floor: &ParkedFloor, collection: &TestCollection, erase_audit_pages: usize, store: Arc<UnitStore>, units: UnitStore,
+    monotonic: Arc<dyn Monotonic>,
 ) -> rtdb_erasure::ErasureStorage {
     rtdb_erasure::ErasureStorage::new(
         floor.domain(),
@@ -52,7 +53,7 @@ fn erasure_storage_at(
             cache_bytes: floor.cache_bytes(),
             memory: Arc::clone(floor.memory()),
             buffer_bytes: floor.buffer_bytes(),
-            monotonic: Arc::clone(floor.monotonic()),
+            monotonic,
             wall: Arc::clone(floor.wall()),
             disposal_pace: Duration::from_secs(60),
             lineage_secrets: Arc::clone(floor.lineage_secrets()),
@@ -261,6 +262,42 @@ pub struct Cell {
     pub key_retirement: rtdb_keys::KeyRetirement,
 }
 
+/// The system's monotonic clock, moved on by what the cell's time moved since `from`. A sleep lasts as long as it was asked to.
+struct MovedClock {
+    system: Arc<dyn Monotonic>,
+    from: i64,
+    time: Arc<AtomicI64>,
+}
+
+impl MovedClock {
+    fn moved(&self) -> Duration {
+        Duration::from_micros(u64::try_from(self.time.load(Ordering::SeqCst) - self.from).unwrap())
+    }
+}
+
+impl Monotonic for MovedClock {
+    fn now(&self) -> Tick { self.system.now().saturating_add(self.moved()) }
+
+    fn sleep_until(&self, deadline: Tick) -> Pause<'_> {
+        let left = deadline.into_std().saturating_duration_since(self.now().into_std());
+        Box::pin(tokio::time::sleep(left))
+    }
+
+    fn yield_now(&self) -> Pause<'_> { self.system.yield_now() }
+
+    fn cooperate(&self) -> Pause<'_> { self.system.cooperate() }
+}
+
+/// Lets `each` pass at the next create of an object whose stored key contains `key`, and at every one after it.
+fn slow_next_create(reads: Arc<Probe>, logs: CellLogs, time: Arc<AtomicI64>, key: String, each: i64) {
+    let again = Arc::clone(&reads);
+    reads.before_next_create(&key.clone(), async move {
+        let now = time.fetch_add(each, Ordering::SeqCst) + each;
+        logs.set_keeper_interval(now, now);
+        slow_next_create(again, logs, time, key, each);
+    });
+}
+
 /// Keyrings in memory, leased on `clock`.
 fn leased_keyrings(clock: &Arc<ManualLeaseClock>) -> Arc<UnitKeyrings> {
     rtdb_keys::memory::memory_keyrings(clock.clone()).expect("a key home in memory opens")
@@ -279,13 +316,24 @@ impl Cell {
 
     pub fn erasure_from_node(&self, keyrings: Arc<UnitKeyrings>) -> rtdb_erasure::ErasureStorage {
         let units = self.node(keyrings);
-        erasure_storage_at(&self.storage.parked_floor(), &self.collection, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES, Arc::new(units.clone()), units)
+        erasure_storage_at(&self.storage.parked_floor(), &self.collection, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES, Arc::new(units.clone()), units, Arc::clone(&self.storage.settings().monotonic))
     }
 
     /// Runs `act` just before the cell's next create of an object whose stored key contains `key`
     /// ([`Probe::before_next_create`]).
     pub fn before_next_create(&self, key: &str, act: impl Future<Output = ()> + Send + 'static) {
         self.reads.before_next_create(key, act);
+    }
+
+    /// The cell's passes over a store that takes `each` for every create of an object whose stored key contains `key`. The
+    /// keepers, the wall and the clock of the passes all move on by it.
+    pub fn slow_creates(&self, key: &str, each: Duration) -> rtdb_erasure::ErasureStorage {
+        slow_next_create(Arc::clone(&self.reads), self.logs.clone(), Arc::clone(&self.time), key.to_owned(), i64::try_from(each.as_micros()).unwrap());
+        let floor = self.storage.parked_floor();
+        let monotonic = Arc::new(MovedClock {
+            system: Arc::clone(floor.monotonic()), from: self.time.load(Ordering::SeqCst), time: Arc::clone(&self.time),
+        });
+        erasure_storage_at(&floor, &self.collection, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES, Arc::clone(floor.store()), floor.units().clone(), monotonic)
     }
 
     /// Whether no such create has come yet.

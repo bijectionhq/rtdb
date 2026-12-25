@@ -1275,7 +1275,7 @@ class ReadShellTests(ShellCase):
             ("the family purge retires held ranges before recording settlement",
              "Ok(joins.unproven.is_empty().then_some(ScopeClosed(())))", ("Ok(Some(ScopeClosed(())))",)),
             ("settlement spends the finished walk of the whole scope, after the judged roots are readable",
-             "self.record_judged(&facts, &erased, audited, &outcome.reached, &prior).await?;", ("",)),
+             "self.record_judged(&facts, &erased, audited, &outcome.reached, &prior, at_micros).await?;", ("",)),
             ("a joined database is clean only by its birth root's owner, and by position only if the walk knew each owed root below",
              "walks.get(&root.owner)", ("walks.values().next()",)),
             ("a joined database is clean only by its birth root's owner, and by position only if the walk knew each owed root below",

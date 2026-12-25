@@ -645,19 +645,19 @@ impl MemberPurge {
 /// The erase job's coverage as cold erase settlement reads it (`rtdb_maintenance::jobs::ErasureCoverage`): each line is
 /// the erase's `Settled` progress, the keeper-witnessed upper bound read after an audit that walked every retained root
 /// of the subtree, cold archives included, through the issuer's successors, together with a `Covered` record for the
-/// settling database. An audit settled without a witness, one that never covered the database, or one that a later audit
+/// settling database. An audit that never covered the database, or one that a later audit
 /// answered with a row still in reach leaves the line owed. So does a root of the database that owes the erase a job and that
 /// no audit judged: it can name a file that was only in the log when the erase was asked.
 /// A ledger that lost an entry is refused, because the line of the lost erase could not be named.
 pub struct ProgressCoverage;
 
 /// When the erase that `evidence` records was proved to cover `database`. A later audit that found a row takes the proof
-/// back until another one answers it, and so does a root that owes the erase a job. `evidence` was read after the root whose
-/// files are asked about was published.
+/// back until another one answers it, and so does a root that owes the erase a job. The date is that of the last audit it rests on.
+/// `evidence` was read after the root whose files are asked about was published.
 fn coverage_proof(evidence: &EraseEvidence, database: Uuid) -> Option<Timestamp> {
     crate::passes::erasure::asked_step::asked_at(
         evidence.audits.passed_at(), evidence.covered.contains_key(&database), evidence.audit_owed(),
-        &evidence.judged(database, &evidence.owed_of(database)),
+        &evidence.judged_at(database, &evidence.owed_of(database)),
     ).map(Timestamp)
 }
 
@@ -722,7 +722,7 @@ mod tests {
 
     fn settled_at(micros: i64) -> crate::audits::Audits {
         let mut audits = crate::audits::Audits::default();
-        audits.record_passed(Some(micros), None, &[]);
+        audits.record_passed(micros, None, &[]);
         audits
     }
 
@@ -735,8 +735,8 @@ mod tests {
         assert_eq!(coverage_proof(&progress, db), Some(Timestamp(25)));
         progress.audits.record_failed([2; 16]);
         assert_eq!(coverage_proof(&progress, db), None);
-        progress.audits.record_passed(None, None, &[[2; 16]]);
-        assert_eq!(coverage_proof(&progress, db), Some(Timestamp(25)));
+        progress.audits.record_passed(40, None, &[[2; 16]]);
+        assert_eq!(coverage_proof(&progress, db), Some(Timestamp(40)), "a row was in reach after 25");
     }
 
     /// A merge logs a file, the erase commits, and its pass covers the root from before that file. The next root names the file
@@ -749,10 +749,11 @@ mod tests {
         assert_eq!(coverage_proof(&progress, db), Some(Timestamp(25)), "every file is in the root that the pass covered");
         progress.owed_roots.insert(db, [(14, [14; 32])].into());
         assert_eq!(coverage_proof(&progress, db), None, "the root at 14 names a file that the pass never read");
-        progress.judged_roots.insert(other, [(14, [14; 32])].into());
+        progress.judged_roots.insert(other, [((14, [14; 32]), 30)].into());
         assert_eq!(coverage_proof(&progress, db), None, "the audit of another database judged it");
-        progress.judged_roots.insert(db, [(14, [14; 32])].into());
-        progress.audits.record_passed(Some(40), None, &[]);
+        progress.judged_roots.insert(db, [((14, [14; 32]), 30)].into());
+        assert_eq!(coverage_proof(&progress, db), Some(Timestamp(30)), "its pass stopped before it settled the erase");
+        progress.audits.record_passed(40, None, &[]);
         assert_eq!(coverage_proof(&progress, db), Some(Timestamp(40)));
     }
 

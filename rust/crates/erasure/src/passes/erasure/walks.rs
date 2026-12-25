@@ -152,16 +152,17 @@ impl ErasureStorage {
 impl Collector {
     /// Records the pending and owed roots of each database in `reached` that the pass's audit judged. `evidence` was read
     /// before the pass, and says which roots are owed. A root that the audit did not open stays unjudged, whatever the plan
-    /// of the pass read: a takeover can drop it from the register and the next writer can register it again.
+    /// of the pass read: a takeover can drop it from the register and the next writer can register it again. `at_micros` is a
+    /// witnessed upper bound read after the audit.
     pub(super) async fn record_judged(
         &self, progress: &EraseProgressRecords<'_>, erased: &Erased<'_>, audited: &AuditedRoots, reached: &BTreeSet<Uuid>,
-        evidence: &EraseEvidence,
+        evidence: &EraseEvidence, at_micros: i64,
     ) -> Result<()> {
         for &database in reached {
             let mut roots = audited.judged(database, &evidence.owed_of(database));
             roots.extend(audited.judged_pending(database));
             if super::joins::all_judged(&evidence.judged(database, &roots)) { continue; }
-            progress.write(erased.issuer, erased.position, &EraseProgress::RootsJudged { db: *database.as_bytes(), roots }).await?;
+            progress.write(erased.issuer, erased.position, &EraseProgress::RootsJudged { db: *database.as_bytes(), roots, at_micros }).await?;
         }
         Ok(())
     }

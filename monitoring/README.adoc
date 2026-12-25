@@ -232,7 +232,7 @@ A due is work that the nodes of a pool owe at a time, and a failed one comes aga
 Then look in the logs of the pool's nodes for the warning `A due item escalated` with `overdue=true`. It names the due with its database, how many minutes it fails and the code of the last error.
 A due that only waits has not failed, but its waits between two failures count in the hour, so the time can be too high, never too low.
 The alert ends within 15 minutes of the last failure. Do not delete a due: the work would stay owed and nothing would do it.
-With the code `rtdb.multi/erase-outlasts-lease` one file of an erase takes longer to read or rewrite than 15 minutes, and trying again alone does not help. The error line `An erase rewrite was spent twice` names the last file or edit that the rewrite came to. Look for a slow object store or an overloaded node. The erased rows stay hidden, but the erase does not end before that file goes through.
+With the code `rtdb.multi/erase-outlasts-lease` one file of an erase takes longer to read or rewrite than 4 hours. Each pass gives a file 15 minutes first and then 4 hours, so trying again alone does not help. While such an attempt runs, and up to 4 hours after its node died, the disposal of a database that shares its files waits. The error line `An erase rewrite was spent twice` names the last file or edit that the rewrite came to. Look for a slow object store or an overloaded node. The erased rows stay hidden, but the erase does not end before that file goes through.
 
 [cols="1,3,4"]
 |===

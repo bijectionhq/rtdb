@@ -50,9 +50,9 @@ pub enum EraseProgress {
     /// Partial work still counts and can change the recovery digest. It cannot discharge a claim.
     Swept { pass: [u8; 16], patched: u64, punctured: u64, sketch_pages: u64, index_sections: u64, lost: bool },
     /// A pass whose audit passed settled the erase's store surfaces by `at_micros`, the upper bound of a
-    /// keeper-witnessed time read after the audit; `None` where no witness answered.
+    /// keeper-witnessed time read after the audit. A pass that no witness answers records none, and the next one audits again.
     Settled {
-        at_micros: Option<i64>,
+        at_micros: i64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         family_mask_digest: Option<[u8; 32]>,
         /// The passes whose writes and failed audits this pass read before it began, and the pass itself. Its audit passed
@@ -118,8 +118,9 @@ pub enum EraseProgress {
     /// root, every pass is due for `db` and the erase has no receipt.
     RootOwed { db: [u8; 16], at: u64, root: [u8; 32] },
     /// An audit passed over the files that these roots of `db` name, each pending or owed. It opened each of them itself, or a
-    /// published root above it.
-    RootsJudged { db: [u8; 16], roots: BTreeSet<(u64, [u8; 32])> },
+    /// published root above it. `at_micros` is the upper bound of a keeper-witnessed time read after the audit, so a line that
+    /// rests on such a root is dated no earlier.
+    RootsJudged { db: [u8; 16], roots: BTreeSet<(u64, [u8; 32])>, at_micros: i64 },
     /// An audit that passed read, by unit, the files of the issuer's own root at `through`, which is at or past the erase, for
     /// rows that the unit index missed. Until one did, the erase has no receipt.
     ///
@@ -198,8 +199,8 @@ pub struct EraseEvidence {
     pub walks: BTreeMap<Uuid, BTreeSet<Walk>>,
     /// The roots each database published over files that can lack the erase's mask.
     pub owed_roots: BTreeMap<Uuid, BTreeSet<(u64, [u8; 32])>>,
-    /// The pending and owed roots of each database that an audit passed over.
-    pub judged_roots: BTreeMap<Uuid, BTreeSet<(u64, [u8; 32])>>,
+    /// The pending and owed roots of each database that an audit passed over, and by when the last one did.
+    pub judged_roots: BTreeMap<Uuid, BTreeMap<(u64, [u8; 32]), i64>>,
     /// The newest root over which the erase was searched by unit ([`EraseProgress::Searched`]).
     pub searched: Option<u64>,
     /// The issuer ended, and no reader is left whose files were not searched ([`EraseProgress::NothingLeftToSearch`]).
@@ -249,8 +250,13 @@ impl EraseEvidence {
 
     /// Of each root of `roots`, whether an audit passed over the files that `database` reads through it.
     pub(crate) fn judged(&self, database: Uuid, roots: &BTreeSet<(u64, [u8; 32])>) -> Vec<bool> {
+        self.judged_at(database, roots).into_iter().map(|at| at.is_some()).collect()
+    }
+
+    /// Of each root of `roots`, by when an audit had passed over the files that `database` reads through it.
+    pub(crate) fn judged_at(&self, database: Uuid, roots: &BTreeSet<(u64, [u8; 32])>) -> Vec<Option<i64>> {
         let judged = self.judged_roots.get(&database);
-        roots.iter().map(|root| judged.is_some_and(|judged| judged.contains(root))).collect()
+        roots.iter().map(|root| judged.and_then(|judged| judged.get(root).copied())).collect()
     }
 
     /// Whether the erase at `position` of `issuer` still waits for an audit that reads a root at or past it by unit. An issuer
@@ -689,8 +695,11 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::RootOwed { db, at, root } => {
                     out.owed_roots.entry(Uuid::from_bytes(db)).or_default().insert((at, root));
                 }
-                EraseProgress::RootsJudged { db, roots } => {
-                    out.judged_roots.entry(Uuid::from_bytes(db)).or_default().extend(roots);
+                EraseProgress::RootsJudged { db, roots, at_micros } => {
+                    let judged = out.judged_roots.entry(Uuid::from_bytes(db)).or_default();
+                    for root in roots {
+                        judged.entry(root).and_modify(|old| *old = (*old).max(at_micros)).or_insert(at_micros);
+                    }
                 }
                 EraseProgress::Searched { through } => { out.searched = out.searched.max(Some(through)); }
                 EraseProgress::NothingLeftToSearch { .. } => { out.nothing_left_to_search = true; }
@@ -825,7 +834,7 @@ mod tests {
         let mut evidence = EraseEvidence::default();
         assert!(!evidence.audit_owed(), "nothing was written and nothing failed");
         let passing = |evidence: &mut EraseEvidence, answers: BTreeSet<[u8; 16]>| {
-            evidence.audits.record_passed(None, None, &answers.into_iter().collect::<Vec<_>>());
+            evidence.audits.record_passed(5, None, &answers.into_iter().collect::<Vec<_>>());
         };
         let answers = evidence.answered_by(first);
         passing(&mut evidence, answers);
@@ -853,24 +862,24 @@ mod tests {
     fn what_a_passed_audit_proved_counts_only_while_every_failure_has_an_answer() {
         let (mask, db) = ([7; 32], Uuid::from_u128(1));
         let mut evidence = EraseEvidence { disposed: [(*db.as_bytes(), 4)].into(), ..EraseEvidence::default() };
-        evidence.audits.record_passed(Some(25), Some(mask), &[]);
+        evidence.audits.record_passed(25, Some(mask), &[]);
         let read = |evidence: &EraseEvidence| (
             evidence.audits.passed(), evidence.audits.passed_under(&mask), evidence.audited_under(&mask),
             evidence.audits.passed_at(), evidence.frames_destroyed_at(db), evidence.images_retired_at(db),
         );
-        let proved = (true, true, true, Some(25), Some(25), Some(25));
-        assert_eq!(read(&evidence), proved);
+        let proved = |at| (true, true, true, Some(at), Some(at), Some(at));
+        assert_eq!(read(&evidence), proved(25));
         assert!(!evidence.audits.passed_under(&[8; 32]));
 
         evidence.audits.record_failed([2; 16]);
         assert_eq!(read(&evidence), (false, false, false, None, None, None));
         let answers = evidence.answered_by([3; 16]);
-        evidence.audits.record_passed(None, Some(mask), &answers.into_iter().collect::<Vec<_>>());
-        assert_eq!(read(&evidence), proved);
+        evidence.audits.record_passed(30, Some(mask), &answers.into_iter().collect::<Vec<_>>());
+        assert_eq!(read(&evidence), proved(30), "the date of the audit from before the failure does not come back");
         assert_eq!(evidence.audits.failures(), &[[2; 16]], "the failure stays recorded");
 
         let (mut family, mut member) = (evidence.audits.clone(), Audits::default());
-        member.record_passed(Some(40), Some(mask), &[]);
+        member.record_passed(40, Some(mask), &[]);
         family.settle_with(&member);
         assert_eq!(family.passed_at(), Some(40));
         member.record_failed([4; 16]);
@@ -1200,7 +1209,7 @@ mod tests {
         let (keys, sealing) = sealing_handle(&units, issuer).await;
         let writer = EraseProgressRecords::new(sealing.as_ref(), "test");
         let reader = EraseProgressRecords::new(units.as_ref(), "test");
-        let judged = |at| EraseProgress::RootsJudged { db: *issuer.as_bytes(), roots: BTreeSet::from([(at, [9; 32])]) };
+        let judged = |at| EraseProgress::RootsJudged { db: *issuer.as_bytes(), roots: BTreeSet::from([(at, [9; 32])]), at_micros: 5 };
         writer.write(issuer, 7, &EraseProgress::Covered { db: *issuer.as_bytes(), through: 9 }).await.unwrap();
         keys.publish().await.unwrap();
         assert!(!reader.evidence(issuer, 7).await.unwrap().owes_a_root());

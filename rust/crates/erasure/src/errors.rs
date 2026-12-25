@@ -14,7 +14,8 @@ pub const ERASE_AUDIT_UNFINISHED: Code = Code::new("rtdb.multi/erase-audit-unfin
 pub const ERASE_BIRTH_UNDER_WAY: Code = Code::new("rtdb.multi/erase-birth-under-way", Kind::Busy(BusyKind::Busy));
 pub const ERASE_ISSUER_UNROOTED: Code = Code::new("rtdb.multi/erase-issuer-unrooted", Kind::Busy(BusyKind::Busy));
 pub const ERASE_JOB: Code = Code::new("rtdb.multi/erase-job", Kind::Fault(FaultKind::Internal));
-/// Two attempts of a pass were spent, because one file or read of the rewrite took longer than the lease of its uploads.
+/// Two attempts of a pass were spent, because one file or read of the rewrite took longer than the lease of its uploads: 15 minutes
+/// for the first attempt, 4 hours for the second.
 pub const ERASE_OUTLASTS_LEASE: Code = Code::new("rtdb.multi/erase-outlasts-lease", Kind::Busy(BusyKind::Busy));
 pub const ERASE_STAGING_HELD: Code = Code::new("rtdb.erasure/erase-staging-held", Kind::Busy(BusyKind::EraseStagingHeld));
 /// A living member of the family has not resolved the erase yet, so the unit postings stay and the pass is not finished.
