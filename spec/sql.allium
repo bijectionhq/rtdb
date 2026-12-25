@@ -209,6 +209,7 @@
 -- 0.0 and -0.0 are one number: filters, joins, membership tests, groups, set operations and sorts find them equal.
 -- MIN, MAX, LEAST and GREATEST return one of the two: among floats -0.0 is the smaller for all four, whichever came first.
 -- An integer 0 beside floats counts as 0.0 there, so it stands after -0.0.
+-- Of two lists, sets, maps or records that are equal but for their zeros, the first zero that differs decides in the same way.
 -- Equal values can look different, as the two zeros of a group and two spellings of a URI do. A group key, a distinct row, MIN and MAX then show the one that came first, unless a line here says which.
 -- No guard and no digest reads such an answer. The recorded answers are those of native typed reads, which keep the zeros apart and write each NaN in one form.
 -- An ORDER BY of a query and of a window use one order, so both zeros are peers in it, and later keys or the input order decide between them.

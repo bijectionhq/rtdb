@@ -396,8 +396,11 @@
         "rtdb_value::exact_sum::state::widened": "rust/crates/value/src/exact_sum/state.rs",
         "rtdb_value::exact_sum::state::wrapped": "rust/crates/value/src/exact_sum/state.rs",
         "rtdb_value::extremum::by_zero": "rust/crates/value/src/extremum.rs",
+        "rtdb_value::extremum::by_zeros": "rust/crates/value/src/extremum.rs",
         "rtdb_value::extremum::replaces": "rust/crates/value/src/extremum.rs",
         "rtdb_value::extremum::zeros_are_transitive": "rust/crates/value/src/extremum.rs",
+        "rtdb_value::extremum::zeros_change_no_order": "rust/crates/value/src/extremum.rs",
+        "rtdb_value::extremum::zeros_of_collections_are_transitive": "rust/crates/value/src/extremum.rs",
         "rtdb_value::field::a_part_is_taken": "rust/crates/value/src/field.rs",
         "rtdb_value::field::a_take_splits": "rust/crates/value/src/field.rs",
         "rtdb_value::field::array": "rust/crates/value/src/field.rs",
@@ -1984,6 +1987,24 @@
           "file": "rust/crates/value/src/lapse.rs",
           "find": "        None => None,\n    };\n    deadline::lapsed(deadline, floor)",
           "replace": "        None => Some(deadline),\n    };\n    deadline::lapsed(deadline, floor)"
+        },
+        "zeros_tell_collections_apart_that_have_the_same": {
+          "function": "rtdb_value::extremum::zeros_of_collections_are_transitive",
+          "file": "rust/crates/value/src/extremum.rs",
+          "find": "zeros_order(Order::Equal, a, c) == Order::Equal ==> a == b && b == c,",
+          "replace": "zeros_order(Order::Equal, a, c) == Order::Equal ==> a != b || b != c,"
+        },
+        "a_zero_goes_before_the_order": {
+          "function": "rtdb_value::extremum::zeros_change_no_order",
+          "file": "rust/crates/value/src/extremum.rs",
+          "find": "    requires order != Order::Equal,\n    ensures zeros_order(order, left, right) == order,",
+          "replace": "    ensures zeros_order(order, left, right) == order,"
+        },
+        "the_zeros_of_collections_tie": {
+          "function": "rtdb_value::extremum::by_zeros",
+          "file": "rust/crates/value/src/extremum.rs",
+          "find": "        at += 1;\n    }\n    decided\n",
+          "replace": "        at += 1;\n    }\n    let _ = decided;\n    order\n"
         }
       }
     },

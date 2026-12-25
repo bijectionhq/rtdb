@@ -615,11 +615,41 @@ mod arrow_support {
         Ok(direction.compare_present(&left_key, &right_key)?)
     }
 
-    /// Compares two arguments of GREATEST or LEAST: [`compare_values`], and -0.0 below every other zero
-    /// ([`crate::extremum::by_zero`]), as MIN and MAX order the floats of a column.
+    /// Compares two inputs of MIN, MAX, GREATEST or LEAST: [`compare_values`], and where two values tie, -0.0 below every
+    /// other zero ([`crate::extremum::by_zeros`]). In two collections that tie, the first zero that differs decides.
     pub fn compare_extremum_values(left: &Value, right: &Value, zone: ZoneId) -> Result<Ordering> {
         let order = compare_values(left, right, Direction::ASC_NULLS_LAST, zone)?;
-        Ok(crate::extremum::by_zero(order.into(), negative_zero(left), negative_zero(right)).into())
+        if order.is_ne() { return Ok(order); }
+        let (mut one, mut other) = (Vec::new(), Vec::new());
+        negative_zeros(left, zone, &mut one)?;
+        negative_zeros(right, zone, &mut other)?;
+        Ok(crate::extremum::by_zeros(order.into(), &one, &other).into())
+    }
+
+    /// Says of each scalar in `value` whether it is a negative zero, in the order in which [`OrderKey`] reads them. Members of
+    /// a set or a map that tie are put in the order of their zeros, so the answer does not depend on how they are stored.
+    fn negative_zeros(value: &Value, zone: ZoneId, out: &mut Vec<bool>) -> Result<()> {
+        let mut members: Vec<(OrderKey<'_>, Vec<bool>)> = Vec::new();
+        match value {
+            Value::List(values) | Value::FixedSizeList(values) =>
+                return values.iter().try_for_each(|member| negative_zeros(&member, zone, out)),
+            Value::Struct(fields) => return fields.sorted().into_iter().try_for_each(|(_, field)| negative_zeros(field, zone, out)),
+            Value::Set(values) => for member in values {
+                let mut zeros = Vec::new();
+                negative_zeros(member, zone, &mut zeros)?;
+                members.push((OrderKey::from_value(member, zone)?, zeros));
+            },
+            Value::Map { entries, .. } => for (key, value) in entries {
+                let mut zeros = Vec::new();
+                negative_zeros(key, zone, &mut zeros)?;
+                negative_zeros(value, zone, &mut zeros)?;
+                members.push((OrderKey::List(vec![OrderKey::from_value(key, zone)?, OrderKey::from_value(value, zone)?]), zeros));
+            },
+            scalar => out.push(negative_zero(scalar)),
+        }
+        members.sort_by(|a, b| a.0.place(&b.0).then_with(|| crate::extremum::by_zeros(truth::Order::Equal, &a.1, &b.1).into()));
+        out.extend(members.into_iter().flat_map(|(_, zeros)| zeros));
+        Ok(())
     }
 
     fn negative_zero(value: &Value) -> bool {
@@ -1148,6 +1178,28 @@ mod arrow_support {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "arrow")]
+    #[test]
+    fn the_zeros_of_two_collections_decide_only_where_all_else_ties() {
+        use crate::{ordered::StructFields, value::Value};
+        let list = |numbers: &[f64]| Value::list(numbers.iter().map(|number| Value::F64(*number)).collect());
+        let record = |first: (&str, f64), second: (&str, f64)|
+            Value::Struct(StructFields::from([first, second].map(|(name, number)| (name.to_owned(), Value::F64(number)))));
+        let set = |numbers: &[f64]| Value::Set(numbers.iter().map(|number| Value::F64(*number)).collect());
+        let compare = |left: &Value, right: &Value| compare_extremum_values(left, right, ZoneId::utc()).unwrap();
+        for (less, greater) in [
+            (Value::F64(-0.0), Value::F64(0.0)), (list(&[1.0, -0.0]), list(&[1.0, 0.0])), (list(&[-0.0, 0.0]), list(&[0.0, -0.0])),
+            // A later member decides before any zero does.
+            (list(&[0.0, 1.0]), list(&[-0.0, 2.0])),
+            (record(("a", 0.0), ("b", -0.0)), record(("b", 0.0), ("a", 0.0))),
+            (Value::list(vec![list(&[-0.0])]), Value::list(vec![list(&[0.0])])), (set(&[1.0, -0.0]), set(&[0.0, 1.0])),
+        ] {
+            assert_eq!((compare(&less, &greater), compare(&greater, &less)), (Ordering::Less, Ordering::Greater), "{less:?} {greater:?}");
+        }
+        assert_eq!(compare(&set(&[1.0, -0.0]), &set(&[-0.0, 1.0])), Ordering::Equal);
+        assert_eq!(compare(&record(("a", 0.0), ("b", -0.0)), &record(("b", -0.0), ("a", 0.0))), Ordering::Equal);
+    }
 
     fn dec(unscaled: i128, scale: i32) -> OwnedOrderKey {
         OrderKey::Decimal {
