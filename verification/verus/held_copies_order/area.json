@@ -1,0 +1,136 @@
+{
+  "summary": "The writer appends a record of held copies only where every follower folds it: a first part where no preparation stands open, a later part or a removal only for the unit of the open one, and each part of a removal once and in order. After a removal began no copy is written.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/decide/held_copies.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::order::may_write": "rust/crates/tx/src/transact/decide/held_copies/order.rs",
+    "proof::order::may_remove": "rust/crates/tx/src/transact/decide/held_copies/order.rs",
+    "proof::laws::a_removal_that_follows_is_folded": "verification/verus/held_copies_order/laws.rs",
+    "proof::laws::no_copy_follows_a_removal": "verification/verus/held_copies_order/laws.rs"
+  },
+  "controls": {
+    "a_later_part_begins_a_preparation": {
+      "defect": "A preparation begins with a later part, so its first copies are missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/held_copies/order.rs",
+          "find": "None => part == 0,",
+          "replace": "None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/held_copies/order.rs",
+          "function": "may_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_units_share_a_preparation": {
+      "defect": "A part of another unit joins the open preparation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/held_copies/order.rs",
+          "find": "is_of_unit && part != 0",
+          "replace": "part != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/held_copies/order.rs",
+          "function": "may_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "copies_are_written_after_a_removal": {
+      "defect": "Copies are written while the preparation is taken away.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/held_copies/order.rs",
+          "find": "Some(_) => false,",
+          "replace": "Some(_) => is_of_unit && part != 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/held_copies/order.rs",
+          "function": "may_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_removal_skips_a_part": {
+      "defect": "A removal is written out of its order.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/held_copies/order.rs",
+          "find": " && open.next_removal() == part",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/held_copies/order.rs",
+          "function": "may_remove",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_copies_of_another_unit_are_removed": {
+      "defect": "The copies of the open preparation are removed for another unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/held_copies/order.rs",
+          "find": "is_of_unit && open.is_open()",
+          "replace": "open.is_open()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/held_copies/order.rs",
+          "function": "may_remove",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_removal_is_folded": {
+      "defect": "A removal that does not follow is folded all the same.",
+      "mutate": [
+        {
+          "file": "verification/verus/held_copies_order/laws.rs",
+          "find": "    if may_remove(open, is_of_unit, part) {",
+          "replace": "    if !may_remove(open, is_of_unit, part) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/held_copies_order/laws.rs",
+          "function": "a_removal_that_follows_is_folded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_write_follows_a_removal": {
+      "defect": "Copies are written after a removal began.",
+      "mutate": [
+        {
+          "file": "verification/verus/held_copies_order/laws.rs",
+          "find": "    may_write(open, is_of_unit, part)\n",
+          "replace": "    !may_write(open, is_of_unit, part)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/held_copies_order/laws.rs",
+          "function": "no_copy_follows_a_removal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

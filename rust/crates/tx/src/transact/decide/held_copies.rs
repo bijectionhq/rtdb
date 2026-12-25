@@ -2,13 +2,16 @@
 //! (`spec/erasure.allium` `HeldCopiesGoAhead`, `UnfinishedCopiesAreRemoved`): the writer's own decisions. The head's register
 //! says which one may come next, so a record that does not follow the ones before it folds nowhere.
 
-use rtdb_fold_persisted::history::held_copies_step::{HeldCopies as Phase, HeldCopiesStep};
+use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
 use rtdb_typed::{erase::ErasedUnits as _, model::{Row, legal_hold_definition}, submit::Write};
 use rtdb_value::{retry_identity::same_slot, unit_digest::{UnitDigest, is_held_unit}};
 
 use crate::{record_effect::held_tables, request::{HeldCopies, HeldCopiesWork, held_copies_admission, retry_held_copies}};
 use super::super::adapter_resolve::{all_read, erasure::removal_ops, lower};
 use super::{*, author::Engine};
+
+mod order;
+use order::{may_remove, may_write};
 
 /// The canonical request of such a record is this tag, then its `rtdb.tx.HeldCopiesAdmission` message. 0xff names wire type
 /// 7, which no protobuf key takes, so no client's canonical request begins with it.
@@ -91,14 +94,11 @@ pub(crate) fn decide_held_copies<'v>(
     let census_moment = frame.census_moment.ok_or_else(invalid_record)?;
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: time.time() };
     let open = view.meta().open_held_copies();
+    let (state, is_of_unit) = (open.map(|open| open.state), open.is_some_and(|open| open.unit == record.unit));
     let mut candidate = Candidate::new(view, cut, None)?;
     let (step, dependency) = match &record.work {
         HeldCopiesWork::Write { copies, custody_edep } => {
-            let follows = match open {
-                None => record.part == 0,
-                Some(open) => record.part != 0 && open.unit == record.unit && matches!(open.state, Phase::Writing { .. }),
-            };
-            if !follows || copies.iter().any(|copy| !copy.units.iter().any(|unit| UnitDigest::of(unit).0 == record.unit)) {
+            if !may_write(state, is_of_unit, record.part) || copies.iter().any(|copy| !copy.units.iter().any(|unit| UnitDigest::of(unit).0 == record.unit)) {
                 return Err(invalid_record());
             }
             let writes = kept(&candidate, copies)?;
@@ -109,8 +109,8 @@ pub(crate) fn decide_held_copies<'v>(
             (HeldCopiesStep::Written { copies: written }, *custody_edep)
         }
         HeldCopiesWork::Remove { budget } => {
-            let open = open.filter(|open| open.unit == record.unit && open.state.next_removal() == record.part).ok_or_else(invalid_record)?;
-            let (ops, more) = removal_ops(view, &open.unit, cut, *budget)?;
+            if !may_remove(state, is_of_unit, record.part) { return Err(invalid_record()); }
+            let (ops, more) = removal_ops(view, &record.unit, cut, *budget)?;
             candidate.execute_adapter(ops, Engine::writes())?;
             (HeldCopiesStep::Removed { part: record.part, more }, None)
         }

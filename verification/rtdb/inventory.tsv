@@ -11623,3 +11623,12 @@ verification/verus/due_room/laws.rs	due_room	verus	keep	r-w1-core	Waiting rows a
 verification/verus/due_room/proof.rs	-	verus	keep	r-w1-core	Waiting rows are counted only as far as the bytes of the record go (due_room)	design	active
 verification/verus/due_room/proof.rs	due_room	verus	keep	r-w1-core	Waiting rows are counted only as far as the bytes of the record go (due_room)	design	active
 rust/crates/tx/src/index_derive.rs	due_room	verus	keep	r-w1-core	Waiting rows are counted only as far as the bytes of the record go (due_room)	design	active
+rust/crates/tx/src/transact/decide/held_copies/order.rs	held_copies_order	verus	keep	r-w1-core	The writer appends only the record of held copies that every follower folds (held_copies_order)	design	active
+verification/verus/held_copies_order/area.json	-	verus	keep	r-w1-core	The writer appends only the record of held copies that every follower folds (held_copies_order)	design	active
+verification/verus/held_copies_order/area.json	held_copies_order	verus	keep	r-w1-core	The writer appends only the record of held copies that every follower folds (held_copies_order)	design	active
+verification/verus/held_copies_order/laws.rs	-	verus	keep	r-w1-core	The writer appends only the record of held copies that every follower folds (held_copies_order)	design	active
+verification/verus/held_copies_order/laws.rs	held_copies_order	verus	keep	r-w1-core	The writer appends only the record of held copies that every follower folds (held_copies_order)	design	active
+verification/verus/held_copies_order/proof.rs	-	verus	keep	r-w1-core	The writer appends only the record of held copies that every follower folds (held_copies_order)	design	active
+verification/verus/held_copies_order/proof.rs	held_copies_order	verus	keep	r-w1-core	The writer appends only the record of held copies that every follower folds (held_copies_order)	design	active
+rust/crates/fold-persisted/src/history/held_copies_step.rs	held_copies_order	verus	keep	r-w1-core	The writer appends only the record of held copies that every follower folds (held_copies_order)	design	active
+rust/crates/tx/src/transact/decide/held_copies.rs	held_copies_order	verus	keep	r-w1-core	The writer appends only the record of held copies that every follower folds (held_copies_order)	design	active
