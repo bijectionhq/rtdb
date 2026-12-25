@@ -14,11 +14,11 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use rtdb_value::error::{Anomaly, Result};
 
-use super::routes::{Admission, MoveAdmission, MoveReservation, NamedMove, Relocation, RouteState, RouteStep};
+use super::routes::{Admission, MoveAdmission, MoveReservation, NamedMove, Relocation, RouteState, RouteStep, conflict};
 use crate::departure::{DepartureStep, Routed, departure_step};
 use crate::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use crate::standing::ReceiptKey;
-use super::{ControlFamily, ControlRecords, NameRecord, RouteGeneration, RouteRecord};
+use super::{ControlFamily, ControlRecords, NameRecord, RouteGeneration, RouteRecord, move_claim::{Claim, claim}};
 
 mod name_bind_run;
 
@@ -760,35 +760,33 @@ impl ControlRecords {
         })
     }
 
-    /// The exact route revision selects one relocation, even if its destination later closes.
+    /// The exact route revision selects one relocation, even if its destination later closes. [`MoveReservation::Lost`] is
+    /// final ([`claim`]). An order whose revision the route has not reached is refused with `LIFECYCLE_CONFLICT`, and the
+    /// caller records nothing and asks again.
     pub async fn reserve_route_move(
         &self, cell: &Cell, from: &Pool, to: &Pool, db: Db, generation: RouteGeneration,
         relocation: &Relocation, request: MoveAdmission<'_>,
     ) -> Result<MoveReservation> {
+        let name = match request {
+            MoveAdmission::Order { name } => Some(name),
+            MoveAdmission::Resume => None,
+        };
         self.transit_route(cell, db, None, |state| {
-            Ok(match state {
-                RouteState::Routed(placed) if placed.route.pool == *from && placed.route.generation == generation => {
-                    match request {
-                        MoveAdmission::Order { name } => RouteStep::Reserve {
-                            to: to.clone(), relocation: relocation.clone(), name: name.map(str::to_owned),
-                        },
-                        MoveAdmission::Resume => RouteStep::Done(MoveReservation::Lost),
-                    }
-                }
-                RouteState::Moving { source, to: reserved, relocation: owner, admission }
-                    if source.route.pool == *from && source.route.generation == generation && reserved == to && owner == relocation =>
-                {
-                    match admission {
-                        Admission::SourceReserved => RouteStep::Admit,
-                        Admission::DestinationAdmitted { reference } => RouteStep::Done(MoveReservation::Selected(
-                            super::RouteMoveAdmission { source: source.route.stamp(), destination: *reference },
-                        )),
-                        Admission::Published { destination } => RouteStep::Done(MoveReservation::Selected(
-                            super::RouteMoveAdmission { source: source.route.stamp(), destination: destination.admitted },
-                        )),
-                    }
-                }
-                _ => RouteStep::Done(MoveReservation::Lost),
+            Ok(match (claim(state.place(from, to, relocation), generation.0, name.is_some()), state) {
+                (Claim::Take, _) => RouteStep::Reserve {
+                    to: to.clone(), relocation: relocation.clone(), name: name.flatten().map(str::to_owned),
+                },
+                (Claim::GoOn, RouteState::Moving { source, admission, .. }) => match admission {
+                    Admission::SourceReserved => RouteStep::Admit,
+                    Admission::DestinationAdmitted { reference } => RouteStep::Done(MoveReservation::Selected(
+                        super::RouteMoveAdmission { source: source.route.stamp(), destination: *reference },
+                    )),
+                    Admission::Published { destination } => RouteStep::Done(MoveReservation::Selected(
+                        super::RouteMoveAdmission { source: source.route.stamp(), destination: destination.admitted },
+                    )),
+                },
+                (Claim::Lost, _) => RouteStep::Done(MoveReservation::Lost),
+                (Claim::GoOn | Claim::Wait, _) => return Err(conflict(db)),
             })
         }).await
     }

@@ -1,0 +1,23 @@
+[
+  {
+    "name": "the_generation_of_another_pool_is_open",
+    "file": "rust/crates/cell-records/src/records/move_claim.rs",
+    "find": "Place::At { generation, here } => named < generation || (generation == named && !here),",
+    "replace": "Place::At { generation, here } => named < generation,",
+    "theorem": "link_used_up"
+  },
+  {
+    "name": "the_move_of_another_order_leaves_the_generation_open",
+    "file": "rust/crates/cell-records/src/records/move_claim.rs",
+    "find": "(generation == named && !(here && own))",
+    "replace": "(generation == named && !here)",
+    "theorem": "link_used_up"
+  },
+  {
+    "name": "a_foreign_move_goes_on",
+    "file": "rust/crates/cell-records/src/records/move_claim.rs",
+    "find": "else if named < generation || !here || !own { Claim::Lost }",
+    "replace": "else if named < generation || !here { Claim::Lost }",
+    "theorem": "link_claimed"
+  }
+]

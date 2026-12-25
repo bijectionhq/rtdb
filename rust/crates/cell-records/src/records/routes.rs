@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::standing::ReceiptKey;
-use super::{ControlFamily, ControlRecords, ForkDisposition, ForkPublication, HeldPoolSegments, LifecycleOutcome, RouteGeneration, RouteRecord, RouteStamp};
+use super::{ControlFamily, ControlRecords, ForkDisposition, ForkPublication, HeldPoolSegments, LifecycleOutcome, RouteGeneration, RouteRecord, RouteStamp, move_claim::Place};
 
 mod feed;
 pub(crate) mod appender;
@@ -80,12 +80,15 @@ pub struct RouteMoveAdmission {
     pub(crate) destination: Uuid,
 }
 
-/// A lifecycle move that the route still holds and whose order has no recorded refusal. Its receipt says who ordered it.
+/// A move that the route still holds and whose order has no recorded refusal: one of a lifecycle order, whose receipt says
+/// who ordered it, or one of a pool class, whose work can name it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UnfinishedMove {
     pub source: RouteRecord,
     pub to: Pool,
-    pub receipt: ReceiptKey,
+    pub order: Relocation,
+    /// The route names the destination already.
+    pub published: bool,
 }
 
 /// One page of the route slots that [`ControlRecords::recover_moves_page`] read.
@@ -322,6 +325,19 @@ pub(super) enum RouteState {
 }
 
 impl RouteState {
+    /// Where the route stands for the move `order` from `from` to `to`.
+    pub(super) fn place(&self, from: &Pool, to: &Pool, order: &Relocation) -> Place {
+        match self {
+            Self::Vacant => Place::Absent,
+            Self::BirthReserved(_) => Place::Unborn,
+            Self::Routed(placed) => Place::At { generation: placed.route.generation.0, here: placed.route.pool == *from },
+            Self::Moving { source, to: reserved, relocation, .. } => Place::Leaving {
+                generation: source.route.generation.0, here: source.route.pool == *from, own: reserved == to && relocation == order,
+            },
+            Self::Replacing { .. } => Place::Replaced,
+        }
+    }
+
     pub(super) fn routed(&self) -> Option<&RouteRecord> {
         match self {
             Self::Routed(placed) | Self::Moving { admission: Admission::Published { destination: placed }, .. }
@@ -493,7 +509,7 @@ pub(super) enum RouteStep<T> {
     Vacate,
 }
 
-fn conflict(subject: impl std::fmt::Display) -> Anomaly {
+pub(super) fn conflict(subject: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("{subject}'s route is contended; retry"))
 }
 
@@ -843,14 +859,14 @@ impl ControlRecords {
     }
 
     /// Releases admitted lifecycle Moves whose original receipts have already recorded a loss and balance moves that wait
-    /// for a pool that closed, and answers the other lifecycle Moves that have not left their route slot.
+    /// for a pool that closed, and answers the other Moves of an order or of a class that have not left their route slot.
     pub async fn recover_moves_page(&self, cell: &Cell, after: Option<&str>) -> Result<MoveRecoveryPage> {
         let prefix = ControlFamily::Route.prefix(cell.as_str(), &[])?;
         let listed = self.store.list(prefix.as_str(), after, SCAN_PAGE).await?;
         let next = listed.resume().cloned();
         let unfinished = stream::iter(listed.into_items()).map(|key| async move {
             self.recover_refused_move(cell, &key).await.unwrap_or_else(|error| {
-                tracing::warn!(code = %error.code, "Could not recover a lifecycle Move");
+                tracing::warn!(code = %error.code, "Could not recover a Move");
                 None
             })
         }).buffer_unordered(ROUTE_READS).filter_map(std::future::ready).collect().await;
@@ -863,13 +879,18 @@ impl ControlRecords {
         let db = source.route.database;
         let from = &source.route.pool;
         if self.route_key(cell, db)?.as_str() != key { return Err(unavailable("Route slot names another database")); }
+        let unfinished = UnfinishedMove {
+            source: source.route.clone(), to: to.clone(), order: relocation.clone(),
+            published: matches!(admission, Admission::Published { .. }),
+        };
         let retry = match relocation {
             Relocation::Lifecycle(retry) => retry,
             Relocation::Balance(_) => {
                 if matches!(admission, Admission::SourceReserved) && !self.route_pool_open(cell, to).await? {
                     self.cancel_closed_reservation(cell, db, relocation).await?;
+                    return Ok(None);
                 }
-                return Ok(None);
+                return Ok(Some(unfinished));
             }
             Relocation::DirectoryMove => return Ok(None),
         };
@@ -881,7 +902,7 @@ impl ControlRecords {
             self.abort_admitted_move(cell, db, from, &Relocation::Lifecycle(retry.clone())).await?;
             return Ok(None);
         }
-        Ok(Some(UnfinishedMove { source: source.route.clone(), to: to.clone(), receipt: retry.clone() }))
+        Ok(Some(unfinished))
     }
 
     /// Answers the forks of the preparation pool `pool` whose attach has not ended. The claim binds everything that the attach

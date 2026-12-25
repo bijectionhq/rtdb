@@ -2469,6 +2469,8 @@ rule PoolClassOwnerDrainsClosedPools {
     -- The balancer plans departure from Closed pools only to an Open pool of the same class and storage domain.
     -- The move reservation names the database id, source generation, destination and persistent class work identity.
     -- The class owner records successful adoption under its tenure before publishing and releasing the move.
+    -- The work is dropped only once its order can never be selected: its route generation is used up, or its destination closed.
+    -- A move that the route holds and no class work names is finished or given back by the recovery scan of any control process.
     -- A successor continues the same accepted work and can retire a Closed pool after its journal appender verifies that no references remain.
     when: ClosedPoolDatabaseDrained(db, chosen_pool, class_matches, admission_held)
     requires: class_matches and admission_held

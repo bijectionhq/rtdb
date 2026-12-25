@@ -350,7 +350,8 @@ impl StoppedMove {
         let page = records.recover_moves_page(x.acts.cell(), None).await.unwrap();
         assert!(page.next.is_none());
         let [found] = page.unfinished.as_slice() else { panic!("{stop:?}: expected one unfinished move, got {:?}", page.unfinished) };
-        assert_eq!((&found.source.pool, &found.to, &found.receipt), (&a, &b, &key));
+        assert_eq!((&found.source.pool, &found.to), (&a, &b));
+        assert_eq!(found.order, rtdb_cell_records::records::Relocation::Lifecycle(key.clone()));
         let found = found.clone();
         Self { registers, x, y, a, b, db, desk, caller, key, request, found }
     }

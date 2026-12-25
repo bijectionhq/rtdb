@@ -933,6 +933,10 @@ It then retires the source copies, marks the source name moved, and releases the
 After a crash, the same retry helps any accepted journal entry and the saved outcome resumes unfinished publication or source cleanup.
 No database waits for that retry: every control process scans the routes, and finishes a lifecycle move that two scans in a row find.
 It acts under the order, principal and request that the receipt records, through the steps of the client's own retry.
+The same scan ends a balance move that the work of its pool class does not name (`move_claim::left_move`): it finishes the move, or gives the database back if the source refuses it.
+An order hears that it lost only where the route generation that it names is used up or another move is using it up (`move_claim::claim`, `RTDB.System.Multi.MoveClaim`).
+Such an order can never be selected later, so its refusal is recorded and the work of a class is dropped.
+An order for a generation that the route has not reached, because the earlier move of the database is not released yet, hears `rtdb.multi/lifecycle-conflict`: nothing is recorded, and the client or the class asks again.
 The attach of a prepared fork has no route to be found by before it is published, so the same process lists the fork dispositions of each pool, and no pool waits for another's.
 The claim `ForkPublication` names the placement, and `complete_attach` finishes the attach from the claim alone (`RTDB.System.Multi.ForkPlacement`).
 It takes the name first (`name_attach`): until then the attach is only `Claimed`, the fork's expiry ends it, and a name of another database or a draining preparation pool withdraws it.

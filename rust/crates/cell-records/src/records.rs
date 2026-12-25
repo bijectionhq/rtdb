@@ -71,6 +71,7 @@ use key_page::{Disorder, KeyPage};
 pub use keeper_release::{DestroyedKeeperStore, HeldPoolSegments, MAX_DESTROYED_STORE_STATEMENT, PoolSegmentHold};
 mod exit_limit;
 mod loss;
+pub mod move_claim;
 mod served_logs;
 pub use served_logs::{ServedExit, ServedLogGivenUp, ServedLogRow};
 mod names;

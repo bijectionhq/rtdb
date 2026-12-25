@@ -34,7 +34,9 @@ async fn due_recovery_releases_a_recorded_move_loser_without_a_client_retry() {
     let page = records.recover_moves_page(&cell, None).await.unwrap();
     assert!(page.next.is_none());
     let source_route = records.read_route(&cell, database).await.unwrap().unwrap().value;
-    assert_eq!(page.unfinished, [UnfinishedMove { source: source_route, to: destination.clone(), receipt: retry.clone() }]);
+    assert_eq!(page.unfinished, [UnfinishedMove {
+        source: source_route, to: destination.clone(), order: order.clone(), published: false,
+    }]);
     assert!(records.holds_move_reservation(&cell, database, &order).await.unwrap());
     assert_eq!(records.retire_route_pool(&cell, &destination).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
 
@@ -797,10 +799,11 @@ async fn class_relocation_is_fenced_by_source_generation_and_work_identity() {
     let foreign = Relocation::Balance(Uuid::new_v4());
     let generation = RouteGeneration::FIRST;
 
-    assert_eq!(
-        records.reserve_route_move(&cell, &from, &to, database, generation.next(), &owner, MoveAdmission::Order { name: None }).await.unwrap(),
-        MoveReservation::Lost,
-    );
+    let early = records.reserve_route_move(
+        &cell, &from, &to, database, generation.next(), &owner, MoveAdmission::Order { name: None },
+    ).await.unwrap_err();
+    assert_eq!(early.code, crate::errors::LIFECYCLE_CONFLICT,
+        "the route can still reach the generation, so a recorded loss could be followed by the move");
     let MoveReservation::Selected(admission) = records.reserve_route_move(&cell, &from, &to, database, generation, &owner, MoveAdmission::Order { name: None }).await.unwrap() else { panic!("expected a selected move"); };
     assert_eq!(admission.source, records.read_route(&cell, database).await.unwrap().unwrap().value.stamp());
     let stale = MoveAuthority::Route(RouteMoveAdmission { destination: Uuid::nil(), ..admission });
@@ -822,6 +825,35 @@ async fn class_relocation_is_fenced_by_source_generation_and_work_identity() {
     records.release_route_move(&cell, &from, database, &owner).await.unwrap();
     assert!(!records.holds_move_reservation(&cell, database, &owner).await.unwrap());
     assert_eq!(records.read_route(&cell, database).await.unwrap().unwrap().value.pool, to);
+}
+
+/// A second move is planned while the first is published and its source is not marked: the route already names the
+/// destination at the next generation. The order used to hear that it had lost, its work was dropped, and a late attempt of
+/// it could then still take the route.
+#[tokio::test]
+async fn an_order_for_a_published_destination_asks_again_until_the_first_move_is_released() {
+    let (records, cell) = records();
+    let (from, to, third) = (Pool::new("source"), Pool::new("destination"), Pool::new("third"));
+    let database = db(1);
+    records.publish_unnamed_route(&cell, &from, database).await.unwrap();
+    let (first, second) = (Relocation::Balance(Uuid::new_v4()), Relocation::Balance(Uuid::new_v4()));
+    records.reserve_route_move(
+        &cell, &from, &to, database, RouteGeneration::FIRST, &first, MoveAdmission::Order { name: None },
+    ).await.unwrap();
+    assert!(records.publish_route_move(&cell, &from, database, &first).await.unwrap().is_some());
+    let planned = records.read_route(&cell, database).await.unwrap().unwrap().value;
+    assert_eq!((&planned.pool, planned.generation), (&to, RouteGeneration::FIRST.next()));
+
+    let reserve = || records.reserve_route_move(
+        &cell, &to, &third, database, planned.generation, &second, MoveAdmission::Order { name: None },
+    );
+    assert_eq!(reserve().await.unwrap_err().code, crate::errors::LIFECYCLE_CONFLICT);
+    let page = records.recover_moves_page(&cell, None).await.unwrap();
+    assert!(matches!(page.unfinished.as_slice(), [found] if found.order == first && found.published));
+    records.release_route_move(&cell, &from, database, &first).await.unwrap();
+    assert!(matches!(reserve().await.unwrap(), MoveReservation::Selected(_)));
+    records.abort_admitted_move(&cell, database, &to, &second).await.unwrap();
+    assert_eq!(reserve().await.unwrap(), MoveReservation::Lost, "the abort used the generation up");
 }
 
 #[tokio::test]
@@ -928,11 +960,16 @@ async fn due_recovery_cancels_a_balance_reservation_that_landed_after_its_work_w
     accepted_without_settlement(&records, &cell, waiting, &from,
         RouteWrite::Reserve { to: open.clone(), relocation: later.clone() }).await;
     records.settled_route_tip(&cell, &from).await.unwrap();
+    let held = UnfinishedMove {
+        source: records.read_route(&cell, waiting).await.unwrap().unwrap().value, to: open.clone(), order: later.clone(),
+        published: false,
+    };
     for _ in 0..2 {
-        assert!(records.recover_moves_page(&cell, None).await.unwrap().unfinished.is_empty());
+        assert_eq!(records.recover_moves_page(&cell, None).await.unwrap().unfinished, [held.clone()],
+            "whether class work names it is for the balancer to read");
     }
     assert!(!records.holds_move_reservation(&cell, stranded, &order).await.unwrap());
-    assert!(records.holds_move_reservation(&cell, waiting, &later).await.unwrap(), "its work resumes a move to an open pool");
+    assert!(records.holds_move_reservation(&cell, waiting, &later).await.unwrap(), "a move to an open pool can still be made");
     let route = records.read_route(&cell, stranded).await.unwrap().unwrap().value;
     assert_eq!((&route.pool, route.generation), (&from, RouteGeneration::FIRST.next()));
     assert!(matches!(records.reserve_route_move(

@@ -103,6 +103,7 @@ import RTDB.System.Multi.MoveStates
 import RTDB.System.Multi.ForkPlacement
 import RTDB.System.Multi.PoolRetirement
 import RTDB.System.Multi.BalanceReservation
+import RTDB.System.Multi.MoveClaim
 import RTDB.System.Multi.ServingReservation
 import RTDB.System.Multi.ServingOpening
 import RTDB.System.Multi.SuccessorAdmission

@@ -219,7 +219,10 @@ impl LifecycleDesk {
         &self, found: &rtdb_cell_records::records::UnfinishedMove, now_millis: i64, budget: &DispatchBudget,
     ) -> Result<()> {
         let source = &found.source;
-        let key = self.records.receipt_key(&source.pool, &found.receipt)?;
+        let Relocation::Lifecycle(order) = &found.order else {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, "No client ordered the Move"));
+        };
+        let key = self.records.receipt_key(&source.pool, order)?;
         let Some(receipt) = self.records.receipts().read(&key).await?.map(|record| record.value)
             .filter(|record| record.planned == Some(source.database))
         else {
@@ -235,7 +238,7 @@ impl LifecycleDesk {
             let fingerprint = request.fingerprint()?;
             if fingerprint == receipt.request_fingerprint {
                 return self.settle_pool_move(
-                    name, source.pool.clone(), found.to.clone(), source.database, source.generation, &found.receipt,
+                    name, source.pool.clone(), found.to.clone(), source.database, source.generation, order,
                     now_millis, fingerprint, budget,
                 ).await.map(drop);
             }

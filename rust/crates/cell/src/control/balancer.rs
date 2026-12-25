@@ -15,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 use super::*;
 use crate::passes::{Due, Job, Unfinished, run_job, ticks};
 use rtdb_cell_records::records::{ControlFamily, ForkPublication, MoveAuthority, Relocation, RouteGeneration, RouteRecord, UnfinishedMove};
+use rtdb_cell_records::records::move_claim::{LeftMove, left_move};
 
 use attach_turns::{AttachTurns, PoolNews, StartScan};
 use pressure::{JournalWindow, PoolPressure};
@@ -126,8 +127,13 @@ impl Job for MoveRecovery<'_> {
         stream::iter(stopped).for_each_concurrent(RECOVERED_MOVES, |(_, found)| async move {
             let budget = &DispatchBudget::standard(plane.dialer.monotonic());
             let now = rtdb_cell_records::timing::wall_millis(plane.wall.as_ref());
-            match plane.desk.resume_recorded_move(&found, now, budget).await {
-                Ok(()) => tracing::info!(database = %found.source.database, "Finished a Move that its control process left"),
+            let ended = match &found.order {
+                Relocation::Balance(order) => plane.end_left_balance(&found, *order, budget).await,
+                _ => plane.desk.resume_recorded_move(&found, now, budget).await.map(|()| true),
+            };
+            match ended {
+                Ok(true) => tracing::info!(database = %found.source.database, "Finished a Move that its control process left"),
+                Ok(false) => {}
                 Err(error) => tracing::warn!(database = %found.source.database, code = %error.code, "Could not finish a Move yet"),
             }
         }).await;
@@ -160,6 +166,16 @@ struct BalanceMove {
     order: Uuid,
 }
 
+impl BalanceWork {
+    /// Whether this work carries on the move of `order`.
+    fn names(&self, order: Uuid) -> bool {
+        match self {
+            Self::Move(plan) | Self::Publish(plan) => plan.order == order,
+            Self::Retire(_) => false,
+        }
+    }
+}
+
 impl ControlPlane {
     /// Active Object driven by published membership and the due times for the recovery of Moves and of fork attaches and for the
     /// report of open fence rebuilds. They run beside each other: a slow recovered Move delays no balance step.
@@ -188,7 +204,8 @@ impl ControlPlane {
     }
 
     /// Releases refused lifecycle Moves and finishes those whose control process stopped, so that no database waits for the
-    /// client that ordered its Move. Every control process does this, and the steps are safe side by side.
+    /// client that ordered its Move. It also ends the balance moves that no class work names. Every control process does
+    /// this, and the steps are safe side by side.
     async fn recover_moves(&self) {
         let recovery = MoveRecovery {
             plane: self, recovery: ticks(MOVE_RECOVERY_INTERVAL), after: None, waiting: Waiting::default(),
@@ -436,11 +453,7 @@ impl ControlPlane {
         {
             return Ok(None);
         }
-        let name = match binding.birth.name {
-            Some(name) if records.read_named_route(cell, &name).await?
-                .is_some_and(|bound| bound.value.database == route.database) => Some(DatabaseName::parse(&name)?),
-            _ => None,
-        };
+        let name = self.routed_name(route.database, binding.birth.name).await?;
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         if !matches!(self.membership().placement_capacity(&to, now), PlacementCapacity::Available(_)) {
             return Ok(None);
@@ -449,6 +462,40 @@ impl ControlPlane {
             db: route.database, name, from: route.pool, to, generation: route.generation,
             order: crate::fresh_uuid(self.desk.entropy())?,
         })))
+    }
+
+    /// The birth name `name` of `db`, if the route of that name still leads to it.
+    async fn routed_name(&self, db: Db, name: Option<String>) -> Result<Option<DatabaseName>> {
+        let Some(name) = name else { return Ok(None) };
+        let routed = self.desk.records().read_named_route(self.desk.cell(), &name).await?;
+        Ok(match routed {
+            Some(bound) if bound.value.database == db => Some(DatabaseName::parse(&name)?),
+            _ => None,
+        })
+    }
+
+    /// Ends a balance move that the route holds and that no class work names ([`left_move`]), and says whether it did. A
+    /// holder of the class that was superseded can have sent it after the work was gone. The class of a pool is bound once,
+    /// and the work is read after the route showed the move, so work that is missing here never names the move again.
+    async fn end_left_balance(&self, found: &UnfinishedMove, order: Uuid, budget: &DispatchBudget) -> Result<bool> {
+        let (records, cell, source) = (self.desk.records(), self.desk.cell(), &found.source);
+        let named = match records.pool_class(&source.pool).await? {
+            Some(class) => {
+                let key = ControlFamily::PoolClassBalance.key(cell.as_str(), &[class.as_str()])?;
+                self.class_tenures().read(&key).await?.and_then(|held| held.value.work).is_some_and(|work| work.names(order))
+            }
+            None => false,
+        };
+        let step = left_move(named, found.published);
+        if step == LeftMove::Leave { return Ok(false); }
+        let birth_name = records.binding(cell, source.database).await?.and_then(|binding| binding.birth.name);
+        let plan = BalanceMove {
+            db: source.database, name: self.routed_name(source.database, birth_name).await?,
+            from: source.pool.clone(), to: found.to.clone(), generation: source.generation, order,
+        };
+        if step == LeftMove::CarryOn && !self.execute_balance_move(&plan).await? { return Ok(true); }
+        self.desk.finish_pool_move(&plan.from, plan.name, plan.db, plan.to, &found.order, budget).await?;
+        Ok(true)
     }
 
     async fn execute_balance_move(&self, work: &BalanceMove) -> Result<bool> {
@@ -495,7 +542,8 @@ mod tests {
                 generation: RouteGeneration::FIRST, position: RoutePosition(1),
             },
             to: Pool::new("b"),
-            receipt: ReceiptKey { issued_at_millis: 1, principal: "p".into(), key: key.into() },
+            order: Relocation::Lifecycle(ReceiptKey { issued_at_millis: 1, principal: "p".into(), key: key.into() }),
+            published: false,
         })
     }
 
