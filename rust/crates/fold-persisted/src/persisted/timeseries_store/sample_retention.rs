@@ -446,7 +446,7 @@ mod tests {
             for edit in &edits { delta.push(&edit.op); }
             memory.apply(version, &delta);
             snapshots.push((version, memory.clone()));
-            manifest.apply_delta(&InstantSeriesDelta::Transaction {
+            manifest.apply_delta(&InstantSeriesDelta {
                 version, registrations: vec![old.table.table_ref()], edits,
             })?;
         }
@@ -490,11 +490,11 @@ mod tests {
 
         let first = put(1, 1);
         let mut history = InstantSeriesManifest::replay(&[
-            InstantSeriesDelta::Transaction {
+            InstantSeriesDelta {
                 version: Version(1), registrations: vec![first.table.table_ref()],
                 edits: vec![first.clone(), first.clone(), put(2, 1), put(3, 2)],
             },
-            InstantSeriesDelta::Transaction {
+            InstantSeriesDelta {
                 version: Version(2), registrations: vec![], edits: vec![put(1, 3)],
             },
         ])?;
@@ -535,7 +535,7 @@ mod tests {
 
         let first = put(20, 1);
         let key = InstantSeriesKey::new(first.table.table_ref(), first.place.clone(), first.series_id.clone());
-        let tx = |v, edits| InstantSeriesDelta::Transaction {
+        let tx = |v, edits| InstantSeriesDelta {
             version: Version(v), registrations: vec![key.table.clone()], edits,
         };
         let source = InstantSeriesManifest::replay(&[
@@ -632,7 +632,7 @@ mod tests {
         let mut expiring = put(7, 3);
         let Op::Put(row) = &mut expiring.op else { unreachable!() };
         row.expires_micros = Some(10);
-        let tx = |v, edits| InstantSeriesDelta::Transaction {
+        let tx = |v, edits| InstantSeriesDelta {
             version: Version(v), registrations: vec![key.table.clone()], edits,
         };
         let latest = put(-8, 2);
@@ -703,7 +703,7 @@ mod tests {
     fn an_erased_sample_behind_an_edit_of_the_floor_commit_is_not_passed_over() -> Result<()> {
         let removal = Edit { op: Op::Point(1), ..put(1, 1) };
         let log = [(1, vec![put(1, 1), put(3, 3)]), (2, vec![put(4, 4), removal.clone()])].map(|(version, edits)| {
-            InstantSeriesDelta::Transaction { version: Version(version), registrations: vec![removal.table.table_ref()], edits }
+            InstantSeriesDelta { version: Version(version), registrations: vec![removal.table.table_ref()], edits }
         });
         let before = InstantSeriesManifest::replay(&log)?;
         let mut settled = before.clone();
@@ -729,11 +729,11 @@ mod tests {
         let key = InstantSeriesKey::new(a.table.table_ref(), a.place.clone(), a.series_id.clone());
         let closed = [UnitDigest::of(&[4; 8])].into();
         let log = [
-            InstantSeriesDelta::Transaction {
+            InstantSeriesDelta {
                 version: Version(1), registrations: vec![key.table.clone()],
                 edits: vec![a, put(2, 2), put(3, 3)],
             },
-            InstantSeriesDelta::Transaction {
+            InstantSeriesDelta {
                 version: Version(2), registrations: vec![], edits: vec![put(2, 4)],
             },
         ];
@@ -811,7 +811,7 @@ mod tests {
         let of = |id: u8, key: &[u8], edit: Edit| Edit { series_id: vec![id], key_payload: key.to_vec(), ..edit };
         let first = of(7, b"first", put(1, 1));
         let table = first.table.table_ref();
-        let tx = |v, edits| InstantSeriesDelta::Transaction { version: Version(v), registrations: vec![table.clone()], edits };
+        let tx = |v, edits| InstantSeriesDelta { version: Version(v), registrations: vec![table.clone()], edits };
         let manifest = InstantSeriesManifest::replay(&[
             // Of series 7 only samples of unit 1 are ever stored, and a later edit of the same commit replaced one of unit 6.
             tx(1, vec![first.clone(), of(7, b"replaced", put(2, 6)), of(7, b"second", put(2, 1))]),
@@ -847,7 +847,7 @@ mod tests {
         let person = |edit: Edit| Edit { place: b"place-person".to_vec(), series_id: b"series-person".to_vec(), ..edit };
         let trim = Edit { op: Op::Span { from: 0, to: None }, ..put(1, 1) };
         let table = trim.table.table_ref();
-        let tx = |v, edits| InstantSeriesDelta::Transaction { version: Version(v), registrations: vec![table.clone()], edits };
+        let tx = |v, edits| InstantSeriesDelta { version: Version(v), registrations: vec![table.clone()], edits };
         let mut manifest = InstantSeriesManifest::replay(&[
             tx(1, vec![person(put(1, 1)), person(put(2, 1))]), tx(2, vec![person(trim)]), tx(3, vec![put(5, 2)]),
         ])?;
@@ -868,7 +868,7 @@ mod tests {
     fn a_fork_with_a_valid_time_cap_names_no_sample_that_it_does_not_hold() -> Result<()> {
         let first = put(1, 1);
         let table = first.table.table_ref();
-        let tx = |v, edits| InstantSeriesDelta::Transaction { version: Version(v), registrations: vec![table.clone()], edits };
+        let tx = |v, edits| InstantSeriesDelta { version: Version(v), registrations: vec![table.clone()], edits };
         let span = |id: u8, from, to| Edit { series_id: vec![id], op: Op::Span { from, to: Some(to) }, ..first.clone() };
         let manifest = InstantSeriesManifest::replay(&[
             // Series 7 has a sample above the cap only, and series 2 one on each side.
@@ -892,7 +892,7 @@ mod tests {
     fn an_edit_keeps_only_what_the_standing_sample_that_it_ended_says() -> Result<()> {
         let first = put(1, 1);
         let table = first.table.table_ref();
-        let tx = |v, edits| InstantSeriesDelta::Transaction { version: Version(v), registrations: vec![table.clone()], edits };
+        let tx = |v, edits| InstantSeriesDelta { version: Version(v), registrations: vec![table.clone()], edits };
         let point = Edit { op: Op::Point(5), ..first.clone() };
         let manifest = InstantSeriesManifest::replay(&[
             tx(1, vec![put(5, 2)]), tx(2, vec![put(5, 1)]), tx(3, vec![point.clone()]), tx(4, vec![put(5, 1)]), tx(5, vec![point]),
@@ -946,9 +946,9 @@ mod tests {
         let edit = put(5, 1);
         let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
         let history = InstantSeriesManifest::replay(&[
-            InstantSeriesDelta::Transaction { version: Version(1), registrations: vec![key.table.clone()],
+            InstantSeriesDelta { version: Version(1), registrations: vec![key.table.clone()],
                 edits: vec![put(i64::MIN, 1), edit, put(20, 2)] },
-            InstantSeriesDelta::Transaction { version: Version(2), registrations: vec![],
+            InstantSeriesDelta { version: Version(2), registrations: vec![],
                 edits: vec![put(5, 3), put(15, 4), put(i64::MAX, 4)] },
         ])?;
         let clean = history.rewrite_excluding(&[UnitDigest::of(&[1; 8])].into())?;
@@ -1011,7 +1011,7 @@ mod tests {
             for item in &edits { reduction.push(&item.op); }
             memory.apply(version, &reduction);
             cuts.push(memory.clone());
-            source.apply_delta(&InstantSeriesDelta::Transaction {
+            source.apply_delta(&InstantSeriesDelta {
                 version, registrations: vec![key.table.clone()], edits,
             })?;
         }
@@ -1055,7 +1055,7 @@ mod tests {
         assert!(read(&query, Version(5)).is_err());
 
         let mut branch = manifest.through(Version(3))?;
-        branch.apply_delta(&InstantSeriesDelta::Transaction {
+        branch.apply_delta(&InstantSeriesDelta {
             version: Version(6), registrations: vec![], edits: vec![put(10, 6)],
         })?;
         branch.compact_through(Version(6))?;
@@ -1085,7 +1085,7 @@ mod tests {
             for edit in &mut edits {
                 if let Op::Put(row) = &mut edit.op { row.accepted_micros = Some(v as i64); }
             }
-            InstantSeriesDelta::Transaction { version: Version(v), registrations: vec![key.table.clone()],
+            InstantSeriesDelta { version: Version(v), registrations: vec![key.table.clone()],
                 edits }
         };
         let original = InstantSeriesManifest::replay(&[
@@ -1185,7 +1185,7 @@ mod tests {
             vec![point(40)],
             vec![point(40), put(50, 6)],
         ].into_iter().enumerate() {
-            source.apply_delta(&InstantSeriesDelta::Transaction {
+            source.apply_delta(&InstantSeriesDelta {
                 version: Version(i as u64 + 1), registrations: vec![key.table.clone()], edits,
             })?;
         }
@@ -1238,7 +1238,7 @@ mod tests {
         let reopen = |head: &DbHead| DbHead::restore(&head.snapshots()?, &crate::catalog::roots::base_inventory());
         let mut head = DbHead::genesis([1; 16]);
         for (version, edits) in [(1, vec![put(10, 1), put(20, 2)]), (3, vec![point(10)]), (5, vec![put(30, 3)]), (8, vec![point(20)])] {
-            head = head.advance(cut(version))?.apply_instant_series_delta(&InstantSeriesDelta::Transaction {
+            head = head.advance(cut(version))?.apply_instant_series_delta(&InstantSeriesDelta {
                 version: Version(version), registrations: vec![key.table.clone()], edits,
             })?;
         }
@@ -1273,7 +1273,7 @@ mod tests {
         // The mark of an erase goes with the edits before it.
         let (series, _) = head.advance(cut(9))?.instant_series().close_at(Version(9), &[UnitDigest::of(&[1; 8])].into())?;
         let erased = head.advance(cut(9))?.with_instant_series(series).advance(cut(11))?
-            .apply_instant_series_delta(&InstantSeriesDelta::Transaction { version: Version(11), registrations: vec![], edits: vec![point(30)] })?;
+            .apply_instant_series_delta(&InstantSeriesDelta { version: Version(11), registrations: vec![], edits: vec![point(30)] })?;
         assert_eq!(erased.compact_below(Timestamp(110))?.instant_series().erased_at(&key.table), Some(Version(9)));
         assert_eq!(erased.compact_below(Timestamp(111))?.instant_series().erased_at(&key.table), None);
         Ok(())
@@ -1284,15 +1284,15 @@ mod tests {
         let first = put(-1, 1);
         let key = InstantSeriesKey::new(first.table.table_ref(), first.place.clone(), first.series_id.clone());
         let mut history = InstantSeriesManifest::replay(&[
-            InstantSeriesDelta::Transaction { version: Version(1), registrations: vec![key.table.clone()],
+            InstantSeriesDelta { version: Version(1), registrations: vec![key.table.clone()],
                 edits: vec![first, put(3, 2)] },
-            InstantSeriesDelta::Transaction { version: Version(2), registrations: vec![],
+            InstantSeriesDelta { version: Version(2), registrations: vec![],
                 edits: vec![put(5, 3)] },
         ])?;
         history.rewind(Version(1))?;
         let mut clean = history.rewrite_excluding(&[UnitDigest::of(&[1; 8])].into())?;
         assert_eq!(clean.series[&key].blocks().len(), 1);
-        clean.apply_delta(&InstantSeriesDelta::Transaction { version: Version(3), registrations: vec![],
+        clean.apply_delta(&InstantSeriesDelta { version: Version(3), registrations: vec![],
             edits: vec![Edit { op: Op::Point(3), ..put(3, 2) }] })?;
         assert!(clean.live_samples(&key, Version(3), |_| false)?.is_empty());
         Ok(())
@@ -1311,9 +1311,9 @@ mod tests {
             staged: Default::default(), section_after: None,
         };
         let source = InstantSeriesManifest::replay(&[
-            InstantSeriesDelta::Transaction { version: Version(1), registrations: vec![large.table.table_ref()],
+            InstantSeriesDelta { version: Version(1), registrations: vec![large.table.table_ref()],
                 edits: vec![large] },
-            InstantSeriesDelta::Transaction { version: Version(2), registrations: vec![],
+            InstantSeriesDelta { version: Version(2), registrations: vec![],
                 edits: vec![put(-10, 1), put(0, 2)] },
         ])?;
         let mut packed = source.clone();
@@ -1352,7 +1352,7 @@ mod tests {
             vec![remove(Op::Span { from: 10, to: Some(40) })],
             vec![put(30, 6)],
         ].into_iter().enumerate() {
-            original.apply_delta(&InstantSeriesDelta::Transaction {
+            original.apply_delta(&InstantSeriesDelta {
                 version: Version(i as u64 + 1), registrations: vec![key.table.clone()], edits,
             })?;
         }
@@ -1389,7 +1389,7 @@ mod tests {
         };
         let mut history = InstantSeriesManifest::default();
         for (i, edit) in [large, put(10, 2), put(20, 3)].into_iter().enumerate() {
-            history.apply_delta(&InstantSeriesDelta::Transaction { version: Version(i as u64 + 1),
+            history.apply_delta(&InstantSeriesDelta { version: Version(i as u64 + 1),
                 registrations: vec![edit.table.table_ref()], edits: vec![edit] })?;
         }
         let read = |purpose| history.select_samples(&query, Version(3), Timestamp(1), RowAccess::All, None,

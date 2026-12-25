@@ -76,18 +76,16 @@ message InstantSeriesManifest {
   repeated EditTime edit_times = 12;
 }
 
-// Durable WAL / log-fold delta for MVCC instant-series catalog mutations.
+// What one transaction changes in the instant series, as its log entry carries it.
 message InstantSeriesDelta {
   message RegisterTable {
     string schema = 1;
     string table = 2;
   }
-  // These wrote and masked blocks in the object store.
-  reserved 2, 3;
-  reserved "append_block", "retract_block";
-  message CompactThrough {
-    optional uint64 floor = 1;
-  }
+  // Two of these wrote and masked blocks in the object store. The other two registered a table and folded history up to a
+  // floor, which a transaction and a raised floor say.
+  reserved 1 to 4;
+  reserved "register_table", "append_block", "retract_block", "compact_through";
   message Transaction {
     optional uint64 version = 1;
     repeated RegisterTable registrations = 2;
@@ -96,11 +94,8 @@ message InstantSeriesDelta {
     reserved 4;
     reserved "closed_units";
   }
-  oneof kind {
-    Transaction transaction = 5;
-    RegisterTable register_table = 1;
-    CompactThrough compact_through = 4;
-  }
+  // Required.
+  Transaction transaction = 5;
 }
 
 message InstantSeriesEdit {

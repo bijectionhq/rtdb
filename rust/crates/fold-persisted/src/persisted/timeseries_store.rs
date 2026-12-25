@@ -363,20 +363,12 @@ impl InstantSeriesKey {
     }
 }
 
-/// Durable WAL / log-fold delta for MVCC `valid: "instant"` series mutations.
+/// What one transaction changes in the `valid: "instant"` series, as its log entry carries it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum InstantSeriesDelta {
-    Transaction {
-        version: Version,
-        registrations: Vec<TableRef>,
-        edits: Vec<Edit>,
-    },
-    RegisterTable {
-        table: TableRef,
-    },
-    CompactThrough {
-        floor: Version,
-    },
+pub struct InstantSeriesDelta {
+    pub version: Version,
+    pub registrations: Vec<TableRef>,
+    pub edits: Vec<Edit>,
 }
 
 impl Schema for InstantSeriesDelta {
@@ -384,48 +376,24 @@ impl Schema for InstantSeriesDelta {
     const ID: SchemaId = INSTANT_SERIES_DELTA_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let kind = match self {
-            Self::Transaction { version, registrations, edits } =>
-                delta_wire::Kind::Transaction(delta_wire::Transaction {
-                    version: Some(version.0),
-                    registrations: registrations.iter().map(|table| delta_wire::RegisterTable {
-                        schema: table.schema.clone(), table: table.table.clone(),
-                    }).collect(),
-                    edits: edits.iter().map(encode_edit).collect(),
-                }),
-            Self::RegisterTable { table } => {
-                if table.schema.is_empty() || table.table.is_empty() {
-                    return Err(invalid("InstantSeriesDelta table requires non-empty schema and table names"));
-                }
-                delta_wire::Kind::RegisterTable(delta_wire::RegisterTable {
-                    schema: table.schema.clone(),
-                    table: table.table.clone(),
-                })
-            }
-            Self::CompactThrough { floor } => delta_wire::Kind::CompactThrough(delta_wire::CompactThrough {
-                floor: Some(floor.0),
-            }),
+        let transaction = delta_wire::Transaction {
+            version: Some(self.version.0),
+            registrations: self.registrations.iter().map(|table| delta_wire::RegisterTable {
+                schema: table.schema.clone(), table: table.table.clone(),
+            }).collect(),
+            edits: self.edits.iter().map(encode_edit).collect(),
         };
-        Ok(proto::InstantSeriesDelta { kind: Some(kind) }.encode_to_vec())
+        Ok(proto::InstantSeriesDelta { transaction: Some(transaction) }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let msg = proto::InstantSeriesDelta::decode(bytes).map_err(malformed)?;
-        let kind = msg.kind.ok_or_else(|| invalid("InstantSeriesDelta missing kind"))?;
-        match kind {
-            delta_wire::Kind::Transaction(tx) => Ok(Self::Transaction {
-                version: Version(SNAPSHOT.required(tx.version, "the version of a series transaction")?),
-                registrations: tx.registrations.into_iter().map(|reg| decode_table_ref(reg.schema, reg.table)).collect::<Result<_>>()?,
-                edits: tx.edits.into_iter().map(decode_edit).collect::<Result<_>>()?,
-            }),
-            delta_wire::Kind::RegisterTable(reg) => {
-                let table = decode_table_ref(reg.schema, reg.table)?;
-                Ok(Self::RegisterTable { table })
-            }
-            delta_wire::Kind::CompactThrough(comp) => Ok(Self::CompactThrough {
-                floor: Version(SNAPSHOT.required(comp.floor, "the floor of a series compaction")?),
-            }),
-        }
+        let tx = SNAPSHOT.required(msg.transaction, "the transaction of a series section")?;
+        Ok(Self {
+            version: Version(SNAPSHOT.required(tx.version, "the version of a series transaction")?),
+            registrations: tx.registrations.into_iter().map(|reg| decode_table_ref(reg.schema, reg.table)).collect::<Result<_>>()?,
+            edits: tx.edits.into_iter().map(decode_edit).collect::<Result<_>>()?,
+        })
     }
 }
 
@@ -683,63 +651,53 @@ impl InstantSeriesManifest {
 
     /// Deterministically applies one durable [`InstantSeriesDelta`].
     pub fn apply_delta(&mut self, delta: &InstantSeriesDelta) -> Result<()> {
-        match delta {
-            InstantSeriesDelta::Transaction { version, registrations, edits } => {
-                self.require_transaction_version(*version)?;
-                let mut next = self.clone();
-                for table in registrations {
-                    next.registered_tables.entry(table.clone()).or_insert(*version);
-                }
-                let mut reductions = BTreeMap::new();
-                for edit in edits {
-                    let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
-                    if !edit.valid() || !next.is_instant_series_table(&key.table) {
-                        return Err(invalid("Invalid or unregistered series edit"));
-                    }
-                    reductions.entry(key).or_insert_with(Reduction::default).push(&edit.op);
-                }
-                for (key, reduction) in reductions {
-                    if let Some(store) = next.series.get_mut(&key) {
-                        if store.blocks.last().is_some_and(|b| b.created_at >= *version) {
-                            return Err(invalid("Expected ordered transaction blocks"));
-                        }
-                        let mut masks = BTreeMap::<usize, RoaringBitmap>::new();
-                        for (first, last) in reduction.displaced() {
-                            for (_, chain) in store.slots.range(first..=last) {
-                                if let Some(&(index, slot)) = chain.last() {
-                                    masks.entry(index).or_default().insert(slot);
-                                }
-                            }
-                        }
-                        for (index, mask) in masks {
-                            if store.block_mut(index)?.retract_at(*version, mask)? != 0
-                                && let Some(view) = &mut store.evidence
-                            {
-                                view.since = view.since.max(*version);
-                            }
-                        }
-                        if let Some(view) = &mut store.evidence {
-                            for (lo, hi) in reduction.displaced() { view.index.remove(lo, hi); }
-                        }
-                    }
-                    if !reduction.append.is_empty() {
-                        let samples = reduction.append.into_values().collect::<Vec<_>>();
-                        let block = PersistedTimeSeriesBlock::from_samples(*version, &samples)?;
-                        next.store_mut(key).append_entry(block)?;
-                    }
-                }
-                next.record_edits(*version, edits);
-                *self = next;
-                Ok(())
+        let InstantSeriesDelta { version, registrations, edits } = delta;
+        self.require_transaction_version(*version)?;
+        let mut next = self.clone();
+        for table in registrations {
+            next.registered_tables.entry(table.clone()).or_insert(*version);
+        }
+        let mut reductions = BTreeMap::new();
+        for edit in edits {
+            let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
+            if !edit.valid() || !next.is_instant_series_table(&key.table) {
+                return Err(invalid("Invalid or unregistered series edit"));
             }
-            InstantSeriesDelta::RegisterTable { table } => {
-                self.registered_tables.entry(table.clone()).or_insert(Version(0));
-                Ok(())
+            reductions.entry(key).or_insert_with(Reduction::default).push(&edit.op);
+        }
+        for (key, reduction) in reductions {
+            if let Some(store) = next.series.get_mut(&key) {
+                if store.blocks.last().is_some_and(|b| b.created_at >= *version) {
+                    return Err(invalid("Expected ordered transaction blocks"));
+                }
+                let mut masks = BTreeMap::<usize, RoaringBitmap>::new();
+                for (first, last) in reduction.displaced() {
+                    for (_, chain) in store.slots.range(first..=last) {
+                        if let Some(&(index, slot)) = chain.last() {
+                            masks.entry(index).or_default().insert(slot);
+                        }
+                    }
+                }
+                for (index, mask) in masks {
+                    if store.block_mut(index)?.retract_at(*version, mask)? != 0
+                        && let Some(view) = &mut store.evidence
+                    {
+                        view.since = view.since.max(*version);
+                    }
+                }
+                if let Some(view) = &mut store.evidence {
+                    for (lo, hi) in reduction.displaced() { view.index.remove(lo, hi); }
+                }
             }
-            InstantSeriesDelta::CompactThrough { floor } => {
-                self.compact_through(*floor)
+            if !reduction.append.is_empty() {
+                let samples = reduction.append.into_values().collect::<Vec<_>>();
+                let block = PersistedTimeSeriesBlock::from_samples(*version, &samples)?;
+                next.store_mut(key).append_entry(block)?;
             }
         }
+        next.record_edits(*version, edits);
+        *self = next;
+        Ok(())
     }
 
     /// Reconstructs a manifest deterministically by replaying a sequence of [`InstantSeriesDelta`]s.
@@ -1249,10 +1207,7 @@ impl PersistedTimeSeriesBlock {
 
 impl InstantSeriesDelta {
     pub fn require_cut(&self, cut: TimedCut) -> Result<()> {
-        let Self::Transaction { version, edits, .. } = self else {
-            return Err(invalid("Only transaction series sections may enter history"));
-        };
-        if *version != cut.basis.version() || edits.iter().any(|edit| matches!(&edit.op,
+        if self.version != cut.basis.version() || self.edits.iter().any(|edit| matches!(&edit.op,
             Op::Put(row) if row.accepted_micros != Some(cut.system_time.0) || row.expires_after_micros.is_some()
                 || row.expires_micros.is_some_and(|end| end <= cut.system_time.0)))
         {

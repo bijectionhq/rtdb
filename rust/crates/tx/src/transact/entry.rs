@@ -104,10 +104,7 @@ impl Metadata {
     }
 
     pub fn instant_edits(&self) -> &[Edit] {
-        match &self.instant_series {
-            Some(InstantSeriesDelta::Transaction { edits, .. }) => edits,
-            _ => &[],
-        }
+        self.instant_series.as_ref().map_or(&[], |delta| &delta.edits)
     }
 
     pub fn instant_units(&self) -> impl Iterator<Item = &Vec<u8>> {
@@ -126,7 +123,7 @@ impl Metadata {
             }
         }
         self.instant_series = (!registrations.is_empty() || !edits.is_empty())
-            .then_some(InstantSeriesDelta::Transaction { version, registrations, edits });
+            .then_some(InstantSeriesDelta { version, registrations, edits });
     }
 
     pub(super) fn same_instant_series(&self, other: &Self) -> bool {

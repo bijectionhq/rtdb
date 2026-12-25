@@ -100,7 +100,7 @@ mod tests {
                 many => (0..=many as i64).map(|n| put(series, at + n)).collect(),
             };
             let registrations = if version == 1 { vec![TableRef::new("app", "samples")] } else { Vec::new() };
-            manifest.apply_delta(&InstantSeriesDelta::Transaction { version: Version(version), registrations, edits })?;
+            manifest.apply_delta(&InstantSeriesDelta { version: Version(version), registrations, edits })?;
         }
         Ok(manifest)
     }

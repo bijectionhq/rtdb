@@ -112,7 +112,7 @@ impl Random {
 fn table() -> TableName { TableName::new("app", "samples").unwrap() }
 
 fn commit(version: u64, edits: &[(u8, Op)]) -> InstantSeriesDelta {
-    InstantSeriesDelta::Transaction {
+    InstantSeriesDelta {
         version: Version(version), registrations: vec![table().table_ref()],
         edits: edits.iter().map(|(series, op)| Edit {
             table: table(), place: vec![1], series_id: vec![*series], op: op.clone(), key_payload: vec![1], label: vec![7],
@@ -190,14 +190,13 @@ fn the_fold_of_a_series_shows_what_the_model_shows_at_every_retained_cut() -> Re
                     let delta = commit(head, &edits);
                     manifest.apply_delta(&delta)?;
                     model.write(head, &edits);
-                    log.push((head, delta));
+                    log.push((head, Some(delta)));
                 }
                 7 => {
                     floor = random.between(floor, head);
-                    let delta = InstantSeriesDelta::CompactThrough { floor: Version(floor) };
-                    manifest.apply_delta(&delta)?;
+                    manifest.compact_through(Version(floor))?;
                     model.seal(floor);
-                    log.push((floor, delta));
+                    log.push((floor, None));
                 }
                 8 => {
                     head = random.between(floor, head);
@@ -211,7 +210,13 @@ fn the_fold_of_a_series_shows_what_the_model_shows_at_every_retained_cut() -> Re
             agree(&manifest, &model, floor, head, seed)?;
         }
         // The log without what a restore undid gives the same history.
-        let replayed = InstantSeriesManifest::replay(log.iter().map(|(_, delta)| delta))?;
+        let mut replayed = InstantSeriesManifest::new();
+        for (at, delta) in &log {
+            match delta {
+                Some(delta) => replayed.apply_delta(delta)?,
+                None => replayed.compact_through(Version(*at))?,
+            }
+        }
         agree(&replayed, &model, floor, head, seed)?;
     }
     Ok(())
