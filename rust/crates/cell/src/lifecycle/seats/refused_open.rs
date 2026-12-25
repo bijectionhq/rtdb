@@ -10,7 +10,7 @@ use rtdb_value::error::{Code, ConflictKind, FaultKind, InterruptedKind, Kind, No
 
 use super::*;
 
-/// Databases that no writer opens, whose loss cannot be declared, or whose root gives no fork. Counted once when it begins,
+/// Databases that no writer opens, whose loss cannot be declared, whose root gives no fork, or whose End names a damaged record. Counted once when it begins,
 /// and again after each [`TOLD_AGAIN_AFTER`] in which somebody tries.
 pub const OPEN_REFUSED_TOTAL: &str = "rtdb_open_refused_total";
 
@@ -18,7 +18,7 @@ pub const OPEN_REFUSED_TOTAL: &str = "rtdb_open_refused_total";
 pub const OPEN_REFUSED: Code = Code::new("rtdb/open-refused", Kind::Fault(FaultKind::Internal));
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 11] = [
+pub const METRICS: [(&str, Code); 12] = [
     (OPEN_REFUSED_TOTAL, rtdb_writer::errors::GENESIS_MISSING), (OPEN_REFUSED_TOTAL, rtdb_cell_records::errors::LOSS_UNCOVERED),
     (OPEN_REFUSED_TOTAL, rtdb_writer::errors::SEGMENT_FORGOTTEN), (OPEN_REFUSED_TOTAL, rtdb_value::errors::BEHIND_SCHEMA),
     (OPEN_REFUSED_TOTAL, rtdb_fold_persisted::errors::FOLD_ENCODER), (OPEN_REFUSED_TOTAL, rtdb_tx::errors::MULTI_REPLAY),
@@ -26,6 +26,7 @@ pub const METRICS: [(&str, Code); 11] = [
     (OPEN_REFUSED_TOTAL, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED),
     (OPEN_REFUSED_TOTAL, rtdb_fold_persisted::errors::INSTALL_REFUSED), (OPEN_REFUSED_TOTAL, rtdb_log::errors::HEAD_DAMAGED),
     (OPEN_REFUSED_TOTAL, OPEN_REFUSED),
+    (OPEN_REFUSED_TOTAL, rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED),
 ];
 
 /// How long a refusal that lasts stays untold after it was told. The alert looks back twice as long.
@@ -89,6 +90,9 @@ fn advice(refused: &Anomaly) -> &'static str {
         "Keep its head and the disks of its keepers as they are, and contact the developers with this line. No tool repairs this"
     } else if refused.code.is_one_of(&[rtdb_writer::errors::GENESIS_MISSING, rtdb_cell_records::errors::LOSS_UNCOVERED]) {
         "Leave the disks of its keepers as they are. Bring back every keeper that is down"
+    } else if refused.code == rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED {
+        "It has ended, and a lost one is continued by its successor. Put the exact bytes of the record back if a copy exists. \
+         Until then nothing that needs the record is deleted"
     } else if refused.code == rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED {
         "Its records are whole. Open it on a node with more free memory"
     } else if says(refused) == Says::Passing {
@@ -279,6 +283,15 @@ mod tests {
         opens.opened(DB);
         assert!(opens.opening(DB, &gap, now).is_some());
         assert!(opens.opening(other, &gap, now).is_none(), "the other database did not open");
+    }
+
+    #[test]
+    fn a_damaged_end_record_is_told_and_an_unread_one_is_not() {
+        let (opens, now) = start();
+        assert!(opens.declaring(DB, &refused(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED), now).is_none());
+        let told = opens.declaring(DB, &refused(rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED), now).expect("damage is told");
+        assert_eq!(told.code, rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED.name);
+        assert!(told.detail.contains("exact bytes"));
     }
 
     #[test]

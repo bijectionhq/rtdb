@@ -355,14 +355,14 @@ Every section after this one records what became of an earlier law at the commit
 | [`scan-page-window-proof`](shells/scan-page-window-proof.json) | 1 | 0 | - | `history` |
 | [`scan`](shells/scan.json) | 13 | 5 | - | `fold-core`, `fold-persisted`, `query-scan` |
 | [`scope-mail-deleted`](shells/scope-mail-deleted.json) | 1 | 1 | - | `cell-due`, `rust/**` |
-| [`scoped-delivery`](shells/scoped-delivery.json) | 32 | 0 | - | `adapter-server`, `cell`, `effects`, `head-look`, `log`, `session`, `trust`, `writer` |
+| [`scoped-delivery`](shells/scoped-delivery.json) | 33 | 0 | - | `adapter-server`, `cell`, `effects`, `head-look`, `log`, `session`, `trust`, `writer` |
 | [`scoped-erase-publication`](shells/scoped-erase-publication.json) | 1 | 0 | - | `erasure` |
 | [`scoped-erase`](shells/scoped-erase.json) | 5 | 0 | - | `erasure`, `tx`, `writer` |
 | [`scoped-feed-frontier`](shells/scoped-feed-frontier.json) | 7 | 0 | - | `adapter-server`, `host`, `native-api` |
 | [`scoped-head-cas`](shells/scoped-head-cas.json) | 3 | 0 | - | `log` |
 | [`scoped-progress`](shells/scoped-progress.json) | 6 | 0 | - | `adapter-server`, `native-api`, `session` |
 | [`scoped-text-corpus`](shells/scoped-text-corpus.json) | 8 | 0 | - | `host`, `query`, `text-epochs`, `typed` |
-| [`seal-evidence`](shells/seal-evidence.json) | 158 | 2 | - | `adapter-api`, `adapter-server`, `cell-records`, `cell`, `erasure`, `fold-persisted`, `history`, `host`, `log`, `pool-feed`, `reclaim-ledger`, `rust/proto`, `session`, `tx`, `typed`, `unit-store`, `value`, `writer`, every crate |
+| [`seal-evidence`](shells/seal-evidence.json) | 161 | 2 | - | `adapter-api`, `adapter-server`, `cell-records`, `cell`, `erasure`, `fold-persisted`, `history`, `host`, `log`, `pool-feed`, `reclaim-ledger`, `rust/proto`, `session`, `tx`, `typed`, `unit-store`, `value`, `writer`, every crate |
 | [`sealed-changes`](shells/sealed-changes.json) | 65 | 4 | - | `adapter-server`, `catalog`, `cell`, `database`, `fold-persisted`, `format`, `host`, `maintenance`, `typed-memory`, `typed`, `writer` |
 | [`seat-candidates`](shells/seat-candidates.json) | 1 | 0 | - | `cell-membership` |
 | [`seat-roll`](shells/seat-roll.json) | 49 | 1 | - | `cell`, `host`, `log`, `writer` |

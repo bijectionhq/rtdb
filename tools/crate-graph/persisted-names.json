@@ -12781,6 +12781,7 @@
    "UnavailableKind::terminal-unsealed",
    "UnavailableKind::unavailable",
    "UnavailableKind::vector-uncalibrated",
+   "Unfinishable::damaged_base",
    "Unfinishable::lost_erase_entry",
    "Unfinishable::lost_stamp",
    "Unfinishable::unread_erase_entry",

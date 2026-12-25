@@ -13,7 +13,7 @@
         "rust/crates/cell/src/lifecycle/acts/terminal.rs"
       ],
       "require": {
-        "the drop plan records drop evidence and seals via SealPlan::for_drop": "let\\s*evidence\\s*=\\s*DropEvidence::Named\\s*\\{\\s*name:\\s*\\(\\*name\\)\\.clone\\(\\),\\s*record,\\s*scope\\s*\\};\\s*Told::Checked\\(Box::new\\(SealPlan::for_drop\\(\\s*\\&standing,\\s*dropped,\\s*if\\s*under_restore\\s*\\{\\s*SealOp::DropUnderRestore\\s*\\{\\s*expected_version:\\s*version,\\s*evidence,\\s*lost\\s*\\}\\s*\\}\\s*else\\s*\\{\\s*SealOp::Drop\\s*\\{\\s*expected_version:\\s*version,\\s*standing:\\s*current,\\s*evidence\\s*\\}\\s*\\},",
+        "the drop plan records drop evidence and seals via SealPlan::for_drop": "let\\s*evidence\\s*=\\s*DropEvidence::Named\\s*\\{\\s*name:\\s*\\(\\*name\\)\\.clone\\(\\),\\s*record,\\s*scope\\s*\\};\\s*Told::Checked\\(Box::new\\(SealPlan::for_drop\\(\\s*\\&standing,\\s*dropped,\\s*if\\s*under_restore\\s*\\{\\s*SealOp::DropUnderRestore\\s*\\{\\s*expected_version:\\s*version,\\s*evidence,\\s*lost,\\s*damaged\\s*\\}\\s*\\}\\s*else\\s*\\{\\s*SealOp::Drop\\s*\\{\\s*expected_version:\\s*version,\\s*standing:\\s*current,\\s*evidence\\s*\\}\\s*\\},",
         "an unbound end seals via SealPlan::for_drop": "let plan = SealPlan::for_drop\\(\\s*&standing_set,\\s*dropped_set,\\s*SealOp::Drop \\{\\s*expected_version: view\\.version,\\s*standing: view\\.standing,\\s*evidence: DropEvidence::Unbound \\{ record: drop_record \\},\\s*\\},"
       }
     },

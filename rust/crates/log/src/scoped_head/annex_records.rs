@@ -321,7 +321,12 @@ impl ScopedHeadRegisters {
         let named = annex.control_digest;
         match (draft_step::control(named.map(|control| control.kind == kind), kind == ControlKind::Standing), named) {
             (draft_step::Control::Inline, _) => Ok(annex.control),
-            (draft_step::Control::Record, Some(control)) => self.open_control(db, control).await.map_err(read_error),
+            (draft_step::Control::Record, Some(control)) => {
+                let object = self.store.get(&control_record_key(db, control.digest)).await.map_err(read_error)?;
+                // The head names the record by its digest and never drops it, so one that is gone or differs is damaged for good.
+                let (bytes, _) = object.ok_or(Refusal::Corrupted)?;
+                checked_control_body(bytes, control)
+            }
             (draft_step::Control::Record | draft_step::Control::Refused, _) => Err(Refusal::InvalidBasis),
         }
     }
@@ -467,6 +472,28 @@ mod tests {
         let missing = ControlDigest { digest: [0; 32], ..control };
         assert_eq!(registers.open_control(&db, missing).await.unwrap_err(),
             RegisterError::unprovisioned(control_record_key(&db, missing.digest)));
+    }
+
+    #[tokio::test]
+    async fn a_damaged_control_record_is_no_unavailable_one() {
+        let store = Arc::new(logkeeper::MemoryRegisters::new());
+        let registers = ScopedHeadRegisters::new(store.clone());
+        let db = DbRef {
+            cell: logkeeper_contract::CellId::new("cell").unwrap(),
+            pool: logkeeper_testkit::pool_in(logkeeper_contract::DomainId::new("d1").unwrap(), "p1"),
+            db: logkeeper_contract::DbId(1),
+        };
+        let control = registers.prepare_control(&db, ControlKind::Terminal, Bytes::from_static(b"order")).await.unwrap();
+        let annex_of = |control| HeadAnnex { control_digest: Some(control), ..HeadAnnex::default() }.encode().unwrap();
+        let read = async |annex: Bytes| registers.read_control_record(&db, &annex, ControlKind::Terminal).await;
+        assert_eq!(read(annex_of(control)).await.unwrap(), Bytes::from_static(b"order"));
+        let gone = ControlDigest { digest: [0; 32], ..control };
+        assert!(matches!(read(annex_of(gone)).await, Err(Refusal::Corrupted)));
+
+        let key = control_record_key(&db, control.digest);
+        let (_, tag) = store.get(&key).await.unwrap().unwrap();
+        store.put_if(&key, Bytes::from_static(b"other bytes"), Condition::Matches(tag)).await.unwrap();
+        assert!(matches!(read(annex_of(control)).await, Err(Refusal::Corrupted)));
     }
 
     #[tokio::test]

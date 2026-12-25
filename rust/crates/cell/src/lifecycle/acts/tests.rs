@@ -34,6 +34,8 @@ struct Trace {
     lost_erase_entry: Mutex<bool>,
     /// The refusal of the read that would prove that nobody can finish the restore.
     receipt_refusal: Mutex<Option<Anomaly>>,
+    /// Why nobody can finish the pending restore, whose ledgers and receipt are whole.
+    unfinished_by: Mutex<Option<Anomaly>>,
     events: Mutex<Vec<String>>,
     reports: Mutex<Vec<ReportPosition>>,
     standing: Mutex<(u64, u64, Standing)>,
@@ -58,6 +60,8 @@ struct Trace {
     /// The lost database that the signed birth of each successor names.
     signed_predecessors: Mutex<std::collections::BTreeMap<Db, Db>>,
     loss_evidence: Mutex<Option<LossOrder>>,
+    /// The record of the loss that the End names is damaged.
+    loss_damaged: Mutex<bool>,
     surviving_cut: Mutex<Option<rtdb_cell_records::records::SurvivingCut>>,
     /// The restores that were refused for good.
     given_up: Mutex<Vec<[u8; 32]>>,
@@ -150,7 +154,7 @@ impl HeadAuthority for Trace {
     }
 
     async fn base_under_lost_restore(
-        &self, _db: Db, lost: Option<&crate::decide::LossEvidence>, gives_up_counters: bool,
+        &self, _db: Db, lost: Option<&crate::decide::LossEvidence>, gives_up_counters: bool, damaged: Option<&str>,
     ) -> Result<Option<(u64, u64, Standing)>> {
         if let Some(refusal) = self.receipt_refusal.lock().clone().filter(|_| !gives_up_counters) { return Err(refusal); }
         let keepers = self.lost_restore_keepers.lock().clone();
@@ -160,7 +164,8 @@ impl HeadAuthority for Trace {
             Some(_) => !keepers.is_empty(),
             None => false,
         };
-        Ok((*self.pending_restore.lock() && (*self.lost_erase_entry.lock() || named || gives_up_counters)).then(|| self.standing.lock().clone()))
+        Ok((*self.pending_restore.lock() && (*self.lost_erase_entry.lock() || named
+            || gives_up_counters && (damaged.is_some() || self.receipt_refusal.lock().is_some()))).then(|| self.standing.lock().clone()))
     }
 
     async fn settle_standing_restore(&self, _db: Db) -> Result<()> {
@@ -169,6 +174,9 @@ impl HeadAuthority for Trace {
         }
         if *self.pending_restore.lock() && !self.lost_restore_keepers.lock().is_empty() {
             return Err(Anomaly::from_code(UNAVAILABLE, "the restore's keepers do not answer"));
+        }
+        if *self.pending_restore.lock() && let Some(refusal) = self.unfinished_by.lock().clone().or(self.receipt_refusal.lock().clone()) {
+            return Err(refusal);
         }
         *self.pending_restore.lock() = false;
         Ok(())
@@ -241,6 +249,9 @@ impl HeadAuthority for Trace {
 
     async fn selected_loss(&self, _db: Db, version: u64) -> Result<LossOrder> {
         assert_eq!(self.standing.lock().0, version);
+        if *self.loss_damaged.lock() {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED, "damaged"));
+        }
         self.loss_evidence.lock().clone().ok_or_else(Anomaly::ended)
     }
 
@@ -2354,9 +2365,10 @@ async fn a_loss_whose_caller_stopped_after_the_seal_is_finished_by_any_later_cal
     let (lost, successor, other) = (Db(Uuid::from_u128(72)), Db(Uuid::from_u128(73)), Db(Uuid::from_u128(74)));
     let statement = || rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap();
     let cut = rtdb_cell_records::records::SurvivingCut::at(9, Some(90));
-    // Without a cut the successor was disposed of before anybody recorded it. The loss is still recorded as a loss.
-    for (later, surviving) in [(None, Some(cut)), (None, None), (Some((successor, "another statement")), Some(cut)),
-        (Some((other, "terminated by the operator")), Some(cut))]
+    // Without a cut the successor was disposed of before anybody recorded it. The loss is still recorded as a loss. The
+    // successor's timer needs no order: the head and the birth records name everything that it writes.
+    for (later, surviving, damaged) in [(None, Some(cut), false), (None, None, false), (None, Some(cut), true),
+        (Some((successor, "another statement")), Some(cut), false), (Some((other, "terminated by the operator")), Some(cut), false)]
     {
         let (trace, acts, records, _) = harness((5, 10, Standing::Ended(TerminalDecision::Lost { successor: successor.0, end_position: 10 })));
         *trace.surviving_cut.lock() = surviving;
@@ -2372,6 +2384,11 @@ async fn a_loss_whose_caller_stopped_after_the_seal_is_finished_by_any_later_cal
             born: Born { version: 1, lsn: 10, writer_epoch: 1, birth_bytes: Vec::new(), loss_cut: None },
         });
 
+        if damaged {
+            *trace.loss_damaged.lock() = true;
+            let refused = acts.act(loss_of(lost, successor, "terminated by the operator")).await.unwrap_err();
+            assert_eq!(refused.code, rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED, "nobody can compare the two orders");
+        }
         match later {
             None => assert_eq!(acts.end_unbound(successor).await.unwrap(), UnboundEnd::Settled, "an accepted successor never ends as unbound"),
             Some((asked, said)) => {
@@ -2872,6 +2889,33 @@ async fn the_statement_ends_a_database_under_a_restore_that_cannot_be_judged() {
     };
     order(false).await.unwrap_err();
     assert!(*trace.pending_restore.lock() && !trace.standing.lock().2.is_ended());
+    let dropped = order(true).await.unwrap();
+    assert!(matches!(dropped, LifecycleOutcome::Dropped { database, end_position: 10, .. } if database == db));
+}
+
+/// The ledgers and the receipt are whole, and the root that the restore starts from is damaged. An outage says nothing, whatever
+/// the order states.
+#[tokio::test]
+async fn the_statement_ends_a_database_under_a_restore_over_a_damaged_root() {
+    let db = Db(Uuid::from_u128(111));
+    let (trace, acts, records, _) = harness((4, 10, Standing::default()));
+    records.create_named(acts.cell(), db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+    records.bind_name(acts.cell(), &Pool::new("p1"), "orders", db, RouteClaim::Claim).await.unwrap();
+    *trace.pending_restore.lock() = true;
+    let order = async |abandoned| {
+        let record = rtdb_cell_records::records::DropRecord {
+            admitted_at_micros: None, unreadable_by_micros: 77, counters: rtdb_cell_records::records::DropCounters::ordered(abandoned),
+            origin: rtdb_cell_records::records::DropOrigin::default(), holds: rtdb_cell_records::records::DropHolds::Unbound,
+        };
+        acts.drop_database(db, &name("orders"), record, crate::lifecycle::desk::DropScope::Ordinary, None).await
+    };
+    for (cause, abandoned) in [
+        (rtdb_blob::error::REMOTE, true), (rtdb_writer::errors::RESTORE_EVIDENCE, true), (rtdb_blob::error::CORRUPT_UNIT, false),
+    ] {
+        *trace.unfinished_by.lock() = Some(Anomaly::from_code(cause.clone(), "unfinished"));
+        assert_eq!(order(abandoned).await.unwrap_err().code, cause);
+        assert!(*trace.pending_restore.lock() && !trace.standing.lock().2.is_ended());
+    }
     let dropped = order(true).await.unwrap();
     assert!(matches!(dropped, LifecycleOutcome::Dropped { database, end_position: 10, .. } if database == db));
 }

@@ -127,9 +127,9 @@ impl HeadAuthority for NodeHeads {
         self.seats.give_up_refused_restore(db, retry_digest).await
     }
 
-    async fn base_under_lost_restore(&self, db: Db, lost: Option<&crate::decide::LossEvidence>, gives_up_counters: bool) -> Result<Option<(u64, u64, Standing)>> {
+    async fn base_under_lost_restore(&self, db: Db, lost: Option<&crate::decide::LossEvidence>, gives_up_counters: bool, damaged: Option<&str>) -> Result<Option<(u64, u64, Standing)>> {
         let ledgers = LedgerReads::of(self.seats.opener());
-        Ok(self.heads.under_lost_restore(db, ledgers, lost, gives_up_counters).await?
+        Ok(self.heads.under_lost_restore(db, ledgers, lost, gives_up_counters, damaged).await?
             .map(|(_, base, _)| (base.version(), base.head.value.recorded().0, base.standing)))
     }
 
@@ -267,9 +267,11 @@ impl HeadAuthority for NodeHeads {
                 self.seats.report_due(db, ReportPosition::cover(successor), &due).await?;
                 Ok(self.heads.drop_selected(db, version, evidence, ledgers).await?)
             }
-            SealOp::DropUnderRestore { expected_version, evidence, lost } => {
+            SealOp::DropUnderRestore { expected_version, evidence, lost, damaged } => {
                 self.seats.require_hold_drained(db).await?;
-                Ok(self.heads.drop_under_restore(db, expected_version, evidence, LedgerReads::of(self.seats.opener()), lost.as_ref()).await?)
+                Ok(self.heads.drop_under_restore(
+                    db, expected_version, evidence, LedgerReads::of(self.seats.opener()), lost.as_ref(), damaged.as_deref(),
+                ).await?)
             }
             SealOp::End { expected_version, decision } => {
                 self.seats.require_hold_drained(db).await?;
@@ -304,7 +306,7 @@ impl HeadAuthority for NodeHeads {
     }
 
     async fn selected_drop(&self, db: Db, version: u64) -> Result<super::acts::DropEvidence> {
-        self.heads.selected_drop(db, version).await
+        self.heads.selected_drop(db, version).await.inspect_err(|unread| self.seats.report_refused_loss(db, unread))
     }
 
     async fn resume_cut(&self, db: Db, expected_version: u64, fence: rtdb_cell_records::standing::SuspensionCut, fence_sealed: Option<&rtdb_cell_records::standing::KeptSeal>) -> Result<super::acts::ResumeCut> {
@@ -318,7 +320,7 @@ impl HeadAuthority for NodeHeads {
     }
 
     async fn selected_loss(&self, db: Db, version: u64) -> Result<super::acts::LossOrder> {
-        self.heads.selected_loss(db, version).await
+        self.heads.selected_loss(db, version).await.inspect_err(|unread| self.seats.report_refused_loss(db, unread))
     }
 
     async fn admit_loss(&self, db: Db, version: u64, successor: Db, evidence: &crate::decide::LossEvidence) -> Result<()> {
@@ -419,7 +421,8 @@ impl HeadAuthority for NodeHeads {
     }
 
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {
-        Ok(self.heads.read(db).await?.map(|committed| HeadView {
+        let read = self.heads.read(db).await.inspect_err(|unread| self.seats.report_refused_loss(db, unread));
+        Ok(read?.map(|committed| HeadView {
             version: committed.version(),
             position: committed.position(),
             time_micros: committed.time_micros,

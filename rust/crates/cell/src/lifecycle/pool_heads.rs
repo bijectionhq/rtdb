@@ -200,6 +200,9 @@ pub(super) enum Unfinishable {
     UnreadableReceipt { retry: [u8; 32] },
     /// The receipt that decides the restore of `retry` could not be read, and the order gave up what only a writer could tell.
     UnreadReceipt { retry: [u8; 32] },
+    /// What the restore of `retry` has to be finished from, a root or the history below it, is damaged or gone. The try to
+    /// finish it failed with `code`, and the order gave up what only a writer could tell.
+    DamagedBase { retry: [u8; 32], code: String },
     /// The restore is a stamp with a receipt, and its segment lost its keepers under the operator's evidence.
     LostStamp { evidence: crate::decide::LossEvidence },
 }
@@ -301,7 +304,7 @@ pub(crate) async fn open_sealed_terminal(log: &DatabaseLog, db: Db, head: &Versi
     }
     let registers = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
     let envelope = registers.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
-        .await.map_err(|_| terminal_unsettled())?;
+        .await.map_err(terminal_unread)?;
     let prepared: PreparedTerminal = serde_json::from_slice(&envelope).map_err(|_| terminal_unsettled())?;
     let PreparedTerminal::Successor { predecessor, evidence } = prepared else { return Err(terminal_unsettled()); };
     if !follows(head.version.0, predecessor) { return Err(terminal_unsettled()); }
@@ -466,6 +469,15 @@ fn terminal_unsettled() -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The keeper head's selected terminal envelope is unavailable")
 }
 
+/// Why the control record that an End names could not be read. Damage does not pass, so nobody is told to ask again.
+fn terminal_unread(refusal: Refusal) -> Anomaly {
+    match refusal {
+        Refusal::Corrupted => Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED,
+            "The record that the End of this database names is damaged or gone. The End itself stands"),
+        _ => terminal_unsettled(),
+    }
+}
+
 /// A won CAS binds the prepared bytes directly. After reply loss the
 /// checked head must supply those same bytes through its Terminal control.
 fn require_held_selection(
@@ -583,7 +595,7 @@ async fn end_act(
         Act::Select(head) => {
             let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
             let selected = scope.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
-                .await.map_err(|_| terminal_unsettled())?;
+                .await.map_err(terminal_unread)?;
             let same = selected == *envelope;
             if same && let Some(batch) = *held {
                 require_held_selection(&log.db, &head, &selected, batch)?;
@@ -668,7 +680,12 @@ impl PoolHeads {
                 self.open_drop(db, &observed.head).await?;
             }
             if matches!(&observed.head.value, Head::End { cause: EndCause::Lost { .. }, .. }) {
-                self.open_loss(db, &observed.head).await?;
+                // The head itself names the successor. Whoever needs the order is told that its record is damaged.
+                if let Err(unread) = self.open_loss(db, &observed.head).await
+                    && unread.code != rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED
+                {
+                    return Err(unread);
+                }
             }
             let sealed = open_sealed_terminal(&log, db, &observed.head).await?.map(|evidence| evidence.digest());
             terminal_standing(&observed.head, sealed)?
@@ -685,7 +702,7 @@ impl PoolHeads {
         let log = self.log(db);
         let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
         let bytes = scope.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
-            .await.map_err(|_| terminal_unsettled())?;
+            .await.map_err(terminal_unread)?;
         decode_drop_envelope(&log.db, head, &bytes).map(|(evidence, _)| evidence)
     }
 
@@ -696,7 +713,7 @@ impl PoolHeads {
         let log = self.log(db);
         let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
         let bytes = scope.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
-            .await.map_err(|_| terminal_unsettled())?;
+            .await.map_err(terminal_unread)?;
         let PreparedTerminal::Loss { predecessor, database, cut, order, segment: _, start_version: _, survivor: _, given_up: _ } =
             serde_json::from_slice(&bytes).map_err(|_| terminal_unsettled())?
         else {
@@ -816,8 +833,12 @@ impl PoolHeads {
     /// keepers, which only a stamp needs. A ledger, a receipt or a keeper that cannot be asked is an error: it proves nothing.
     /// `gives_up_counters` is the order's statement. As over a head that no restore hides ([`unparkable`]), it ends the database
     /// also where the first entry of a ledger or the receipt can only not be read now, and the refusal names it.
+    /// `damaged` is the code of the last try to finish the restore, if that says that something is damaged or gone. The ledgers
+    /// and the receipt can be whole then, and still nobody can finish it. It ends the database only with the statement, because
+    /// the code does not name what is damaged. A try that may still pass ends nothing, also with the statement.
     pub(super) async fn under_lost_restore(
         &self, db: Db, ledgers: LedgerReads<'_>, lost: Option<&crate::decide::LossEvidence>, gives_up_counters: bool,
+        damaged: Option<&str>,
     ) -> Result<Option<(rtdb_log::HiddenBase, Committed, Unfinishable)>> {
         let Some(hidden) = self.log(db).hidden_base().await? else { return Ok(None) };
         let base = &hidden.base;
@@ -839,9 +860,15 @@ impl PoolHeads {
                         self.require_lost_stamp(db, &hidden, evidence).await?;
                         Unfinishable::LostStamp { evidence: evidence.clone() }
                     }
-                    (Ok(rtdb_writer::HiddenReceipt::Stamp), None) | (Ok(rtdb_writer::HiddenReceipt::Settles), _) => return match unread {
-                        Some(unread) => Err(super::seats::counters_unread(db, unread)),
-                        None => Ok(None),
+                    (Ok(rtdb_writer::HiddenReceipt::Stamp), None) | (Ok(rtdb_writer::HiddenReceipt::Settles), _) => match (unread, damaged) {
+                        (Some(unread), _) => return Err(super::seats::counters_unread(db, unread)),
+                        (None, Some(code)) if gives_up_counters =>
+                            Unfinishable::DamagedBase { retry: hidden.retry, code: code.to_owned() },
+                        (None, Some(code)) => return Err(super::seats::counters_unread(db, Anomaly::from_code(
+                            rtdb_writer::errors::RESTORE_EVIDENCE,
+                            format!("a restore hides its head, and what the restore has to be finished from is damaged or gone ({code})"),
+                        ))),
+                        (None, None) => return Ok(None),
                     },
                 }
             }
@@ -883,8 +910,9 @@ impl PoolHeads {
     /// hold. So a receipt that cannot be read hides no hold, and the hold decision in the order is judged as in any Drop.
     pub(super) async fn drop_under_restore(
         &self, db: Db, version: u64, evidence: DropEvidence, ledgers: LedgerReads<'_>, lost: Option<&crate::decide::LossEvidence>,
+        damaged: Option<&str>,
     ) -> Result<SealOutcome> {
-        let (hidden, base, why) = self.under_lost_restore(db, ledgers, lost, !waits_for_counters(&evidence)).await?
+        let (hidden, base, why) = self.under_lost_restore(db, ledgers, lost, !waits_for_counters(&evidence), damaged).await?
             .filter(|(_, base, _)| base.version() == version)
             .ok_or_else(|| head_moved(db, "the restore that hid it moved or ended"))?;
         self.judge_drop(db, version, &base, Some(Unparkable::LostEntry), &evidence)?;
@@ -2143,7 +2171,7 @@ mod tests {
             let (units, marks) = (rtdb_unit_store::memory::units(), marks(&registers));
             let writer_units = rtdb_unit_store::memory::writer();
             let ledgers = LedgerReads { store: &units, domain: "test", marks: Some(&marks) };
-            assert!(heads.under_lost_restore(db, ledgers, None, false).await.unwrap().is_none(), "no restore hides the head");
+            assert!(heads.under_lost_restore(db, ledgers, None, false, None).await.unwrap().is_none(), "no restore hides the head");
 
             let scoped = log.scoped_heads.as_ref().unwrap();
             let (_, _, claim) = scoped.begin_restore(&log.db, base.head.version, [9; 32], base.writer_epoch).await.unwrap();
@@ -2163,30 +2191,37 @@ mod tests {
                 }
             };
             let epoch = if suspended { 0 } else { base.writer_epoch };
-            assert!(heads.under_lost_restore(db, ledgers, None, false).await.unwrap().is_none(), "a whole ledger leaves the restore to a writer");
-            let whole = heads.drop_under_restore(db, base.version(), order(epoch), ledgers, None).await.unwrap_err();
+            assert!(heads.under_lost_restore(db, ledgers, None, false, None).await.unwrap().is_none(), "a whole ledger leaves the restore to a writer");
+            let whole = heads.drop_under_restore(db, base.version(), order(epoch), ledgers, None, None).await.unwrap_err();
             assert_eq!(whole.code, rtdb_log::errors::HEAD_MOVED);
+            // A damaged root or history ends the database with the statement alone. Without a damage the statement ends nothing.
+            let damaged = Some(rtdb_blob::error::CORRUPT_UNIT.name);
+            assert!(heads.under_lost_restore(db, ledgers, None, true, None).await.unwrap().is_none(), "somebody may still finish it");
+            let refused = heads.under_lost_restore(db, ledgers, None, false, damaged).await.map(|_| ()).unwrap_err();
+            assert!(refused.message.is_some_and(|text| text.contains("owed_counters_abandoned")));
+            assert_eq!(heads.under_lost_restore(db, ledgers, None, true, damaged).await.unwrap().unwrap().2,
+                Unfinishable::DamagedBase { retry: [9; 32], code: rtdb_blob::error::CORRUPT_UNIT.name.to_owned() });
 
             // An entry that a later read may still give ends nothing without the statement.
             let entry = rtdb_blob::ObjectKey::new(format!("data/test/erase-ledger/{}/{:016x}", db.0.simple(), 5)).unwrap();
             rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::new(registers.objects()).open_masking_mark("test", db).await.unwrap();
             rtdb_erase_ledger::erase_ledger::put_unit(&writer_units, entry, Bytes::from_static(b"of a newer build")).await.unwrap();
             let unread = LedgerReads { store: &writer_units, ..ledgers };
-            let refused = heads.under_lost_restore(db, unread, None, false).await.map(|_| ()).unwrap_err();
+            let refused = heads.under_lost_restore(db, unread, None, false, None).await.map(|_| ()).unwrap_err();
             assert_eq!(refused.code, rtdb_erase_ledger::errors::ERASE_LEDGER);
             assert!(refused.message.is_some_and(|text| text.contains("owed_counters_abandoned")));
-            heads.drop_under_restore(db, base.version(), order(epoch), unread, None).await.map(|_| ()).unwrap_err();
-            assert_eq!(heads.under_lost_restore(db, unread, None, true).await.unwrap().unwrap().2, Unfinishable::UnreadEraseEntry);
+            heads.drop_under_restore(db, base.version(), order(epoch), unread, None, None).await.map(|_| ()).unwrap_err();
+            assert_eq!(heads.under_lost_restore(db, unread, None, true, None).await.unwrap().unwrap().2, Unfinishable::UnreadEraseEntry);
 
             crate::test_support::hosted_cell::lose_erase_entry(&registers, "test", db.0, 5).await;
-            let (_, found, why) = heads.under_lost_restore(db, ledgers, None, false).await.unwrap().unwrap();
+            let (_, found, why) = heads.under_lost_restore(db, ledgers, None, false, None).await.unwrap().unwrap();
             assert_eq!(why, Unfinishable::LostEraseEntry);
             assert_eq!((found.version(), found.head.value.recorded(), &found.standing), (base.version(), Lsn(0), &base.standing));
-            let stale = heads.drop_under_restore(db, base.version(), order(epoch + 7), ledgers, None).await.unwrap_err();
+            let stale = heads.drop_under_restore(db, base.version(), order(epoch + 7), ledgers, None, None).await.unwrap_err();
             assert_eq!(stale.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
             assert_eq!(stale.context["writer-epoch"], epoch);
 
-            heads.drop_under_restore(db, base.version(), order(epoch), ledgers, None).await.unwrap();
+            heads.drop_under_restore(db, base.version(), order(epoch), ledgers, None, None).await.unwrap();
             let ended = log.head().await.unwrap();
             assert_eq!((ended.version.0, ended.value.recorded()), (base.version() + 1, Lsn(0)), "the restore's record is above the end");
             assert_eq!(heads.selected_drop(db, ended.version.0).await.unwrap(), order(epoch));
@@ -2264,7 +2299,7 @@ mod tests {
             writer.send(at, vec![record]).unwrap().await.unwrap();
             drop(writer);
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-            assert!(heads.under_lost_restore(db, ledgers, None, false).await.unwrap().is_none(), "{case:?}: no receipt is stored yet");
+            assert!(heads.under_lost_restore(db, ledgers, None, false, None).await.unwrap().is_none(), "{case:?}: no receipt is stored yet");
 
             let (keys, publisher) = units.clone().confined_to(WRITER_LINEAGE)
                 .publication(UploadTag::writer(Arc::new(units.clone()), db.0, WriterEpoch::GENESIS));
@@ -2279,9 +2314,9 @@ mod tests {
                 keys.publish().await.unwrap();
                 let other = units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
                 let blind = LedgerReads { store: &other, ..ledgers };
-                let unread = heads.under_lost_restore(db, blind, None, false).await.map(|_| ()).unwrap_err();
+                let unread = heads.under_lost_restore(db, blind, None, false, None).await.map(|_| ()).unwrap_err();
                 assert!(unread.message.is_some_and(|text| text.contains("owed_counters_abandoned")));
-                assert_eq!(heads.under_lost_restore(db, blind, None, true).await.unwrap().unwrap().2,
+                assert_eq!(heads.under_lost_restore(db, blind, None, true, None).await.unwrap().unwrap().2,
                     Unfinishable::UnreadReceipt { retry: RETRY }, "{case:?}: the statement is the way out");
             }
             if case == Case::KeyDestroyed {
@@ -2311,29 +2346,29 @@ mod tests {
             let members: Vec<u128> = segment.genesis.members.iter().map(|member| member.keeper.0).collect();
             let (lost, why) = match case {
                 Case::Whole => {
-                    let answers = heads.under_lost_restore(db, ledgers, Some(&evidence(members)), false).await.map(|_| ()).unwrap_err();
+                    let answers = heads.under_lost_restore(db, ledgers, Some(&evidence(members)), false, None).await.map(|_| ()).unwrap_err();
                     assert_eq!(answers.code, rtdb_cell_records::errors::LOSS_REFUTED, "its keepers can finish the stamp");
-                    assert!(heads.under_lost_restore(db, ledgers, None, false).await.unwrap().is_none());
+                    assert!(heads.under_lost_restore(db, ledgers, None, false, None).await.unwrap().is_none());
                     continue;
                 }
                 Case::Damaged | Case::KeyDestroyed | Case::AbsentAfterPark => (None, Unfinishable::UnreadableReceipt { retry: RETRY }),
                 Case::Stamp => {
                     for member in &segment.genesis.members { world.keepers.stop(member.keeper); }
-                    assert!(heads.under_lost_restore(db, ledgers, None, false).await.unwrap().is_none(), "silence is no evidence");
-                    let other = heads.under_lost_restore(db, ledgers, Some(&evidence(vec![u128::MAX])), false).await.map(|_| ()).unwrap_err();
+                    assert!(heads.under_lost_restore(db, ledgers, None, false, None).await.unwrap().is_none(), "silence is no evidence");
+                    let other = heads.under_lost_restore(db, ledgers, Some(&evidence(vec![u128::MAX])), false, None).await.map(|_| ()).unwrap_err();
                     assert_eq!(other.code, rtdb_cell_records::errors::LOSS_EVIDENCE);
                     let lost = evidence(members);
                     (Some(lost.clone()), Unfinishable::LostStamp { evidence: lost })
                 }
             };
             let lost = lost.as_ref();
-            assert_eq!(heads.under_lost_restore(db, ledgers, lost, false).await.unwrap().unwrap().2, why, "{case:?}");
-            let stale = heads.drop_under_restore(db, base.version(), order(base.writer_epoch + 7), ledgers, lost).await.unwrap_err();
+            assert_eq!(heads.under_lost_restore(db, ledgers, lost, false, None).await.unwrap().unwrap().2, why, "{case:?}");
+            let stale = heads.drop_under_restore(db, base.version(), order(base.writer_epoch + 7), ledgers, lost, None).await.unwrap_err();
             assert_eq!(stale.code, rtdb_writer::errors::WRITER_EPOCH_STALE, "{case:?}");
-            let moved = heads.drop_under_restore(db, base.version() + 1, order(base.writer_epoch), ledgers, lost).await.unwrap_err();
+            let moved = heads.drop_under_restore(db, base.version() + 1, order(base.writer_epoch), ledgers, lost, None).await.unwrap_err();
             assert_eq!(moved.code, rtdb_log::errors::HEAD_MOVED, "{case:?}");
 
-            heads.drop_under_restore(db, base.version(), order(base.writer_epoch), ledgers, lost).await.unwrap();
+            heads.drop_under_restore(db, base.version(), order(base.writer_epoch), ledgers, lost, None).await.unwrap();
             let ended = log.head().await.unwrap();
             assert_eq!((ended.version.0, ended.value.recorded()), (base.version() + 1, Lsn(0)), "{case:?}");
             let bytes = scoped.read_control_record(&log.db, &ended.annex, rtdb_log::head_annex::ControlKind::Terminal).await.unwrap();

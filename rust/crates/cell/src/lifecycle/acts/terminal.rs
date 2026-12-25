@@ -3,6 +3,7 @@
 use std::convert::Infallible;
 use std::time::Duration;
 use rtdb_effects::plan::drive;
+use rtdb_erase_ledger::failed_read::FailedRead;
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
 use rtdb_store::register::{CasOutcome, Tagged};
@@ -66,8 +67,13 @@ struct DropDue {
     version: u64,
     lsn: u64,
     current: Standing,
+    /// The code of the try to finish the restore that hides the head, if that says that something is damaged or gone.
+    damaged: Option<String>,
     dropped: DueSet,
 }
+
+/// The head that a Drop reads, and [`DropDue::damaged`].
+type DropBase = (u64, u64, Standing, Option<String>);
 
 /// What the birth and the seal of a declared loss take from its check.
 struct LossChecked {
@@ -231,8 +237,8 @@ impl LifecycleActs {
     /// Carries out one act of the Drop of `db` that `order` asks for. An error says nothing of whether a write landed.
     async fn drop_act(
         &self, db: Db, tenancy: &Tenancy, order: &DropOrder<'_>,
-        act: drop_run::Act<(u64, u64, Standing), Box<DropDue>, Box<SealPlan<SealOp>>, Anomaly>,
-    ) -> Result<drop_run::Told<(u64, u64, Standing), Box<DropDue>, Box<SealPlan<SealOp>>, LifecycleOutcome, Anomaly>> {
+        act: drop_run::Act<DropBase, Box<DropDue>, Box<SealPlan<SealOp>>, Anomaly>,
+    ) -> Result<drop_run::Told<DropBase, Box<DropDue>, Box<SealPlan<SealOp>>, LifecycleOutcome, Anomaly>> {
         use drop_run::{Act, Found, Told};
         let DropOrder { name, record, scope, lost } = order;
         Ok(match act {
@@ -242,22 +248,30 @@ impl LifecycleActs {
             }
             // The Drop ends the parked head under the restore only once it is proven that nobody can finish it. A read that
             // fails proves nothing.
-            Act::Prove { unfinished } => match self.heads.base_under_lost_restore(db, lost.as_ref(), record.counters.abandoned).await {
-                Ok(Some(base)) => Told::Proved(base),
-                Ok(None) => return Err(unfinished),
-                Err(refused) if [rtdb_cell_records::errors::LOSS_EVIDENCE, rtdb_cell_records::errors::LOSS_REFUTED]
-                    .contains(&refused.code) => return Err(refused),
-                Err(unproven) => {
-                    let mut refused = unfinished.with_context("unproven", unproven.code.name.into());
-                    // It names the statement that ends the database where nobody can repair what was not read.
-                    if let Some(why) = unproven.message {
-                        refused.message = Some(format!("{}. {why}", refused.message.unwrap_or_default()));
+            Act::Prove { unfinished } => {
+                let damaged = FailedRead::of(&unfinished).is_final().then(|| unfinished.code.name.to_owned());
+                let abandoned = record.counters.abandoned;
+                let base = self.heads.base_under_lost_restore(db, lost.as_ref(), abandoned, damaged.as_deref()).await;
+                match base {
+                    Ok(Some((version, lsn, standing))) => Told::Proved((version, lsn, standing, damaged)),
+                    Ok(None) => return Err(unfinished),
+                    Err(refused) if [rtdb_cell_records::errors::LOSS_EVIDENCE, rtdb_cell_records::errors::LOSS_REFUTED]
+                        .contains(&refused.code) => return Err(refused),
+                    Err(unproven) => {
+                        let mut refused = unfinished.with_context("unproven", unproven.code.name.into());
+                        // It names the statement that ends the database where nobody can repair what was not read.
+                        if let Some(why) = unproven.message {
+                            refused.message = Some(format!("{}. {why}", refused.message.unwrap_or_default()));
+                        }
+                        return Err(refused);
                     }
-                    return Err(refused);
                 }
-            },
-            Act::Read => Told::Read(self.heads.read_standing(db).await?),
-            Act::Derive { base: (version, lsn, current), .. } => {
+            }
+            Act::Read => {
+                let (version, lsn, standing) = self.heads.read_standing(db).await?;
+                Told::Read((version, lsn, standing, None))
+            }
+            Act::Derive { base: (version, lsn, current, damaged), .. } => {
                 let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
                 let found = match &current {
                     Standing::Ended(TerminalDecision::Dropped { .. }) => Found::Dropped,
@@ -265,7 +279,7 @@ impl LifecycleActs {
                     ended if ended.is_ended() => Found::Over,
                     open => Found::Open { observed: *scope == DropScope::observed(version, open) },
                 };
-                Told::Derived { found, due: Box::new(DropDue { version, lsn, current, dropped }) }
+                Told::Derived { found, due: Box::new(DropDue { version, lsn, current, damaged, dropped }) }
             }
             // The position that was read is the end that the Drop decided.
             Act::Finish(due) => {
@@ -284,7 +298,7 @@ impl LifecycleActs {
                 Told::Finished(outcome)
             }
             Act::Check { under_restore, due } => {
-                let DropDue { version, lsn, current, dropped } = *due;
+                let DropDue { version, lsn, current, damaged, dropped } = *due;
                 let (record, scope, lost) = (record.clone(), *scope, lost.clone());
                 self.require_listed(db, &record.holds).await?;
                 self.retain_completed_resume(db, &current).await?;
@@ -296,7 +310,7 @@ impl LifecycleActs {
                     &standing,
                     dropped,
                     if under_restore {
-                        SealOp::DropUnderRestore { expected_version: version, evidence, lost }
+                        SealOp::DropUnderRestore { expected_version: version, evidence, lost, damaged }
                     } else {
                         SealOp::Drop { expected_version: version, standing: current, evidence }
                     },
@@ -619,9 +633,32 @@ impl LifecycleActs {
         }
         let Some(view) = self.heads.head_view(lost).await? else { return Ok(()) };
         if let Standing::Ended(TerminalDecision::Lost { end_position, .. }) = view.standing {
-            self.finish_sealed_loss(lost, view.version, end_position).await?;
+            match self.finish_sealed_loss(lost, view.version, end_position).await {
+                Err(unread) if unread.code == rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED =>
+                    self.finish_unread_loss(lost, successor, view.version, end_position).await?,
+                finished => drop(finished?),
+            }
         }
         Ok(())
+    }
+
+    /// [`Self::finish_sealed_loss`] where the record of the order is damaged. The head names the successor, the birth record of
+    /// `lost` its name, and the successor's birth root the shared cut, so the name passes without the order. A caller of the
+    /// loss is still refused, because nobody can compare what it asks with what was sealed.
+    async fn finish_unread_loss(&self, lost: Db, successor: Db, version: u64, end_position: u64) -> Result<()> {
+        self.heads.arm_lost_collection(lost).await?;
+        let records = match self.records.named(&self.cell, lost).await?.and_then(|named| named.value.name) {
+            Some(name) => {
+                let cut = rtdb_cell_records::records::LossRecord::decided(successor, self.heads.surviving_cut(successor).await?);
+                vec![PostSealRecord::Name(NameWrite::Succeed {
+                    name: DatabaseName::parse(&name)?, lost, successor, loss_cut: Some(cut),
+                })]
+            }
+            None => Vec::new(),
+        };
+        let after = self.heads.derive(lost, Disposition::Ended(EndDisposition::Moved)).await?;
+        self.finish_standing_seal(lost, version, end_position, &after, records).await?;
+        self.publish_standing(successor, None).await
     }
 
     /// Accepts the history bounded by the held batch `seal` of a quarantined database and clears

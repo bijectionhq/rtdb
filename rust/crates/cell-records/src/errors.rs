@@ -217,6 +217,9 @@ pub const TERMINAL_EVIDENCE: Code = Code::new("rtdb.multi/terminal-evidence", Ki
 pub const TERMINAL_COUNTERS_PENDING: Code = Code::new("rtdb.multi/terminal-counters-pending", Kind::Conflict(ConflictKind::Conflict));
 /// A terminal decision's evidence is still settling: its `End` names a successor whose create-only
 /// evidence record is not readable yet.
+/// The control record that the End of a database names is damaged or gone. Only the exact bytes put back make it readable again,
+/// so its kind is not that of a lost object: nothing may be settled for good because of it.
+pub const TERMINAL_EVIDENCE_DAMAGED: Code = Code::new("rtdb.multi/terminal-evidence-damaged", Kind::Fault(FaultKind::Internal));
 pub const TERMINAL_EVIDENCE_UNSETTLED: Code = Code::new("rtdb.multi/terminal-evidence-unsettled", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const TERMINAL_RETENTION: Code = Code::new("rtdb.multi/terminal-retention", Kind::Incorrect(IncorrectKind::Invalid));
 pub const TERMINAL_RETENTION_OVERLAP: Code = Code::new("rtdb.multi/terminal-retention-overlap", Kind::Unavailable(UnavailableKind::Unavailable));
