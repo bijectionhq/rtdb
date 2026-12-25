@@ -1,0 +1,101 @@
+{
+  "summary": "A window takes its input as sorted only where the first keys of the sort are its own: the same columns in the same places, and for its ORDER BY in the same direction. That the keys given are those of the plan, seen through the projections between the sort and the window, is read.",
+  "caller_sources": [
+    "rust/crates/plan/src/physical.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::sorted_prefix::sorted_by": "rust/crates/plan/src/sorted_prefix.rs",
+    "proof::laws::sorted_by_a_prefix": "verification/verus/sorted_prefix/laws.rs",
+    "proof::laws::a_computed_key_is_no_proof": "verification/verus/sorted_prefix/laws.rs"
+  },
+  "controls": {
+    "a_direction_is_not_compared": {
+      "defect": "A window ordered DESC reads an input that is sorted ASC.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/sorted_prefix.rs",
+          "find": "if !same_column || (at >= partition && !same_direction) {",
+          "replace": "if !same_column {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/sorted_prefix.rs",
+          "function": "sorted_by",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_key_is_not_compared": {
+      "defect": "A window reads an input that is sorted by another column.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/sorted_prefix.rs",
+          "find": "if !same_column || (at >= partition",
+          "replace": "if (at >= partition"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/sorted_prefix.rs",
+          "function": "sorted_by",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_shorter_sort_is_enough": {
+      "defect": "A window by two keys reads an input that is sorted by the first alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/sorted_prefix.rs",
+          "find": "if asked.len() > sorted.len() { return false; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/sorted_prefix.rs",
+          "function": "sorted_by",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_prefix_is_longer_than_the_keys": {
+      "defect": "The law holds for keys that the sort does not have.",
+      "mutate": [
+        {
+          "file": "verification/verus/sorted_prefix/laws.rs",
+          "find": "    requires short <= long, compared(keys, long) <= 0,",
+          "replace": "    requires compared(keys, long) <= 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sorted_prefix/laws.rs",
+          "function": "sorted_by_a_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_computed_key_is_one": {
+      "defect": "The law holds for a key that is a column.",
+      "mutate": [
+        {
+          "file": "verification/verus/sorted_prefix/laws.rs",
+          "find": "keys@[0].column is None",
+          "replace": "keys@[0].column is Some"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sorted_prefix/laws.rs",
+          "function": "a_computed_key_is_no_proof",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

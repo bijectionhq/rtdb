@@ -13367,3 +13367,19 @@ rust/crates/tx/src/family/typed.rs	stored_column_types	verus	keep	r-w1-core	The 
 rust/crates/typed/src/model.rs	stored_column_types	verus	keep	r-w1-core	The type of a declared column is read as it was written (stored_column_types)	design	active
 verification/verus/stored_column_types/messages.rs	stored_column_types	verus	keep	r-w1-core	The type of a declared column is read as it was written (stored_column_types)	design	active
 verification/verus/stored_column_types/messages.rs	-	verus	keep	r-w1-core	The type of a declared column is read as it was written (stored_column_types)	design	active
+rust/crates/plan/src/number_bound.rs	number_bound	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, NUMBER-BOUND-1	design	active
+rust/crates/plan/src/physical.rs	number_bound	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, NUMBER-BOUND-1	design	active
+verification/verus/number_bound/area.json	-	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, NUMBER-BOUND-1	design	active
+verification/verus/number_bound/area.json	number_bound	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, NUMBER-BOUND-1	design	active
+verification/verus/number_bound/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, NUMBER-BOUND-1	design	active
+verification/verus/number_bound/laws.rs	number_bound	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, NUMBER-BOUND-1	design	active
+verification/verus/number_bound/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, NUMBER-BOUND-1	design	active
+verification/verus/number_bound/proof.rs	number_bound	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, NUMBER-BOUND-1	design	active
+rust/crates/plan/src/sorted_prefix.rs	sorted_prefix	verus	keep	r-w4-query	RTDB.Query.Semantics.Same .sequence: a window reads its rows in the order that it asks for, SORTED-PREFIX-1	design	active
+rust/crates/plan/src/physical.rs	sorted_prefix	verus	keep	r-w4-query	RTDB.Query.Semantics.Same .sequence: a window reads its rows in the order that it asks for, SORTED-PREFIX-1	design	active
+verification/verus/sorted_prefix/area.json	-	verus	keep	r-w4-query	RTDB.Query.Semantics.Same .sequence: a window reads its rows in the order that it asks for, SORTED-PREFIX-1	design	active
+verification/verus/sorted_prefix/area.json	sorted_prefix	verus	keep	r-w4-query	RTDB.Query.Semantics.Same .sequence: a window reads its rows in the order that it asks for, SORTED-PREFIX-1	design	active
+verification/verus/sorted_prefix/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.Semantics.Same .sequence: a window reads its rows in the order that it asks for, SORTED-PREFIX-1	design	active
+verification/verus/sorted_prefix/laws.rs	sorted_prefix	verus	keep	r-w4-query	RTDB.Query.Semantics.Same .sequence: a window reads its rows in the order that it asks for, SORTED-PREFIX-1	design	active
+verification/verus/sorted_prefix/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Semantics.Same .sequence: a window reads its rows in the order that it asks for, SORTED-PREFIX-1	design	active
+verification/verus/sorted_prefix/proof.rs	sorted_prefix	verus	keep	r-w4-query	RTDB.Query.Semantics.Same .sequence: a window reads its rows in the order that it asks for, SORTED-PREFIX-1	design	active

@@ -9,7 +9,7 @@ use rtdb_value::{
 use crate::{
     AggregateExpr, ApplyKind, BinaryOp, ColumnId, Expr, Field, JoinKind, LiteralArrowPages, MaterializedBinding, NamedExpr,
     OrdinalityScope, Relation, RelationNode, Scan, ScanAccess, Schema, SetOperator, SortExpr, TableSource, WindowExpr,
-    WindowFunction,
+    WindowFunction, number_bound::{Compared, first_rows}, sorted_prefix::{Key, sorted_by},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -91,16 +91,16 @@ impl WindowInputOrder {
                 PhysicalOperator::Extend { expressions } => (expressions, true),
                 PhysicalOperator::Sort { order_by: provided }
                 | PhysicalOperator::SortLimit { order_by: provided, offset: None, fetch: None } => {
-                    let prefix = provided.get(..width)?;
-                    for (provided, id) in prefix.iter().zip(columns) {
-                        if provided.expr.direct_column_id()? != id { return None; }
-                    }
-                    if !prefix.get(partition_by.len()..)?.iter().zip(order_by).all(|(provided, required)| {
-                        provided.descending == required.descending && provided.nulls_first == required.nulls_first
-                    }) {
-                        return None;
-                    }
-                    return Some(Self { keys });
+                    let sorted: Vec<Key> = provided.iter()
+                        .map(|key| Key { column: key.expr.direct_column_id().map(|id| id.0), descending: key.descending, nulls_first: key.nulls_first })
+                        .collect();
+                    // A key of the partition has no direction, and `sorted_by` reads none.
+                    let directions = partition_by.iter().map(|_| (false, false))
+                        .chain(order_by.iter().map(|key| (key.descending, key.nulls_first)));
+                    let asked: Vec<Key> = columns.iter().zip(directions)
+                        .map(|(id, (descending, nulls_first))| Key { column: Some(id.0), descending, nulls_first })
+                        .collect();
+                    return sorted_by(&sorted, &asked, partition_by.len()).then_some(Self { keys });
                 }
                 _ => return None,
             };
@@ -170,19 +170,20 @@ impl WindowRowNumberLimit {
             return None;
         };
         let Expr::Binary { op, left, right } = predicate else { return None; };
-        let bound = match (op, left.as_ref(), right.as_ref()) {
-            (BinaryOp::LtEq, Expr::Column { id, .. }, Expr::Literal(Value::I64(count)))
-            | (BinaryOp::GtEq, Expr::Literal(Value::I64(count)), Expr::Column { id, .. })
-                if *id == field.id => Some(*count),
-            (BinaryOp::Lt, Expr::Column { id, .. }, Expr::Literal(Value::I64(count)))
-            | (BinaryOp::Gt, Expr::Literal(Value::I64(count)), Expr::Column { id, .. })
-                if *id == field.id => count.checked_sub(1),
-            _ => None,
-        }?;
-        let count = usize::try_from(bound).ok()?;
-        if partition_by.is_empty() || count == 0 {
-            return None;
-        }
+        let test = match op {
+            BinaryOp::Lt => Compared::Less,
+            BinaryOp::LtEq => Compared::LessOrEqual,
+            BinaryOp::Gt => Compared::Greater,
+            BinaryOp::GtEq => Compared::GreaterOrEqual,
+            _ => return None,
+        };
+        let (number_first, id, bound) = match (left.as_ref(), right.as_ref()) {
+            (Expr::Column { id, .. }, Expr::Literal(Value::I64(bound))) => (true, *id, *bound),
+            (Expr::Literal(Value::I64(bound)), Expr::Column { id, .. }) => (false, *id, *bound),
+            _ => return None,
+        };
+        if id != field.id || partition_by.is_empty() { return None; }
+        let count = usize::try_from(first_rows(test, number_first, bound)?).ok()?;
         let input = window.children().first()?;
         let order = WindowNumericOrder::bind(input.schema(), order_by)?;
         replayable(input).then_some(Self { count, order })

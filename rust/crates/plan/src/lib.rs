@@ -75,6 +75,8 @@ mod key_sides;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod node_walk;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod number_bound;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod one_page;
 mod optimize;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -95,6 +97,9 @@ mod plan_shape;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rule_shapes;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sorted_prefix;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod test_stages;
