@@ -492,8 +492,8 @@ fn build_singleton_outer_plan(
     };
     let Some(joined_plan) = apply_shapes::joined(ApplyKind::Left, probe, base, Some(condition)) else { return Ok(None) };
     let joined = build_join(joined_plan)?;
-    let inner = joined_field(&joined, inner.id)?;
-    Ok(Some(Arc::new(joined.sort(vec![ascending(&outer), ascending(inner)])?)))
+    let order = vec![ascending(&outer), ascending(joined_field(&joined, inner.id)?)];
+    Ok(Some(Arc::new(joined.sort(order)?)))
 }
 
 fn singleton_outer_sides<'a>(
@@ -1756,7 +1756,8 @@ fn guards_fallible_unnest(relation: &Relation, predicate: &Expr) -> bool {
     if columns.is_empty() { return false; }
     let RelationNode::Unnest { input, expr, .. } = relation.node() else { return false; };
     if !columns.iter().all(|id| input.schema().get(*id).is_some()) { return false; }
-    !infallible(staged_unnest_expr(input, expr, &columns))
+    let column_list: Vec<ColumnId> = columns.into_iter().collect();
+    !infallible(staged_unnest_expr(input, expr, &column_list))
 }
 
 /// The lifted plan with its computed columns and uncorrelated selections evaluated over its base, to go beneath an
