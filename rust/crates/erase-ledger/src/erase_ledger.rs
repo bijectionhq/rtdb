@@ -3668,6 +3668,7 @@ mod tests {
     /// Unrun. A mark was lost and opened again at no position, over a ledger that had entries.
     #[tokio::test]
     async fn a_mark_that_was_opened_again_is_refused_by_what_is_left_of_its_ledger() {
+        use crate::masking_mark::MarkStanding;
         use crate::settled::{NoOlderUploads, ReadRoots, Review, Step, raise};
 
         let store = rtdb_unit_store::memory::writer();
@@ -3693,6 +3694,14 @@ mod tests {
         assert!(refresh(first).await.is_ok() && refresh(empty).await.is_ok());
         assert_eq!(refresh(later).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
         assert!(marks.lost(store.as_ref(), later, false).await.unwrap().is_some() && marks.lost(store.as_ref(), first, false).await.unwrap().is_none());
+        // An ended database whose mark was lost is not closed at no position, which would hide the loss from its descendants.
+        let ended = crate::masking_mark::EndedIssuer::assumed;
+        assert!(matches!(marks.standing(store.as_ref(), ended(later)).await.unwrap(), MarkStanding::Lost));
+        assert_eq!(marks.close(store.as_ref(), ended(later)).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
+        assert!(marks.closed(later).await.unwrap().is_none());
+        for issuer in [first, empty] {
+            assert!(matches!(marks.standing(store.as_ref(), ended(issuer)).await.unwrap(), MarkStanding::Open(mark) if mark.erase.is_none()));
+        }
         for issuer in [first, empty] {
             settle(issuer).await;
             assert_eq!(refresh(issuer).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING, "a settled marker counts two entries");
@@ -3734,6 +3743,13 @@ mod tests {
             });
             assert!(unread_entry(&store, "test", &marks, issuer).await.unwrap().is_some(), "no writer opens over it, for now or for good");
             assert!(refused.message.is_some_and(|text| text.contains("A first entry that cannot be read") && text.contains(&issuer.to_string())));
+            for closes in [false, true] {
+                probe.fail_next_read(&entry, Error::Task("stopped".into()));
+                let ended = crate::masking_mark::EndedIssuer::assumed(issuer);
+                let refused = if closes { marks.close(&store, ended).await.map(drop) } else { marks.standing(&store, ended).await.map(drop) };
+                assert_eq!(refused.unwrap_err().code, rtdb_blob::error::TASK);
+            }
+            assert!(marks.closed(issuer).await.unwrap().is_none());
         }
         assert!(marks.had_a_mark(&store, issuer, &[40]).await.unwrap());
         assert!(!marks.had_a_mark(&store, issuer, &[41]).await.unwrap(), "an entry that is gone shows nothing");

@@ -33,6 +33,10 @@ pub struct EndedIssuer(Uuid);
 
 impl EndedIssuer {
     pub(crate) fn database(self) -> Uuid { self.0 }
+
+    /// A database that a test takes as ended.
+    #[cfg(test)]
+    pub(crate) fn assumed(db: Uuid) -> Self { Self(db) }
 }
 
 impl From<LogEnded> for EndedIssuer {

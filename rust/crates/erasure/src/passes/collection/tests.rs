@@ -330,6 +330,22 @@ fn collector(cell: &Fixture) -> crate::Collector {
     crate::Collector::over(&cell.erasure, cell.keeper_time(Uuid::from_u128(1)))
 }
 
+/// Unrun. The head of a retirement journal is damaged. The read refuses, and an operator is told each time.
+#[tokio::test]
+async fn a_damaged_head_of_a_retirement_journal_is_told() {
+    let (cell, store) = fixture();
+    let short = || cell.incidents.count(crate::incidents::LEDGER_SHORT_TOTAL);
+    cell.erasure.active_erases(DATABASE).await.unwrap();
+    assert_eq!(short(), 0);
+    let head = format!("{}/lineage/{}/erase-retirement/test/head", rtdb_blob::FamilySpace::Register.prefix(), DATABASE.simple());
+    store.create(&ObjectKey::new(head).unwrap(), Bytes::from_static(b"no head")).await.unwrap();
+    for told in 1..=2 {
+        let refused = cell.erasure.active_erases(DATABASE).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_erase_ledger::errors::ERASE_LEDGER);
+        assert_eq!(short(), told);
+    }
+}
+
 /// A writer that the End cut off stores an upload and a staged payload after its database was swept for the last time. They
 /// are found once it can store no more, also when the family's key went with its last member. An upload that is damaged, or
 /// that lands later still, opens nowhere, because its claim names the keyring. A keyring that also opens an object that

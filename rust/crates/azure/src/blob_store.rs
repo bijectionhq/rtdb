@@ -2026,6 +2026,51 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
     }
 
+    /// Unrun. A missing container answers 404 as a missing object does, and only the text tells them apart. The connection ends
+    /// inside the text of the first answer. The second is whole.
+    #[tokio::test]
+    async fn a_404_whose_text_was_cut_is_no_missing_object() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let serve = async {
+            respond(&listener, "200 OK", "x-ms-has-immutability-policy: true\r\n", "").await;
+            let mut request = fixture_request(&listener).await;
+            request.reader.get_mut().write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 64\r\nConnection: close\r\n\r\ncut").await.unwrap();
+            drop(request);
+            respond(&listener, "404 Not Found", "x-ms-error-code: BlobNotFound\r\n", "").await;
+        };
+        let exercise = async {
+            let mut cfg = AzureConfig::new("acct", "cont");
+            let network = Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()));
+            let origin = rtdb_outbound::InfrastructureEndpoint::new(&endpoint, None).unwrap();
+            let grant = Infrastructure::new(network, vec![origin], None).unwrap();
+            let http = HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(1 << 20));
+            cfg.storage_account_endpoint = Some(endpoint);
+            let (store, _) = open_probed(&cfg, http, Arc::new(StaticAzurePort), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
+
+            let key = ObjectKey::new("dir/key").unwrap();
+            let refused = store.get_tagged(&key, &ReadContext::foreground()).await.unwrap_err();
+            assert!(matches!(refused, Error::Remote { .. }), "{refused:?}");
+            assert!(store.get_tagged(&key, &ReadContext::foreground()).await.unwrap().is_none());
+        };
+        tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+    }
+
+    /// Unrun. An archived blob exists, so a reader that finds it is not told that nothing is there.
+    #[test]
+    fn an_archived_blob_is_no_missing_one() {
+        let coded = |code: &str| HeaderMap::from_iter([(
+            http::HeaderName::from_static("x-ms-error-code"), http::HeaderValue::from_str(code).unwrap(),
+        )]);
+        for (code, missing) in [("BlobNotFound", true), ("BlobArchived", false), ("ContainerNotFound", false)] {
+            assert_eq!(is_missing_blob(&coded(code), ""), missing, "{code}");
+            assert_eq!(is_missing_blob(&HeaderMap::new(), &format!("<Error><Code>{code}</Code></Error>")), missing, "{code}");
+        }
+        assert!(matches!(
+            map_read_status(&ObjectKey::new("dir/key").unwrap(), 404, &coded("BlobArchived"), ""), Error::Remote { .. },
+        ));
+    }
+
     struct FixtureRequest {
         reader: BufReader<tokio::net::TcpStream>,
         request: String,

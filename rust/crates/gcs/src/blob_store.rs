@@ -1935,6 +1935,36 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
     }
 
+    /// Unrun. A missing container answers 404 as a missing object does, and only the text tells them apart. The connection ends
+    /// inside the text of the first answer. The second is whole.
+    #[tokio::test]
+    async fn a_404_whose_text_was_cut_is_no_missing_object() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let serve = async {
+            respond(&listener, "200 OK", "", r#"{"location":"US","versioning":{"enabled":true}}"#).await;
+            let mut request = fixture_request(&listener).await;
+            request.reader.get_mut().write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 64\r\nConnection: close\r\n\r\ncut").await.unwrap();
+            drop(request);
+            respond(&listener, "404 Not Found", "", "").await;
+        };
+        let exercise = async {
+            let mut cfg = GcsConfig::new("proj-1", "test-bucket");
+            let network = Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()));
+            let origin = rtdb_outbound::InfrastructureEndpoint::new(&endpoint, None).unwrap();
+            let grant = Infrastructure::new(network, vec![origin], None).unwrap();
+            let http = HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(1 << 20));
+            cfg.endpoint = Some(endpoint);
+            let (store, _) = open_probed(&cfg, http, Arc::new(StaticGcsPort), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
+
+            let key = ObjectKey::new("dir/key").unwrap();
+            let refused = store.get_tagged(&key, &ReadContext::foreground()).await.unwrap_err();
+            assert!(matches!(refused, Error::Remote { .. }), "{refused:?}");
+            assert!(store.get_tagged(&key, &ReadContext::foreground()).await.unwrap().is_none());
+        };
+        tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+    }
+
     struct FixtureRequest {
         reader: BufReader<tokio::net::TcpStream>,
         head: String,
