@@ -1,0 +1,102 @@
+{
+  "summary": "A text is LIKE a pattern exactly where the pattern's first run stands at its start, the last at its end, and the others between them in order and apart. Taking each run where it fits first decides that. Read, not proved: that Run::strip_start, strip_end and strip_through of like.rs answer as finds_start, finds_end and finds_first say, that a run takes one number of characters, and that LikeProgram::new cuts a pattern into its runs.",
+  "caller_sources": [
+    "rust/crates/lang/src/like.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::like_runs::like": "rust/crates/lang/src/like_runs.rs",
+    "proof::like_runs::in_order": "rust/crates/lang/src/like_runs.rs",
+    "proof::like_runs::first_fit_is_enough": "rust/crates/lang/src/like_runs.rs",
+    "proof::like_runs::the_ends_are_fixed": "rust/crates/lang/src/like_runs.rs"
+  },
+  "controls": {
+    "a_text_after_the_pattern_is_passed_over": {
+      "defect": "'abc' is LIKE 'ab'.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "None => return empty(rest),",
+          "replace": "None => return true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "function": "like",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_run_may_stand_anywhere": {
+      "defect": "'abx' is LIKE '%ab'.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "            return false;\n        }\n    };\n    #[cfg(verus_keep_ghost)]\n    proof! {\n        let (s, r)",
+          "replace": "            return true;\n        }\n    };\n    #[cfg(verus_keep_ghost)]\n    proof! {\n        let (s, r)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "function": "like",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_run_that_is_missing_is_passed_over": {
+      "defect": "'ac' is LIKE '%b%'.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "            None => return false,\n        }\n        next += 1;",
+          "replace": "            None => return true,\n        }\n        next += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "function": "in_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_runs_share_their_text": {
+      "defect": "'ab' is LIKE '%ab%b%', whose two runs need three characters.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "                rest = after;",
+          "replace": "                rest = if next > 0 { after } else { rest };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "function": "in_order",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "only_the_first_run_between_is_asked": {
+      "defect": "'ab' is LIKE '%a%c%'.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "while next < runs.len() {",
+          "replace": "while next < runs.len() && next < 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "function": "in_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -13050,3 +13050,9 @@ verification/verus/feed_watch/laws.rs	-	verus	keep	r-w1-core	A touched place wak
 verification/verus/feed_watch/laws.rs	feed_watch	verus	keep	r-w1-core	A touched place wakes every feed that watches it [rtdb-database]	design	active
 verification/verus/feed_watch/proof.rs	-	verus	keep	r-w1-core	A touched place wakes every feed that watches it [rtdb-database]	design	active
 verification/verus/feed_watch/proof.rs	feed_watch	verus	keep	r-w1-core	A touched place wakes every feed that watches it [rtdb-database]	design	active
+rust/crates/lang/src/like_runs.rs	like_runs	verus	keep	r-w4-query	A text is LIKE a pattern exactly where its runs stand in it in order, the first at the start and the last at the end (like_runs).	design	active
+rust/crates/lang/src/like.rs	like_runs	verus	keep	r-w4-query	A text is LIKE a pattern exactly where its runs stand in it in order, the first at the start and the last at the end (like_runs).	design	active
+verification/verus/like_runs/area.json	-	verus	keep	r-w4-query	A text is LIKE a pattern exactly where its runs stand in it in order, the first at the start and the last at the end (like_runs).	design	active
+verification/verus/like_runs/area.json	like_runs	verus	keep	r-w4-query	A text is LIKE a pattern exactly where its runs stand in it in order, the first at the start and the last at the end (like_runs).	design	active
+verification/verus/like_runs/proof.rs	-	verus	keep	r-w4-query	A text is LIKE a pattern exactly where its runs stand in it in order, the first at the start and the last at the end (like_runs).	design	active
+verification/verus/like_runs/proof.rs	like_runs	verus	keep	r-w4-query	A text is LIKE a pattern exactly where its runs stand in it in order, the first at the start and the last at the end (like_runs).	design	active

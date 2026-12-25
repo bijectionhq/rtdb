@@ -1,7 +1,7 @@
 //! `LIKE` and `ILIKE` over text.
 //!
 //! A pattern is a run of places between each two `%`. The first run stands at the start of the text and the last at its end. Each
-//! run between them is taken at the first place where it fits, since a later one leaves less text for the rest. So a match takes
+//! run between them is taken at the first place where it fits (`like_runs`, which proves that this decides). So a match takes
 //! no memory, and a compiled pattern takes a multiple of its length.
 
 use std::sync::Arc;
@@ -68,10 +68,8 @@ impl LikeProgram {
     pub fn retained_bytes(&self) -> usize { self.retained }
 
     pub fn is_match(&self, text: &str) -> bool {
-        let Some(rest) = self.first.strip_start(text) else { return false };
-        let Some((middle, last)) = &self.after else { return rest.is_empty() };
-        let Some(mut rest) = last.strip_end(rest) else { return false };
-        middle.iter().all(|run| run.strip_through(rest).map(|after| rest = after).is_some())
+        let after = self.after.as_ref().map(|(middle, last)| (middle.as_slice(), last));
+        crate::like_runs::like(text, &self.first, after, Run::strip_start, Run::strip_end, Run::strip_through, str::is_empty)
     }
 }
 
