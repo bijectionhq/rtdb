@@ -6,10 +6,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::varint::{self, Issue};
+use rtdb_value::{field, varint::{self, Issue}};
 
 use super::int_step::follow;
-use crate::{field, packed_bits::{PackedBits, words_for}, packed_cells::{Cuts, PackedCells}};
+use crate::{packed_bits::{PackedBits, words_for}, packed_cells::{Cuts, PackedCells}};
 #[cfg(verus_keep_ghost)]
 use {
     super::int_step::followed,
