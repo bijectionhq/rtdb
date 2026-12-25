@@ -22,6 +22,7 @@ use crate::{
     model::{ColumnType, F64, IndexKind, Row, TableDef, Value},
 };
 
+use crate::page_note::{LeavesRead, end_page};
 use super::{Query, RankedWindow, Shape, ranked::{Rank, RankedPosition}, region_end::depends_through};
 
 pub const MAX_WKB_BYTES: usize = 1 << 20;
@@ -266,7 +267,7 @@ impl<'a> SpatialProbe<'a> {
     pub(crate) fn settle<R: Clone>(&mut self, window: &RankedWindow<'_, R>, left: Option<u64>) -> bool {
         self.leaves = if self.area.is_region() {
             let Some(last) = depends_through(left, window.lookahead().map(|rank| rank.cell)) else { return false };
-            clip(std::mem::take(&mut self.leaves), Some(LeafRange { first: 0, last }))
+            end_page(LeavesRead { leaves: std::mem::take(&mut self.leaves) }, Some(last))
         } else {
             let Some(bound) = window.lookahead() else { return false };
             // The rings hold every row as near as the lookahead, so a cover of its distance is cut back to them.

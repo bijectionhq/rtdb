@@ -47,7 +47,7 @@ use rtdb_value::unit_digest::UnitDigest;
 pub use super::filter::needs::conjuncts;
 pub use super::ordered_merge::observed::OrderedRun;
 use super::filter::needs::{Needs, Sought, discharged, needed};
-use super::ordered_merge::{observed::observed, page, step_parts::unless_empty};
+use super::{ordered_merge::{page, step_parts::unless_empty}, page_note::{RunsRead, end_page}};
 use super::summary_witness::SummaryWitness;
 use super::{
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate},
@@ -655,9 +655,10 @@ struct OrderedCursor {
 }
 
 impl OrderedPage {
-    /// What an answer read from `runs` depends on. `end` is the suffix and the place of the first match that the page left out.
+    /// What an answer read from `runs` depends on. `end` is the suffix and the place of the first match that the page left out,
+    /// or none where the page paused before it found one.
     pub fn footprint(&self, section: SectionKey, runs: &[OrderedRun<'_>], end: Option<(&[u8], &[u8])>) -> DerivedFootprint<SummaryWitness> {
-        DerivedFootprint::ranges(section, observed(runs, self.reverse, end))
+        DerivedFootprint::ranges(section, end_page(RunsRead { runs, reverse: self.reverse }, end))
     }
 
     /// Covers the row filter only. Visibility, valid time and continuation still apply.
@@ -874,6 +875,7 @@ pub fn predicate_seeks(def: &TableDef, predicate: &Predicate) -> Vec<ReadSeek> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ordered_merge::observed::observed;
 
     fn within(range: &KeyRange, key: &[u8]) -> bool { KeySpan::of(range).holds(key) }
 

@@ -55,6 +55,7 @@ use crate::{
     key_walk,
     maintained::{RankedIndexVersion, TextCorpusMode},
     ordered_merge::{Candidate, OrderedMerge, Steps, order_slices, page},
+    page_note::{GroupsRead, end_page},
     model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue},
     query::{AggregateFold, AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, JoinCursor, LeafOrder, LiveRows, Nearness, Projection, Query, Rank, RankedPage, RankedPageMeta, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, TextServed, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit},
     seek::{self as index, Index, ReadSeek},
@@ -95,7 +96,7 @@ pub mod series;
 mod walk_ranges;
 mod work;
 
-use aggregate_stop::{AggregateStop, stop_before};
+use aggregate_stop::next_start;
 pub use ended_page::{PageLoss, PageTold, page_told};
 pub use first_expiry::ExpiryWindow;
 use held::{Held, Reads, Sought};
@@ -2460,7 +2461,7 @@ fn aggregate_ranges(
 
 #[allow(clippy::too_many_arguments)]
 fn aggregate_page(
-    def: &TableDef, query: &Query, plan: &index::AggregateIndex<'_>, key: SectionKey, mut ranges: Vec<KeyRange>,
+    def: &TableDef, query: &Query, plan: &index::AggregateIndex<'_>, key: SectionKey, ranges: Vec<KeyRange>,
     cut: Cut, context: impl FnOnce(&SectionKey) -> [u8; 32], read: Option<&Reads<'_>>, mut work: Option<&mut QueryWork>,
     budget: &mut impl Admission,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
@@ -2487,7 +2488,7 @@ fn aggregate_page(
     let mut contributors = rtdb_index::section::ContributorDigest::default();
     let complete = matches!(query.shape, Shape::CompleteCount | Shape::CompleteGroups { .. });
     let mut resume = None;
-    let mut depends_below = None;
+    let mut left = None;
     let mut group_inputs = GroupInputs::new();
     let invalid_count = || Anomaly::from_code(crate::errors::ORDERED_SUMMARY, "The ordered sections have an invalid row count");
     if let Some(read) = read {
@@ -2535,13 +2536,13 @@ fn aggregate_page(
                             crate::errors::ORDERED_SUMMARY, "An ordered aggregate has an invalid prefix",
                         ))?;
                         if !complete && examined == SECTION_PAGE_WORK {
-                            let AggregateStop { next, end } = stop_before(&remaining.0, prefix.key);
+                            let next = next_start(&remaining.0, prefix.key);
                             resume = Some(SectionCursor {
                                 cut: cut.basis,
                                 context: context.take().ok_or_else(|| invalid_predicate("An aggregate page resumes once"))?(&key),
                                 position: SectionPosition::Aggregate { next },
                             });
-                            depends_below = Some(end);
+                            left = Some(prefix.key.to_vec());
                             break;
                         }
                         let end = successor(prefix.key);
@@ -2624,9 +2625,7 @@ fn aggregate_page(
         groups.push_section(&batch, budget)?;
     }
     if let Some(work) = &mut work { work.section(work.index_entries > 0); }
-    if let Some(end) = depends_below {
-        ranges = rtdb_index_witness::clipped(&ranges, &(Vec::new(), end));
-    }
+    let ranges = end_page(GroupsRead { ranges }, left.as_deref());
     let residual = if plan.predicate_in_ranges { None } else { query.predicate.row_filter().cloned() };
     let covered = || CoveredInputs::new(plan.fields(), residual);
     let mut count_contributor_digest = None;

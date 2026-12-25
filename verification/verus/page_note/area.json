@@ -1,0 +1,88 @@
+{
+  "summary": "The one rule of a recorded footprint: a page that says that something is left notes everything that it opened up to the first thing left. Aggregates over ranges, regions over leaves and ordered pages over their runs end through it, and the judge goes back on one law over all of them.",
+  "caller_sources": [
+    "rust/crates/typed/src/read.rs",
+    "rust/crates/typed/src/seek.rs",
+    "rust/crates/typed/src/query/spatial.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::page_note::end_page": "rust/crates/typed/src/page_note.rs",
+    "proof::page_note::commits_beside_the_note_change_no_page": "rust/crates/typed/src/page_note.rs",
+    "proof::page_note::the_first_left_is_noted": "rust/crates/typed/src/page_note.rs",
+    "proof::laws::a_held_key_is_covered": "verification/verus/page_note/laws.rs",
+    "proof::laws::a_commit_that_meets_no_judged_range_changes_no_page": "verification/verus/page_note/laws.rs"
+  },
+  "controls": {
+    "an_aggregate_notes_only_what_lies_before_the_group": {
+      "defect": "An aggregate page notes the keys below the group that it left, so nobody sees that the group is gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/page_note.rs",
+          "find": "let part = (Vec::new(), successor(prefix));",
+          "replace": "let part = (Vec::new(), prefix.to_vec());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/page_note.rs",
+          "function": "note",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_region_notes_only_its_last_leaf": {
+      "defect": "A region page notes the leaf of the first entry left and none before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/page_note.rs",
+          "find": "LeafRange { first: 0, last }))",
+          "replace": "LeafRange { first: last, last }))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/page_note.rs",
+          "function": "note",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_ordered_page_notes_its_runs_from_the_wrong_side": {
+      "defect": "A descending page notes what an ascending one looked at.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/page_note.rs",
+          "find": "observed(self.runs, self.reverse, first)",
+          "replace": "observed(self.runs, !self.reverse, first)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/page_note.rs",
+          "function": "note",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_rule_lets_the_group_that_was_left_go": {
+      "defect": "The rule itself no longer asks for the first item left.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/page_note.rs",
+          "find": "item matches Item::Key(key) && !extends(key, first@) && !lex::before(key, first@)",
+          "replace": "item matches Item::Key(key) && !lex::before(key, first@)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/page_note.rs",
+          "function": "the_first_left_is_owed",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

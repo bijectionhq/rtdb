@@ -1,5 +1,5 @@
 {
-  "summary": "Where a page of an aggregate stops. The next page starts at a key that finds the entry this page left, and this page depends on every key up to that entry, because its continuation says that the entry is there.",
+  "summary": "Where the page after an aggregate page starts: at a key that finds the entry this page left, with no key between the two pages.",
   "caller_sources": [
     "rust/crates/typed/src/read.rs"
   ],
@@ -7,31 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::aggregate_stop::stop_before": "rust/crates/typed/src/read/aggregate_stop.rs"
+    "proof::aggregate_stop::next_start": "rust/crates/typed/src/read/aggregate_stop.rs"
   },
   "controls": {
-    "a_page_depends_on_its_own_start_only": {
-      "defect": "A page depends on the keys below the start of the next one, so nobody sees that the entry it left is gone.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/read/aggregate_stop.rs",
-          "find": "let end = successor(prefix);",
-          "replace": "let end = successor(from);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/read/aggregate_stop.rs",
-          "function": "stop_before",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/typed/src/read/aggregate_stop.rs",
-          "function": "stop_before",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "the_next_page_starts_before_the_bound": {
       "defect": "The next page starts at the group, before the bound of its range.",
       "mutate": [
@@ -44,12 +22,29 @@
       "expect": [
         {
           "file": "rust/crates/typed/src/read/aggregate_stop.rs",
-          "function": "stop_before",
+          "function": "next_start",
           "category": "postcondition not satisfied"
         },
         {
           "file": "rust/crates/typed/src/read/aggregate_stop.rs",
-          "function": "stop_before",
+          "function": "next_start",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_next_page_starts_at_the_bound_before_the_group": {
+      "defect": "The next page starts at the bound of the range, before the group, so keys that neither page notes lie between the two.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/aggregate_stop.rs",
+          "find": "let from = if inside { start } else { prefix };",
+          "replace": "let from = start;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/aggregate_stop.rs",
+          "function": "next_start",
           "category": "assertion failed"
         }
       ]

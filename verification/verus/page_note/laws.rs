@@ -1,0 +1,43 @@
+//! The judge's side of a footprint: a commit that meets no judged range leaves the page as it was.
+
+use vstd::prelude::*;
+
+use crate::{
+    cover::covers,
+    observed::held,
+    page_note::{Item, Reading, answers, commits_beside_the_note_change_no_page, noted},
+};
+
+verus! {
+
+pub proof fn a_held_key_is_covered(ranges: Seq<(Vec<u8>, Vec<u8>)>, key: Seq<u8>)
+    requires held(ranges, key),
+    ensures covers(ranges, key),
+{
+    let j = choose|j: int| 0 <= j < ranges.len() && crate::bound::within(#[trigger] ranges[j], key);
+    assert(crate::span::lies_in(ranges[j], key));
+}
+
+/// `cover::merged` gives the judged ranges, and `cover::contains` is asked for each written key.
+pub proof fn a_commit_that_meets_no_judged_range_changes_no_page<N, P, V, A, R: Reading<N, P>>(
+    read: R, first: Option<P>, note: N, judged: Seq<(Vec<u8>, Vec<u8>)>, written: spec_fn(Seq<u8>) -> bool,
+    page: spec_fn(spec_fn(Item) -> V) -> A, recorded: spec_fn(Item) -> V, now: spec_fn(Item) -> V,
+)
+    requires
+        noted(read, first, note),
+        answers(read, first, page),
+        forall|item: Item| #[trigger] read.holds(note, item) ==> item is Key && covers(judged, item->Key_0),
+        forall|key: Seq<u8>| #[trigger] written(key) ==> !covers(judged, key),
+        forall|key: Seq<u8>| #[trigger] recorded(Item::Key(key)) != now(Item::Key(key)) ==> written(key),
+    ensures page(recorded) == page(now),
+{
+    assert forall|item: Item| #[trigger] read.holds(note, item) implies recorded(item) == now(item) by {
+        let key = item->Key_0;
+        assert(item == Item::Key(key));
+        assert(!written(key));
+        assert(recorded(Item::Key(key)) == now(Item::Key(key)));
+    }
+    commits_beside_the_note_change_no_page(read, first, note, page, recorded, now);
+}
+
+}

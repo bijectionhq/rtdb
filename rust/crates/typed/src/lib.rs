@@ -20,6 +20,7 @@ pub mod model;
 pub mod maintained;
 pub mod optimizer;
 pub mod ordered_merge;
+mod page_note;
 pub mod owner_counter;
 pub mod place_census;
 pub mod planning;

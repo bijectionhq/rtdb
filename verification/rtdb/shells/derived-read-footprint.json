@@ -79,7 +79,7 @@
         "rust/crates/typed/src/read.rs"
       ],
       "require": {
-        "a complete count crosses every ordinary section frontier in its signed fold": "(?s)let complete = matches!\\(query\\.shape, Shape::CompleteCount \\| Shape::CompleteGroups \\{ \\.\\. \\}\\);.*?if !complete && examined == SECTION_PAGE_WORK \\{\\s*let AggregateStop \\{ next, end \\} = stop_before\\(&remaining\\.0, prefix\\.key\\);\\s*resume = Some\\(SectionCursor",
+        "a complete count crosses every ordinary section frontier in its signed fold": "(?s)let complete = matches!\\(query\\.shape, Shape::CompleteCount \\| Shape::CompleteGroups \\{ \\.\\. \\}\\);.*?if !complete && examined == SECTION_PAGE_WORK \\{\\s*let next = next_start\\(&remaining\\.0, prefix\\.key\\);\\s*resume = Some\\(SectionCursor",
         "the complete signed count captures and seals the digest of its admitted summary": "(?s)let \\(rows, selected\\) = read\\.count\\(range, window\\);\\s*contributors = contributors\\.combine\\(selected\\);.*?\\(Shape::Count \\| Shape::CompleteCount, None\\) => \\{\\s*count_contributor_digest = Some\\(contributors\\.bytes\\(\\)\\);\\s*\\(Answer::Count\\(count\\), SummaryWitness::Count \\{\\s*covered: \\(!plan\\.predicate_in_ranges\\)\\.then\\(covered\\), count, contributors,"
       }
     },
