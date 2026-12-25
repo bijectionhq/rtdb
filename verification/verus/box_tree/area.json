@@ -11,7 +11,8 @@
     "rust/crates/geometry/src/predicates/prepared.rs",
     "rust/crates/geometry/src/predicates/segment_distance.rs",
     "rust/crates/geometry/src/spatial_tree.rs",
-    "rust/crates/geometry/src/topology.rs"
+    "rust/crates/geometry/src/topology.rs",
+    "rust/crates/geometry/src/topology/relation.rs"
   ],
   "flags": [
     "--edition",
@@ -35,6 +36,10 @@
     "proof::float::over": "rust/crates/geometry/src/float.rs",
     "proof::boxes::the_outer_box_meets": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::around_through": "rust/crates/geometry/src/boxes.rs",
+    "proof::boxes::in_the_wider_box": "rust/crates/geometry/src/boxes.rs",
+    "proof::boxes::the_shared_place": "rust/crates/geometry/src/boxes.rs",
+    "proof::boxes::meet_round": "rust/crates/geometry/src/boxes.rs",
+    "proof::boxes::up_to_the_pole": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::turns": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::some_boxes_meet": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::boxes_meet": "rust/crates/geometry/src/boxes.rs",
@@ -174,6 +179,74 @@
         {
           "file": "rust/crates/geometry/src/boxes.rs",
           "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_box_is_not_tried_a_turn_back": {
+      "defect": "Boxes that hold one place are told as apart where the first is written a turn before the other.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "    let met = boxes_meet(a, &back) || boxes_meet(a, &onward);\n",
+          "replace": "    let met = boxes_meet(a, &onward);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "meet_round",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "boxes_a_turn_apart_never_meet": {
+      "defect": "Boxes round the earth meet only where both are written in one turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "    if !geographic {\n        return false;\n    }\n",
+          "replace": "    return false;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "meet_round",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_southern_pole_is_left_out": {
+      "defect": "The box of a shape around the south pole ends at its southernmost edge.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "        [past_west, lowered(southern, TOLERANCE), past_east, edges[3]]\n",
+          "replace": "        [past_west, edges[1], past_east, edges[3]]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "up_to_the_pole",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_shape_around_a_pole_ends_at_its_edges": {
+      "defect": "The box of a shape around a pole is that of its edges.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "pub(crate) fn up_to_the_pole(edges: &Bounds, north: bool) -> Bounds {\n",
+          "replace": "pub(crate) fn up_to_the_pole(edges: &Bounds, north: bool) -> Bounds {\n    return *edges;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "up_to_the_pole",
           "category": "postcondition not satisfied"
         }
       ]

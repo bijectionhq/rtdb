@@ -9,6 +9,7 @@ pub use super::matrix::Predicate;
 use super::{matrix::{apart_cells, evaluate_matrix, line_place, note, point_cells, symbol, turned_matrix, walked}, regions::{merged, rising}, sectors::{Basis, Flat, Keeps, compared, headings}, *};
 use crate::{
     arcs::Exact,
+    boxes::{joined, meet_round, up_to_the_pole},
     spatial_tree::PackedEdges,
 };
 
@@ -74,36 +75,6 @@ fn dim(geometry: &Geometry) -> i8 {
             Kind::GeometryCollection => unreachable!("collection coordinates"),
         },
     }
-}
-
-/// Whether two boxes meet, or in a geographic chart their images one
-/// longitude turn away.
-fn reaches(bbox: &[f64; 4], bounds: &[f64; 4], geographic: bool) -> bool {
-    let shifts: &[f64] = if geographic {
-        &[0., -360., 360.]
-    } else {
-        &[0.]
-    };
-    shifts.iter().any(|shift| {
-        crate::boxes_meet(
-            bbox,
-            &[
-                (bounds[0] + shift).next_down(),
-                bounds[1],
-                (bounds[2] + shift).next_up(),
-                bounds[3],
-            ],
-        )
-    })
-}
-
-fn span(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
-    [
-        a[0].min(b[0]),
-        a[1].min(b[1]),
-        a[2].max(b[2]),
-        a[3].max(b[3]),
-    ]
 }
 
 fn dot(a: &Exact, b: &Exact) -> Rational {
@@ -213,17 +184,15 @@ impl PreparedTopology {
             ];
             for edge in &shape.edges {
                 if edge.role != Role::Collapsed {
-                    bounds = span(bounds, arcs::arc_box(shape.geographic, edge.start, edge.end));
+                    bounds = joined(&bounds, &arcs::arc_box(shape.geographic, edge.start, edge.end));
                 }
             }
             if shape.geographic {
                 for ring in shape.rings.iter().filter(|ring| !ring.hole) {
-                    let full = [-180.0 - TOLERANCE, 180.0 + TOLERANCE];
-                    if ring.region(0, false) {
-                        bounds = span(bounds, [full[0], bounds[1], full[1], 90.0 + TOLERANCE]);
-                    }
-                    if ring.region(1, false) {
-                        bounds = span(bounds, [full[0], -90.0 - TOLERANCE, full[1], bounds[3]]);
+                    for (k, north) in [(0, true), (1, false)] {
+                        if ring.region(k, false) {
+                            bounds = up_to_the_pole(&bounds, north);
+                        }
                     }
                 }
             }
@@ -639,7 +608,7 @@ fn full_cells(
     work: &mut GeometryWork,
 ) -> Result<[[i8; 3]; 3], GeometryRefusal> {
     let geographic = left.geographic();
-    if !reaches(&left.bounds, &right.bounds, geographic) {
+    if !meet_round(geographic, &left.bounds, &right.bounds) {
         // Disjoint closed sets: each lies in the other's exterior, and two
         // disjoint closed sets never cover the plane or the sphere.
         let left = (left.dimension, left.boundary_dimension(a, None, work)?);
@@ -806,7 +775,7 @@ fn evaluate_topologies(
         return Ok(predicate.apart(a.is_empty(), b.is_empty()));
     }
     let geographic = left.geographic();
-    if !reaches(&left.bounds, &right.bounds, geographic) {
+    if !meet_round(geographic, &left.bounds, &right.bounds) {
         return Ok(predicate.apart(false, false));
     }
     if left.dimension == 0 || right.dimension == 0 {
@@ -853,7 +822,7 @@ fn evaluate_topologies(
                 continue;
             }
             let bbox = arcs::arc_box(geographic, edge.start, edge.end);
-            if !reaches(&bbox, &other.bounds, geographic) {
+            if !meet_round(geographic, &bbox, &other.bounds) {
                 // Every sample of an edge away from the other operand, and
                 // every probe from it, lies in the other's exterior. A piece
                 // has interior points of its own operand beside its middle.

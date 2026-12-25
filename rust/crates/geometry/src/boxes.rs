@@ -106,6 +106,30 @@ pub proof fn the_outer_box_meets(outer: Bounds, inner: Bounds, other: Bounds)
     in_order(other@[1], inner@[3], outer@[3]);
 }
 
+/// A longitude between two others is in a box whose sides are a margin beyond them.
+pub proof fn in_the_wider_box(wide: Bounds, first: f64, x: f64, last: f64)
+    requires
+        ieee(), margin(TOLERANCE), less(first, TOLERANCE, wide@[0]), more(last, TOLERANCE, wide@[2]),
+        first.ieee_le(x), x.ieee_le(last),
+    ensures wide@[0].ieee_le(x), x.ieee_le(wide@[2]),
+{
+    ordered_are_numbers(first, x);
+    ordered_are_numbers(x, last);
+    in_order(wide@[0], first, x);
+    in_order(x, last, wide@[2]);
+}
+
+/// Boxes with a common place meet.
+pub proof fn the_shared_place(a: Bounds, b: Bounds, x: f64, y: f64)
+    requires within(a, x, y), within(b, x, y),
+    ensures meet(a, b),
+{
+    in_order(a@[0], x, b@[2]);
+    in_order(b@[0], x, a@[2]);
+    in_order(a@[1], y, b@[3]);
+    in_order(b@[1], y, a@[3]);
+}
+
 pub proof fn around_through(outer: Bounds, middle: Bounds, inner: Bounds)
     requires around(outer, middle), around(middle, inner),
     ensures around(outer, inner),
@@ -239,6 +263,105 @@ pub(crate) fn some_boxes_meet(a: &[Bounds], b: &[Bounds]) -> bool {
         i += 1;
     }
     false
+}
+
+/// Whether two boxes meet, and round the earth also whether one meets the other as written a turn on or a turn back. So boxes
+/// that hold one place meet, whichever turn each is written in. The other box has a margin where it is written anew, so they may
+/// also be told as meeting where they are only close.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
+    ensures
+        !geographic ==> out == meet(*a, *b),
+        meet(*a, *b) ==> out,
+        geographic && rounds_in_order() ==> forall|x: f64, far: f64, y: f64| #[trigger] a_turn_on(x, far) && within(*a, x, y)
+            && #[trigger] within(*b, far, y) ==> out,
+        geographic && rounds_in_order() ==> forall|x: f64, far: f64, y: f64| #[trigger] a_turn_on(x, far) && within(*a, far, y)
+            && #[trigger] within(*b, x, y) ==> out,
+))]
+pub(crate) fn meet_round(geographic: bool, a: &Bounds, b: &Bounds) -> bool {
+    if boxes_meet(a, b) {
+        return true;
+    }
+    if !geographic {
+        return false;
+    }
+    let (first, last) = (lowered(b[0], TURN), lowered(b[2], TURN));
+    let (start, end) = (raised(b[0], TURN), raised(b[2], TURN));
+    let back = [lowered(first, TOLERANCE), b[1], raised(last, TOLERANCE), b[3]];
+    let onward = [lowered(start, TOLERANCE), b[1], raised(end, TOLERANCE), b[3]];
+    let met = boxes_meet(a, &back) || boxes_meet(a, &onward);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(0.0f64.ieee_le(1e-10f64) && 1e-10f64.ieee_le(1e308f64)) by (bit_vector);
+        assert(0.0f64.ieee_le(360.0f64) && 360.0f64.ieee_le(1e308f64)) by (bit_vector);
+        assert(margin(TOLERANCE) && margin(TURN));
+        assert forall|x: f64, far: f64, y: f64| #[trigger] a_turn_on(x, far) && within(*a, x, y) && #[trigger] within(*b, far, y)
+            && rounds_in_order() implies met by {
+            assert(order_kept(b@[0], far, TURN) && order_kept(far, b@[2], TURN));
+            assert(less(b@[0], TURN, first) && less(far, TURN, x) && less(b@[2], TURN, last));
+            in_the_wider_box(back, first, x, last);
+            the_shared_place(*a, back, x, y);
+        }
+        assert forall|x: f64, far: f64, y: f64| #[trigger] a_turn_on(x, far) && within(*a, far, y) && #[trigger] within(*b, x, y)
+            && rounds_in_order() implies met by {
+            assert(order_kept(b@[0], x, TURN) && order_kept(x, b@[2], TURN));
+            assert(more(b@[0], TURN, start) && more(x, TURN, far) && more(b@[2], TURN, end));
+            in_the_wider_box(onward, start, far, end);
+            the_shared_place(*a, onward, far, y);
+        }
+    }
+    met
+}
+
+/// The box of a shape around a pole, from the box of its edges: every longitude, up to that pole.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
+    ensures
+        around(out, *edges), HALF_TURN.ieee_le(out@[2]), north ==> POLE.ieee_le(out@[3]),
+        rounds_in_order() ==> forall|o: f64| #[trigger] western_end(o) ==> out@[0].ieee_le(o),
+        rounds_in_order() && !north ==> forall|o: f64| #[trigger] south_pole(o) ==> out@[1].ieee_le(o),
+))]
+pub(crate) fn up_to_the_pole(edges: &Bounds, north: bool) -> Bounds {
+    let (western, southern) = (lowered(0.0, HALF_TURN), lowered(0.0, POLE));
+    let (past_west, past_east) = (lowered(western, TOLERANCE), raised(HALF_TURN, TOLERANCE));
+    let polar = if north {
+        [past_west, edges[1], past_east, raised(POLE, TOLERANCE)]
+    } else {
+        [past_west, lowered(southern, TOLERANCE), past_east, edges[3]]
+    };
+    let widest = joined(edges, &polar);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(0.0f64.ieee_le(1e-10f64) && 1e-10f64.ieee_le(1e308f64)) by (bit_vector);
+        assert(0.0f64.ieee_le(180.0f64) && 180.0f64.ieee_le(1e308f64) && 180.0f64.ieee_le(180.0f64)) by (bit_vector);
+        assert(0.0f64.ieee_le(90.0f64) && 90.0f64.ieee_le(1e308f64) && 90.0f64.ieee_le(90.0f64)) by (bit_vector);
+        assert(0.0f64.ieee_le(0.0f64)) by (bit_vector);
+        assert(margin(TOLERANCE) && margin(HALF_TURN) && margin(POLE));
+        ordered_are_numbers(western, 0.0f64);
+        ordered_are_numbers(southern, 0.0f64);
+        ordered_are_numbers(past_west, western);
+        ordered_are_numbers(HALF_TURN, past_east);
+        in_order(HALF_TURN, past_east, widest@[2]);
+        in_order(widest@[0], past_west, western);
+        if north {
+            ordered_are_numbers(POLE, polar@[3]);
+            in_order(POLE, polar@[3], widest@[3]);
+        } else {
+            ordered_are_numbers(polar@[1], southern);
+            in_order(widest@[1], polar@[1], southern);
+        }
+        assert forall|o: f64| #[trigger] western_end(o) && rounds_in_order() implies widest@[0].ieee_le(o) by {
+            assert(order_kept(0.0f64, 0.0f64, HALF_TURN));
+            assert(less(0.0f64, HALF_TURN, western));
+            in_order(widest@[0], western, o);
+        }
+        assert forall|o: f64| #[trigger] south_pole(o) && rounds_in_order() && !north implies widest@[1].ieee_le(o) by {
+            assert(order_kept(0.0f64, 0.0f64, POLE));
+            assert(less(0.0f64, POLE, southern));
+            in_order(widest@[1], southern, o);
+        }
+    }
+    widest
 }
 
 /// The box around two others. A side that is NaN in one of them is that of the other.
