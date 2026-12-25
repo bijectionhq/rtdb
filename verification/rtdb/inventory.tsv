@@ -11584,3 +11584,11 @@ verification/verus/under_null/proof.rs	-	verus	keep	r-w1-core	A column that a wr
 verification/verus/under_null/proof.rs	under_null	verus	keep	r-w1-core	A column that a writer lends holds nothing but its rows, and two columns with equal rows have equal bytes	design	active
 rust/crates/wire/src/told/table.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 rust/crates/adapter-api/src/evidence/retired_wire.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/log/src/segment_continuity/cold_install.rs	cold_install	verus	keep	r-w1-core	Whether an installed segment is the planned one	design	active
+rust/crates/log/src/segment_continuity.rs	cold_install	verus	keep	r-w1-core	Whether an installed segment is the planned one	design	active
+verification/verus/cold_install/area.json	-	verus	keep	r-w1-core	Whether an installed segment is the planned one	design	active
+verification/verus/cold_install/area.json	cold_install	verus	keep	r-w1-core	Whether an installed segment is the planned one	design	active
+verification/verus/cold_install/laws.rs	-	verus	keep	r-w1-core	Whether an installed segment is the planned one	design	active
+verification/verus/cold_install/laws.rs	cold_install	verus	keep	r-w1-core	Whether an installed segment is the planned one	design	active
+verification/verus/cold_install/proof.rs	-	verus	keep	r-w1-core	Whether an installed segment is the planned one	design	active
+verification/verus/cold_install/proof.rs	cold_install	verus	keep	r-w1-core	Whether an installed segment is the planned one	design	active

@@ -1,0 +1,104 @@
+{
+  "summary": "Whether an installed segment is the one that a wake of a Cold head planned (same_plan): the same base, limit, masking and predecessor. One segment speaks for one plan (an_install_speaks_for_one_plan).",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/segment_continuity.rs"
+  ],
+  "required_functions": {
+    "proof::cold_install::same_plan": "rust/crates/log/src/segment_continuity/cold_install.rs",
+    "proof::laws::an_install_speaks_for_one_plan": "verification/verus/cold_install/laws.rs"
+  },
+  "controls": {
+    "another_base_passes": {
+      "defect": "The base of the installed segment is not compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_continuity/cold_install.rs",
+          "find": "installed.base == planned.base\n        && ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_continuity/cold_install.rs",
+          "function": "same_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_limit_passes": {
+      "defect": "The limit of the installed segment is not compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_continuity/cold_install.rs",
+          "find": "\n        && installed.last_allowed == planned.last_allowed",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_continuity/cold_install.rs",
+          "function": "same_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_masking_passes": {
+      "defect": "The masking position of the installed segment is not compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_continuity/cold_install.rs",
+          "find": "\n        && installed.masking == planned.masking",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_continuity/cold_install.rs",
+          "function": "same_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_predecessor_passes": {
+      "defect": "The predecessor of the installed segment is not compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_continuity/cold_install.rs",
+          "find": "\n        && same_predecessor",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_continuity/cold_install.rs",
+          "function": "same_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_second_plan_is_not_compared": {
+      "defect": "Any second plan is taken for the plan of the segment.",
+      "mutate": [
+        {
+          "file": "verification/verus/cold_install/laws.rs",
+          "find": "&& same_plan(installed, second, true)",
+          "replace": "&& true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cold_install/laws.rs",
+          "function": "an_install_speaks_for_one_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

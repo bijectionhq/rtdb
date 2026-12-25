@@ -4,6 +4,7 @@ use logkeeper_contract::{
 use rtdb_history::writer_evidence::{BatchEnd, SealVerificationError, VerifiedSeal};
 
 mod carried;
+mod cold_install;
 
 use carried::{Carried, carried_end, held_agrees};
 pub use carried::ContinuityRefusal;
@@ -13,8 +14,11 @@ pub use carried::ContinuityRefusal;
 pub(crate) fn matches_cold_install(
     genesis: &SegmentGenesis, base: Lsn, last_allowed: Lsn, predecessor: &Predecessor, masking: Lsn,
 ) -> bool {
-    genesis.base == base && genesis.last_allowed == last_allowed
-        && &genesis.predecessor == predecessor && genesis.masking_base == masking
+    cold_install::same_plan(
+        cold_install::Bounds { base: genesis.base.0, last_allowed: genesis.last_allowed.0, masking: genesis.masking_base.0 },
+        cold_install::Bounds { base: base.0, last_allowed: last_allowed.0, masking: masking.0 },
+        &genesis.predecessor == predecessor,
+    )
 }
 
 impl From<SealVerificationError> for ContinuityRefusal {

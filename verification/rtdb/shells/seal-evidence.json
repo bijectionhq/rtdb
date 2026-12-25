@@ -40,7 +40,7 @@
         "rust/crates/log/src/segment_continuity.rs"
       ],
       "require": {
-        "the Cold install checks the planned base, limit, predecessor and masking": "pub\\(crate\\) fn matches_cold_install\\(\\s*genesis: &SegmentGenesis, base: Lsn, last_allowed: Lsn, predecessor: &Predecessor, masking: Lsn,\\s*\\) -> bool \\{\\s*genesis\\.base == base && genesis\\.last_allowed == last_allowed\\s*&& &genesis\\.predecessor == predecessor && genesis\\.masking_base == masking\\s*\\}"
+        "the Cold install checks the planned base, limit, predecessor and masking": "pub\\(crate\\)\\s*fn\\s*matches_cold_install\\(\\s*genesis:\\s*&SegmentGenesis,\\s*base:\\s*Lsn,\\s*last_allowed:\\s*Lsn,\\s*predecessor:\\s*&Predecessor,\\s*masking:\\s*Lsn,\\s*\\)\\s*->\\s*bool\\s*\\{\\s*cold_install::same_plan\\(\\s*cold_install::Bounds\\s*\\{\\s*base:\\s*genesis\\.base\\.0,\\s*last_allowed:\\s*genesis\\.last_allowed\\.0,\\s*masking:\\s*genesis\\.masking_base\\.0\\s*\\},\\s*cold_install::Bounds\\s*\\{\\s*base:\\s*base\\.0,\\s*last_allowed:\\s*last_allowed\\.0,\\s*masking:\\s*masking\\.0\\s*\\},\\s*&genesis\\.predecessor\\s*==\\s*predecessor,\\s*\\)\\s*\\}"
       }
     },
     {
