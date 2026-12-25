@@ -233,9 +233,11 @@ impl HeadAuthority for NodeHeads {
                         }
                         Err(error) => {
                             // A writer still held can park on a retry, unless it needs a roll and none fits, or its park reads a
-                            // ledger that lost an entry.
+                            // ledger that lost an entry or lists a damaged one. That has the code of whatever damaged it, so the
+                            // ledger is asked. A ledger that cannot be asked keeps the writer.
                             let held = self.seats.held(db).is_some();
-                            let lasting = [rtdb_log::errors::LOG_EXHAUSTED, rtdb_erase_ledger::errors::ERASE_LEDGER].contains(&error.code);
+                            let lasting = [rtdb_log::errors::LOG_EXHAUSTED, rtdb_erase_ledger::errors::ERASE_LEDGER].contains(&error.code)
+                                || self.heads.never_parks(db, expected_version, ledgers).await.unwrap_or(false);
                             let ends_from_hot = self.heads.ends_from_hot(db, expected_version, &evidence, ledgers).await.unwrap_or(false);
                             let writer = match place { Some(Place::Writer(writer)) => Some(writer), _ => None };
                             let permit = match (after_failed_park(held, lasting, ends_from_hot, writer.is_some()), writer) {

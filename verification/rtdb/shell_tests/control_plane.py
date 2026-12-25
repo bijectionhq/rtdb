@@ -4664,6 +4664,13 @@ class ControlPlaneShellTests(ShellCase):
              ("Ok(expected_version)",)),
             ("a Drop ends a Hot head directly only where no writer can park it and never over a writer that can still park",
              "let held = self.seats.held(db).is_some();", ("let held = false;",)),
+            # A damaged entry would keep the Drop refused for as long as the writer is held, or an outage would end the head.
+            ("a Drop ends a Hot head directly only where no writer can park it and never over a writer that can still park",
+             "|| self.heads.never_parks(db, expected_version, ledgers).await.unwrap_or(false);",
+             (";", "|| self.heads.never_parks(db, expected_version, ledgers).await.unwrap_or(true);")),
+            ("a held writer is given up only over a ledger that ends every park for good",
+             "Ok(ledgers.unread_entry(db, &committed.head.value).await?.is_some_and(|unread| FailedRead::of(&unread).is_final()))",
+             ("Ok(ledgers.unread_entry(db, &committed.head.value).await?.is_some())", "Ok(false)")),
             ("a Drop ends a Hot head directly only where no writer can park it and never over a writer that can still park",
              ".ok_or_else(|| written_elsewhere(db))?", (".unwrap_or(Permit::Own)",)),
             ("a Drop ends a Hot head directly only where no writer can park it and never over a writer that can still park",

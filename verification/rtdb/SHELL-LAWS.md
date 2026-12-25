@@ -417,7 +417,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`terminal-disposal`](shells/terminal-disposal.json) | 37 | 1 | - | `adapter-server`, `cell`, `erasure`, `keys`, `lineage`, `log`, `reclaim`, `writer` |
 | [`terminal-principal-revocations`](shells/terminal-principal-revocations.json) | 15 | 0 | - | `adapter-server`, `cell-records`, `deploy`, `domain`, `fold-persisted`, `identity` |
 | [`terminal-split`](shells/terminal-split.json) | 13 | 0 | - | `adapter-server`, `cell-records`, `cell`, `fold-persisted`, `log` |
-| [`terminal-successor`](shells/terminal-successor.json) | 74 | 4 | - | `cell-records`, `cell`, `database`, `erase-ledger`, `erasure`, `fold-persisted`, `history`, `lineage`, `log`, `writer`, every crate |
+| [`terminal-successor`](shells/terminal-successor.json) | 75 | 4 | - | `cell-records`, `cell`, `database`, `erase-ledger`, `erasure`, `fold-persisted`, `history`, `lineage`, `log`, `writer`, every crate |
 | [`terraform-outputs`](shells/terraform-outputs.json) | 0 | 0 | `terraform_outputs` | `**/terraform` |
 | [`text-labels`](shells/text-labels.json) | 5 | 0 | - | `tx` |
 | [`text-statistics-epoch`](shells/text-statistics-epoch.json) | 74 | 0 | - | `fold-persisted`, `query`, `text-epochs`, `tx`, `typed`, `writer` |

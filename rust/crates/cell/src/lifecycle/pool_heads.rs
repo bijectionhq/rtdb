@@ -734,6 +734,14 @@ impl PoolHeads {
         Ok(only_ends(&committed.head) || ledgers.lost_entry(db, &committed.head.value).await?.is_some())
     }
 
+    /// Whether every park of `db`'s head at `version` fails, also by a writer that is open: no writer opens it, or a ledger that
+    /// a park reads lists an entry that is damaged for good. What can only not be read now says nothing of the next park.
+    pub(super) async fn never_parks(&self, db: Db, version: u64, ledgers: LedgerReads<'_>) -> Result<bool> {
+        if self.never_opens(db, version, ledgers).await? { return Ok(true); }
+        let Some(committed) = self.read(db).await?.filter(|committed| committed.version() == version) else { return Ok(false) };
+        Ok(ledgers.unread_entry(db, &committed.head.value).await?.is_some_and(|unread| FailedRead::of(&unread).is_final()))
+    }
+
     /// Judges a Drop of `db` over the head at `version`, and marks the suspension it was judged over as relied on. From then
     /// on no hosted caller resumes the database or restores it, so nobody can keep an ordered Drop from its end. It answers
     /// the head version and the standing that the Drop goes on from.
@@ -2081,6 +2089,35 @@ mod tests {
         assert!(heads.ends_from_hot(db, hot.version(), &order(true), ledgers).await.unwrap());
         heads.drop_selected(db, hot.version(), order(true), ledgers).await.unwrap();
         assert_eq!(heads.selected_drop(db, hot.version() + 1).await.unwrap(), order(true));
+    }
+
+    /// The writer that this node holds keeps a Drop from the end only while a later park can still work. A damaged entry has the
+    /// code of its damage, and an outage has the same kind of place and ends nothing.
+    #[tokio::test(start_paused = true)]
+    async fn a_held_writer_is_given_up_over_a_damaged_first_entry_and_never_over_an_outage() {
+        use rtdb_blob::error::Error;
+
+        let (store, db, log, cold, _) = delayed_end().await;
+        *store.armed.lock().unwrap() = None;
+        let registers = rtdb_log::terminal_register::Registers::in_memory();
+        let memory = rtdb_unit_store::memory::MemoryUnits::new();
+        let probe = rtdb_blob::probe::Probe::new();
+        let (units, marks) = (memory.reader(|leaf| probe.decorate(leaf)), marks(&registers));
+        let ledgers = LedgerReads { store: &units, domain: "test", marks: Some(&marks) };
+        rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::new(registers.objects()).open_masking_mark("test", db).await.unwrap();
+        let entry = rtdb_blob::ObjectKey::new(format!("data/test/erase-ledger/{}/{:016x}", db.0.simple(), 5)).unwrap();
+        rtdb_erase_ledger::erase_ledger::put_unit(memory.writer(), entry.clone(), Bytes::from_static(b"entry")).await.unwrap();
+        let heads = PoolHeads::new(Cell::new("cell"), Pool::new("pool"), log.pool(), Arc::new(Local(log.pool())),
+            rtdb_cell_records::registers::Registers::in_memory().control_records());
+        let key = entry.to_string();
+        for (error, ends) in [
+            (Error::CorruptUnit { key: key.clone(), reason: "test".into() }, true),
+            (Error::Remote { key: key.clone(), message: "no answer".into() }, false),
+            (Error::KeyHomeDamaged { key: key.clone(), reason: "test".into() }, false),
+        ] {
+            probe.fail_next_read(&key, error);
+            assert_eq!(heads.never_parks(db, cold.version.0, ledgers).await.unwrap(), ends);
+        }
     }
 
     /// A committed restore hides the head, and no writer can finish it over a lost entry. The Drop ends the parked base under
