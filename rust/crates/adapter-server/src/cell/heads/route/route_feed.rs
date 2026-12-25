@@ -2,7 +2,7 @@
 
 use prost::Message;
 use crate::protocol::decode::cell::{DecodedRouteChanges, DecodedRouteSnapshot};
-use rtdb_cell_records::records::{RouteChange, RouteChanges, RouteEntry, RouteEvent, RoutePosition, RouteRecord};
+use rtdb_cell_records::records::{RouteChange, RouteChanges, RouteEntry, RouteEvent, RoutePosition, RouteRecord, Undecoded, UnreadRoute};
 use rtdb_value::page::Cursor;
 
 use super::*;
@@ -72,6 +72,7 @@ impl BoundHeads {
             position: page.position.0,
             pool: pool.to_string(),
             routes: page.routes.iter().map(wire_route).collect(),
+            unread: page.unread.iter().map(wire_unread).collect(),
             closed_pools: page.closed_pools.into_iter().map(|closed| proto::ClosedRoutePool {
                 pool: closed.pool.to_string(), position: closed.position.0,
             }).collect(),
@@ -122,6 +123,14 @@ fn wire_change(entry: &RouteEntry) -> proto::RouteChange {
         }
     };
     proto::RouteChange { position: entry.position.0, database_id, route_generation, change: Some(change) }
+}
+
+fn wire_unread(unread: &UnreadRoute) -> proto::UnreadRoute {
+    let reason = match unread.why {
+        Undecoded::Damaged => proto::UnreadRouteReason::Damaged,
+        Undecoded::OtherFormat => proto::UnreadRouteReason::OtherFormat,
+    };
+    proto::UnreadRoute { database_id: Bytes::copy_from_slice(unread.database.0.as_bytes()), reason: reason.into() }
 }
 
 fn wire_route(route: &RouteRecord) -> proto::RoutedDatabase {

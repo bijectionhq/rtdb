@@ -258,6 +258,7 @@
       "require": {
         "a cursor below the floor is refused with the floor": "let bounds = self\\.route_bounds\\(cell, pool\\)\\.await\\?;\\s+let floor = bounds\\.as_ref\\(\\)\\.map_or\\(RoutePosition\\(1\\), \\|bounds\\| bounds\\.floor\\);\\s+if after\\.next\\(\\) < floor \\{\\s+return Ok\\(RouteChanges::Expired \\{ floor \\}\\);",
         "the feed delivers consecutive positions and no other": "for entry in page\\.into_entries\\(\\)\\.filter\\(\\|entry\\| entry\\.position > after\\) \\{\\s+if entry\\.position != expected \\{\\s+return self\\.route_gap\\(cell, pool, after, expected\\)\\.await;\\s+\\}\\s+let position = entry\\.position;\\s+changes\\.push\\(entry\\);\\s+if changes\\.len\\(\\) == limit \\|\\| position == tip \\{\\s+return Ok\\(RouteChanges::Page\\(changes\\)\\);\\s+\\}\\s+expected = expected\\.next\\(\\);",
+        "a listing tells a database whose route does not decode apart from one that left": "match slot \\{\\s*Indexed::Held\\(slot\\) => routes\\.extend\\(slot\\.routed\\(\\)\\.filter\\(\\|route\\| route\\.pool == \\*pool\\)\\.cloned\\(\\)\\),\\s*Indexed::Unknown\\(why\\) => unread\\.push\\(UnreadRoute \\{ database, why \\}\\),\\s*Indexed::Elsewhere => \\{\\}\\s*\\}",
         "a snapshot's first page reports a settled journal position": "None => \\(self\\.snapshot_route_tip\\(cell, pool\\)\\.await\\?, None\\),",
         "a snapshot advances to the accepted tip only after publication": "if self\\.route_journal\\(\\)\\.read\\(&self\\.route_page_key\\(cell, pool, page\\.tip\\(\\)\\)\\?\\)\\.await\\?\\.is_some\\(\\) \\{\\s+return Ok\\(page\\.tip\\(\\)\\);\\s+\\}\\s+Ok\\(RoutePosition\\(page\\.first\\.position\\.0 - 1\\)\\)",
         "a pending tip is emitted only at the next feed position": "\\.chain\\(stream::iter\\(bounds\\.map\\(\\|bounds\\| Ok\\(Some\\(bounds\\.page\\)\\)\\)\\)\\);\\s+futures::pin_mut!\\(pages\\);\\s+let mut expected = after\\.next\\(\\);[\\s\\S]*?while let Some\\(page\\) = pages\\.try_next\\(\\)\\.await\\? \\{[\\s\\S]*?if entry\\.position != expected \\{\\s+return self\\.route_gap\\(cell, pool, after, expected\\)\\.await;"
@@ -362,6 +363,7 @@
         "only the exact class tenure orders and advances work": "let Some\\(tag\\) = tenures\\.cas\\(&key, Some\\(&held\\.tag\\), &value\\)\\.await\\?\\.applied\\(\\) else \\{ return Ok\\(\\(\\)\\) \\};[\\s\\S]*?tenures\\.cas\\(&key, Some\\(&work\\.tag\\), &ClassTenure \\{ holder: self\\.instance, work: next \\}\\)",
         "adoption under its exact route reservation precedes the class publication phase": "(?s)if self\\.execute_balance_move\\(&plan\\)\\.await\\? \\{ Some\\(BalanceWork::Publish\\(plan\\)\\) \\} else \\{ None \\}.*?BalanceWork::Publish\\(plan\\) => \\{\\s*let budget = &DispatchBudget::standard\\(self\\.dialer\\.monotonic\\(\\)\\);\\s*let order = Relocation::Balance\\(plan\\.order\\);\\s*self\\.desk\\.settle_route\\(Settled::Moved, &plan\\.from, plan\\.name, plan\\.db, &plan\\.to, &order, budget\\)\\.await\\?;.*?let source = match records\\.reserve_route_move\\(\\s*cell, &work\\.from, &work\\.to, work\\.db, work\\.generation, &owner, MoveAdmission::Order \\{ name: None \\},\\s*\\)\\.await \\{\\s*Ok\\(MoveReservation::Selected\\(source\\)\\) => source,.*?match self\\.desk\\.carry_move\\(&work\\.from, work\\.name\\.clone\\(\\), work\\.db, &work\\.to, &authority, Judge::Always, budget\\)\\.await\\? \\{\\s*LifecycleOutcome::PoolMoved \\{ \\.\\. \\} => \\{[^{}]*Ok\\(true\\)\\s*\\}",
         "class balancing wakes on membership changes": "impl Job for MembershipBalance<'_> \\{\\s*async fn due\\(&mut self\\) -> Due \\{[\\s\\S]*?if self\\.changes\\.changed\\(\\)\\.await\\.is_err\\(\\) \\{ Due::Over \\} else \\{ Due::Pass \\}\\s*\\}[\\s\\S]*?self\\.plane\\.balance_cell\\(&mut self\\.journals\\)\\.await[\\s\\S]*?plane: self, changes: self\\.membership\\(\\)\\.changes\\(\\),[\\s\\S]*?run_job\\(balance, std::future::pending\\(\\)\\)\\.await;",
+        "the balancer passes over a database whose route does not decode and says so": "for unread in &snapshot\\.unread \\{ self\\.passes_over\\(unread\\.database, pool\\); \\}",
         "a hot database selects an open destination with spare headroom in the domain": "async fn find_pressure_work\\([\\s\\S]*?records\\.require_open_route_pool\\(cell, pool\\)\\.await[\\s\\S]*?if route\\.value\\.pool != \\*source \\{ continue; \\}[\\s\\S]*?pool != source && candidate_domain == domain\\s*&& pressure\\.get\\(pool\\)\\.is_some_and\\(\\|load\\| load\\.accepts\\(source_load, database\\)\\)",
         "a failed class move releases admission only after its source refused the move": "(?s)match self\\.desk\\.carry_move\\(&work\\.from, work\\.name\\.clone\\(\\), work\\.db, &work\\.to, &authority, Judge::Always, budget\\)\\.await\\? \\{\\s*LifecycleOutcome::PoolMoved \\{ \\.\\. \\} => \\{[^{}]*Ok\\(true\\)\\s*\\}\\s*LifecycleOutcome::Refused \\{ \\.\\. \\} => \\{\\s*let name = work\\.name\\.clone\\(\\);\\s*self\\.desk\\.settle_route\\(Settled::Refused, &work\\.from, name, work\\.db, &work\\.to, &owner, budget\\)\\.await\\?;(?:\\s*//[^\\n]*)*\\s*self\\.note_given_back\\(work\\);\\s*Ok\\(false\\)\\s*\\}\\s*_ => Err\\(",
         "a balance move is reserved only once the class record names it": "let value = ClassTenure \\{ holder: self\\.instance, work: Some\\(work\\.clone\\(\\)\\) \\};\\s*let Some\\(tag\\) = tenures\\.cas\\(&key, Some\\(&held\\.tag\\), &value\\)\\.await\\?\\.applied\\(\\) else \\{ return Ok\\(\\(\\)\\) \\};\\s*Tagged \\{ tag, value: work \\}\\s*\\}\\s*\\};\\s*let next = match work\\.value \\{\\s*BalanceWork::Move\\(plan\\) => \\{\\s*if self\\.execute_balance_move\\(&plan\\)\\.await\\?",
@@ -383,6 +385,7 @@
         "rust/crates/cell-records/src/records/routes.rs"
       ],
       "require": {
+        "a pool stays while a route that may name it does not decode": "match slot \\{\\s*\\(database, Indexed::Held\\(_\\) \\| Indexed::Unknown\\(_\\)\\) => return Ok\\(Some\\(database\\)\\),\\s*\\(_, Indexed::Elsewhere\\) => \\{\\}\\s*\\}",
         "publication carries the exact departing pool in the route slot": "let mut departed = slot\\.value\\.departed\\.clone\\(\\);\\s+if let RouteState::Moving \\{ source, admission: Admission::Published \\{ \\.\\. \\}, \\.\\. \\} = &state \\{\\s+departed\\.insert\\(source\\.route\\.pool\\.clone\\(\\)\\);\\s+\\}\\s+let _ = self\\.routes\\(\\)\\.cas\\(key, Some\\(&slot\\.tag\\), &RouteSlot \\{ state, intent: None, departed \\}\\).await\\?;"
       }
     },
@@ -569,6 +572,30 @@
       ],
       "require": {
         "whoever fences an unborn id takes it with a record first, as a birth does": "async fn fence_unborn\\([^{]*\\{\\s*(?://[^\\n]*\\s*)*let \\(CasOutcome::Applied\\(_\\) \\| CasOutcome::Conflict\\) = self\\.records\\.create_named\\(&self\\.cell, db, lost\\)\\.await\\?;\\s*self\\.heads\\.retire_abandoned_unborn\\(db\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-records/src/records/keeper_release.rs"
+      ],
+      "require": {
+        "a hold on a pool is named by its key alone": "let named = key\\.strip_prefix\\(prefix\\.as_str\\(\\)\\)\\.and_then\\(rtdb_value::ordered_hex::parse_simple_uuid\\)\\.map\\(Db\\);[\\s\\S]*?if self\\.pool_segment_hold_key\\(pool, database\\)\\?\\.as_str\\(\\) != key \\{[\\s\\S]*?continue;\\s*\\}\\s*let Some\\(\\(_, tag\\)\\) = self\\.store\\.get_tagged\\(&key\\)\\.await\\? else \\{ continue \\};\\s*held\\.push\\(HeldPoolSegments \\{ database, tag \\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/keeper_releases.rs"
+      ],
+      "require": {
+        "one hold that is not released holds back no other": "for held in self\\.records\\.held_pool_segments\\(&self\\.pool\\)\\.await\\? \\{\\s*if let Err\\(error\\) = self\\.release_hold\\(&held\\)\\.await \\{\\s*tracing::warn!"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/route_feed.rs"
+      ],
+      "require": {
+        "a route listing names each database whose route does not decode": "unread: page\\.unread\\.iter\\(\\)\\.map\\(wire_unread\\)\\.collect\\(\\),"
       }
     }
   ],

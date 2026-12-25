@@ -1316,6 +1316,19 @@ class ControlPlaneShellTests(ShellCase):
             ("a snapshot's first page reports a settled journal position",
              "None => (self.snapshot_route_tip(cell, pool).await?, None),",
              ("None => (self.route_tip(cell, pool).await?, None),",)),
+            ("a listing tells a database whose route does not decode apart from one that left",
+             "Indexed::Unknown(why) => unread.push(UnreadRoute { database, why }),", ("Indexed::Unknown(_) => {}",)),
+            ("a route listing names each database whose route does not decode",
+             "unread: page.unread.iter().map(wire_unread).collect(),", ("unread: Vec::new(),",)),
+            ("a pool stays while a route that may name it does not decode",
+             "(database, Indexed::Held(_) | Indexed::Unknown(_)) => return Ok(Some(database)),\n                    (_, Indexed::Elsewhere) => {}",
+             ("(database, Indexed::Held(_)) => return Ok(Some(database)),\n                    (_, Indexed::Elsewhere | Indexed::Unknown(_)) => {}",)),
+            ("the balancer passes over a database whose route does not decode and says so",
+             "for unread in &snapshot.unread { self.passes_over(unread.database, pool); }", ("",)),
+            ("a hold on a pool is named by its key alone",
+             "if self.pool_segment_hold_key(pool, database)?.as_str() != key {", ("if false {",)),
+            ("one hold that is not released holds back no other",
+             "if let Err(error) = self.release_hold(&held).await {", ("self.release_hold(&held).await?; if false {",)),
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
 

@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use futures::{StreamExt, stream};
-use rtdb_cell_records::records::ControlRecords;
+use rtdb_cell_records::records::{ControlRecords, HeldPoolSegments};
 use rtdb_effects::Effects;
 use rtdb_log::PoolLog;
 use rtdb_reclaim_ledger::collection::{
@@ -131,9 +131,16 @@ impl KeeperReleases {
         // Each hold is read before its pool is judged empty. A database that leaves again after that has written it anew,
         // and the release leaves it.
         for held in self.records.held_pool_segments(&self.pool).await? {
-            if self.emptied(held.database()).await? {
-                self.records.release_pool_segments(&self.pool, &held).await?;
+            if let Err(error) = self.release_hold(&held).await {
+                tracing::warn!(database = %held.database(), code = %error.code, "Could not release the hold of a database that left the pool");
             }
+        }
+        Ok(())
+    }
+
+    async fn release_hold(&self, held: &HeldPoolSegments) -> Result<()> {
+        if self.emptied(held.database()).await? {
+            self.records.release_pool_segments(&self.pool, held).await?;
         }
         Ok(())
     }

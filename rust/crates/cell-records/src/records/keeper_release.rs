@@ -64,14 +64,23 @@ impl ControlRecords {
         Ok(())
     }
 
-    /// The databases that left `pool` and may still have segments on its keepers.
+    /// The databases that left `pool` and may still have segments on its keepers. A hold is named by its key alone, so one whose
+    /// bytes are damaged is found and released like any other.
     pub async fn held_pool_segments(&self, pool: &Pool) -> Result<Vec<HeldPoolSegments>> {
         let prefix = ControlFamily::PoolSegmentHold.prefix(pool.as_str(), &[])?;
         let mut held = Vec::new();
         for key in self.store.list_all(prefix.as_str()).await? {
-            let Some((bytes, tag)) = self.store.get_tagged(&key).await? else { continue };
-            let hold: PoolSegmentHold = rtdb_store::register::decode_envelope(ControlFamily::PoolSegmentHold.declaration().format(), &bytes)?;
-            held.push(HeldPoolSegments { database: hold.database, tag });
+            let named = key.strip_prefix(prefix.as_str()).and_then(rtdb_value::ordered_hex::parse_simple_uuid).map(Db);
+            let Some(database) = named else {
+                tracing::error!(target: "rtdb::incident", %pool, key, "A hold on a pool names no database. It is not released, and the pool does not retire");
+                continue;
+            };
+            if self.pool_segment_hold_key(pool, database)?.as_str() != key {
+                tracing::error!(target: "rtdb::incident", %pool, key, %database, "A hold on a pool stands under another key than its own. It is not released, and the pool does not retire");
+                continue;
+            }
+            let Some((_, tag)) = self.store.get_tagged(&key).await? else { continue };
+            held.push(HeldPoolSegments { database, tag });
         }
         Ok(held)
     }
@@ -140,6 +149,21 @@ mod tests {
         assert!(records.route_pool_retired(&cell, &pool).await.unwrap().is_none());
         assert!(records.release_pool_segments(&pool, &held).await.unwrap());
         records.retire_route_pool(&cell, &pool).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_damaged_hold_is_released_by_its_key_and_hides_no_other() {
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let pool = Pool::new("p1");
+        let (first, second) = (Db(Uuid::from_u128(1)), Db(Uuid::from_u128(2)));
+        for db in [first, second] { records.hold_pool_segments(&pool, db).await.unwrap(); }
+        let key = records.pool_segment_hold_key(&pool, first).unwrap();
+        let (_, tag) = records.store.get_tagged(key.as_str()).await.unwrap().unwrap();
+        records.store.replace(key.as_str(), &tag, b"{ no record".as_slice()).await.unwrap().applied().unwrap();
+        let held = records.held_pool_segments(&pool).await.unwrap();
+        assert_eq!(held.iter().map(HeldPoolSegments::database).collect::<Vec<_>>(), [first, second]);
+        for held in &held { assert!(records.release_pool_segments(&pool, held).await.unwrap()); }
+        assert!(!records.pool_holds_segments(&pool).await.unwrap());
     }
 
     /// The database comes back to the pool and leaves it again while a release is stopped between its judgement and its

@@ -141,7 +141,7 @@
       ],
       "require": {
         "activation refuses legacy evidence keys and unexpired receipts missing an End version": "(?s)fn require_versioned_terminal_evidence\\(.*?if let Some\\(key\\) = page\\.iter\\(\\)\\.find\\(\\|key\\| key\\.as_str\\(\\)\\.strip_prefix\\(prefix\\.as_str\\(\\)\\)\\.is_none_or\\(\\|rest\\| !rest\\.contains\\('/'\\)\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(FORMAT_UNSUPPORTED,.*?fn require_versioned_terminal_receipts\\(.*?if issued <= expired_through \\{ continue; \\}.*?terminal\\.get\\(\\\"end_version\\\"\\)\\.and_then\\(serde_json::Value::as_u64\\)\\.is_none_or\\(\\|version\\| version <= 1\\).*?return Err\\(Anomaly::from_code\\(FORMAT_UNSUPPORTED,",
-        "the writer checks both inventories before activating lifecycle": "(?s)async fn start_node\\(.*?records\\.require_versioned_terminal_evidence\\(&cell\\)\\.await\\?;\\s*records\\.require_versioned_terminal_receipts\\(&pool\\)\\.await\\?;.*?let lifecycle_logs = logs\\.lifecycle_logs\\(\\);"
+        "the writer checks both inventories before activating lifecycle": "(?s)async fn start_node\\(.*?records\\.require_versioned_terminal_evidence\\(&cell\\)\\.await\\?;\\s*let damaged_receipts = records\\.require_versioned_terminal_receipts\\(&pool\\)\\.await\\?;.*?let lifecycle_logs = logs\\.lifecycle_logs\\(\\);"
       }
     },
     {

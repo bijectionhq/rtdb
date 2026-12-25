@@ -219,7 +219,7 @@ impl OpenedFounder {
     /// The seed that this entry drew for the birth. It goes with the disposal, so without it nothing is born any more.
     pub fn birth_seed(&self) -> Result<AudienceSeed> {
         self.birth_seed.ok_or_else(|| Anomaly::from_code(
-            crate::errors::PLANNED_ENDED, "The founder entry has no seed for a birth: its database is disposed of"))
+            crate::errors::PLANNED_ENDED, "The founder entry has no seed for a birth: its database is disposed of, or the entry was inherited"))
     }
 
     pub fn require_birth(&self, cell: &Cell, db: Db, pool: &Pool) -> Result<()> {

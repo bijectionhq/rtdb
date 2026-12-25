@@ -1,0 +1,81 @@
+//! A record that is absent, one that the store did not give and one that does not decode are three answers. A pass over many
+//! records goes on after a damaged one, and stops at one that the store did not give.
+//! Verus area `record_apart`.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// What stands under one key, once the store answered.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Apart<T, E> {
+    Absent,
+    Found(T),
+    /// Bytes stand there that this build cannot read.
+    Damaged(E),
+}
+
+/// Tells a damaged record from one that the store did not give, which stays an error of the read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    read matches Ok(None) ==> out == Ok::<Apart<T, E>, E>(Apart::Absent),
+    read matches Ok(Some(value)) ==> out == Ok::<Apart<T, E>, E>(Apart::Found(value)),
+    read matches Err(error) ==> out == (if undecodable { Ok::<Apart<T, E>, E>(Apart::Damaged(error)) } else { Err(error) }),
+))]
+pub fn told_apart<T, E>(read: Result<Option<T>, E>, undecodable: bool) -> Result<Apart<T, E>, E> {
+    match read {
+        Ok(None) => Ok(Apart::Absent),
+        Ok(Some(value)) => Ok(Apart::Found(value)),
+        Err(error) => if undecodable { Ok(Apart::Damaged(error)) } else { Err(error) },
+    }
+}
+
+/// What one receipt means for the start of a node.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum StartRuling<E> {
+    GoOn,
+    /// The node starts, and tells the operator.
+    Tell(E),
+    /// The receipt is of a format that ended, and its end has no version.
+    Refuse,
+}
+
+/// Rules over one receipt, where a found one says whether it is legacy. Only a legacy receipt stops the start: no order
+/// is answered from one that does not decode.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Refuse <==> receipt == Apart::<bool, E>::Found(true),
+    receipt matches Apart::Damaged(error) ==> out == StartRuling::Tell(error),
+    out is Tell ==> receipt is Damaged,
+))]
+pub fn start_over<E>(receipt: Apart<bool, E>) -> StartRuling<E> {
+    match receipt {
+        Apart::Found(true) => StartRuling::Refuse,
+        Apart::Found(false) | Apart::Absent => StartRuling::GoOn,
+        Apart::Damaged(error) => StartRuling::Tell(error),
+    }
+}
+
+/// What the index of a pool says of one database.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Indexed<T, E> {
+    /// Its route holds the reference.
+    Held(T),
+    /// Its route does not decode, so it may hold the reference.
+    Unknown(E),
+    /// Its route does not hold the reference.
+    Elsewhere,
+}
+
+/// Judges a reference by the route that it leads to. `held` is the route if that holds the reference.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Elsewhere <==> route is Absent || route == Apart::<Option<T>, E>::Found(None),
+    route matches Apart::Found(Some(held)) ==> out == Indexed::<T, E>::Held(held),
+    route matches Apart::Damaged(error) ==> out == Indexed::<T, E>::Unknown(error),
+))]
+pub fn indexed<T, E>(route: Apart<Option<T>, E>) -> Indexed<T, E> {
+    match route {
+        Apart::Found(Some(held)) => Indexed::Held(held),
+        Apart::Damaged(error) => Indexed::Unknown(error),
+        Apart::Found(None) | Apart::Absent => Indexed::Elsewhere,
+    }
+}

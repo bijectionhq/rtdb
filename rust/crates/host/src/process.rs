@@ -450,6 +450,8 @@ struct NodeSettings {
     /// Also opens the pool's storage domain (`databases::writer_databases`), once the serving node exists: its writers
     /// tell the node's erasure observer, and wake parked descendants through the cell.
     configuration: NodeConfiguration,
+    /// The receipts of the pool that no node can read, told once the node has its incidents.
+    damaged_receipts: Vec<rtdb_cell_records::records::DamagedReceipt>,
     allocation_limit_bytes: usize,
     /// The node's execution memory, shared by the serving engine and the storage domain's databases.
     memory: Arc<MemoryBudget>,
@@ -808,7 +810,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let records = registers.control_records();
     records.require_versioned_terminal_evidence(&cell).await?;
-    records.require_versioned_terminal_receipts(&pool).await?;
+    let damaged_receipts = records.require_versioned_terminal_receipts(&pool).await?;
     let runtime = database_runtime::install();
     let region = region_recovery.as_ref().map(|recovery| Arc::clone(&recovery.writer));
     let enrollment = region.clone().map(|region| region as Arc<dyn rtdb_log::database_scope::CellWriteFence>);
@@ -874,7 +876,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     };
     let follower_read_target = follower_read_target.unwrap_or(DEFAULT_FOLLOWER_READ_TARGET);
     let settings = NodeSettings {
-        effects, network, identity, registers, logs: lifecycle_logs, log_client: logs.client()?, node_logs: logs.clone(), served_watch: logs.served_watch().cloned(), keeper_probe: logs.keeper_probe().cloned(), access, own_log, pool_keks, runtime, standing, store_admitted, configuration, allocation_limit_bytes, memory,
+        effects, network, identity, registers, logs: lifecycle_logs, log_client: logs.client()?, node_logs: logs.clone(), served_watch: logs.served_watch().cloned(), keeper_probe: logs.keeper_probe().cloned(), access, own_log, pool_keks, runtime, standing, store_admitted, configuration, damaged_receipts, allocation_limit_bytes, memory,
         recovery_coverage: region_recovery.as_ref().map(|recovery| Arc::clone(&recovery.coverage)),
         recovery_shipping: region_recovery.and_then(|recovery| recovery.shipping),
         peer, client, local, client_tls, advertise_host, cache_dir, local_compaction, drain_within, agent, history_policy,
@@ -1049,6 +1051,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     settings.registers.control_records(), roots.freshness(), Arc::new(configuration.auth.clone()),
                 ));
                 let incidents = crate::resources::reclaim_incidents(metrics)?;
+                rtdb_cell::damaged_receipts::tell(incidents.as_ref(), &settings.damaged_receipts);
                 let NodeDomain { opener, collection, jobs, units, families, cold_tier_policy } = node_domain(
                     &storage_configuration, storage, &settings.memory, cache, &effects,
                     PoolSeat {
@@ -1735,6 +1738,7 @@ async fn stateless_analytical_node(
                 let realm = rtdb_domain::names::CellName::try_from(own_log.scope.cell.as_str().to_owned())?;
                 let pool_name = rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())?;
                 let incidents = crate::resources::reclaim_incidents(metrics)?;
+                rtdb_cell::damaged_receipts::tell(incidents.as_ref(), &settings.damaged_receipts);
                 let opener = analytical_reader_opener(
                     &storage_configuration, storage, &analytical_memory, cache, &effects,
                     PoolSeat { replication: own_log.verifier.now().replication(), registers: &settings.registers, pool: &pool, node: &node_id, cell: cell.clone() },

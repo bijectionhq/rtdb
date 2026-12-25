@@ -1,0 +1,144 @@
+{
+  "summary": "A record that is absent, one that the store did not give and one that does not decode are three answers. A damaged receipt does not stop the start of a node, and a database whose route does not decode is told as unknown and never as gone.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/records/damaged.rs",
+    "rust/crates/cell-records/src/records/terminal_evidence_cutover.rs",
+    "rust/crates/cell-records/src/records/routes.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::step::told_apart": "rust/crates/cell-records/src/records/damaged/step.rs",
+    "proof::step::start_over": "rust/crates/cell-records/src/records/damaged/step.rs",
+    "proof::step::indexed": "rust/crates/cell-records/src/records/damaged/step.rs",
+    "proof::laws::three_answers": "verification/verus/record_apart/laws.rs",
+    "proof::laws::a_damaged_receipt_starts_the_node": "verification/verus/record_apart/laws.rs",
+    "proof::laws::a_damaged_route_is_not_elsewhere": "verification/verus/record_apart/laws.rs"
+  },
+  "controls": {
+    "a_damaged_record_is_an_error": {
+      "defect": "One damaged record ends the pass over all.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/damaged/step.rs",
+          "find": "if undecodable { Ok(Apart::Damaged(error)) } else { Err(error) },\n",
+          "replace": "Err(error),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/damaged/step.rs",
+          "function": "told_apart",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_record_is_damaged": {
+      "defect": "A record that the store did not give is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/damaged/step.rs",
+          "find": "Err(error) => if undecodable { Ok(Apart::Damaged(error)) } else { Err(error) },\n",
+          "replace": "Err(error) => Ok(Apart::Damaged(error)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/damaged/step.rs",
+          "function": "told_apart",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_legacy_receipt_is_let_through": {
+      "defect": "A receipt of the format that ended lets the node start.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/damaged/step.rs",
+          "find": "Apart::Found(true) => StartRuling::Refuse,",
+          "replace": "Apart::Found(true) => StartRuling::GoOn,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/damaged/step.rs",
+          "function": "start_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_damaged_receipt_is_silent": {
+      "defect": "A damaged receipt is passed over and nobody hears of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/damaged/step.rs",
+          "find": "Apart::Damaged(error) => StartRuling::Tell(error),",
+          "replace": "Apart::Damaged(_) => StartRuling::GoOn,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/damaged/step.rs",
+          "function": "start_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_damaged_receipt_stops_the_start": {
+      "defect": "One damaged receipt stops the start of every node of the pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/damaged/step.rs",
+          "find": "Apart::Damaged(error) => StartRuling::Tell(error),",
+          "replace": "Apart::Damaged(_) => StartRuling::Refuse,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/damaged/step.rs",
+          "function": "start_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_damaged_route_is_elsewhere": {
+      "defect": "A database whose route does not decode is told as not placed here.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/damaged/step.rs",
+          "find": "Apart::Damaged(error) => Indexed::Unknown(error),",
+          "replace": "Apart::Damaged(_) => Indexed::Elsewhere,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/damaged/step.rs",
+          "function": "indexed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_forgets_a_damaged_route": {
+      "defect": "The contract does not say what a damaged route means.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/damaged/step.rs",
+          "find": "    route matches Apart::Damaged(error) ==> out == Indexed::<T, E>::Unknown(error),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/record_apart/laws.rs",
+          "function": "a_damaged_route_is_not_elsewhere",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

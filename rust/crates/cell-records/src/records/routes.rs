@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::standing::ReceiptKey;
-use super::{ControlFamily, ControlRecords, ForkDisposition, ForkPublication, HeldPoolSegments, LifecycleOutcome, RouteGeneration, RouteRecord, RouteStamp, move_claim::Place};
+use super::{ControlFamily, ControlRecords, ForkDisposition, ForkPublication, HeldPoolSegments, LifecycleOutcome, RouteGeneration, RouteRecord, RouteStamp, Undecoded, damaged::{Indexed, indexed, told_apart}, move_claim::Place, undecoded};
 
 mod feed;
 pub(crate) mod appender;
@@ -490,9 +490,18 @@ pub enum RouteChanges {
 pub struct RouteSnapshot {
     pub position: RoutePosition,
     pub routes: Vec<RouteRecord>,
+    /// The databases of this page whose place is not known, because their route does not decode.
+    pub unread: Vec<UnreadRoute>,
     pub closed_pools: Vec<ClosedRoutePool>,
     pub draining_pools: Vec<ClosedRoutePool>,
     pub after: Option<String>,
+}
+
+/// A database that the index of a pool names and whose route does not decode. It may be placed in the pool or not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnreadRoute {
+    pub database: Db,
+    pub why: Undecoded,
 }
 
 pub(super) enum RouteStep<T> {
@@ -831,17 +840,31 @@ impl ControlRecords {
         Ok(Some(LeftInPool { work: PoolWork::Timer, database, timer: Some(timer), next_at_millis }))
     }
 
-    /// The database that `key` of the pool's index names and its route, if that still holds the reference.
-    async fn indexed_route(&self, cell: &Cell, pool: &Pool, key: &str) -> Result<Option<(Db, RouteSlot)>> {
-        let Some(indexed) = self.listed::<IndexedRoute>(ControlFamily::RoutePoolReference, key).await? else {
-            return Ok(None);
-        };
-        let slot = self.routes().read(&self.route_key(cell, indexed.database)?).await?;
-        let reference = PoolReference { pool: pool.clone(), admitted: indexed.admitted };
-        Ok(slot.filter(|slot| slot.value.state.references().contains(&Some(reference))).map(|slot| (indexed.database, slot.value)))
+    /// The database that `key` of the pool's index names, and what its route says of the reference. The key alone names the
+    /// reference, and the route alone says whether it holds.
+    async fn indexed_route(&self, cell: &Cell, pool: &Pool, key: &str) -> Result<(Db, Indexed<RouteSlot, Undecoded>)> {
+        let (database, reference) = self.indexed_reference(cell, pool, key)?;
+        let slot = self.routes().read(&self.route_key(cell, database)?).await
+            .map(|slot| slot.map(|slot| Some(slot.value).filter(|slot| slot.state.references().contains(&Some(reference)))));
+        Ok((database, match indexed(told_apart(slot)?) {
+            Indexed::Held(slot) => Indexed::Held(slot),
+            Indexed::Elsewhere => Indexed::Elsewhere,
+            Indexed::Unknown(error) => Indexed::Unknown(undecoded(&error).unwrap_or(Undecoded::Damaged)),
+        }))
     }
 
-    /// A database whose route names `pool`, if there is one.
+    /// What `key` of the pool's index names. A key that names no database cannot be told to anybody, so it is an error.
+    fn indexed_reference(&self, cell: &Cell, pool: &Pool, key: &str) -> Result<(Db, PoolReference)> {
+        let named = key.strip_prefix(self.pool_reference_prefix(cell, pool)?.as_str()).and_then(|rest| rest.split_once('/'))
+            .and_then(|(database, admitted)| Some((Db(Uuid::parse_str(database).ok()?), Uuid::parse_str(admitted).ok()?)));
+        if let Some((database, admitted)) = named {
+            let reference = PoolReference { pool: pool.clone(), admitted };
+            if self.pool_reference_key(cell, database, &reference)?.as_str() == key { return Ok((database, reference)); }
+        }
+        Err(unavailable(format!("route index key {key} names no database")))
+    }
+
+    /// A database whose route names `pool`, or may name it because it does not decode, if there is one.
     pub async fn route_in_pool(&self, cell: &Cell, pool: &Pool) -> Result<Option<Db>> {
         let prefix = self.pool_reference_prefix(cell, pool)?;
         let mut after = None;
@@ -852,7 +875,10 @@ impl ControlRecords {
                 self.indexed_route(cell, pool, &key).await
             }).buffered(ROUTE_READS);
             while let Some(slot) = slots.try_next().await? {
-                if let Some((database, _)) = slot { return Ok(Some(database)); }
+                match slot {
+                    (database, Indexed::Held(_) | Indexed::Unknown(_)) => return Ok(Some(database)),
+                    (_, Indexed::Elsewhere) => {}
+                }
             }
             if after.is_none() { return Ok(None); }
         }

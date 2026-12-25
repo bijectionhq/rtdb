@@ -405,10 +405,28 @@ message RouteSnapshotPage {
   repeated ClosedRoutePool closed_pools = 5;
   string pool = 6;
   repeated ClosedRoutePool draining_pools = 7;
+  // The databases of this page whose route cannot be read. Each may be placed in this pool or not. Hold its place as not
+  // known and ask again later. Never take it as not placed here, and drop no hint because of it.
+  repeated UnreadRoute unread = 8;
   oneof remainder {
     bytes continuation = 3;
     rtdb.data.v1.Empty complete = 4;
   }
+}
+
+message UnreadRoute {
+  // Always 16 bytes. Refuse the page if it is not.
+  bytes database_id = 1;
+  UnreadRouteReason reason = 2;
+}
+
+// A reason that the reader does not know, and UNSPECIFIED, mean that the place is not known and say nothing of the cause.
+enum UnreadRouteReason {
+  UNREAD_ROUTE_REASON_UNSPECIFIED = 0;
+  // The stored route does not decode.
+  UNREAD_ROUTE_REASON_DAMAGED = 1;
+  // Another version of the format wrote the stored route.
+  UNREAD_ROUTE_REASON_OTHER_FORMAT = 2;
 }
 
 message ClosedRoutePool {

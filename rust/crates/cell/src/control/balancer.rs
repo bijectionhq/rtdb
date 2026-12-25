@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use super::*;
 use crate::lifecycle::desk::move_order::{Judge, Settled};
 use crate::passes::{Due, Job, Unfinished, run_job, ticks};
-use rtdb_cell_records::records::{ControlFamily, ForkPublication, MoveAuthority, Relocation, RouteGeneration, RouteRecord, UnfinishedMove};
+use rtdb_cell_records::records::{ControlFamily, ForkPublication, MoveAuthority, Relocation, RouteGeneration, RouteRecord, UnfinishedMove, undecoded};
 use rtdb_cell_records::records::move_claim::{LeftMove, left_move};
 
 use attach_turns::{AttachTurns, PoolNews, StartScan};
@@ -421,12 +421,14 @@ impl ControlPlane {
             let mut cursor = None;
             loop {
                 let snapshot = records.route_snapshot(cell, pool, cursor, 128).await?;
+                // The pool stays while it is not known where such a database is: `pool_still_needed` names it.
+                for unread in &snapshot.unread { self.passes_over(unread.database, pool); }
                 for route in snapshot.routes {
                     let wanted = PoolWanted {
                         class, domain: Some(&domain), cover: &PoolCeiling::CellWide, exclude: Some(pool), holds_range: None,
                     };
                     let Some(to) = self.choose_pool(&wanted, route.database).await? else { break };
-                    if let Some(work) = self.plan_move(route, to).await? {
+                    if let Some(work) = self.plan_or_pass_over(route, to).await? {
                         return Ok(Some(work));
                     }
                 }
@@ -460,7 +462,15 @@ impl ControlPlane {
         for (source, domain) in &open {
             let Some(source_load) = pressure.get(source) else { continue };
             for database in source_load.hot_databases() {
-                let Some(route) = records.read_route(cell, database).await? else { continue };
+                let route = match records.read_route(cell, database).await {
+                    Ok(Some(route)) => route,
+                    Ok(None) => continue,
+                    Err(error) if undecoded(&error).is_some() => {
+                        self.passes_over(database, source);
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                };
                 if route.value.pool != *source { continue; }
                 let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
                 let candidates = open.iter().filter_map(|(pool, candidate_domain)| {
@@ -472,13 +482,30 @@ impl ControlPlane {
                         .then(|| (pool.clone(), weight))
                 }).collect();
                 if let Some(destination) = placement_pool(database, candidates)
-                    && let Some(work) = self.plan_move(route.value, destination).await?
+                    && let Some(work) = self.plan_or_pass_over(route.value, destination).await?
                 {
                     return Ok(Some(work));
                 }
             }
         }
         Ok(None)
+    }
+
+    /// A record of one database that does not decode holds back only that database.
+    async fn plan_or_pass_over(&self, route: RouteRecord, to: Pool) -> Result<Option<BalanceWork>> {
+        let (database, pool) = (route.database, route.pool.clone());
+        match self.plan_move(route, to).await {
+            Err(error) if undecoded(&error).is_some() => {
+                self.passes_over(database, &pool);
+                Ok(None)
+            }
+            planned => planned,
+        }
+    }
+
+    fn passes_over(&self, database: Db, pool: &Pool) {
+        tracing::error!(target: "rtdb::incident", %database, pool = pool.as_str(),
+            "A record of a database does not decode, so the balancer cannot place the database and passes over it. Its pool does not retire");
     }
 
     async fn plan_move(&self, route: RouteRecord, to: Pool) -> Result<Option<BalanceWork>> {

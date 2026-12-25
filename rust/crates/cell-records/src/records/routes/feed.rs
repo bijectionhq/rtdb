@@ -72,7 +72,8 @@ impl ControlRecords {
         Err(unavailable(format!("route journal position {} is missing in {pool}; retry", expected.0)))
     }
 
-    /// The first page takes a published cut before listing the pool's current routes.
+    /// The first page takes a published cut before listing the pool's current routes. A database whose route does not decode is
+    /// told as unread, and the others are listed.
     pub async fn route_snapshot(
         &self, cell: &Cell, pool: &Pool, start: Option<(RoutePosition, String)>, limit: usize,
     ) -> Result<RouteSnapshot> {
@@ -96,14 +97,17 @@ impl ControlRecords {
         };
         let page = self.store.list(prefix.as_str(), after.as_deref(), limit).await?;
         let after = page.resume().cloned();
-        let routes = stream::iter(page.into_items())
+        let mut slots = stream::iter(page.into_items())
             .map(|key| async move { self.indexed_route(cell, pool, &key).await })
-            .buffered(ROUTE_READS)
-            .try_filter_map(|slot| async move {
-                Ok(slot.and_then(|(_, slot)| slot.routed().filter(|route| route.pool == *pool).cloned()))
-            })
-            .try_collect()
-            .await?;
-        Ok(RouteSnapshot { position, routes, closed_pools, draining_pools, after })
+            .buffered(ROUTE_READS);
+        let (mut routes, mut unread) = (Vec::new(), Vec::new());
+        while let Some((database, slot)) = slots.try_next().await? {
+            match slot {
+                Indexed::Held(slot) => routes.extend(slot.routed().filter(|route| route.pool == *pool).cloned()),
+                Indexed::Unknown(why) => unread.push(UnreadRoute { database, why }),
+                Indexed::Elsewhere => {}
+            }
+        }
+        Ok(RouteSnapshot { position, routes, unread, closed_pools, draining_pools, after })
     }
 }

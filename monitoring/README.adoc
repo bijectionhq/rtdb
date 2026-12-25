@@ -444,6 +444,10 @@ If the header of the object is damaged too, only its own bytes, put back under t
 RTDB does not do this by itself: `dev/architecture/damaged-object-repair-proposal.md` says how it could.
 |`RtdbStoredObjectDamaged`
 
+|`rtdb_receipt_damaged_total`
+|A node read the receipts of its pool at its start and found one that does not decode. A receipt holds the outcome of one create, fork, drop, move or restore, so a repeat of that order gets no answer. The node starts and serves every database. The log line names the key of the receipt, which holds the pool, the time of the order, the principal and the caller's key. Only the lost bytes name the database: ask the principal which one the order was about. Restore the bytes from a version that the provider keeps. Each start of a node counts each damaged receipt again.
+|`RtdbReceiptDamaged`
+
 |`rtdb_root_object_damaged_total`
 |A writer opened a database whose newest root object, or birth object, does not open. Counted once for a recovery from an older root, and at each attempt that is refused. The section "A root object that does not open" of `dev/architecture/writer.md` says what to do.
 |`RtdbRootObjectDamaged`

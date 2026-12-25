@@ -250,6 +250,10 @@ groups:
         expr: increase(rtdb_stored_object_damaged_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: A data file, a metadata file, a series block or a recovery copy is stored and damaged, so each read that needs it fails, and a recovery point that needs it is not published. The log line names the object, its kind and the error code. A node tells an object once, so the alert ends although the object stays damaged
+      - alert: RtdbReceiptDamaged
+        expr: increase(rtdb_receipt_damaged_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: A lifecycle receipt of the pool does not decode, so the order that it answers gets no answer. The node serves every database. The log line names the receipt by its pool, the time of the order, the principal and the caller's key
       - alert: RtdbRootObjectDamaged
         expr: increase(rtdb_root_object_damaged_total{job="rtdb"}[1h]) > 0
         annotations:

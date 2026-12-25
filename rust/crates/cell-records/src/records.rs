@@ -46,6 +46,8 @@ pub use control_members::{ControlRoster, MemberStanding};
 mod admission_floor_step;
 mod authority_cut;
 mod cut_step;
+mod damaged;
+pub use damaged::{Undecoded, undecoded};
 mod kek_order_step;
 mod member_end_step;
 mod receipt_write_step;
@@ -115,10 +117,11 @@ mod routes;
 mod terminal_principal_revocations;
 pub(crate) use terminal_principal_revocations::AcceptedRevocations;
 mod terminal_evidence_cutover;
+pub use terminal_evidence_cutover::DamagedReceipt;
 pub use names::{Departure, NamePlace, RouteClaim, under_way};
 pub use routes::{
     ClosedRoutePool, MoveAuthority, MoveGuard, ROUTE_JOURNAL_RETAINED, RouteChange, RouteChanges, RouteEntry, RouteEvent, RouteJournalBounds, RouteJournalPage, RouteMoveAdmission, RoutePosition,
-    PoolReference, RouteSlot, RouteSnapshot,
+    PoolReference, RouteSlot, RouteSnapshot, UnreadRoute,
 };
 pub use routes::appender::{AppendDispatch, JournalReply, JournalRequest, RouteAppendAuthority, RouteAppender, RouteAppends};
 pub use names::RoutePublication;

@@ -683,6 +683,39 @@ async fn a_snapshot_followed_by_the_feed_equals_the_route_register() {
     assert_eq!(hints, Hints::of_register(&whole_register(&records, &cell, &[a, b]).await));
 }
 
+async fn damage(records: &ControlRecords, key: &str) {
+    let (_, tag) = records.store().get_tagged(key).await.unwrap().unwrap();
+    records.store().replace(key, &tag, b"{ no record".as_slice()).await.unwrap().applied().unwrap();
+}
+
+#[tokio::test]
+async fn a_damaged_route_is_told_as_unread_and_hides_no_other() {
+    let (records, cell) = records();
+    let pool = Pool::new("p1");
+    for n in 1..=3u128 {
+        records.bind_name(&cell, &pool, &format!("db{n}"), db(n), RouteClaim::Claim).await.unwrap();
+    }
+    damage(&records, records.route_key(&cell, db(2)).unwrap().as_str()).await;
+    let snapshot = records.route_snapshot(&cell, &pool, None, 16).await.unwrap();
+    assert_eq!(snapshot.routes.iter().map(|route| route.database).collect::<Vec<_>>(), [db(1), db(3)]);
+    assert_eq!(snapshot.unread, [UnreadRoute { database: db(2), why: Undecoded::Damaged }]);
+
+    // The key of an index entry says all that it says, so its bytes are not needed.
+    let reference = records.store().list(records.pool_reference_prefix(&cell, &pool).unwrap().as_str(), None, 1).await.unwrap();
+    damage(&records, &reference.as_slice()[0]).await;
+    assert_eq!(records.route_snapshot(&cell, &pool, None, 16).await.unwrap(), snapshot);
+}
+
+#[tokio::test]
+async fn a_pool_stays_while_a_route_that_may_name_it_does_not_decode() {
+    let (records, cell) = records();
+    let pool = Pool::new("p1");
+    records.bind_name(&cell, &pool, "db1", db(1), RouteClaim::Claim).await.unwrap();
+    damage(&records, records.route_key(&cell, db(1)).unwrap().as_str()).await;
+    assert_eq!(records.route_in_pool(&cell, &pool).await.unwrap(), Some(db(1)));
+    assert_eq!(records.retire_route_pool(&cell, &pool).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
+}
+
 #[tokio::test]
 async fn a_snapshot_starts_at_a_settled_position_while_a_control_cas_is_pending() {
     let (records, cell) = records();
