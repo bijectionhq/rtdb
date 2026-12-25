@@ -176,3 +176,83 @@ pub(super) fn probed(key: Key, described: bool) -> Probe {
             if described { Probe::Undropped } else { Probe::Unresolved },
     }
 }
+
+/// What the port that carries a tombstone to the other region answered.
+#[derive(Clone, Copy)]
+pub(super) enum Port {
+    /// There is none, or the key has no tombstone that it could follow.
+    NotAsked,
+    Pending,
+    Retired,
+}
+
+/// Whether the drop of one segment's key is done: both regions hold the permanent tombstone of that key. It says nothing of
+/// the recovery slots, of the bytes that keepers store, or of a node that still has the key in memory.
+pub(super) enum Done {
+    Yes,
+    NotYet,
+    /// The state can't be read, which is never a no.
+    Unread,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Yes <==> key is Tombstoned && !(port is Pending),
+        out is Unread <==> key is Unread,
+))]
+pub(super) fn done(key: Key, port: Port) -> Done {
+    match (key, port) {
+        (Key::Unread, _) => Done::Unread,
+        (Key::Tombstoned, Port::NotAsked | Port::Retired) => Done::Yes,
+        (Key::Tombstoned, Port::Pending) | (Key::Live | Key::Missing | Key::Unsettled, _) => Done::NotYet,
+    }
+}
+
+/// What the keepers gave when they were asked to describe a segment.
+#[derive(Clone, Copy)]
+pub(super) enum Description {
+    Segment {
+        /// It has the id of its own genesis.
+        consistent: bool,
+        /// It has the id that was asked for.
+        asked: bool,
+        same_database: bool,
+        /// Its writer is bound to it by a signature.
+        bound: bool,
+    },
+    /// They don't have it, or can't tell now.
+    Nothing,
+    /// Any other refusal.
+    Fault,
+}
+
+pub(super) enum Described {
+    Opened,
+    Nothing,
+    /// The segment is another one, or nobody signed it.
+    Foreign,
+    Refused,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Opened <==> (description matches Description::Segment { consistent, asked, same_database, bound }
+            && consistent && asked && same_database && bound),
+        out is Foreign <==> description is Segment && !(out is Opened),
+        out is Nothing <==> description is Nothing,
+))]
+pub(super) fn described(description: Description) -> Described {
+    match description {
+        Description::Segment { consistent, asked, same_database, bound } =>
+            if consistent && asked && same_database && bound { Described::Opened } else { Described::Foreign },
+        Description::Nothing => Described::Nothing,
+        Description::Fault => Described::Refused,
+    }
+}
+
+/// Whether a parked segment that keepers described and then didn't give is left undecided. `latest` is the state of its key,
+/// read after they answered.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (missing && !(latest is Tombstoned))))]
+pub(super) fn undecided(missing: bool, latest: Key) -> bool {
+    missing && !matches!(latest, Key::Tombstoned)
+}

@@ -26,4 +26,25 @@ pub fn a_barrier_stays_behind_the_checkpoint(barrier: Barrier, limit: u64, cover
     opens(barrier, limit, covered, accounted)
 }
 
+/// A parked segment is told as there only if its keepers gave its records, and as dropped only with its tombstone.
+pub fn a_parked_segment_is_there_only_if_it_was_given(missing: bool, latest: Key, described: bool) -> (out: Option<Probe>)
+    ensures
+        out matches Some(probe) ==> (probe is Undropped ==> !missing) && (probe is Dropped ==> latest is Tombstoned),
+{
+    if undecided(missing, latest) { return None; }
+    Some(probed(latest, described))
+}
+
+/// The drop of a terminal segment looks before its delete and after it. PREMISE of the driver: a delete whose answer is
+/// lost is an error, and never reaches the second look as a success. The end is told only from what a look saw.
+pub fn a_drop_ends_only_with_both_tombstones(first: Key, second: Key, port: Port) -> (ended: bool)
+    ensures ended ==> !(port is Pending) && (first is Tombstoned || second is Tombstoned),
+{
+    if let Done::Yes = done(first, port) { return true; }
+    match done(second, port) {
+        Done::Yes => true,
+        Done::NotYet | Done::Unread => false,
+    }
+}
+
 }

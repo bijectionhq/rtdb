@@ -20,7 +20,12 @@
     "proof::key_step::unresolved": "rust/crates/log/src/database_scope/key_step.rs",
     "proof::key_step::probed": "rust/crates/log/src/database_scope/key_step.rs",
     "proof::laws::an_unlisted_key_dies_by_no_sweep": "verification/verus/dead_key_sweep/laws.rs",
-    "proof::laws::a_barrier_stays_behind_the_checkpoint": "verification/verus/dead_key_sweep/laws.rs"
+    "proof::laws::a_barrier_stays_behind_the_checkpoint": "verification/verus/dead_key_sweep/laws.rs",
+    "proof::key_step::done": "rust/crates/log/src/database_scope/key_step.rs",
+    "proof::key_step::described": "rust/crates/log/src/database_scope/key_step.rs",
+    "proof::key_step::undecided": "rust/crates/log/src/database_scope/key_step.rs",
+    "proof::laws::a_parked_segment_is_there_only_if_it_was_given": "verification/verus/dead_key_sweep/laws.rs",
+    "proof::laws::a_drop_ends_only_with_both_tombstones": "verification/verus/dead_key_sweep/laws.rs"
   },
   "controls": {
     "one_tombstone_counts_as_gone": {
@@ -206,6 +211,108 @@
         {
           "file": "verification/verus/dead_key_sweep/laws.rs",
           "function": "a_barrier_stays_behind_the_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pending_copy_is_done": {
+      "defect": "A tombstone that has not reached the other region counts as done.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "find": "(Key::Tombstoned, Port::NotAsked | Port::Retired) => Done::Yes,\n        (Key::Tombstoned, Port::Pending) | (Key::Live",
+          "replace": "(Key::Tombstoned, Port::NotAsked | Port::Retired | Port::Pending) => Done::Yes,\n        (Key::Live"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "function": "done",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_key_is_told_as_not_done": {
+      "defect": "A key whose state can't be read is told as a plain no.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "find": "(Key::Unread, _) => Done::Unread,",
+          "replace": "(Key::Unread, _) => Done::NotYet,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "function": "done",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_segment_is_taken_for_the_one_asked": {
+      "defect": "The id that was asked for is not compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "find": "if consistent && asked && same_database && bound {",
+          "replace": "if consistent && same_database && bound {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "function": "described",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_segment_with_a_key_is_decided": {
+      "defect": "A segment that no keeper gives is told as there although its key lives.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "find": "missing && !matches!(latest, Key::Tombstoned)",
+          "replace": "missing && matches!(latest, Key::Unread)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "function": "undecided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_counts_as_there_without_being_read": {
+      "defect": "The caller goes on although the parked segment was not given.",
+      "mutate": [
+        {
+          "file": "verification/verus/dead_key_sweep/laws.rs",
+          "find": "    if undecided(missing, latest) { return None; }",
+          "replace": "    if undecided(missing, latest) && !described { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/dead_key_sweep/laws.rs",
+          "function": "a_parked_segment_is_there_only_if_it_was_given",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unsettled_key_ends_the_drop": {
+      "defect": "The end of a drop is told on the first look alone.",
+      "mutate": [
+        {
+          "file": "verification/verus/dead_key_sweep/laws.rs",
+          "find": "    match done(second, port) {",
+          "replace": "    match done(Key::Tombstoned, Port::Retired) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/dead_key_sweep/laws.rs",
+          "function": "a_drop_ends_only_with_both_tombstones",
           "category": "postcondition not satisfied"
         }
       ]

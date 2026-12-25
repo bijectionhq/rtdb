@@ -1262,10 +1262,10 @@ impl DatabaseLog {
     /// Follows an existing key tombstone to both regions.
     pub async fn reconcile_segment_drop(&self, segment: SegmentId) -> Option<RegionalSegmentDrop> {
         let port = self.segment_key_reconciliation.as_ref()?;
-        match port.reconcile(self.db.db, segment).await {
-            KeyTombstone::Pending => None,
-            KeyTombstone::Retired => self.segment_key_state(&self.db, segment).await.is_tombstoned()
-                .then(|| self.regional_segment_drop(segment)),
+        if port.reconcile(self.db.db, segment).await == KeyTombstone::Pending { return None; }
+        match key_step::done(self.segment_key_state(&self.db, segment).await.told(), key_step::Port::Retired) {
+            key_step::Done::Yes => Some(self.regional_segment_drop(segment)),
+            key_step::Done::NotYet | key_step::Done::Unread => None,
         }
     }
 
@@ -1276,19 +1276,18 @@ impl DatabaseLog {
     /// Returns `Ok(None)` when the key is `Live`, `Missing`, or `Unsettled` (one-region partial
     /// tombstone), and propagates `Inaccessible(refusal)` fail-closed.
     pub async fn confirm_tombstoned_segment_drop(&self, segment: SegmentId) -> Result<Option<RegionalSegmentDrop>> {
-        match self.segment_key_state(&self.db, segment).await {
-            SegmentKeyState::Tombstoned => {
-                if let Some(port) = &self.segment_key_reconciliation {
-                    match port.reconcile(self.db.db, segment).await {
-                        KeyTombstone::Retired => Ok(Some(self.regional_segment_drop(segment))),
-                        KeyTombstone::Pending => Ok(None),
-                    }
-                } else {
-                    Ok(Some(self.regional_segment_drop(segment)))
-                }
-            }
-            SegmentKeyState::Live | SegmentKeyState::Missing | SegmentKeyState::Unsettled => Ok(None),
-            SegmentKeyState::Inaccessible(refusal) => Err(crate::log_error(refusal)),
+        let key = self.segment_key_state(&self.db, segment).await;
+        let port = match &self.segment_key_reconciliation {
+            Some(port) if key.is_tombstoned() => match port.reconcile(self.db.db, segment).await {
+                KeyTombstone::Retired => key_step::Port::Retired,
+                KeyTombstone::Pending => key_step::Port::Pending,
+            },
+            _ => key_step::Port::NotAsked,
+        };
+        match key_step::done(key.told(), port) {
+            key_step::Done::Yes => Ok(Some(self.regional_segment_drop(segment))),
+            key_step::Done::NotYet => Ok(None),
+            key_step::Done::Unread => Err(crate::log_error(key.refusal().unwrap_or(Refusal::Unreachable))),
         }
     }
 
@@ -2608,15 +2607,23 @@ impl DatabaseLog {
     pub(crate) async fn retirement_after_description(
         &self, db: &DbRef, id: SegmentId, description: ReadResult<Option<SegmentRef>>,
     ) -> ReadResult<SegmentRetirementProbe> {
-        let (opened, keeper) = match description {
-            Ok(Some(segment)) if !segment.consistent() || segment.id != id || !segment.db().same_database(db)
-                || !segment.genesis.verify_kept_writer_binding(self.verifier.as_ref()) => {
-                return Err(Refusal::Corrupted);
-            }
-            Ok(opened) => (opened, None),
-            Err(error @ (Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Unreachable | Refusal::Busy)) =>
-                (None, Some(error)),
-            Err(error) => return Err(error),
+        let told = match &description {
+            Ok(Some(segment)) => key_step::Description::Segment {
+                consistent: segment.consistent(),
+                asked: segment.id == id,
+                same_database: segment.db().same_database(db),
+                bound: segment.genesis.verify_kept_writer_binding(self.verifier.as_ref()),
+            },
+            Ok(None) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Unreachable | Refusal::Busy) =>
+                key_step::Description::Nothing,
+            Err(_) => key_step::Description::Fault,
+        };
+        let (opened, keeper) = match (key_step::described(told), description) {
+            (key_step::Described::Foreign, _) => return Err(Refusal::Corrupted),
+            (key_step::Described::Opened | key_step::Described::Nothing, Ok(opened)) => (opened, None),
+            (key_step::Described::Nothing, Err(error)) => (None, Some(error)),
+            (key_step::Described::Opened | key_step::Described::Refused, Err(error)) => return Err(error),
+            (key_step::Described::Refused, Ok(_)) => return Err(Refusal::Corrupted),
         };
         let key = self.segment_key_state(db, id).await;
         Ok(SegmentRetirementProbe::observed(key, opened, keeper))
@@ -2691,7 +2698,7 @@ impl DatabaseLog {
         // Even a successful payload can come from a cached lease. A trim
         // or empty page need not touch the key at all.
         let latest = self.segment_key_state(&genesis.db, id).await;
-        if missing.is_some() && !latest.is_tombstoned() {
+        if key_step::undecided(missing.is_some(), latest.told()) {
             return Err(SegmentRetirementProbe::unresolved_refusal(&latest, missing.as_ref()));
         }
         Ok(Some(SegmentRetirementProbe::observed(latest, Some(segment), None)))
