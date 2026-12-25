@@ -67,7 +67,7 @@
         "rust/crates/fold-core/src/erasure/mask.rs"
       ],
       "require": {
-        "a closed unit keeps the earliest legal deadline of the erases that closed it (K11)": "\\*earliest\\ =\\ \\(\\*earliest\\)\\.min\\(erase_by\\);"
+        "a closed unit keeps the earliest legal deadline of the erases that closed it (K11)": "for\\s+unit\\s+in\\s+units\\s+\\{\\s+note\\(\\&mut\\s+self\\.due,\\s+unit,\\s+erase_by,\\s+sooner\\);\\s+\\}[\\s\\S]*?join\\(\\&mut\\s+self\\.due,\\s+due,\\s+sooner\\);"
       }
     },
     {

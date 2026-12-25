@@ -13084,3 +13084,16 @@ verification/verus/attach_run/laws.rs	-	verus	keep	r-w1-core	An attach of a prep
 verification/verus/attach_run/laws.rs	attach_run	verus	keep	r-w1-core	An attach of a prepared fork is told as done only once that is recorded, after its head moved and its source was marked, and one whose fork ended keeps no reservation (attach_run) (attach_run)	design	active
 verification/verus/attach_run/proof.rs	-	verus	keep	r-w1-core	An attach of a prepared fork is told as done only once that is recorded, after its head moved and its source was marked, and one whose fork ended keeps no reservation (attach_run) (attach_run)	design	active
 verification/verus/attach_run/proof.rs	attach_run	verus	keep	r-w1-core	An attach of a prepared fork is told as done only once that is recorded, after its head moved and its source was marked, and one whose fork ended keeps no reservation (attach_run) (attach_run)	design	active
+rust/crates/fold-core/src/erasure/join_step.rs	mask_join	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active
+rust/crates/value/src/timestamp.rs	mask_join	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active
+rust/crates/value/src/coord/line.rs	mask_join	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active
+rust/crates/value/src/lex.rs	mask_join	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active
+rust/crates/value/src/byte_order_keys.rs	mask_join	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active
+rust/crates/fold-core/src/erasure/mark_step.rs	mask_join	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active
+rust/crates/fold-core/src/erasure/mask.rs	mask_join	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active
+verification/verus/mask_join/area.json	-	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active
+verification/verus/mask_join/area.json	mask_join	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active
+verification/verus/mask_join/laws.rs	-	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active
+verification/verus/mask_join/laws.rs	mask_join	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active
+verification/verus/mask_join/proof.rs	-	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active
+verification/verus/mask_join/proof.rs	mask_join	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active

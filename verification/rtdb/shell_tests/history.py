@@ -665,8 +665,8 @@ class HistoryShellTests(ShellCase):
              'erased.close_generations(&self.purged_generations);\n        erased.due_units(self.units.iter().copied(), self.removal_due());',
              ('erased.close_generations(&self.purged_generations);',)),
             ('a closed unit keeps the earliest legal deadline of the erases that closed it (K11)',
-             '*earliest = (*earliest).min(erase_by);',
-             ('*earliest = (*earliest).max(erase_by);',)),
+             'note(&mut self.due, unit, erase_by, sooner);',
+             ('note(&mut self.due, unit, erase_by, later);',)),
             ('a flushed file writes its exact unit set beside it (K11)',
              "objects.put_unit_set(store, reserved.unit_set, &evidence.set).await?;",
              ("None;",)),
@@ -3539,7 +3539,7 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "joining a closure preserves the earliest recorded deadline of each unit",
-            "*earliest = (*earliest).min(deadline);", ("*earliest = deadline;",),
+            "note(&mut self.closed, unit, deadline, sooner);", ("self.closed.insert(unit, deadline);",),
         )
         self.check_rejected_replacements(
             shell, "the deadline spans all recorded admissions above the held mask",
@@ -3596,8 +3596,8 @@ class HistoryShellTests(ShellCase):
             (".unwrap_or_default(); let _ = (|| Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,",),
         )
         self.check_rejected_replacements(
-            shell, "duplicate records preserve the earlier in-flight deadline", "*recorded = (*recorded).min(until);",
-            ("*recorded = (*recorded).max(until);",),
+            shell, "duplicate records preserve the earlier in-flight deadline", "note(&mut self.inflight_until, t_e, until, sooner);",
+            ("note(&mut self.inflight_until, t_e, until, later);",),
         )
         self.check_rejected_replacements(
             shell, "the configured in-flight and rewrite bounds must fit the legal deadline",
@@ -4146,7 +4146,7 @@ class HistoryShellTests(ShellCase):
     def test_r123_pinned_cover_mutants(self):
         for law, original, mutants in (
             ('CO-EDEP inherited masks carry the original commitments',
-             'self.record_custody_edep(issuer, version, dependency);', ('',)),
+             'join(&mut self.custody_edeps, custody_edeps, further);', ('',)),
         ):
             self.check_rejected_replacements("edep-pinned-cover", law, original, mutants)
 

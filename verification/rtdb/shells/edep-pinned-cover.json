@@ -5,7 +5,7 @@
         "rust/crates/fold-core/src/erasure/mask.rs"
       ],
       "require": {
-        "CO-EDEP inherited masks carry the original commitments": "(?s)for\\s+\\(\\&\\(issuer,\\s+version\\),\\s+\\&dependency\\)\\s+in\\s+\\&other\\.custody_edeps\\s+\\{.*?self\\.record_custody_edep\\(issuer,\\s+version,\\s+dependency\\);"
+        "CO-EDEP inherited masks carry the original commitments": "join\\(\\&mut\\s+self\\.custody_edeps,\\s+custody_edeps,\\s+further\\);"
       }
     },
     {

@@ -1,0 +1,24 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+pub mod timestamp;
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+pub mod line;
+pub mod coord {
+    pub use crate::line::Version;
+}
+#[path = "../../../rust/crates/value/src/lex.rs"]
+mod lex;
+#[path = "../../../rust/crates/value/src/byte_order_keys.rs"]
+pub mod byte_order_keys;
+
+#[path = "../../../rust/crates/fold-core/src/erasure/mark_step.rs"]
+mod mark_step;
+#[path = "../../../rust/crates/fold-core/src/erasure/join_step.rs"]
+mod join_step;
+
+mod laws;
+
+fn main() {}

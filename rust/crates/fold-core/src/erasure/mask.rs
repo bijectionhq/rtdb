@@ -25,7 +25,7 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync
 use rtdb_value::{coord::Version, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 
 use crate::ancestry::Ancestor;
-use super::{closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, dependency_step::{self, Dependency}, held_step::Held, mark_step::{EraseMark, takes_effect_at}, mask_step::{Slot, reaches}, posting_step::{Posting, under_erase}};
+use super::{closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, dependency_step::{self, Dependency}, held_step::Held, join_step::{admitted_before, earlier, further, join, lacks, later, note, sooner, wider}, mark_step::{EraseMark, takes_effect_at}, mask_step::{Slot, reaches}, posting_step::{Posting, under_erase}};
 
 /// The subjects of one erase: per table, the `iid`s it erased, each with the event ordinal its erase took at the
 /// admission time `t_e`, and the exact versions it erased. Every version of a subject ordered at or below
@@ -339,24 +339,22 @@ pub struct MissingPage {
 
 impl ErasedIids {
     fn erase_through(&mut self, iid: Iid, mark: EraseMark) {
-        let latest = self.erased.entry(iid).or_insert(mark);
-        *latest = (*latest).max(mark);
+        note(&mut self.erased, iid, mark, wider);
     }
 
     fn erase_version(&mut self, iid: Iid, source: EraseMark, admission: (Timestamp, u64)) {
-        let earliest = self.versions.entry((iid, source)).or_insert(admission);
-        *earliest = (*earliest).min(admission);
+        note(&mut self.versions, (iid, source), admission, admitted_before);
     }
 
     fn take_posting(&mut self, iid: Iid, t_e: Timestamp) {
-        let latest = self.taken.entry(iid).or_insert(t_e);
-        *latest = (*latest).max(t_e);
+        note(&mut self.taken, iid, t_e, later);
     }
 
     fn merge(&mut self, other: &Self) {
-        for (&iid, &t_e) in &other.taken { self.take_posting(iid, t_e); }
-        for (iid, mark) in other.marks() { self.erase_through(iid, mark); }
-        for (iid, source, admission) in other.exact() { self.erase_version(iid, source, admission); }
+        let Self { erased, versions, taken } = other;
+        join(&mut self.taken, taken, later);
+        join(&mut self.erased, erased, wider);
+        join(&mut self.versions, versions, admitted_before);
     }
 
     /// Whether a non-erase version of `iid` at `system_from` and event ordinal `ordinal` reads as absent. An exactly
@@ -559,8 +557,7 @@ impl LineageErasures {
 
     /// Keep each authenticated ledger contribution through projection and rewind of the owner history.
     pub fn record_custody_edep(&mut self, issuer: [u8; 16], version: u64, dependency: u64) {
-        let held = self.custody_edeps.entry((issuer, version)).or_insert(dependency);
-        *held = (*held).max(dependency);
+        note(&mut self.custody_edeps, (issuer, version), dependency, further);
     }
 
     pub fn admitted_custody_edeps(&self) -> impl Iterator<Item = u64> + '_ {
@@ -653,18 +650,12 @@ impl LineageErasures {
 
     /// Closes `units` under the bound recorded on the erase that closed them.
     pub fn close_units(&mut self, units: impl IntoIterator<Item = [u8; 32]>, deadline: Timestamp) {
-        for unit in units {
-            let earliest = self.closed.entry(unit).or_insert(deadline);
-            *earliest = (*earliest).min(deadline);
-        }
+        for unit in units { note(&mut self.closed, unit, deadline, sooner); }
     }
 
     /// Records the legal deadline `erase_by` of the erase that closed `units`; the earliest is kept.
     pub fn due_units(&mut self, units: impl IntoIterator<Item = [u8; 32]>, erase_by: Timestamp) {
-        for unit in units {
-            let earliest = self.due.entry(unit).or_insert(erase_by);
-            *earliest = (*earliest).min(erase_by);
-        }
+        for unit in units { note(&mut self.due, unit, erase_by, sooner); }
     }
 
     /// Every closed unit with the legal deadline of the erase that closed it, ascending by unit.
@@ -796,7 +787,7 @@ impl LineageErasures {
 
     /// An inherited mask has no position on the receiving member's feed.
     pub fn inherited_unit_masks_advanced_since(&self, captured: &Self) -> bool {
-        self.family.keys().any(|erase| !captured.family.contains_key(erase))
+        lacks(&captured.family, &self.family)
     }
 
     /// Records the erase by unit `issuer` issued at `position`, closing `units` and due by `erase_by`: an entry of a ledger read as the
@@ -810,7 +801,7 @@ impl LineageErasures {
     }
 
     fn due_family(&mut self, erase: ([u8; 16], u64), erase_by: Timestamp) {
-        self.family_due.entry(erase).and_modify(|due| *due = (*due).min(erase_by)).or_insert(erase_by);
+        note(&mut self.family_due, erase, erase_by, sooner);
     }
 
     /// The legal deadline of the erase by unit at `position` of `issuer`. It belongs to the erase and not to its units: an
@@ -851,7 +842,7 @@ impl LineageErasures {
 
     /// Records that the ledger read resolved the family erase `issuer` issued at `position`.
     pub fn resolve(&mut self, issuer: [u8; 16], position: u64, local: Version) {
-        self.resolved.entry((issuer, position)).and_modify(|first| *first = (*first).min(local)).or_insert(local);
+        note(&mut self.resolved, (issuer, position), local, earlier);
     }
 
     /// The version of the first resolution of the family erase `issuer` issued at `position`. A root recovered at an earlier
@@ -862,7 +853,7 @@ impl LineageErasures {
 
     /// Admission needs only the first unpaid key. Keep the unit sets borrowed until a writer takes the work.
     pub fn has_unresolved(&self) -> bool {
-        self.family.keys().any(|key| !self.resolved.contains_key(key))
+        lacks(&self.resolved, &self.family)
     }
 
     /// The erases by unit another database of the chain issued that the reading database's own ledger has not
@@ -876,7 +867,7 @@ impl LineageErasures {
 
     /// Whether a captured read missed a unit closure or this member's resolution of a family erase.
     pub fn family_advanced_since(&self, captured: &Self) -> bool {
-        self.closed.keys().any(|unit| !captured.closes_in_memory(unit)) || self.resolved.keys().any(|key| !captured.resolved.contains_key(key))
+        lacks(&captured.closed, &self.closed) || lacks(&captured.resolved, &self.resolved)
     }
 
     /// Commits to the erasure admission a paged read must retain across calls.
@@ -933,9 +924,7 @@ impl LineageErasures {
     /// own is owed a resolution only while its rows are, so it leaves the family erases once an entry resolves it.
     pub fn extend(&mut self, other: &Self) {
         self.merge(other);
-        for (&(issuer, position), &local) in &other.resolved {
-            self.resolve(issuer, position, local);
-        }
+        join(&mut self.resolved, &other.resolved, earlier);
         for (&erase, &parts) in &other.parts { self.join_parts(erase, parts); }
         for erase in &other.rows_owed {
             self.rows_owed.insert(*erase);
@@ -962,8 +951,7 @@ impl LineageErasures {
 
     /// Records that the ledger of `issuer` retired every entry through `through`.
     pub fn retire_through(&mut self, issuer: [u8; 16], through: u64) {
-        let known = self.retired.entry(issuer).or_insert(through);
-        *known = (*known).max(through);
+        note(&mut self.retired, issuer, through, further);
     }
 
     /// Gives the masks the open runs of `issuer`. The ones that reach further stay.
@@ -979,24 +967,27 @@ impl LineageErasures {
 
     /// Adds every mask, closure and in-flight deadline `other` holds.
     fn merge(&mut self, other: &Self) {
-        for (issuer, through) in other.retired() { self.retire_through(issuer, through); }
-        for (&issuer, runs) in &other.runs { self.open_runs(issuer, Arc::clone(&runs.0)); }
-        self.close_generations(&other.purged_generations);
-        for (&unit, &deadline) in &other.closed {
-            self.close_units([unit], deadline);
-        }
-        for (&unit, &erase_by) in &other.due {
-            self.due_units([unit], erase_by);
-        }
-        for (&erase, &erase_by) in &other.family_due { self.due_family(erase, erase_by); }
-        for (t_e, until) in &other.inflight_until {
-            self.record_inflight_until(*t_e, *until);
-        }
-        self.issuers.extend(other.issuers.iter().copied());
-        for (&(issuer, version), &dependency) in &other.custody_edeps {
-            self.record_custody_edep(issuer, version, dependency);
-        }
-        for (table, rows) in &other.boundaries {
+        // Each field is named, so that a new one has to say how it is joined.
+        let Self {
+            tables, local, boundaries, entries, issuers, custody_edeps, family_due, closings, closed, purged_generations, due,
+            inflight_until, retired, runs, left_out,
+            // Whose family erases and resolutions they are decides here: `extend` and `extend_inherited` join them.
+            family: _, resolved: _, rows_owed: _, parts: _, inherited: _,
+            // Whoever read a ledger records how far.
+            own_read_through: _, read_through: _,
+            // Derived for one history, or only for the reads of a resolution.
+            projected: _, projected_entries: _, dependents: _, found_postings: _,
+        } = other;
+        join(&mut self.retired, retired, further);
+        for (&issuer, runs) in runs { self.open_runs(issuer, Arc::clone(&runs.0)); }
+        self.close_generations(purged_generations);
+        join(&mut self.closed, closed, sooner);
+        join(&mut self.due, due, sooner);
+        join(&mut self.family_due, family_due, sooner);
+        join(&mut self.inflight_until, inflight_until, sooner);
+        self.issuers.extend(issuers);
+        join(&mut self.custody_edeps, custody_edeps, further);
+        for (table, rows) in boundaries {
             let boundaries = self.boundaries.entry(table.clone()).or_default();
             for (&iid, named) in rows {
                 match boundaries.entry(iid) {
@@ -1005,14 +996,14 @@ impl LineageErasures {
                 }
             }
         }
-        for (table, iids) in &other.tables { self.tables.entry(table.clone()).or_default().merge(iids); }
-        for (table, iids) in &other.local { self.local.entry(table.clone()).or_default().merge(iids); }
-        self.entries.extend(&other.entries);
+        for (table, iids) in tables { self.tables.entry(table.clone()).or_default().merge(iids); }
+        for (table, iids) in local { self.local.entry(table.clone()).or_default().merge(iids); }
+        self.entries.extend(entries);
         self.projected = None;
         self.projected_entries = None;
         self.dependents = Dependents::default();
-        self.closings.extend(&other.closings);
-        for ((issuer, table), left) in &other.left_out {
+        self.closings.extend(closings);
+        for ((issuer, table), left) in left_out {
             let known = self.left_out.entry((*issuer, table.clone())).or_insert_with(|| left.clone());
             known.t_e = known.t_e.max(left.t_e);
             known.positions.extend(&left.positions);
@@ -1064,8 +1055,7 @@ impl LineageErasures {
 
     /// Records that the erase admitted at `t_e` serves no work opened before it past `until`.
     pub fn record_inflight_until(&mut self, t_e: Timestamp, until: Timestamp) {
-        let recorded = self.inflight_until.entry(t_e).or_insert(until);
-        *recorded = (*recorded).min(until);
+        note(&mut self.inflight_until, t_e, until, sooner);
     }
 
     /// The latest admission time of an erase of the chain, this database's own included.

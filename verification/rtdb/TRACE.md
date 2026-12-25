@@ -1268,6 +1268,7 @@ The table says what is registered. A run record says what passed.
 | [`mark_pairs`](../verus/mark_pairs/area.json) | 2 | 3 | `rust/crates/query-operators/src/mark_pairs.rs` |
 | [`mark_register`](../verus/mark_register/area.json) | 6 | 5 | `rust/crates/erase-ledger/src/masking_mark/register_step.rs` |
 | [`mark_run`](../verus/mark_run/area.json) | 4 | 7 | `rust/crates/writer/src/pipeline/restore/mark_run.rs` |
+| [`mask_join`](../verus/mask_join/area.json) | 13 | 14 | `rust/crates/fold-core/src/erasure/join_step.rs` |
 | [`masked_row`](../verus/masked_row/area.json) | 2 | 2 | `rust/crates/fold-persisted/src/live/state/masked_row.rs` |
 | [`member_due`](../verus/member_due/area.json) | 6 | 6 | `rust/crates/erasure/src/passes/erasure/member_due.rs` |
 | [`member_end`](../verus/member_end/area.json) | 3 | 3 | `rust/crates/cell-records/src/records/member_end_step.rs` |

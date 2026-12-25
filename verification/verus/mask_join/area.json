@@ -1,0 +1,268 @@
+{
+  "summary": "How the masks of two ledgers become one. Every row, unit and ledger that either names stays named, the wider mark hides what both hid, and the earlier deadline counts.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-core/src/erasure/mask.rs"
+  ],
+  "required_functions": {
+    "proof::join_step::sooner": "rust/crates/fold-core/src/erasure/join_step.rs",
+    "proof::join_step::later": "rust/crates/fold-core/src/erasure/join_step.rs",
+    "proof::join_step::further": "rust/crates/fold-core/src/erasure/join_step.rs",
+    "proof::join_step::earlier": "rust/crates/fold-core/src/erasure/join_step.rs",
+    "proof::join_step::wider": "rust/crates/fold-core/src/erasure/join_step.rs",
+    "proof::join_step::admitted_before": "rust/crates/fold-core/src/erasure/join_step.rs",
+    "proof::join_step::note": "rust/crates/fold-core/src/erasure/join_step.rs",
+    "proof::join_step::join": "rust/crates/fold-core/src/erasure/join_step.rs",
+    "proof::join_step::lacks": "rust/crates/fold-core/src/erasure/join_step.rs",
+    "proof::laws::no_mask_is_lost": "verification/verus/mask_join/laws.rs",
+    "proof::laws::a_closed_unit_keeps_its_earliest_deadline": "verification/verus/mask_join/laws.rs",
+    "proof::laws::what_was_retired_stays_retired": "verification/verus/mask_join/laws.rs",
+    "proof::laws::a_joined_ledger_is_not_missed": "verification/verus/mask_join/laws.rs"
+  },
+  "controls": {
+    "the_later_deadline_wins": {
+      "defect": "A read may miss an erase until the later of two deadlines.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "-> bool { coming.0 < held.0 }\n\n/// Whether the coming time is after",
+          "replace": "-> bool { coming.0 > held.0 }\n\n/// Whether the coming time is after"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "function": "sooner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_posting_time_stays": {
+      "defect": "A lost page is explained only by the first erase of its row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "-> bool { coming.0 > held.0 }",
+          "replace": "-> bool { coming.0 < held.0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "function": "later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ledger_goes_back": {
+      "defect": "A ledger is taken to have retired less than it did.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "{ coming > held }",
+          "replace": "{ coming < held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "function": "further",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_resolution_counts": {
+      "defect": "An erase counts as resolved from its last resolution on.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "earlier(coming: Version, held: Version) -> bool { coming.0 < held.0 }",
+          "replace": "earlier(coming: Version, held: Version) -> bool { coming.0 > held.0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "function": "earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_mark_of_the_same_time_is_dropped": {
+      "defect": "Of two erases at one time the one that takes more versions is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "{ !held.covers(coming.time, coming.version, coming.ordinal) }",
+          "replace": "{ held.time.0 < coming.time.0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "function": "wider",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tie_goes_to_neither_version": {
+      "defect": "Two erases at one time are not told apart by their versions.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "if coming.0.0 == held.0.0 { coming.1 < held.1 }",
+          "replace": "if coming.0.0 == held.0.0 { false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "function": "admitted_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_note_takes_every_place": {
+      "defect": "A value that is noted later always takes the place of the one that is there.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "Some(ours) => !wins(value, *ours),",
+          "replace": "Some(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "function": "note",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_of_the_other_alone_is_lost": {
+      "defect": "A row that only the other ledger names is not masked.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "            Some(ours) => !wins(*theirs, *ours),\n            None => false,",
+          "replace": "            Some(ours) => !wins(*theirs, *ours),\n            None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "function": "join",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_value_that_loses_stays": {
+      "defect": "Of two values under one key the wrong one stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "Some(ours) => !wins(*theirs, *ours),",
+          "replace": "Some(ours) => wins(*theirs, *ours),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "function": "join",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_missed_unit_is_not_told": {
+      "defect": "A unit that the captured masks lack is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "        if !known {\n",
+          "replace": "        if false {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "function": "lacks",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_law_forgets_the_order_of_rows": {
+      "defect": "The law asks a map whose keys have no lawful order.",
+      "mutate": [
+        {
+          "file": "verification/verus/mask_join/laws.rs",
+          "find": "    proof { arrays_are_ordered::<16>(); }\n    let ghost before = held@;\n    join(held, other, wider);",
+          "replace": "    let ghost before = held@;\n    join(held, other, wider);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/mask_join/laws.rs",
+          "function": "no_mask_is_lost",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_joins_deadlines_as_positions": {
+      "defect": "The law keeps the later deadline of a unit.",
+      "mutate": [
+        {
+          "file": "verification/verus/mask_join/laws.rs",
+          "find": "    join(held, other, sooner);\n    proof { assert(joined(held@, before, other@, sooner)); }",
+          "replace": "    join(held, other, crate::join_step::later);\n    proof { assert(joined(held@, before, other@, crate::join_step::later)); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/mask_join/laws.rs",
+          "function": "a_closed_unit_keeps_its_earliest_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_skips_the_join_of_retired_ledgers": {
+      "defect": "The law speaks of ledgers that were not joined.",
+      "mutate": [
+        {
+          "file": "verification/verus/mask_join/laws.rs",
+          "find": "    join(held, other, further);\n    proof { assert(joined(held@, before, other@, further)); }",
+          "replace": "    let _ = further;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/mask_join/laws.rs",
+          "function": "what_was_retired_stays_retired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_skips_the_join_of_units": {
+      "defect": "The law asks before the two ledgers are joined.",
+      "mutate": [
+        {
+          "file": "verification/verus/mask_join/laws.rs",
+          "find": "    let missed = lacks(&*held, other);",
+          "replace": "    let missed = lacks(other, &*held);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/mask_join/laws.rs",
+          "function": "a_joined_ledger_is_not_missed",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
