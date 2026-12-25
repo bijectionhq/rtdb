@@ -36,6 +36,7 @@ pub mod like;
 mod operator_row;
 mod operator_type;
 pub mod pg_catalog;
+pub mod places;
 pub mod regex;
 mod row_codes;
 mod row_failure;

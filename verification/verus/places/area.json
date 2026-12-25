@@ -1,0 +1,124 @@
+{
+  "summary": "The places that SUBSTRING, OVERLAY, SPLIT_PART, NTH, a subscript and TRIM_ARRAY name in a text or a list. A window shows exactly the places from its start to its end, and a place outside the value names nothing, never a neighbour's element.",
+  "caller_sources": [
+    "rust/crates/lang/src/functions/string.rs",
+    "rust/crates/lang/src/functions/collection.rs",
+    "rust/crates/lang/src/series.rs",
+    "rust/crates/eval/src/run.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::places::at_most_all": "rust/crates/lang/src/places.rs",
+    "proof::places::window": "rust/crates/lang/src/places.rs",
+    "proof::places::overlaid": "rust/crates/lang/src/places.rs",
+    "proof::places::field_index": "rust/crates/lang/src/places.rs",
+    "proof::places::element_index": "rust/crates/lang/src/places.rs",
+    "proof::places::trimmed_length": "rust/crates/lang/src/places.rs"
+  },
+  "controls": {
+    "a_window_before_the_text_shows_its_whole_length": {
+      "defect": "SUBSTRING('abc' FROM 0 FOR 2) gives ab and not a.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/places.rs",
+          "find": "if start >= 1 { length } else if length + start > 1 { length + start - 1 } else { 0 };",
+          "replace": "length;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/places.rs",
+          "function": "window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_starts_one_place_late": {
+      "defect": "SUBSTRING('abc' FROM 2) gives c.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/places.rs",
+          "find": "if start > 1 { start - 1 } else { 0 });",
+          "replace": "if start > 0 { start } else { 0 });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/places.rs",
+          "function": "window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rest_starts_one_place_late": {
+      "defect": "OVERLAY loses the character that follows the replaced ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/places.rs",
+          "find": "if rest > 1 { rest - 1 } else { 0 }))",
+          "replace": "if rest > 1 { rest } else { 0 }))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/places.rs",
+          "function": "overlaid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_negative_field_counts_from_the_field_before": {
+      "defect": "SPLIT_PART('a,b,c', ',', -1) gives b.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/places.rs",
+          "find": "Some((fields + field) as usize)",
+          "replace": "Some((if field > -fields { fields + field - 1 } else { 0 }) as usize)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/places.rs",
+          "function": "field_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_subscript_past_the_end_reads_the_next_row": {
+      "defect": "A subscript one past the end of a list gives the first element of the list in the next row.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/places.rs",
+          "find": "subscript - base < count as i128 {",
+          "replace": "subscript - base <= count as i128 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/places.rs",
+          "function": "element_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_trim_past_the_start_keeps_nothing": {
+      "defect": "TRIM_ARRAY(ARRAY[1], 2) is an empty array and no error.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/places.rs",
+          "find": "return Err(Untrimmed::PastTheStart);",
+          "replace": "return Ok(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/places.rs",
+          "function": "trimmed_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

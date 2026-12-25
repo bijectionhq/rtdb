@@ -12663,3 +12663,12 @@ verification/verus/mark_order/laws.rs	-	verus	keep	r-w2-fold	An erase of a whole
 verification/verus/mark_order/laws.rs	mark_order	verus	keep	r-w2-fold	An erase of a whole row takes what stood before it took effect on the reader's history, and nothing written after	design	active
 verification/verus/mark_order/proof.rs	-	verus	keep	r-w2-fold	An erase of a whole row takes what stood before it took effect on the reader's history, and nothing written after	design	active
 verification/verus/mark_order/proof.rs	mark_order	verus	keep	r-w2-fold	An erase of a whole row takes what stood before it took effect on the reader's history, and nothing written after	design	active
+rust/crates/lang/src/places.rs	places	verus	keep	r-w4-query	A text or list function names exactly the places of its call, and none outside the value (places).	design	active
+rust/crates/lang/src/functions/string.rs	places	verus	keep	r-w4-query	A text or list function names exactly the places of its call, and none outside the value (places).	design	active
+rust/crates/lang/src/functions/collection.rs	places	verus	keep	r-w4-query	A text or list function names exactly the places of its call, and none outside the value (places).	design	active
+rust/crates/lang/src/series.rs	places	verus	keep	r-w4-query	A text or list function names exactly the places of its call, and none outside the value (places).	design	active
+rust/crates/eval/src/run.rs	places	verus	keep	r-w4-query	A text or list function names exactly the places of its call, and none outside the value (places).	design	active
+verification/verus/places/area.json	-	verus	keep	r-w4-query	A text or list function names exactly the places of its call, and none outside the value (places).	design	active
+verification/verus/places/area.json	places	verus	keep	r-w4-query	A text or list function names exactly the places of its call, and none outside the value (places).	design	active
+verification/verus/places/proof.rs	-	verus	keep	r-w4-query	A text or list function names exactly the places of its call, and none outside the value (places).	design	active
+verification/verus/places/proof.rs	places	verus	keep	r-w4-query	A text or list function names exactly the places of its call, and none outside the value (places).	design	active

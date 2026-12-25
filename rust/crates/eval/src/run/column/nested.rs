@@ -222,10 +222,8 @@ impl ProgramRun<'_> {
                 let selected = if list.array().is_null(row) {
                     None
                 } else {
-                    subscript_index(&index.read(row)?, offset)?.and_then(|index| {
-                        let range = list.elements(row);
-                        (index < range.len()).then(|| (range.start + index) as u64)
-                    })
+                    let range = list.elements(row);
+                    subscript_index(&index.read(row)?, offset, range.len())?.map(|index| (range.start + index) as u64)
                 };
                 indices.append_option(selected);
             }

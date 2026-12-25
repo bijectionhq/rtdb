@@ -13,6 +13,7 @@ use rtdb_value::{
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::context::EvalContext;
 use crate::kernel::{Kernel, RowFn};
+use crate::places::{self, Untrimmed};
 use crate::volatility::Volatility;
 
 fn is_null(v: &Value) -> bool {
@@ -58,10 +59,7 @@ fn eval_nth(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     if is_null(list) || is_null(index) { return Ok(Value::Null); }
     let Some(view) = list.list_view() else { return Ok(Value::Null); };
     let Some(idx) = integer(index) else { return Err(col_err("NTH index must be integer")); };
-    if idx < 0 || (idx as usize) >= view.len() {
-        return Ok(Value::Null);
-    }
-    Ok(view.get(idx as usize).map_or(Value::Null, |v| v.into_owned()))
+    Ok(places::element_index(idx, 0, view.len()).and_then(|index| view.get(index)).map_or(Value::Null, |v| v.into_owned()))
 }
 
 fn eval_get_field(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -146,11 +144,10 @@ fn eval_sql_array_lower(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value>
 /// Returns the kept prefix's logical length without allocating element storage.
 pub fn trim_array_length(length: usize, count: &Value) -> Result<usize> {
     let Some(count) = integer(count) else { return Err(col_err("TRIM_ARRAY count must be integer")); };
-    let length = length as i128;
-    if count > length {
-        return Err(Anomaly::from_code(crate::errors::ARRAY_ELEMENT_ERROR, "TRIM_ARRAY count out of range"));
-    }
-    length.checked_sub(count).and_then(|length| usize::try_from(length).ok()).ok_or_else(crate::errors::overflow)
+    places::trimmed_length(length, count).map_err(|why| match why {
+        Untrimmed::PastTheStart => Anomaly::from_code(crate::errors::ARRAY_ELEMENT_ERROR, "TRIM_ARRAY count out of range"),
+        Untrimmed::TooLong => crate::errors::overflow(),
+    })
 }
 
 /// The length that SQL keeps. A negative count would make the array longer, so it is refused as a count past the end is.

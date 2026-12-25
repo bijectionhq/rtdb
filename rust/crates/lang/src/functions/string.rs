@@ -18,6 +18,7 @@ use crate::arrow_kernel::{ArrowInput, check_row, filled_column, primitive_column
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::context::EvalContext;
 use crate::kernel::{Kernel, Operand};
+use crate::places;
 use crate::text_kernel::{TextFn, text_input};
 use crate::volatility::Volatility;
 
@@ -317,17 +318,9 @@ fn eval_substring(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         return Ok(Value::Null);
     }
     let start = args.get(1).and_then(integer).ok_or_else(|| str_err("SUBSTRING start must be integer"))?;
-    let skip = usize::try_from((start - 1).max(0)).unwrap_or(usize::MAX);
-    let take = match args.get(2) {
-        None => usize::MAX,
-        Some(length) => {
-            let length = integer(length).ok_or_else(|| str_err("SUBSTRING length must be integer"))?;
-            if length < 0 {
-                return Err(Anomaly::from_code(crate::errors::NEGATIVE_SUBSTRING_LENGTH, "Negative substring length"));
-            }
-            usize::try_from((length + (start - 1).min(0)).max(0)).unwrap_or(usize::MAX)
-        }
-    };
+    let length = args.get(2).map(|length| integer(length).ok_or_else(|| str_err("SUBSTRING length must be integer"))).transpose()?;
+    let (skip, take) = places::window(start, length)
+        .ok_or_else(|| Anomaly::from_code(crate::errors::NEGATIVE_SUBSTRING_LENGTH, "Negative substring length"))?;
     match args.first() {
         Some(Value::Utf8(text)) => Ok(Value::Utf8(text.chars().skip(skip).take(take).collect())),
         Some(Value::Binary(bytes) | Value::FixedSizeBinary(bytes)) => {
@@ -349,14 +342,14 @@ fn eval_overlay(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         return Err(str_err("OVERLAY requires (text, text, integer[, integer])"));
     };
     let start = integer(start_v).ok_or_else(|| str_err("OVERLAY start must be integer"))?;
-    let start_idx = (start.max(1) - 1) as usize;
     let chars: Vec<char> = target.chars().collect();
     let remove_len = match args.get(3) {
-        Some(v) => integer(v).ok_or_else(|| str_err("OVERLAY length must be integer"))?.max(0) as usize,
-        None => placing.chars().count(),
+        Some(v) => integer(v).ok_or_else(|| str_err("OVERLAY length must be integer"))?.max(0),
+        None => placing.chars().count() as i128,
     };
-    let prefix: String = chars.iter().take(start_idx).collect();
-    let suffix: String = chars.iter().skip(start_idx.saturating_add(remove_len)).collect();
+    let (before, left_out) = places::overlaid(start.max(1), remove_len);
+    let prefix: String = chars.iter().take(before).collect();
+    let suffix: String = chars.iter().skip(left_out).collect();
     Ok(Value::Utf8(format!("{prefix}{placing}{suffix}")))
 }
 
@@ -410,10 +403,10 @@ fn eval_sql_overlay(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     if start < 1 {
         return Err(Anomaly::from_code(crate::errors::NEGATIVE_SUBSTRING_LENGTH, "Negative substring length"));
     }
-    let before = |position: i128| usize::try_from(position.max(1) - 1).unwrap_or(usize::MAX);
-    let mut output: String = target.chars().take(before(start)).collect();
+    let (before, left_out) = places::overlaid(start, length);
+    let mut output: String = target.chars().take(before).collect();
     output.push_str(placing);
-    output.extend(target.chars().skip(before(start + length)));
+    output.extend(target.chars().skip(left_out));
     Ok(Value::Utf8(output))
 }
 
@@ -428,12 +421,7 @@ fn eval_split_part(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     }
     // An empty delimiter splits nothing, so the text is its only field.
     let parts: Vec<&str> = if delim.is_empty() { vec![s.as_str()] } else { s.split(delim.as_str()).collect() };
-    let chosen = if n > 0 {
-        parts.get((n - 1) as usize).copied().unwrap_or("")
-    } else {
-        let rev = (-n) as usize;
-        parts.len().checked_sub(rev).and_then(|index| parts.get(index)).copied().unwrap_or("")
-    };
+    let chosen = places::field_index(n, parts.len()).and_then(|index| parts.get(index)).copied().unwrap_or("");
     Ok(Value::Utf8(chosen.to_owned()))
 }
 

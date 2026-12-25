@@ -1207,21 +1207,22 @@ fn subscript_is_null(input: &ProgramNode, index: &ProgramNode, offset: i128) -> 
     (out_of_bounds || matches!(input.data_type(), LogicalType::Scalar(_))) && !selects_payload(input)
 }
 
-fn subscript_index(index: &Value, offset: i128) -> Result<Option<usize>> {
+/// The index in a list of `len` elements that a subscript names, or `None` for one outside it.
+fn subscript_index(index: &Value, offset: i128, len: usize) -> Result<Option<usize>> {
     if is_null(index) {
         return Ok(None);
     }
     let index = integer(index).ok_or_else(|| {
         Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "Subscript index must be an integer")
     })?;
-    Ok(usize::try_from(index - offset).ok())
+    Ok(rtdb_lang::places::element_index(index, offset, len))
 }
 
 fn subscript_value(container: &Value, index: &Value, offset: i128) -> Result<Value> {
     if is_null(container) {
         return Ok(Value::Null);
     }
-    let Some(index) = subscript_index(index, offset)? else {
+    let Some(index) = subscript_index(index, offset, container.list_view().map_or(0, |list| list.len()))? else {
         return Ok(Value::Null);
     };
     Ok(match container {

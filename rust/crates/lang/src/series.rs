@@ -474,10 +474,7 @@ pub(crate) fn nth(arguments: &[Value], context: &EvalContext<'_>) -> Result<Valu
             Value::Null | Value::Undefined => Ok(Value::Null),
             value => {
                 let index = rtdb_value::numeric::integer(value).ok_or_else(mismatch)?;
-                Ok(usize::try_from(index)
-                    .ok()
-                    .filter(|index| *index < series.row_count())
-                    .map_or(Value::Null, |index| Value::I64(series.at(index))))
+                Ok(crate::places::element_index(index, 0, series.row_count()).map_or(Value::Null, |index| Value::I64(series.at(index))))
             }
         },
         Series::Temporal(_) => Err(mismatch()),
