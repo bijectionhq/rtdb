@@ -352,6 +352,106 @@ async fn a_point_read_at_an_exact_cut_leaves_out_a_later_commit_of_the_same_time
     }
 }
 
+/// As above, once a flush has written both versions into one file. The point read finds them in the pages of the file or in its
+/// entity history.
+#[tokio::test]
+async fn a_point_read_at_an_exact_cut_leaves_out_a_later_commit_of_the_same_time_from_a_file_as_the_scan_does() {
+    use rtdb_catalog::{derived::entity_history::DESCRIPTOR, proto::publication::DerivedFile};
+    use rtdb_fold_persisted::read::{over_bare_snapshot, read};
+    use rtdb_format::{batch::EventBatch, entity_history::{HistoryWriter, owner}, trie::proto::ArtefactRecord};
+    use rtdb_value::{coord::{Cut, TimedCut}, time::EventPosition};
+
+    let cut = |version| TimedCut { basis: Cut::new([0; 16], version), system_time: Timestamp(100) };
+    let wide = || MemoryBudget::new(1 << 24);
+    for with_history in [false, true] {
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let table = TableRef::new("public", "docs");
+        let iid = state.value().snapshot().id_iids(&table).unwrap().of(&Value::I64(1).entity_id().unwrap());
+        let row = |version| StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::I64(version))]);
+        for version in [1, 2] {
+            let key = TransactionKey { tx_id: TxId(version), system_time: Timestamp(100) };
+            let mut write = TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 22)).unwrap();
+            write.put(table.clone(), row(version), Interval::ALL).unwrap();
+            state.apply(&write.stage().unwrap()).unwrap();
+        }
+
+        let value = state.value();
+        let trie = fixture_l0(value.live());
+        let fields = value.live().tables()[&table].column_types().clone();
+        let events = [2, 1].map(|version| StoredEvent {
+            admission: None, position: Some(EventPosition { transaction: TxId(version), ordinal: 0 }), origin: None, entity_key: None,
+            iid, system_from: Timestamp(100), commit_position: 0, valid_time: Interval::ALL,
+            operation: StoredOperation::Put(row(version)), recency: None,
+        });
+        let page = build_event_batch(&events, Some(fields), None).unwrap();
+        let data = write_file(page.schema().as_ref(), std::slice::from_ref(&page), &wide()).unwrap();
+        let mut builder = MetadataBuilder::new(false, false, rtdb_keys::memory::stats_seed());
+        builder.write_leaf(&page).unwrap();
+        let (metadata, summary) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+        let mut file = fixture_descriptor(&trie, data.len(), 16);
+        let slug = value.table_catalog().entry(&table).unwrap().slug.clone();
+        let mut history = HistoryWriter::new(Vec::new(), owner(&slug, &trie), &wide()).unwrap();
+        history.append(0, &EventBatch::new(page).unwrap()).unwrap();
+        let (headers, root) = history.finish().unwrap();
+        if with_history {
+            file.artefacts.push(DerivedFile {
+                object: fixture_descriptor(&trie, headers.len(), 18).data,
+                metadata: Some(ArtefactRecord {
+                    kind: Some(DESCRIPTOR.id.to_string()),
+                    format_generation: Some(DESCRIPTOR.format.get()),
+                    stats: Some(root.encode()),
+                    file_size: Some(headers.len() as i64),
+                    scope: Some(rtdb_format::trie::proto::ArtefactScope::Trie as i32),
+                    ..Default::default()
+                }),
+                planned: None,
+            });
+        }
+        let mut addition = CatalogTrie::published(&file).unwrap();
+        addition.metadata = Some(summary);
+        let store = rtdb_unit_store::memory::writer();
+        rtdb_unit_store::memory::put(&store, &addition.data_key(), &ARROW_FILE, data.into()).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &addition.metadata_key(), &ARROW_FILE, metadata.write(&wide()).unwrap().into()).await.unwrap();
+        if let Some((_, object)) = addition.intrinsic_artefact(DESCRIPTOR) {
+            rtdb_unit_store::memory::put(&store, &object.key, &rtdb_layout::FIXED, headers.into()).await.unwrap();
+        }
+        state.replace_live_tries(table.clone(), [addition]).unwrap();
+        let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
+
+        let head = over_bare_snapshot(absorbed_fixture_snapshot(&state)).into_head();
+        let meta = head.meta.advance(cut(1)).unwrap().advance(cut(2)).unwrap();
+        let head = head.with_meta(Arc::new(meta));
+        for (version, shown) in [(1, 1), (2, 2)] {
+            let snapshot = read(&head, None, cut(version)).unwrap().into_snapshot();
+            assert_eq!(snapshot.iter_segments(&table).map(|segment| segment.iid_sources(iid, &wide()).unwrap().count()).sum::<usize>(), 0,
+                "the flush left no live row, so only the file answers");
+            for point in [true, false] {
+                let (mut scan, execution, _) = descriptor_scan(snapshot.clone(), table.clone(), storage.clone());
+                (scan.system_time, scan.valid_time) = (TemporalFilter::Default, TemporalFilter::Default);
+                if point { scan.access.restrict([iid].into()); }
+                let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
+                let mut values = Vec::new();
+                while let Some(page) = cursor.next_page().await.unwrap() {
+                    values.extend(page.rows().iter().map(|row| row.values[0].clone()));
+                }
+                assert_eq!(values, [Value::I64(shown)], "version {version}, by id: {point}, entity history: {with_history}");
+            }
+
+            let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table.clone(), storage.clone());
+            let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
+                storage: &storage, observation: execution.scan_observation() };
+            let now = Interval::at(Timestamp(100)).unwrap();
+            let request = crate::point_read::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
+                bounds: TemporalBounds { valid_time: now, system_time: now }, memory: &memory,
+                cancellation: &execution.context.cancellation,
+                basis: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
+            let rows = crate::point_read::entity_history::table_point_rows(&request, &[iid].into()).await.unwrap().unwrap();
+            let written_by: Vec<_> = rows.iter().map(|row| row.version.position.map(|at| at.transaction)).collect();
+            assert_eq!(written_by, [Some(TxId(shown))], "version {version}, entity history: {with_history}");
+        }
+    }
+}
+
 #[test]
 fn point_and_history_resolution_agree_on_fragment_bounds_and_disclosure() {
     let event = |system, lower, upper, op| EventHeader {
