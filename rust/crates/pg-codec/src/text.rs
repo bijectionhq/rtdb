@@ -1,5 +1,5 @@
 use rtdb_value::ordered::StructFields;
-use std::{borrow::Cow, collections::BTreeMap, hash::{BuildHasher, Hash, Hasher}};
+use std::{borrow::Cow, collections::BTreeMap};
 use rtdb_value::{error::{Anomaly, Result}, decimal_text::DecimalValue, logical::{IntervalUnit, ScalarType, TimeUnit}, value::Value};
 use crate::{PgType, interval::parse as interval};
 
@@ -274,7 +274,7 @@ fn json_tag(kind: &str, raw: &str, read_set: impl FnOnce() -> Result<Value>) -> 
         "xt:timestamp" => read_text(1114, &string()?)?, "xt:date" => read_text(1082, &string()?)?, "xt:time" => read_text(1083, &string()?)?,
         "xt:duration" => read_text(11112, &string()?)?, "xt:interval" => read_text(1186, &string()?)?,
         "xt:keyword" => Value::Keyword(rtdb_value::id::Keyword::from_name(string()?)), "xt:uuid" => read_text(2950, &string()?)?,
-        "xt:set" => { let Value::List(values) = read_set()? else { return Err(invalid("JSON-LD set requires an array")); }; Value::Set(unique(values.into_values())?) },
+        "xt:set" => { let Value::List(values) = read_set()? else { return Err(invalid("JSON-LD set requires an array")); }; Value::set(values.into_values()) },
         _ => return Err(Anomaly::from_code(crate::errors::UNSUPPORTED_JSON_LD_VALUE, format!("JSON-LD {kind} cannot be imported as a native document value"))),
     })
 }
@@ -290,59 +290,6 @@ fn json_number(text: &str) -> Result<Value> {
 fn zoned_timestamp(text: &str) -> Result<Value> {
     timestamp(text)
 }
-/// `values` without the later of two equal ones. Values are compared only where a hash seeded per call agrees, so a set
-/// whose members all differ costs one pass whatever a client puts in it.
-#[allow(clippy::disallowed_types, reason = "candidates are looked up by a hash seeded for each call and never walked; the result keeps the order of the input")]
-pub fn unique(values: Vec<Value>) -> Result<Vec<Value>> {
-    let state = std::hash::RandomState::new();
-    let mut result: Vec<Value> = Vec::new();
-    let mut seen: std::collections::HashMap<u64, Vec<usize>> = std::collections::HashMap::new();
-    for value in values {
-        let mut hasher = state.build_hasher();
-        // A NaN equals nothing, so it repeats nothing and a later one need not be compared with it.
-        if hash_equal(&value, &mut hasher)? {
-            let same = seen.entry(hasher.finish()).or_default();
-            if same.iter().any(|&index| result.get(index) == Some(&value)) { continue; }
-            same.push(result.len());
-        }
-        result.push(value);
-    }
-    Ok(result)
-}
-
-/// Feeds `hasher` the same bytes for values that are equal; false for a value that holds a NaN.
-fn hash_equal(value: &Value, hasher: &mut impl Hasher) -> Result<bool> {
-    struct Bytes<'a, H>(&'a mut H);
-    impl<H: Hasher> std::io::Write for Bytes<'_, H> {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> { self.0.write(bytes); Ok(bytes.len()) }
-        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
-    }
-    std::mem::discriminant(value).hash(hasher);
-    let mut comparable = true;
-    match value {
-        Value::F32(number) => { comparable = !number.is_nan(); (number + 0.0).to_bits().hash(hasher); }
-        Value::F64(number) => { comparable = !number.is_nan(); (number + 0.0).to_bits().hash(hasher); }
-        Value::List(values) | Value::FixedSizeList(values) => {
-            values.len().hash(hasher);
-            for value in values.iter() { comparable &= hash_equal(value.as_ref(), hasher)?; }
-        }
-        Value::Set(values) => {
-            values.len().hash(hasher);
-            for value in values { comparable &= hash_equal(value, hasher)?; }
-        }
-        Value::Map { entries, .. } => {
-            entries.len().hash(hasher);
-            for (key, value) in entries { comparable &= hash_equal(key, hasher)? & hash_equal(value, hasher)?; }
-        }
-        Value::Struct(fields) => {
-            fields.len().hash(hasher);
-            for (name, value) in fields.sorted() { name.hash(hasher); comparable &= hash_equal(value, hasher)?; }
-        }
-        scalar => serde_json::to_writer(Bytes(hasher), scalar).map_err(invalid)?,
-    }
-    Ok(comparable)
-}
-
 pub(super) fn parse_uuid(text: &str) -> Result<[u8; 16]> {
     Ok(*uuid::Uuid::parse_str(text).map_err(invalid)?.as_bytes())
 }

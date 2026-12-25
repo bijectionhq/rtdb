@@ -1049,6 +1049,12 @@ An `UPDATE` that assigns a NaN or a set to a field that holds the same one wrote
 It is true now, as in PostgreSQL: a `WITH` query that calls a volatile function is evaluated once.
 Other `WITH` queries are as they were.
 
+=== A set holds no member twice
+
+An XTQL set of expressions kept two equal members, so `(cardinality #{(+ 1 1) 2})` was `2`. It is `1` now.
+A set in JSON or Transit kept every NaN that a client sent, and dropped a `-0.0` beside a `0.0`.
+Two members are one now where nothing can tell them apart: a NaN is held once, the two zeros are two members, and so are two records whose fields come in another order.
+
 === Other SQL answers that change
 
 Numbers:

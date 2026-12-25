@@ -9255,6 +9255,9 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes the tests `a_row_that_holds_a_nan_is_the_same_as_itself` and `a_row_that_holds_a_nan_is_written_read_and_erased` (`typed_engine_equivalence`), and the shell `adapter-judge-step`, whose text changed.
 - **A WITH query that draws a value is evaluated once (sql, plan, 2026-12-25, by reading).** The binder materializes it if anything reads it, by the `Let` that `WITH MATERIALIZED` has, so nothing in the execution is new.
   Owes the test `a_common_table_expression_draws_once_for_all_who_read_it`.
+- **A set holds no member twice (value, lang, pg-codec, xtdb-wire, 2026-12-25, by reading).** `Value::set` is the one maker of a set from members that somebody gives, by the bytes that identify a value.
+  Read, not proved: that it keeps the first of two that are the same.
+  Owes the tests `a_set_holds_no_member_twice` and `a_set_of_expressions_holds_no_member_twice`, and those of `rtdb-pg-codec` and `rtdb-xtdb-wire`.
 - **No attempt that failed lets a draw go (query-operators, query, plan, sql, xtql, session, 2026-12-25, by reading).** Repaired: the residual of an inner join, a FILTER in the parallel aggregation, a parameter projection that gives up, a volatile bound of a period (refused now), and a write that was resolved again at a confirmed basis because it failed or selected nothing at an unconfirmed one.
   `FunctionCatalog::may_draw` decides by the text of the statement, before any plan, and errs only towards the confirmed basis. That costs such a write one quorum read before it resolves.
   Read, not proved: that the shells ask `opens_confirmed`, and that each operator keeps to its line in the spec.

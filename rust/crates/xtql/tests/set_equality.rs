@@ -29,6 +29,14 @@ fn xtql_set_equality_rejects_nested_and_unselected_type_pairs() {
     assert_eq!(project("(=== #{} #{})").unwrap(),Value::Bool(false));
 }
 
+/// (Unrun.)
+#[test]
+fn a_set_of_expressions_holds_no_member_twice() {
+    for (expression, members) in [("#{(+ 1 1) 2}", 1), ("#{(+ 1 1) 2 3}", 2), ("#{(+ 1 1) 2.0}", 2), ("#{(* 0.0 -1.0) 0.0}", 2)] {
+        assert_eq!(project(&format!("(cardinality {expression})")).unwrap(), Value::I32(members), "{expression}");
+    }
+}
+
 fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
     rtdb_xtql::compile_in(source, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

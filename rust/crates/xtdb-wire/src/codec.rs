@@ -472,7 +472,7 @@ fn decode_tag(tag: String, representation: T) -> Result<Value, TransitRefusal> {
                 return Err(malformed("Transit set requires an array"));
             };
             let decoded = values.into_iter().map(wire_to_native).collect::<Result<Vec<_>, _>>()?;
-            Value::Set(rtdb_pg_codec::unique(decoded)?)
+            Value::set(decoded)
         }
         "list" => {
             let T::Array(values) = representation else {
@@ -802,7 +802,7 @@ impl Input {
                         return Err(malformed("Transit set requires an array"));
                     };
                     let values = elements(items).map(Self::into_value).collect::<Result<Vec<_>, _>>()?;
-                    Value::Set(rtdb_pg_codec::unique(values)?)
+                    Value::set(values)
                 }
                 "i8" | "i16" | "i32" | "i64" | "f32" | "f64" => {
                     cast_transit_number(&tag, representation.into_value()?)?

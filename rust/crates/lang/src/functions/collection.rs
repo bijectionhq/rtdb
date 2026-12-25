@@ -478,7 +478,7 @@ pub fn defs() -> Vec<FunctionDef> {
                     let elem = if args.is_empty() { LogicalType::Nothing } else { LogicalType::join_all(args) };
                     Ok(LogicalType::List { kind: rtdb_value::logical::ListKind::Set, element: Box::new(elem) })
                 }),
-                kernel: Kernel::Elementwise(|args, _| Ok(Value::Set(args.to_vec()))),
+                kernel: Kernel::Elementwise(|args, _| Ok(Value::set(args.to_vec()))),
                 volatility: Volatility::Immutable,
             }]),
         },

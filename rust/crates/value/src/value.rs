@@ -206,6 +206,16 @@ impl Value {
     /// Values with the same bytes are the same ([`Self::is_same`]), also where more values follow.
     pub fn identify(&self, out: &mut Identity) { same_value::identify(&Opened::of(self), out); }
 
+    /// A set of `members` in their order, without the later one of two that are the same ([`Self::is_same`]).
+    pub fn set(members: Vec<Self>) -> Self {
+        let mut held = std::collections::BTreeSet::new();
+        Self::Set(members.into_iter().filter(|member| {
+            let mut identity = Identity::new();
+            member.identify(&mut identity);
+            held.insert(identity.into_bytes())
+        }).collect())
+    }
+
     /// A timestamp. A local one outside the calendar is refused.
     pub fn timestamp(value: i64, unit: TimeUnit, timezone: Option<String>) -> Result<Self> {
         judge_local(value, unit, timezone.as_deref())?;
@@ -475,6 +485,15 @@ mod tests {
         assert!(nan != nan.clone() && nan.is_same(&nan.clone()));
         assert!(!Value::I64(0).is_same(&Value::F64(0.0)));
         assert_eq!(identified(&nan), identified(&nan.clone()));
+    }
+
+    #[test]
+    fn a_set_holds_no_member_twice() {
+        let (one, nan) = (Value::I64(1), Value::F64(f64::NAN));
+        let members = vec![one.clone(), nan.clone(), Value::F64(0.0), one.clone(), Value::F64(-0.0), nan.clone(), Value::I32(1), Value::Null, Value::Null];
+        let Value::Set(held) = Value::set(members) else { panic!("a set") };
+        let expected = [one, nan, Value::F64(0.0), Value::F64(-0.0), Value::I32(1), Value::Null];
+        assert!(held.len() == expected.len() && held.iter().zip(&expected).all(|(held, expected)| held.is_same(expected)));
     }
 
     fn identified(value: &Value) -> Vec<u8> {
